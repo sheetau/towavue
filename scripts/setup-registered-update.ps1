@@ -56,6 +56,9 @@ function Invoke-TowavueRegisteredUpdate {
         $key.DeleteValue($pendingName)
         $key.Flush()
         Write-Verbose 'Files and registration agree. Pending recovery record cleared.'
+        # The transaction has released its file handles; both executables and
+        # the final registration are now available to Explorer, in either direction.
+        Send-TowavueShellRefresh @binding
         return $result
     } catch {
         $failure = $_

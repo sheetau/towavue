@@ -1,3 +1,38 @@
+function Send-TowavueShellRefresh {
+    [CmdletBinding()]
+    param([string]$InstallDirectory,[string]$RegistrySubKey,[string]$ShortcutPath,[switch]$Removed)
+    if ($RegistrySubKey -cne 'Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue') { return }
+    # Call only after publication/rollback has completed and file guards are
+    # released. Invalidating while towavue.exe is absent can cache a blank icon.
+    # Notification is best-effort and cannot undo an already committed update.
+    try {
+        if (-not ('TowavueShellNotification' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TowavueShellNotification {
+    [DllImport("shell32.dll", EntryPoint="SHChangeNotify")]
+    public static extern void Associations(uint change, uint flags, IntPtr first, IntPtr second);
+    [DllImport("shell32.dll", EntryPoint="SHChangeNotify", ExactSpelling=true, CharSet=CharSet.Unicode)]
+    public static extern void Item(uint change, uint flags, [MarshalAs(UnmanagedType.LPWStr)] string path, IntPtr second);
+}
+'@
+        }
+        # SHCNE_ASSOCCHANGED / SHCNF_IDLIST | SHCNF_FLUSHNOWAIT.
+        [TowavueShellNotification]::Associations(0x08000000,0x3000,[IntPtr]::Zero,[IntPtr]::Zero)
+        if (-not $Removed) {
+            # Same-path executable replacement and the unchanged owned shortcut
+            # need item refreshes too. Do not rewrite user pins or the shortcut.
+            foreach ($path in @((Join-Path $InstallDirectory 'towavue.exe'),$ShortcutPath)) {
+                if (Test-Path -LiteralPath $path -PathType Leaf) {
+                    # SHCNE_UPDATEITEM / SHCNF_PATHW | SHCNF_FLUSHNOWAIT.
+                    [TowavueShellNotification]::Item(0x00002000,0x3005,$path,[IntPtr]::Zero)
+                }
+            }
+        }
+    } catch { Write-Warning "Shell icon refresh could not be sent: $($_.Exception.Message)" }
+}
+
 function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$RegistrySubKey,[string]$ProductVersion='1.0.2') {
     # Test registrations are confined beneath their existing private namespace.
     $prefix = if ($RegistrySubKey -cmatch '^Software\\towavue\\InstallerTests\\[0-9a-f]{32}$') { $RegistrySubKey + '\ShellRegistration\' } elseif ($RegistrySubKey -ceq 'Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue') { '' } else { throw 'Shell registration is outside the owned namespace.' }
@@ -108,13 +143,6 @@ function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[str
                 }
             }
         } else { throw 'Unsupported Shell registration operation.' }
-        if ($RegistrySubKey -ceq 'Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue') {
-            if (-not ('TowavueAssociationNotification' -as [type])) {
-                Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class TowavueAssociationNotification { [DllImport("shell32.dll")] public static extern void SHChangeNotify(uint e, uint f, IntPtr a, IntPtr b); }'
-            }
-            # SHCNE_ASSOCCHANGED with SHCNF_FLUSHNOWAIT; Explorer must not block Setup.
-            [TowavueAssociationNotification]::SHChangeNotify(0x08000000,0x3000,[IntPtr]::Zero,[IntPtr]::Zero)
-        }
     } finally { $base.Dispose() }
 }
 
@@ -180,6 +208,8 @@ function Invoke-TowavueRegistration {
             $associationMode = if ($release -and [version]$ProductVersion -ge [version]'1.0.1') { 'Install' } else { 'Remove' }
             if ($release -and $associationMode -eq 'Install') { Invoke-TowavueAssociations 'Inspect' $InstallDirectory $RegistrySubKey $ProductVersion }
             if ($Mode -eq 'VerifyUpdate') { return 'Registration transition verified; no changes made.' }
+            # The transaction publishes the executable after these writes. Its
+            # registered entry point refreshes Shell only after completion.
             if ($release) { Invoke-TowavueAssociations $associationMode $InstallDirectory $RegistrySubKey $ProductVersion }
             # Separate writes are not atomic. The caller retains both typed states;
             # retry or reversed arguments can complete a known partial transition.
@@ -215,6 +245,8 @@ function Invoke-TowavueRegistration {
             [TowavueInstallerShellLink]::Create($ShortcutPath,$executable,$InstallDirectory)
             $key.SetValue('TowavueShortcutSha256',(Get-FileHash -LiteralPath $ShortcutPath -ErrorAction Stop).Hash.ToLowerInvariant(),[Microsoft.Win32.RegistryValueKind]::String)
             if ($release -and [version]$ProductVersion -ge [version]'1.0.1') { Invoke-TowavueAssociations 'Install' $InstallDirectory $RegistrySubKey $ProductVersion }
+            $key.Flush()
+            if ($release) { Send-TowavueShellRefresh $InstallDirectory $RegistrySubKey $ShortcutPath }
             return 'Registered for the current user and created the Start menu shortcut.'
         }
         if (-not $key) { return 'No registration remains. Any shortcut without its ownership record is preserved.' }
@@ -237,6 +269,7 @@ function Invoke-TowavueRegistration {
         $key.Dispose()
         $key = $null
         if ($empty) { $base.DeleteSubKey($RegistrySubKey,$false) }
+        if ($release) { Send-TowavueShellRefresh $InstallDirectory $RegistrySubKey $ShortcutPath -Removed }
         return "Removed owned registration values. $shortcutMessage"
     }
     finally { if ($key) { $key.Dispose() }; $base.Dispose() }

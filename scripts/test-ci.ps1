@@ -95,6 +95,7 @@ switch ($Phase) {
     'Installer' {
         if (-not $NsisArchive) { throw 'Installer checks require -NsisArchive.' }
         $NsisArchive = (Resolve-Path -LiteralPath $NsisArchive).Path
+        Invoke-Script 'test-setup-icon-refresh'
         Invoke-Script 'test-setup-fixture' ('-NsisArchive "' + $NsisArchive + '"')
         Invoke-Script 'test-setup-update-lifecycle' ('-NsisArchive "' + $NsisArchive + '"')
         Invoke-Script 'test-candidate-material-archive'

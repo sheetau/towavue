@@ -36,7 +36,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.source_versions
                 .entry(id)
                 .or_insert_with(|| Some(source.clone()));
-            self.deleted_sources.insert(id, deleted.clone());
+            let selected = if self.displayed_tab == Some(id) {
+                self.folder_snapshot.as_ref()
+            } else {
+                self.retained_images
+                    .get(&id)
+                    .and_then(|saved| saved.folder_snapshot.as_ref())
+            }
+            .filter(|snapshot| snapshot.is_image_selection());
+            let before = selected.map_or_else(
+                || Arc::clone(&deleted.before),
+                |snapshot| Arc::new(snapshot.clone()),
+            );
+            self.deleted_sources.insert(
+                id,
+                source_backing::DeletedSource {
+                    before,
+                    ..deleted.clone()
+                },
+            );
             if let Some(queue) = self.audio_queues.get_mut(&id) {
                 queue.retain_deleted_source(deleted.clone());
             }
@@ -62,7 +80,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .then_some(self.path.as_deref())
                 .flatten(),
         );
-        if let Some(after) = &report.after
+        self.update_dropped_image_paths(path, None);
+        if !self
+            .folder_snapshot
+            .as_ref()
+            .is_some_and(FolderSnapshot::is_image_selection)
+            && let Some(after) = &report.after
             && self.path.as_deref().and_then(Path::parent) == Some(after.folder_path.as_path())
         {
             self.apply_folder_snapshot(after.clone());

@@ -387,7 +387,7 @@ mod tests {
                                         });
                                     let mut rail = output.inner_rect;
                                     rail.min.x = rail.right() - 32.0;
-                                    crate::gallery_rail::show(ui, &mut output, rail);
+                                    crate::gallery_rail::show(ui, &mut output, rail, true);
                                     egui::scroll_area::ScrollAreaOutput {
                                         inner: (),
                                         id: output.id,

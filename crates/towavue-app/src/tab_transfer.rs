@@ -12,7 +12,7 @@ pub(super) struct DetachRequest {
 }
 
 pub(super) enum TabTransfer {
-    Gallery(String, Option<MediaKind>),
+    Gallery(String, Option<MediaKind>, Option<PathBuf>),
     KeyboardSettings(keyboard_settings::KeyboardSettings),
     Media(Box<MediaTabTransfer>),
 }
@@ -270,7 +270,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let query = std::mem::take(&mut self.gallery_search);
             let filter = self.gallery_filter.take();
             self.remove_tab(id, false);
-            return TabTransfer::Gallery(query, filter);
+            return TabTransfer::Gallery(query, filter, self.gallery_folder.path.clone());
         }
         let target = self
             .tabs
@@ -363,7 +363,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.tabs.reorder(id, gap);
                 return id;
             }
-            TabTransfer::Gallery(query, filter) => {
+            TabTransfer::Gallery(query, filter, folder) => {
+                self.set_gallery_folder(folder);
                 self.gallery_search = query;
                 self.gallery_filter = filter;
                 self.dispatch(CommandId::OpenGallery);

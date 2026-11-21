@@ -14,6 +14,7 @@ pub enum CommandId {
     ReuseFolderTabAll,
     ReuseFolderTabSameKind,
 
+    ToggleGroupDroppedImages,
     ToggleTabIcons,
     GoToFile,
     OpenRecentFolder,
@@ -202,6 +203,7 @@ impl CommandId {
         match self {
             Self::OpenFile => "open_file",
             Self::OpenGallery => "open_gallery",
+            Self::ToggleGroupDroppedImages => "toggle_group_dropped_images",
             Self::ToggleTabIcons => "toggle_tab_icons",
             Self::ToggleReuseFolderTab => "toggle_reuse_folder_tab",
             Self::ReuseFolderTabOff => "reuse_folder_tab_off",
@@ -851,6 +853,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ReuseFolderTabOff, &[]),
     command(CommandId::ReuseFolderTabAll, &[]),
     command(CommandId::ReuseFolderTabSameKind, &[]),
+    command(CommandId::ToggleGroupDroppedImages, &[]),
     command(CommandId::ToggleTabIcons, &[]),
     command(CommandId::GoToFile, &[]),
     command(CommandId::OpenRecentFolder, &[]),

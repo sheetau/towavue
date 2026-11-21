@@ -82,7 +82,7 @@ fn frame_months(
                             })
                             .collect()
                     });
-                show(ui, &mut output, rect);
+                show(ui, &mut output, rect, true);
                 offset = output.state.offset.y;
                 maximum = (output.content_size.y - output.inner_rect.height()).max(0.0);
                 id = output.id;

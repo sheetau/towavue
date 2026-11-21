@@ -334,7 +334,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     saved.instance = instance;
                     saved.path = Some(target.to_owned());
                     saved.filmstrip_view.relocate(source, target);
-                    saved.folder_snapshot = None;
+                    if !saved
+                        .folder_snapshot
+                        .as_ref()
+                        .is_some_and(FolderSnapshot::is_image_selection)
+                    {
+                        saved.folder_snapshot = None;
+                    }
                     saved.previews.clear();
                     if let Some(focus) = &mut saved.reading_focus
                         && focus.path == source
@@ -376,6 +382,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.refresh_folder_snapshot();
                 self.refresh_status_file_details();
             }
+            self.update_dropped_image_paths(source, Some(target));
             for closed in &mut self.closed_tabs {
                 if let closed_tabs::ClosedTab::Media(path, _) = closed
                     && path == source

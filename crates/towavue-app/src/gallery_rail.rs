@@ -117,7 +117,7 @@ pub(super) fn show_positions<R>(
     selected: Option<usize>,
     snap: bool,
     axis: usize,
-) {
+) -> bool {
     let cross = 1 - axis;
     let point = |across: f32, along: f32| {
         let mut point = egui::Pos2::ZERO;
@@ -125,10 +125,11 @@ pub(super) fn show_positions<R>(
         point[axis] = along;
         point
     };
-    if count == 0 || rect.size()[axis] < 12.0 {
-        return;
+    let maximum = output.content_size[axis] - output.inner_rect.size()[axis];
+    if maximum <= 0.0 || count == 0 || rect.size()[axis] < 12.0 {
+        ui.data_mut(|data| data.remove::<Motion>(output.id.with("rail-motion")));
+        return false;
     }
-    let maximum = (output.content_size[axis] - output.inner_rect.size()[axis]).max(0.0);
     let layout = output.id.with((axis, count, maximum.to_bits()));
     let fraction = fraction_at(maximum, output.state.offset[axis]);
     let motion_id = output.id.with("rail-motion");
@@ -263,6 +264,7 @@ pub(super) fn show_positions<R>(
     // Scroll position always paints last, including coincident document markers.
     line(left, fraction, chrome::FOREGROUND);
     crate::wheel_input::record_scroll_area(ui, output);
+    true
 }
 
 impl Month {
@@ -300,6 +302,7 @@ pub(super) fn show(
     ui: &mut egui::Ui,
     output: &mut egui::scroll_area::ScrollAreaOutput<Vec<Month>>,
     rect: egui::Rect,
+    history: bool,
 ) {
     let language = localization::language(ui.ctx());
     let months = &output.inner;
@@ -387,10 +390,12 @@ pub(super) fn show(
             output.id.with(("month", month.date)),
             egui::Sense::click_and_drag(),
         );
-        let label = month.label(language);
-        response.widget_info(|| {
-            egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), &label)
-        });
+        if history {
+            let label = month.label(language);
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), &label)
+            });
+        }
         if response.clicked() {
             let mut fraction = start;
             if ui.input(|input| input.pointer.primary_clicked())
@@ -409,31 +414,33 @@ pub(super) fn show(
             target = Some(pointer_fraction(pointer));
             dragging = true;
         }
-        let year = month.date.map(|date| date.0);
-        // Newest months are above older ones. A year's chronological start is
-        // the lower boundary of its oldest populated month, not its first row.
-        let year_start = months
-            .get(index + 1)
-            .is_none_or(|next| next.date.map(|date| date.0) != year);
-        let label = year_start.then(|| {
-            painter.layout_no_wrap(
-                year.map_or_else(|| "?".into(), |year| year.to_string()),
-                egui::FontId::proportional(crate::chrome::TEXT_SM),
-                chrome::MUTED,
-            )
-        });
-        if let Some(label) =
-            label.filter(|label| bottom - label.size().y >= last_label_bottom.max(rect.top()))
-        {
-            let origin = egui::pos2(*line_x.end() - label.size().x, bottom - label.size().y);
-            painter.galley(origin, label, chrome::MUTED);
-            last_label_bottom = bottom + 2.0;
-        } else {
-            painter.rect_filled(
-                line(*line_x.end() - 10.0 * pixel, bottom),
-                0.0,
-                chrome::MUTED,
-            );
+        if history {
+            let year = month.date.map(|date| date.0);
+            // Newest months are above older ones. A year's chronological start is
+            // the lower boundary of its oldest populated month, not its first row.
+            let year_start = months
+                .get(index + 1)
+                .is_none_or(|next| next.date.map(|date| date.0) != year);
+            let label = year_start.then(|| {
+                painter.layout_no_wrap(
+                    year.map_or_else(|| "?".into(), |year| year.to_string()),
+                    egui::FontId::proportional(crate::chrome::TEXT_SM),
+                    chrome::MUTED,
+                )
+            });
+            if let Some(label) =
+                label.filter(|label| bottom - label.size().y >= last_label_bottom.max(rect.top()))
+            {
+                let origin = egui::pos2(*line_x.end() - label.size().x, bottom - label.size().y);
+                painter.galley(origin, label, chrome::MUTED);
+                last_label_bottom = bottom + 2.0;
+            } else {
+                painter.rect_filled(
+                    line(*line_x.end() - 10.0 * pixel, bottom),
+                    0.0,
+                    chrome::MUTED,
+                );
+            }
         }
         if response.hovered() || (hover.is_none() && response.has_focus()) {
             hover = Some(
@@ -519,7 +526,8 @@ pub(super) fn show(
         );
     }
     painter.rect_filled(line(*line_x.start(), y), 0.0, chrome::FOREGROUND);
-    if ui.is_enabled()
+    if history
+        && ui.is_enabled()
         && !egui::Popup::is_any_open(ui.ctx())
         && ui.input(|input| input.raw.hovered_files.is_empty())
         && let Some(position) = if dragging { Some(fraction) } else { hint }

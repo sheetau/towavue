@@ -16,6 +16,7 @@ struct GallerySwipe {
     projection: Option<egui::Id>,
 }
 
+#[cfg(test)]
 pub(super) fn tab(
     ui: &mut egui::Ui,
     rect: egui::Rect,
@@ -246,8 +247,15 @@ pub fn show(
                 if paths.is_empty() {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(Text::GalleryDrop.in_language(language))
-                                .color(chrome::MUTED),
+                            RichText::new(
+                                if counts.folder {
+                                    Text::GalleryNoMatchingFiles
+                                } else {
+                                    Text::GalleryDrop
+                                }
+                                .in_language(language),
+                            )
+                            .color(chrome::MUTED),
                         )
                         .wrap(),
                     );
@@ -260,7 +268,7 @@ pub fn show(
     });
     swipe.maximum = (output.content_size.y - output.inner_rect.height()).max(0.0);
     ui.data_mut(|data| data.insert_temp(swipe_id, swipe));
-    crate::gallery_rail::show(ui, &mut output, rail);
+    crate::gallery_rail::show(ui, &mut output, rail, !counts.folder);
     None
 }
 
@@ -302,6 +310,7 @@ mod tests {
                                         ui,
                                         egui::Id::new("search-test"),
                                         &[2, 1, 1, 0],
+                                        (&[], None),
                                         &mut query,
                                         &mut filter,
                                         egui::RichText::new("Date unknown"),

@@ -222,29 +222,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 let (rect, _) =
                     ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
                 let popup = ui.id().with(("video-track-popup", owner));
-                let open = egui::Popup::is_id_open(ui.ctx(), popup);
-                let response = browser_controls::text_button_color(
+                let response = browser_controls::selector_button(
                     ui,
                     rect,
                     ui.id().with(("video-track", owner)),
+                    popup,
                     &label,
-                    false,
-                    if open {
-                        chrome::FOREGROUND
-                    } else {
-                        chrome::MUTED
-                    },
-                );
-                ui.painter().text(
-                    egui::pos2(rect.right() - 8.0, rect.center().y),
-                    egui::Align2::CENTER_CENTER,
-                    if open { "\u{eab7}" } else { "\u{eab4}" },
-                    fonts::icon_font(),
-                    if open || response.hovered() || response.has_focus() {
-                        chrome::FOREGROUND
-                    } else {
-                        chrome::MUTED
-                    },
                 );
                 chrome::menu_popup(&response, popup)
                     .align(egui::RectAlign::TOP_START)

@@ -84,8 +84,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 &self.gallery_search,
                 self.gallery_filter,
             )
-            && self.recent_paths.iter().any(|item| item == path)
-            && !self.gallery_missing_files.iter().any(|item| item == path)
+            && self.gallery_has_path(path)
     }
 
     pub(super) fn request_gallery_window(

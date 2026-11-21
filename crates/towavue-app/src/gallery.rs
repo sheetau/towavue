@@ -6,6 +6,15 @@ use towavue_core::MediaKind;
 use crate::localization::{Language, Text};
 use crate::{Application, UiAction, gallery_rail, welcome};
 
+#[derive(Default)]
+pub(super) struct FolderSource {
+    pub path: Option<PathBuf>,
+    paths: Vec<PathBuf>,
+    worker: Option<towavue_runtime_windows::FolderOrderProvider>,
+    generation: Option<u64>,
+    pub watcher: Option<towavue_runtime_windows::FolderWatcher>,
+}
+
 type LocalDate = (u16, u16, u16);
 
 /// Derived UI data only. Invalidate on history delivery/clear; source files are
@@ -77,13 +86,87 @@ impl Listing {
     }
 }
 
+pub(super) fn title(folder: Option<&std::path::Path>, language: Language) -> String {
+    folder
+        .map(crate::folder_navigation::folder_name)
+        .unwrap_or_else(|| Text::Gallery.in_language(language).to_owned())
+}
+
 impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
+    pub(super) fn set_gallery_folder(&mut self, folder: Option<PathBuf>) {
+        if folder == self.gallery_folder.path {
+            return;
+        }
+        let source = &mut self.gallery_folder;
+        source.path.clone_from(&folder);
+        source.paths.clear();
+        source.watcher = folder
+            .as_deref()
+            .and_then(|path| towavue_runtime_windows::FolderWatcher::new(path).ok());
+        self.gallery_listing.invalidate();
+        if folder.is_some() && source.worker.is_none() {
+            let notify = std::sync::Arc::clone(&self.notify);
+            match towavue_runtime_windows::FolderOrderProvider::with_notify(move || {
+                notify(crate::AppEvent::FolderReady)
+            }) {
+                Ok(worker) => source.worker = Some(worker),
+                Err(error) => {
+                    self.set_status(error.to_string());
+                    return;
+                }
+            }
+        }
+        source.generation = source.worker.as_ref().and_then(|worker| {
+            let generation = worker.request(folder.clone());
+            folder.map(|_| generation)
+        });
+        self.refresh_title();
+        self.request_redraw();
+    }
+
+    pub(super) fn refresh_gallery_folder(&mut self) {
+        if let (Some(worker), Some(folder)) =
+            (&self.gallery_folder.worker, &self.gallery_folder.path)
+        {
+            self.gallery_folder.generation = Some(worker.request_refreshed(folder.clone()));
+        }
+    }
+
+    pub(super) fn finish_gallery_folder(&mut self) {
+        if let Some(snapshot) = self
+            .gallery_folder
+            .worker
+            .as_ref()
+            .and_then(|worker| worker.take_completed())
+            && self.gallery_folder.generation == Some(snapshot.generation)
+            && self.gallery_folder.path.as_ref() == Some(&snapshot.folder_path)
+        {
+            self.gallery_folder.paths = snapshot.items.into_iter().map(|item| item.path).collect();
+            self.gallery_folder.generation = None;
+            self.gallery_listing.invalidate();
+            self.request_redraw();
+        }
+    }
+
+    pub(super) fn gallery_has_path(&self, path: &std::path::Path) -> bool {
+        if self.gallery_folder.path.is_some() {
+            self.gallery_folder.paths.iter().any(|item| item == path)
+        } else {
+            self.recent_paths.iter().any(|item| item == path)
+                && !self.gallery_missing_files.iter().any(|item| item == path)
+        }
+    }
+
     pub(super) fn gallery_matches(&self, path: &std::path::Path) -> bool {
-        towavue_core::FileQuery::new(
+        let expression = towavue_core::FileQuery::new(
             &self.gallery_search,
             towavue_runtime_windows::current_local_date(),
-        )
-        .matches_gallery(path, self.recent_dates.get(path).copied())
+        );
+        if self.gallery_folder.path.is_some() {
+            expression.matches_path(path, true)
+        } else {
+            expression.matches_gallery(path, self.recent_dates.get(path).copied())
+        }
     }
     pub(super) fn gallery_active(&self) -> bool {
         self.media_kind.is_none()
@@ -141,14 +224,19 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
     fn prepare_gallery_listing(&mut self) {
         let listing = &mut self.gallery_listing;
         if !listing.source_valid {
-            listing.counts.gallery_dates(&self.recent_dates);
-            let missing: HashSet<_> = self.gallery_missing_files.iter().collect();
-            listing.available = self
-                .recent_paths
-                .iter()
-                .filter(|path| !missing.contains(path))
-                .cloned()
-                .collect();
+            if self.gallery_folder.path.is_some() {
+                listing.counts.folder_source();
+                listing.available.clone_from(&self.gallery_folder.paths);
+            } else {
+                listing.counts.gallery_dates(&self.recent_dates);
+                let missing: HashSet<_> = self.gallery_missing_files.iter().collect();
+                listing.available = self
+                    .recent_paths
+                    .iter()
+                    .filter(|path| !missing.contains(path))
+                    .cloned()
+                    .collect();
+            }
             listing.source_valid = true;
             listing.filter_valid = false;
         }
@@ -166,13 +254,15 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                     .status_name()
                     .map_or_else(|| date.clone(), |name| format!("{date} · {name}"))
             })
+            .or_else(|| self.gallery_listing.status_name())
             .unwrap_or_default();
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
-        crate::browser_controls::gallery_status(
+        let selection = crate::browser_controls::gallery_status(
             ui,
             egui::Id::new(("gallery-status-search", self.tabs.gallery())),
             &counts.values,
+            (&self.recent_folders, self.gallery_folder.path.as_deref()),
             &mut self.gallery_search,
             &mut self.gallery_filter,
             egui::RichText::new(notice.clone().unwrap_or(date))
@@ -183,6 +273,15 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                     crate::chrome::MUTED
                 }),
         );
+        if let Some(folder) = selection
+            && folder != self.gallery_folder.path
+        {
+            if let Some(store) = &self.view_preferences {
+                store.remember_gallery_folder(folder.clone());
+            }
+            self.set_gallery_folder(folder);
+            ui.ctx().request_discard("Change Gallery folder");
+        }
     }
 
     pub(super) fn draw_gallery(
@@ -193,6 +292,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
     ) {
         let policy = self.gallery_preparation_policy(ui.ctx());
         self.prepare_gallery_listing();
+        let history = self.gallery_folder.path.is_none();
         let listing = &mut self.gallery_listing;
         let Listing {
             available,
@@ -210,108 +310,129 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             ..
         } = listing;
         if let Some(command) = ui
-            .push_id(("gallery", self.tabs.gallery()), |ui| {
-                welcome::show(
-                    ui,
-                    counts,
-                    &self.gallery_search,
-                    &mut self.gallery_filter,
-                    available,
-                    enabled,
-                    |ui, query, filter| {
-                        let today = towavue_runtime_windows::current_local_date();
-                        if !*filter_valid
-                            || *old_query != query
-                            || *old_filter != filter
-                            || *old_today != today
-                        {
-                            let expression = towavue_core::FileQuery::new(query, today);
-                            *filtered = available
-                                .iter()
-                                .filter(|path| {
-                                    expression.matches_gallery(
-                                        path,
-                                        self.recent_dates.get(*path).copied(),
-                                    ) && filter
-                                        .is_none_or(|kind| MediaKind::from_path(path) == Some(kind))
-                                })
-                                .cloned()
-                                .collect();
-                            // Build once per projection, not while advancing a UI-side cursor.
-                            // A long BMP-only history must not create a full-history scan on each frame.
-                            warmable.clear();
-                            warmable.extend(filtered.iter().enumerate().filter_map(
-                                |(index, path)| {
-                                    (MediaKind::from_path(path).is_some()
-                                        && !path.extension().is_some_and(|extension| {
-                                            extension.eq_ignore_ascii_case("bmp")
-                                        }))
-                                    .then_some(index)
-                                },
-                            ));
-                            months.clear();
-                            let mut seen = HashSet::new();
-                            for (index, path) in filtered.iter().enumerate() {
-                                let date = self
-                                    .recent_dates
-                                    .get(path)
-                                    .map(|&(year, month, _)| (year, month));
-                                if seen.insert(date) {
-                                    months.push((date, index));
+            .push_id(
+                ("gallery", self.tabs.gallery(), &self.gallery_folder.path),
+                |ui| {
+                    welcome::show(
+                        ui,
+                        counts,
+                        &self.gallery_search,
+                        &mut self.gallery_filter,
+                        available,
+                        enabled,
+                        |ui, query, filter| {
+                            let today = towavue_runtime_windows::current_local_date();
+                            if !*filter_valid
+                                || *old_query != query
+                                || *old_filter != filter
+                                || *old_today != today
+                            {
+                                let expression = towavue_core::FileQuery::new(query, today);
+                                *filtered = available
+                                    .iter()
+                                    .filter(|path| {
+                                        (if history {
+                                            expression.matches_gallery(
+                                                path,
+                                                self.recent_dates.get(*path).copied(),
+                                            )
+                                        } else {
+                                            expression.matches_path(path, true)
+                                        }) && filter.is_none_or(|kind| {
+                                            MediaKind::from_path(path) == Some(kind)
+                                        })
+                                    })
+                                    .cloned()
+                                    .collect();
+                                // Build once per projection, not while advancing a UI-side cursor.
+                                // A long BMP-only history must not create a full-history scan on each frame.
+                                warmable.clear();
+                                warmable.extend(filtered.iter().enumerate().filter_map(
+                                    |(index, path)| {
+                                        (MediaKind::from_path(path).is_some()
+                                            && !path.extension().is_some_and(|extension| {
+                                                extension.eq_ignore_ascii_case("bmp")
+                                            }))
+                                        .then_some(index)
+                                    },
+                                ));
+                                months.clear();
+                                let mut seen = HashSet::new();
+                                if history {
+                                    for (index, path) in filtered.iter().enumerate() {
+                                        let date = self
+                                            .recent_dates
+                                            .get(path)
+                                            .map(|&(year, month, _)| (year, month));
+                                        if seen.insert(date) {
+                                            months.push((date, index));
+                                        }
+                                    }
                                 }
+                                if !history && !filtered.is_empty() {
+                                    // One interactive rail band spans the entire folder.
+                                    months.push((None, 0));
+                                }
+                                *old_query = query.to_owned();
+                                *old_filter = filter;
+                                *old_today = today;
+                                *filter_valid = true;
+                                *revision = revision.wrapping_add(1);
                             }
-                            *old_query = query.to_owned();
-                            *old_filter = filter;
-                            *old_today = today;
-                            *filter_valid = true;
-                            *revision = revision.wrapping_add(1);
-                        }
-                        if filtered.is_empty() && !available.is_empty() {
-                            let expression = towavue_core::FileQuery::new(query, today);
-                            ui.label(crate::localization::text(
-                                ui.ctx(),
-                                crate::browser_controls::query_error(&expression, true)
-                                    .unwrap_or(Text::GalleryNoMatchingFiles),
-                            ));
-                        }
-                        let grid = self.filmstrip.show_recent_with_policy(
-                            ui,
-                            filtered,
-                            *revision,
-                            ui.is_enabled(),
-                            actions,
-                            policy,
-                        );
-                        let dates = (!grid.visible.is_empty()).then(|| {
-                            // Only the first and last visible records are needed. Focus
-                            // overscan and cached thumbnails do not affect this range.
-                            [grid.visible.start, grid.visible.end - 1]
-                                .map(|index| self.recent_dates.get(&filtered[index]).copied())
-                        });
-                        if *visible_dates != dates {
-                            *visible_dates = dates;
-                            // Status precedes media input. Rebuild it before presenting
-                            // this scroll position, rather than displaying the old dates.
-                            ui.ctx().request_discard("Refresh Gallery visible dates");
-                        }
-                        if *hovered != grid.hovered {
-                            *hovered = grid.hovered.clone();
-                            ui.ctx().request_repaint();
-                        }
-                        months
-                            .iter()
-                            .map(|&(date, index)| gallery_rail::Month {
-                                date,
-                                offset: if index == 0 {
-                                    0.0
-                                } else {
-                                    crate::filmstrip::GALLERY_GAP + grid.offset(index)
-                                },
-                            })
-                            .collect()
-                    },
-                )
-            })
+                            if filtered.is_empty() && !available.is_empty() {
+                                let expression = towavue_core::FileQuery::new(query, today);
+                                ui.label(crate::localization::text(
+                                    ui.ctx(),
+                                    crate::browser_controls::query_error(&expression, history)
+                                        .unwrap_or(Text::GalleryNoMatchingFiles),
+                                ));
+                            }
+                            let grid = self.filmstrip.show_recent_with_policy(
+                                ui,
+                                filtered,
+                                (
+                                    *revision,
+                                    if history {
+                                        crate::thumbnail_menu::Scope::Gallery
+                                    } else {
+                                        crate::thumbnail_menu::Scope::GalleryFolder
+                                    },
+                                ),
+                                ui.is_enabled(),
+                                actions,
+                                policy,
+                            );
+                            let dates = (history && !grid.visible.is_empty()).then(|| {
+                                // Only the first and last visible records are needed. Focus
+                                // overscan and cached thumbnails do not affect this range.
+                                [grid.visible.start, grid.visible.end - 1]
+                                    .map(|index| self.recent_dates.get(&filtered[index]).copied())
+                            });
+                            if *visible_dates != dates {
+                                *visible_dates = dates;
+                                // Status precedes media input. Rebuild it before presenting
+                                // this scroll position, rather than displaying the old dates.
+                                ui.ctx().request_discard("Refresh Gallery visible dates");
+                            }
+                            if *hovered != grid.hovered {
+                                *hovered = grid.hovered.clone();
+                                ui.ctx().request_repaint();
+                            }
+                            months
+                                .iter()
+                                .map(|&(date, index)| gallery_rail::Month {
+                                    date,
+                                    offset: if index == 0 {
+                                        0.0
+                                    } else {
+                                        crate::filmstrip::GALLERY_GAP + grid.offset(index)
+                                    },
+                                })
+                                .collect()
+                        },
+                    )
+                },
+            )
             .inner
         {
             actions.push(UiAction::Command(command));
@@ -322,6 +443,83 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_source_lists_unvisited_files_and_restores_history() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "gallery::tests::folder_source_lists_unvisited_files_and_restores_history",
+        ) else {
+            return;
+        };
+        let folder = root.join("Folder");
+        std::fs::create_dir(&folder).expect("folder fixture");
+        let image = folder.join("unvisited.bmp");
+        crate::tab_transfer::tests::bitmap(&image);
+        std::fs::write(folder.join("notes.txt"), b"not media").expect("other file");
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let recent = root.join("recent.jpg");
+        app.recent_paths.push(recent.clone());
+        use crate::audio_export::tests::frame;
+        let context = crate::fonts::test_context();
+        context.enable_accesskit();
+        context.global_style_mut(crate::chrome::style);
+        app.ui_context = Some(context);
+        app.recent_folders = vec![folder.clone()];
+        let window = egui::vec2(800.0, 500.0);
+        let click = |app: &mut Application<_>, name: &str, role| {
+            frame(app, window, vec![]);
+            let output = frame(app, window, vec![]);
+            let tree = output.platform_output.accesskit_update.expect("tree");
+            let target = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.role() == role && node.label() == Some(name))
+                .expect(name)
+                .0;
+            frame(
+                app,
+                window,
+                vec![egui::Event::AccessKitActionRequest(
+                    egui::accesskit::ActionRequest {
+                        action: egui::accesskit::Action::Click,
+                        target_tree: egui::accesskit::TreeId::ROOT,
+                        target_node: target,
+                        data: None,
+                    },
+                )],
+            );
+        };
+        click(&mut app, "Gallery", egui::accesskit::Role::Button);
+        click(&mut app, "Folder", egui::accesskit::Role::CheckBox);
+        assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while app.gallery_folder.generation.is_some() && std::time::Instant::now() < end {
+            app.finish_gallery_folder();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        app.prepare_gallery_listing();
+        assert_eq!(
+            app.gallery_listing.available.as_slice(),
+            std::slice::from_ref(&image)
+        );
+        let output = frame(&mut app, window, vec![]);
+        let tree = output.platform_output.accesskit_update.expect("tree");
+        assert!(
+            tree.nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("unvisited.bmp"))
+        );
+        assert!(app.gallery_listing.status_date(Language::English).is_none());
+        assert!(app.title().contains("Folder"));
+        assert!(!app.gallery_has_path(&recent));
+        app.gallery_search = "ext:bmp".into();
+        assert!(app.gallery_matches(&image));
+        app.set_gallery_folder(None);
+        app.finish_gallery_folder();
+        app.prepare_gallery_listing();
+        assert_eq!(app.gallery_listing.available, [recent]);
+        assert!(!app.gallery_has_path(&image));
+    }
 
     #[test]
     fn date_range_formats_single_days_cross_months_and_unknown_visits() {

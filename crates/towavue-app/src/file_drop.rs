@@ -6,8 +6,14 @@ use egui::{Color32, Context, Rect, pos2, vec2};
 pub(super) struct State {
     pub hovering: bool,
     pub batch: Option<Insertion>,
-    queued: std::collections::VecDeque<(PathBuf, Insertion)>,
+    incoming: Vec<PathBuf>,
+    queued: std::collections::VecDeque<(DropTarget, Insertion)>,
     pub folder: Option<FolderDrop>,
+}
+
+enum DropTarget {
+    Path(PathBuf),
+    Images(Vec<PathBuf>),
 }
 
 // Keep an identity-based gap for a whole native multi-file drop, including
@@ -48,6 +54,56 @@ impl State {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn update_dropped_image_paths(&mut self, source: &Path, target: Option<&Path>) {
+        let update = |snapshot: &mut FolderSnapshot| {
+            if !snapshot.is_image_selection() {
+                return false;
+            }
+            let Some(index) = snapshot.item_index(source) else {
+                return false;
+            };
+            if let Some(target) = target {
+                snapshot.items[index].path = target.to_owned();
+            } else {
+                snapshot.items.remove(index);
+            }
+            snapshot.generation = snapshot.generation.wrapping_add(1);
+            true
+        };
+        for saved in self.retained_images.values_mut() {
+            if saved.folder_snapshot.as_mut().is_some_and(&update) && saved.reading_mode {
+                saved.reading_pages.clear();
+                saved.resume_loading = true;
+            }
+        }
+        if self.folder_snapshot.as_mut().is_some_and(update)
+            && self.reading_mode
+            && !self.current_source_deleted()
+        {
+            self.rebuild_reading_pages();
+        }
+    }
+
+    pub(super) fn prune_dropped_images(&mut self) -> bool {
+        let Some(snapshot) = self
+            .folder_snapshot
+            .as_mut()
+            .filter(|s| s.is_image_selection())
+        else {
+            return false;
+        };
+        let before = snapshot.items.len();
+        snapshot
+            .items
+            .retain(|item| Some(&item.path) == self.path.as_ref() || item.path.is_file());
+        if before != snapshot.items.len() {
+            snapshot.generation = snapshot.generation.wrapping_add(1);
+            self.request_redraw();
+            return true;
+        }
+        false
+    }
+
     pub(super) fn enqueue_dropped_path(&mut self, path: PathBuf) {
         self.file_drop.hovering = false;
         if self.modal_input_blocked() {
@@ -75,9 +131,88 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         });
         self.file_drop.batch = Some(insertion.clone());
-        self.file_drop.queued.push_back((path, insertion));
-        self.process_dropped_paths();
+        if self.groups_dropped_images() {
+            self.file_drop.incoming.push(path);
+        } else {
+            self.file_drop
+                .queued
+                .push_back((DropTarget::Path(path), insertion));
+            self.process_dropped_paths();
+        }
         self.request_redraw();
+    }
+
+    // winit delivers one DroppedFile event per path. Seal the batch before
+    // painting or accepting a new drag, independently of pending folder jobs.
+    pub(super) fn seal_dropped_paths(&mut self) {
+        let Some(insertion) = self.file_drop.batch.take() else {
+            return;
+        };
+        let paths = std::mem::take(&mut self.file_drop.incoming);
+        let mut images = Vec::new();
+        let mut others = Vec::new();
+        let mut first_image = 0;
+        for path in paths {
+            if MediaKind::from_path(&path) == Some(MediaKind::Image) && path.is_file() {
+                if images.is_empty() {
+                    first_image = others.len();
+                }
+                images.push(path);
+            } else {
+                others.push(DropTarget::Path(path));
+            }
+        }
+        let target = match images.len() {
+            0 => None,
+            1 => images.pop().map(DropTarget::Path),
+            _ => Some(DropTarget::Images(images)),
+        };
+        if let Some(target) = target {
+            others.insert(first_image, target);
+        }
+        self.file_drop
+            .queued
+            .extend(others.into_iter().map(|target| (target, insertion.clone())));
+    }
+
+    fn open_dropped_images(&mut self, paths: Vec<PathBuf>) {
+        let mut seen = std::collections::HashSet::new();
+        let items: Vec<_> = paths
+            .into_iter()
+            .filter_map(|path| canonical_shell_path(&path).ok())
+            .filter(|path| seen.insert(path.clone()))
+            .map(|path| towavue_core::FolderMediaItem {
+                identity: towavue_core::ShellIdentity::new(
+                    path.as_os_str().as_encoded_bytes().to_vec(),
+                ),
+                path,
+                kind: MediaKind::Image,
+            })
+            .collect();
+        let Some(first) = items.first().map(|item| item.path.clone()) else {
+            return;
+        };
+        if items.len() == 1 {
+            self.open_dropped_path(first);
+            return;
+        }
+        self.prepare_file_drop();
+        self.open_viewed(first.clone(), true);
+        if self.path.as_deref() != Some(&first) {
+            return;
+        }
+        let generation = self.folder_order.request(None);
+        self.pending_folder = None;
+        self.folder_snapshot = None;
+        self.apply_folder_snapshot(FolderSnapshot {
+            folder_identity: towavue_core::ShellIdentity::new(Vec::new()),
+            folder_path: first.parent().unwrap_or(Path::new("")).to_owned(),
+            items,
+            sort_columns: Vec::new(),
+            source: FolderSnapshotSource::DroppedImages,
+            generation,
+            captured_at: std::time::SystemTime::now(),
+        });
     }
 
     pub(super) fn process_dropped_paths(&mut self) {
@@ -93,17 +228,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.file_drop.folder = None;
             self.file_drop.queued.clear();
         }
-        while let Some((path, insertion)) = self.file_drop.queued.pop_front() {
+        while let Some((target, insertion)) = self.file_drop.queued.pop_front() {
             if self.exit_requested {
                 self.file_drop.queued.clear();
                 return;
             }
             if self.modal_input_blocked() {
                 self.file_drop.queued.clear();
-                self.open_dropped_path(path);
+                self.set_status(
+                    Text::CloseDialogBeforeDrop
+                        .in_language(self.language())
+                        .into(),
+                );
                 return;
             }
             let previous: Vec<_> = self.tabs.tab_ids().collect();
+            let path = match target {
+                DropTarget::Images(images) => {
+                    self.open_dropped_images(images);
+                    insertion.place_new(&mut self.tabs, &previous);
+                    continue;
+                }
+                DropTarget::Path(path) => path,
+            };
             let folder = path.is_dir();
             self.open_dropped_path(path);
             if folder && let Some((generation, FolderIntent::Open)) = self.pending_folder {
@@ -256,6 +403,77 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grouped_images_keep_drop_order_across_folders_tabs_and_missing_files() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::tests::grouped_images_keep_drop_order_across_folders_tabs_and_missing_files",
+        ) else {
+            return;
+        };
+        let other = root.join("other");
+        std::fs::create_dir(&other).expect("second folder");
+        let first = root.join("c.bmp");
+        let second = other.join("a.bmp");
+        let last = root.join("b.bmp");
+        let unrelated = root.join("unrelated.bmp");
+        for path in [&first, &second, &last, &unrelated] {
+            tab_transfer::tests::bitmap(path);
+        }
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let video = root.join("clip.mp4");
+        std::fs::write(&video, b"fixture").expect("video path");
+        for path in [&first, &video, &second, &last] {
+            app.enqueue_dropped_path(path.clone());
+        }
+        app.seal_dropped_paths();
+        app.process_dropped_paths();
+        assert_eq!(app.tabs.tabs().len(), 2);
+        assert_eq!(app.path.as_ref(), Some(&video));
+        let id = app.tabs.tabs()[0].id;
+        app.activate_tab(id);
+        let paths = |app: &Application<_>| {
+            app.folder_snapshot
+                .as_ref()
+                .expect("selection")
+                .items
+                .iter()
+                .map(|item| item.path.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(paths(&app), [first.clone(), second.clone(), last.clone()]);
+        app.reading_mode = true;
+        app.reading_settings.page_count = 2;
+        app.reading_settings.first_page_count = 2;
+        assert_eq!(app.reading_request_paths(), [first.clone(), second.clone()]);
+        app.reading_mode = false;
+        app.edits
+            .entry(id)
+            .or_default()
+            .push(EditOperation::RotateClockwise, MediaKind::Image);
+        app.navigate(true, false);
+        assert!(app.pending_guard.is_some());
+        assert_eq!(app.path.as_ref(), Some(&first));
+        app.resolve_guard(GuardDecision::Discard);
+        assert_eq!(app.path.as_ref(), Some(&second));
+        assert_eq!(paths(&app), [first.clone(), second.clone(), last.clone()]);
+        app.refresh_folder_snapshot_from_disk();
+        assert!(app.pending_folder.is_none());
+        app.open_viewed(unrelated.clone(), true);
+        app.activate_tab(id);
+        assert_eq!(app.path.as_ref(), Some(&second));
+        assert_eq!(paths(&app), [first.clone(), second.clone(), last.clone()]);
+        std::fs::remove_file(last).expect("remove owned image");
+        app.navigate(true, false);
+        assert_eq!(app.path.as_ref(), Some(&first));
+        assert_eq!(paths(&app), [first, second]);
+        app.navigate_to_unchecked(unrelated);
+        assert!(
+            !app.folder_snapshot
+                .as_ref()
+                .is_some_and(FolderSnapshot::is_image_selection)
+        );
+    }
+
+    #[test]
     fn native_file_batch_and_async_folder_keep_the_indicated_gap_and_drop_order() {
         let Some(root) = crate::tests::isolated_test_root(
             "file_drop::tests::native_file_batch_and_async_folder_keep_the_indicated_gap_and_drop_order",
@@ -264,6 +482,7 @@ mod tests {
         };
         for density in [1.0, 1.25, 2.0] {
             let mut app = Application::new(None, |_| {}).expect("app");
+            app.group_dropped_images = false;
             let context = fonts::test_context();
             context.set_pixels_per_point(density);
             app.ui_context = Some(context.clone());

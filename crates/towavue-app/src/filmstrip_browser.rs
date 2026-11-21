@@ -142,6 +142,14 @@ impl Browser {
         self.prepare_pointer = None;
     }
 
+    pub fn sync_selection_folder(&mut self, folder: &Path, context: &Context) {
+        if self.folder != folder {
+            let query = std::mem::take(&mut self.query);
+            self.sync_folder(folder, context);
+            self.query = query;
+        }
+    }
+
     pub fn sync_folder(&mut self, folder: &Path, context: &Context) {
         if self.folder != folder {
             self.hide(Some(context));

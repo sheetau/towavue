@@ -911,7 +911,12 @@ mod tests {
                         _ => None,
                     })
                     .expect("text-only status");
-                let inset = 3.0 + 26.0 + chrome::TAB_PADDING;
+                let selector = context
+                    .read_response(
+                        egui::Id::new(("gallery-status-search", app.tabs.gallery())).with("source"),
+                    )
+                    .expect("Gallery folder selector");
+                let inset = selector.rect.right() + 2.0 + chrome::TAB_PADDING;
                 assert!((text.pos.x - inset).abs() <= 1.0 / density);
                 assert!(
                     text.pos.x + text.galley.job.wrap.max_width < 640.0 - 3.0,

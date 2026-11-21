@@ -450,7 +450,8 @@ impl Filmstrip {
             .previews
             .keys()
             .filter(|path| {
-                path.parent() == Some(snapshot.folder_path.as_path())
+                !snapshot.is_image_selection()
+                    && path.parent() == Some(snapshot.folder_path.as_path())
                     && self.held_deleted.as_ref() != Some(*path)
             })
             .cloned()
@@ -1706,22 +1707,22 @@ impl Filmstrip {
                         }
                     }
                 });
-                {
-                    let selection = self
-                        .selection
-                        .as_deref()
-                        .and_then(|path| self.layout.index(path));
-                    crate::gallery_rail::show_positions(
-                        ui,
-                        &mut output,
-                        rail,
-                        snapshot.items.len(),
-                        selected,
-                        selection,
-                        snap || restore || reflow.is_some() || tab_traversal,
-                        usize::from(grid),
-                    );
-                }
+                let axis = usize::from(grid);
+
+                let selection = self
+                    .selection
+                    .as_deref()
+                    .and_then(|path| self.layout.index(path));
+                let scrollable = crate::gallery_rail::show_positions(
+                    ui,
+                    &mut output,
+                    rail,
+                    snapshot.items.len(),
+                    selected,
+                    selection,
+                    snap || restore || reflow.is_some() || tab_traversal,
+                    axis,
+                );
                 self.scroll_offset = if grid {
                     output.state.offset.y
                 } else {
@@ -1739,7 +1740,9 @@ impl Filmstrip {
                                 .map(|response| response.interact_rect)
                         }));
                 }
-                self.swipe.exclusions.push(rail);
+                if scrollable {
+                    self.swipe.exclusions.push(rail);
+                }
                 if let Some(bar) = context.read_response(output.id.with(0usize)) {
                     self.swipe.exclusions.push(bar.interact_rect);
                 }
@@ -1792,7 +1795,7 @@ impl Filmstrip {
         self.show_recent_with_policy(
             ui,
             paths,
-            revision,
+            (revision, crate::thumbnail_menu::Scope::Gallery),
             enabled,
             actions,
             PreparationPolicy::All,
@@ -1803,7 +1806,7 @@ impl Filmstrip {
         &mut self,
         ui: &mut egui::Ui,
         paths: &[PathBuf],
-        revision: u64,
+        (revision, scope): (u64, crate::thumbnail_menu::Scope),
         enabled: bool,
         actions: &mut Vec<UiAction>,
         policy: PreparationPolicy,
@@ -2016,7 +2019,7 @@ impl Filmstrip {
                         ui,
                         &response,
                         path,
-                        crate::thumbnail_menu::Scope::Gallery,
+                        scope,
                         self.menu_owner,
                         actions,
                     );

@@ -171,7 +171,7 @@ fn filter_labels_and_counts_share_the_baseline_and_omit_absent_kinds() {
         );
         assert_eq!(
             all.galley.job.sections[1].format.color,
-            crate::chrome::FAINT
+            crate::chrome::MUTED
         );
         assert!(
             all.galley
@@ -213,7 +213,7 @@ fn filter_labels_and_counts_share_the_baseline_and_omit_absent_kinds() {
         assert_eq!(image.fallback_color, crate::chrome::MUTED);
         assert_eq!(
             image.galley.job.sections[1].format.color,
-            crate::chrome::DISABLED
+            crate::chrome::FAINT
         );
     }
 }

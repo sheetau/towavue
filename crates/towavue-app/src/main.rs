@@ -1156,6 +1156,7 @@ struct Application<N> {
     folder_navigation_loop: bool,
     reuse_folder_tab: u16,
     tab_icons: bool,
+    group_dropped_images: bool,
     filmstrip_grid: bool,
     graphics_epoch: u64,
     idle_graphics_frame: Option<(u64, u64)>,
@@ -1172,6 +1173,7 @@ struct Application<N> {
     recent_commands: Vec<CommandId>,
     gallery_missing_files: Vec<PathBuf>,
     gallery_listing: gallery::Listing,
+    gallery_folder: gallery::FolderSource,
     recent_folders: Vec<PathBuf>,
     pending_window_launches: Vec<PathBuf>,
     recent_dates: BTreeMap<PathBuf, (u16, u16, u16)>,
@@ -1474,6 +1476,7 @@ where
             folder_navigation_loop: true,
             reuse_folder_tab: 0,
             tab_icons: true,
+            group_dropped_images: true,
             filmstrip_grid: true,
             graphics_epoch: 0,
             idle_graphics_frame: None,
@@ -1490,6 +1493,7 @@ where
             recent_commands: Vec::new(),
             gallery_missing_files: Vec::new(),
             gallery_listing: gallery::Listing::default(),
+            gallery_folder: Default::default(),
             recent_folders: Vec::new(),
             pending_window_launches: Vec::new(),
             recent_dates: BTreeMap::new(),
@@ -1973,12 +1977,7 @@ where
             );
             return;
         }
-        self.palette_open = false;
-        self.palette.clear_preview();
-        self.command_overlay_return_focus = None;
-        self.file_search.update(None);
-
-        self.cancel_shortcut_prefix();
+        self.prepare_file_drop();
         if subtitles::supported(&path) && !path.is_dir() {
             self.load_external_subtitles(path);
             return;
@@ -1988,6 +1987,15 @@ where
         } else {
             self.open_external(path, false);
         }
+    }
+
+    fn prepare_file_drop(&mut self) {
+        self.palette_open = false;
+        self.palette.clear_preview();
+        self.command_overlay_return_focus = None;
+        self.file_search.update(None);
+
+        self.cancel_shortcut_prefix();
     }
 
     fn open_folder_path(&mut self, folder: PathBuf) {
@@ -2172,6 +2180,22 @@ where
         self.reading_pages = saved.reading_pages;
         self.image_previews = saved.previews;
         self.folder_snapshot = saved.folder_snapshot;
+        if self
+            .folder_snapshot
+            .as_ref()
+            .is_some_and(FolderSnapshot::is_image_selection)
+        {
+            self.pending_folder = None;
+            self.folder_order.request(None);
+            if let Some(folder) = self
+                .path
+                .as_deref()
+                .and_then(Path::parent)
+                .map(Path::to_owned)
+            {
+                self.watch_folder(&folder);
+            }
+        }
         self.image_edit_source = saved.source;
         self.image_edit_operations = saved.operations;
         self.image_edit_compared = saved.comparison.as_ref().map(|(_, matches)| *matches);
@@ -2391,6 +2415,14 @@ where
         self.retain_image_tab();
         self.retain_playback_tab();
         if self.displayed_tab != self.tabs.active_id() {
+            // An already-closed tab has no retained state to take its private list.
+            if self
+                .folder_snapshot
+                .as_ref()
+                .is_some_and(FolderSnapshot::is_image_selection)
+            {
+                self.folder_snapshot = None;
+            }
             // The departing tab has retained its overlay. A fresh destination
             // starts closed; an existing destination restores its own state below.
             self.filmstrip_open = false;
@@ -2460,7 +2492,7 @@ where
         if self
             .folder_snapshot
             .as_ref()
-            .is_some_and(|snapshot| Some(snapshot.folder_path.as_path()) != path.parent())
+            .is_some_and(|snapshot| !snapshot.covers_path(&path))
         {
             self.folder_snapshot = None;
         }
@@ -2507,7 +2539,12 @@ where
         self.pending_seek_started = None;
         self.seek_latencies.clear();
         self.drift_samples.clear();
-        if !reuse_folder_refresh {
+        if !reuse_folder_refresh
+            && !saved
+                .as_ref()
+                .and_then(|tab| tab.folder_snapshot.as_ref())
+                .is_some_and(FolderSnapshot::is_image_selection)
+        {
             self.refresh_folder_snapshot();
         }
         if let Some(saved) = saved_playback {
@@ -2748,6 +2785,16 @@ where
         };
         let Some(folder) = path.parent() else { return };
         self.watch_folder(folder);
+        if self
+            .folder_snapshot
+            .as_ref()
+            .is_some_and(FolderSnapshot::is_image_selection)
+        {
+            if refresh {
+                self.prune_dropped_images();
+            }
+            return;
+        }
         let generation = if refresh {
             self.folder_order.request_refreshed(folder.to_owned())
         } else {
@@ -2918,13 +2965,14 @@ where
                     FolderSnapshotSource::LiveExplorerView => 1,
                     FolderSnapshotSource::PersistedShellView => 2,
                     FolderSnapshotSource::NaturalNameFallback => 3,
+                    FolderSnapshotSource::DroppedImages => 4,
                 },
             ],
         );
-        let same_folder = self
-            .folder_snapshot
-            .as_ref()
-            .is_some_and(|previous| previous.folder_path == snapshot.folder_path);
+        let same_folder = self.folder_snapshot.as_ref().is_some_and(|previous| {
+            previous.folder_path == snapshot.folder_path
+                && previous.is_image_selection() == snapshot.is_image_selection()
+        });
         let same_items = same_folder
             && self
                 .folder_snapshot
@@ -3314,6 +3362,20 @@ where
         {
             return;
         }
+        if self.reading_mode
+            && !self.current_source_deleted()
+            && self
+                .folder_snapshot
+                .as_ref()
+                .is_some_and(FolderSnapshot::is_image_selection)
+            && result.images.iter().any(|(path, image)| {
+                image.is_err() && Some(path) != self.path.as_ref() && !path.is_file()
+            })
+            && self.prune_dropped_images()
+        {
+            self.rebuild_reading_pages();
+            return;
+        }
         self.image_loading = result.first_index + result.images.len() < result.total;
         #[cfg(feature = "presentation-verification")]
         if result.first_index == 0
@@ -3596,6 +3658,7 @@ where
                 self.finish_playback_tab_preparation(tab, instance, path, duration, source);
             }
             AppEvent::FolderReady => {
+                self.finish_gallery_folder();
                 if self.file_operations.locked {
                     return;
                 }
@@ -4047,11 +4110,11 @@ where
     }
 
     fn render_frame(&mut self) {
+        self.seal_dropped_paths();
         self.process_dropped_paths();
         if self.file_drop.hovering {
             self.refresh_pointer_position();
         }
-        self.file_drop.batch = None;
         #[cfg(feature = "presentation-verification")]
         let trace_frame = towavue_runtime_windows::burst_enabled()
             && (self.verification_trace_idle_frames
@@ -5744,6 +5807,7 @@ where
     }
 
     fn draw_top_bar(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        let group_dropped_images = self.groups_dropped_images();
         let show_tab_icons = self.shows_tab_icons();
         self.tab_volume_huds
             .retain(|id, _| self.tabs.tab_ids().any(|tab| tab == *id));
@@ -5859,6 +5923,7 @@ where
                             folder_loop: self.folder_navigation_loop && !self.reading_mode,
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             tab_icons: show_tab_icons,
+                            group_dropped_images,
                             filmstrip_grid: self.filmstrip_is_grid(),
                             nearest_images: self.nearest_images,
                             high_quality_minification: self.high_quality_minification,
@@ -6016,24 +6081,23 @@ where
                                                 .id(ui.id().with(("gallery-tab", id)))
                                                 .max_rect(rect),
                                         );
-                                        let (response, close) =
-                                            if self.tabs.keyboard_settings() == Some(id) {
-                                                welcome::named_tab(
-                                                    &mut tab_ui,
-                                                    rect,
-                                                    active,
-                                                    self.tabs.can_close(id),
-                                                    localization::Text::CommandOpenKeyboardSettings
-                                                        .in_language(language),
-                                                )
-                                            } else {
-                                                welcome::tab(
-                                                    &mut tab_ui,
-                                                    rect,
-                                                    active,
-                                                    self.tabs.can_close(id),
-                                                )
-                                            };
+                                        let title = if self.tabs.keyboard_settings() == Some(id) {
+                                            localization::Text::CommandOpenKeyboardSettings
+                                                .in_language(language)
+                                                .to_owned()
+                                        } else {
+                                            gallery::title(
+                                                self.gallery_folder.path.as_deref(),
+                                                language,
+                                            )
+                                        };
+                                        let (response, close) = welcome::named_tab(
+                                            &mut tab_ui,
+                                            rect,
+                                            active,
+                                            self.tabs.can_close(id),
+                                            &title,
+                                        );
                                         if drag_layout.activation_requested(id, &response) {
                                             actions.push(UiAction::ActivateTab(id));
                                         }
@@ -7428,6 +7492,7 @@ where
                 let root = self
                     .folder_snapshot
                     .as_ref()
+                    .filter(|snapshot| !snapshot.is_image_selection())
                     .map(|folder| folder.folder_path.clone())
                     .or_else(|| {
                         self.path
@@ -7736,8 +7801,7 @@ where
                         .ui_context
                         .as_ref()
                         .is_some_and(egui::Popup::is_any_open)
-                    || !self.recent_paths.contains(&path)
-                    || self.gallery_missing_files.contains(&path)
+                    || !self.gallery_has_path(&path)
                     || !self.gallery_matches(&path)
                     || self
                         .gallery_filter
@@ -8117,6 +8181,9 @@ where
             CommandId::FilmstripGrid | CommandId::FilmstripRow => {
                 self.filmstrip_grid = command == CommandId::FilmstripGrid;
                 self.request_redraw();
+            }
+            CommandId::ToggleGroupDroppedImages => {
+                self.group_dropped_images = !self.groups_dropped_images();
             }
             CommandId::ToggleTabIcons => {
                 self.tab_icons = !self.shows_tab_icons();
@@ -10128,6 +10195,13 @@ where
                 self.navigate_image_tab(id, instance, source, path);
             }
             GuardedAction::NavigateFromFolder(path, folder, used_name_fallback) => {
+                if self
+                    .folder_snapshot
+                    .as_ref()
+                    .is_some_and(FolderSnapshot::is_image_selection)
+                {
+                    self.folder_snapshot = None;
+                }
                 self.navigate_to_unchecked(path);
                 self.record_folder_navigation(folder.clone());
                 if used_name_fallback {
@@ -10260,6 +10334,7 @@ where
                     self.remember_closed_tab(closed_tabs::ClosedTab::Gallery {
                         position,
                         search: self.gallery_search.clone(),
+                        folder: self.gallery_folder.path.clone(),
                         filter: self.gallery_filter,
                     });
                 }
@@ -10507,6 +10582,12 @@ where
                 .find(|item| !same_kind || item.kind == kind)
         };
         if let Some(target) = target.filter(|target| target.path != *path) {
+            if snapshot.is_image_selection() && !target.path.is_file() {
+                if self.prune_dropped_images() {
+                    self.navigate(forward, same_kind);
+                }
+                return;
+            }
             #[cfg(feature = "presentation-verification")]
             towavue_runtime_windows::record_burst(
                 towavue_runtime_windows::BurstEvent::TargetSelected,
@@ -10546,6 +10627,12 @@ where
                 .spread(current, images.len())
                 .contains(&target)
             {
+                return;
+            }
+            if snapshot.is_image_selection() && !images[target].path.is_file() {
+                if self.prune_dropped_images() {
+                    self.navigate_image(forward);
+                }
                 return;
             }
             self.request_guarded(GuardedAction::Navigate(images[target].path.clone()));
@@ -11767,7 +11854,7 @@ where
             } else if self.keyboard_settings_active() {
                 Text::CommandOpenKeyboardSettings.in_language(language)
             } else {
-                Text::Gallery.in_language(language)
+                return gallery::title(self.gallery_folder.path.as_deref(), language);
             }
             .to_owned()
         });
@@ -12010,7 +12097,12 @@ where
                 tab,
                 instance: self.media_generation,
             });
-            self.filmstrip_browser.sync_folder(folder, context);
+            if source.is_some_and(FolderSnapshot::is_image_selection) {
+                self.filmstrip_browser
+                    .sync_selection_folder(folder, context);
+            } else {
+                self.filmstrip_browser.sync_folder(folder, context);
+            }
             self.filmstrip_browser.current_path = self.path.clone();
             self.filmstrip_browser.notice = self.status_notice();
             projection_changed = self.filmstrip_browser.project(source).1;
@@ -12212,7 +12304,9 @@ where
         }
         if self.filmstrip_browser.filter.is_some() || !self.filmstrip_browser.query.is_empty() {
             if let Some(snapshot) = self.filmstrip_browser.snapshot().filter(|snapshot| {
-                self.path.as_deref().and_then(Path::parent) == Some(snapshot.folder_path.as_path())
+                snapshot.is_image_selection()
+                    || self.path.as_deref().and_then(Path::parent)
+                        == Some(snapshot.folder_path.as_path())
             }) {
                 let current = self
                     .path
@@ -12695,6 +12789,15 @@ where
         if image_changed {
             self.request_redraw();
         }
+        if self.gallery_active()
+            && self
+                .gallery_folder
+                .watcher
+                .as_mut()
+                .is_some_and(FolderWatcher::try_changed)
+        {
+            self.refresh_gallery_folder();
+        }
         if self
             .folder_watcher
             .as_mut()
@@ -12794,10 +12897,9 @@ where
             .filter(|_| images_visible)
             .filter_map(|image| image.next_frame_at)
             .min();
-        let folder_poll = self
-            .folder_watcher
-            .is_some()
-            .then_some(now + FOLDER_EVENT_POLL_INTERVAL);
+        let folder_poll = (self.folder_watcher.is_some()
+            || (self.gallery_active() && self.gallery_folder.watcher.is_some()))
+        .then_some(now + FOLDER_EVENT_POLL_INTERVAL);
         let status_expiry = self
             .status_message
             .as_ref()
@@ -13213,6 +13315,9 @@ fn format_size(bytes: u64) -> String {
 
 fn snapshot_source(language: localization::Language, source: FolderSnapshotSource) -> &'static str {
     match source {
+        FolderSnapshotSource::DroppedImages => {
+            localization::Text::DroppedImageOrder.in_language(language)
+        }
         FolderSnapshotSource::LiveExplorerView => {
             localization::Text::ExplorerLiveOrder.in_language(language)
         }
@@ -13599,7 +13704,7 @@ where
             }
             WindowEvent::HoveredFile(_) => {
                 if !self.file_drop.hovering {
-                    self.file_drop.batch = None;
+                    self.seal_dropped_paths();
                 }
                 self.file_drop.hovering = true;
                 self.refresh_pointer_position();
@@ -13607,7 +13712,7 @@ where
             }
             WindowEvent::HoveredFileCancelled => {
                 self.file_drop.hovering = false;
-                self.file_drop.batch = None;
+                self.seal_dropped_paths();
                 self.request_redraw();
             }
             WindowEvent::DroppedFile(path) => self.enqueue_dropped_path(path),
@@ -14215,6 +14320,7 @@ mod tests {
                                     ui,
                                     egui::Id::new("gallery-search"),
                                     &[0; 4],
+                                    (&[], None),
                                     &mut String::new(),
                                     &mut None,
                                     egui::RichText::new(""),

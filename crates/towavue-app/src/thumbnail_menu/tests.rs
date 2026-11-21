@@ -217,7 +217,12 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
         tab: tabs.open_new(paths[0].clone(), MediaKind::Image),
         instance: 7,
     };
-    for scope in [Scope::Gallery, Scope::Filmstrip, Scope::Playlist] {
+    for scope in [
+        Scope::Gallery,
+        Scope::GalleryFolder,
+        Scope::Filmstrip,
+        Scope::Playlist,
+    ] {
         let paths = if scope == Scope::Playlist {
             [root.join("current.wav"), root.join("target.wav")]
         } else {
@@ -256,8 +261,15 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 },
                 |ui| match scope {
                     Scope::Folder | Scope::Status => unreachable!("breadcrumb-specific controls"),
-                    Scope::Gallery => {
-                        strip.show_recent(ui, &paths, 1, true, &mut actions);
+                    Scope::Gallery | Scope::GalleryFolder => {
+                        strip.show_recent_with_policy(
+                            ui,
+                            &paths,
+                            (1, scope),
+                            true,
+                            &mut actions,
+                            filmstrip::PreparationPolicy::All,
+                        );
                     }
                     Scope::Playlist => {
                         assert!(
@@ -313,7 +325,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 Text::RemoveHistory.in_language(language),
                 Action::RemoveHistory,
             ));
-        } else {
+        } else if scope != Scope::GalleryFolder {
             choices.extend([
                 (
                     Text::ThumbnailRename.in_language(language),
@@ -386,7 +398,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 tree.nodes
                     .iter()
                     .any(|(_, n)| n.label() == Some(Text::ThumbnailDelete.in_language(language))),
-                scope != Scope::Gallery
+                !matches!(scope, Scope::Gallery | Scope::GalleryFolder)
             );
             assert_eq!(
                 tree.nodes.iter().any(

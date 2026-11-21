@@ -232,13 +232,14 @@ fn media_transfer_keeps_browser_state_and_navigation_history_on_the_new_tab_id()
 
 #[test]
 fn gallery_transfer_preserves_query_and_filter_when_reusing_the_destination() {
-    let Some(_) = crate::tests::isolated_test_root(
+    let Some(folder) = crate::tests::isolated_test_root(
         "tab_transfer::tests::gallery_transfer_preserves_query_and_filter_when_reusing_the_destination",
     ) else {
         return;
     };
     let (mut source, _) = app();
     let (mut target, _) = app();
+    source.set_gallery_folder(Some(folder.clone()));
     source.gallery_search = "moving query".into();
     source.gallery_filter = Some(MediaKind::Video);
     let gallery = source.tabs.gallery().expect("source Gallery");
@@ -252,6 +253,7 @@ fn gallery_transfer_preserves_query_and_filter_when_reusing_the_destination() {
     let transfer = source.take_tab_transfer(&request, None);
     assert!(source.gallery_search.is_empty() && source.gallery_filter.is_none());
     assert_eq!(target.accept_tab_transfer(transfer, 0), existing);
+    assert_eq!(target.gallery_folder.path, Some(folder));
     assert_eq!(target.gallery_search, "moving query");
     assert_eq!(target.gallery_filter, Some(MediaKind::Video));
     assert_eq!(target.tabs.len(), 1);

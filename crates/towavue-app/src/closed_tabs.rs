@@ -6,6 +6,7 @@ pub(super) enum ClosedTab {
     Gallery {
         position: usize,
         search: String,
+        folder: Option<PathBuf>,
         filter: Option<MediaKind>,
     },
 }
@@ -39,11 +40,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             Some(ClosedTab::Gallery {
                 search,
+                folder,
                 filter,
                 position,
             }) => {
                 // Reuse the window's singleton, including an automatic last-tab fallback.
                 self.dispatch(CommandId::OpenGallery);
+                self.set_gallery_folder(folder);
                 self.gallery_search = search;
                 self.gallery_filter = filter;
                 self.tabs.gallery().map(|id| (id, position))

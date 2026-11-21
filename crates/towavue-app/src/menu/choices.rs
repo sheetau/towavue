@@ -9,6 +9,7 @@ pub(crate) struct Choices {
     pub audio_repeat: RepeatMode,
     pub folder_loop: bool,
     pub tab_icons: bool,
+    pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
     pub reuse_folder_tab: u16,
     pub nearest_images: bool,
@@ -24,6 +25,7 @@ impl Default for Choices {
             audio_repeat: RepeatMode::Off,
             folder_loop: true,
             tab_icons: true,
+            group_dropped_images: true,
             filmstrip_grid: true,
             reuse_folder_tab: 0,
             nearest_images: false,
@@ -65,6 +67,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ToggleImageMinification, Text::QualityHigh),
                 (ToggleImageMinification, Text::MinificationFast),
+            ],
+        ),
+        ToggleGroupDroppedImages => (
+            Text::CommandGroupDroppedImages,
+            &[
+                (ToggleGroupDroppedImages, Text::ReuseFolderTabOff),
+                (ToggleGroupDroppedImages, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleTabIcons => (
@@ -215,18 +224,26 @@ pub(super) fn submenu(
             2 => ReuseFolderTabSameKind,
             _ => ReuseFolderTabOff,
         },
-        ToggleImageInterpolation | ToggleImageMinification | ToggleTabIcons => command,
+        ToggleImageInterpolation
+        | ToggleImageMinification
+        | ToggleTabIcons
+        | ToggleGroupDroppedImages => command,
         _ => return None,
     };
     let toggle = matches!(
         command,
-        ToggleImageInterpolation | ToggleImageMinification | ToggleTabIcons
+        ToggleImageInterpolation
+            | ToggleImageMinification
+            | ToggleTabIcons
+            | ToggleGroupDroppedImages
     );
     let selected = match command {
         ToggleImageInterpolation if choices.nearest_images => Text::StatusNearest,
         ToggleImageInterpolation => Text::StatusSmooth,
         ToggleImageMinification if choices.high_quality_minification => Text::QualityHigh,
         ToggleImageMinification => Text::MinificationFast,
+        ToggleGroupDroppedImages if choices.group_dropped_images => Text::ReuseFolderTabOn,
+        ToggleGroupDroppedImages => Text::ReuseFolderTabOff,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,
         ToggleTabIcons => Text::ReuseFolderTabOff,
         _ => {

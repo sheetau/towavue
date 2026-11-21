@@ -207,7 +207,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             self.source_versions
                 .insert(id, Some(saved.current_source().clone()));
-            self.deleted_sources.remove(&id);
+            self.restore_recreated_selection(id);
             if let Some(queue) = self.audio_queues.get_mut(&id) {
                 queue.clear_deleted_source();
             }

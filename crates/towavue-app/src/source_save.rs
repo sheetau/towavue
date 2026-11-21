@@ -405,7 +405,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.source_backings
                 .entry(id)
                 .or_insert_with(|| saved.retained_source());
-            self.deleted_sources.remove(&id);
+            self.restore_recreated_selection(id);
             if let Some(queue) = self.audio_queues.get_mut(&id) {
                 queue.clear_deleted_source();
             }

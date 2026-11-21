@@ -52,12 +52,22 @@ fn shutdown_drains_latest_choices_and_defaults_do_not_create_a_file() {
     store
         .remember(ViewPreference::VolumeStep, 10)
         .expect("owned preference fixture");
+    let folder = fixture.0.join("Folder with spaces あ");
+    store.remember_gallery_folder(Some(folder.clone()));
     drop(store);
     let reopened = ViewPreferences::open(fixture.path(), |error| panic!("{error}"))
         .expect("owned preference fixture");
+    assert_eq!(reopened.gallery_folder(), Some(folder));
+    reopened.remember_gallery_folder(None);
     assert_eq!(reopened.value(ViewPreference::Resize), 1);
     assert_eq!(reopened.value(ViewPreference::VolumeStep), 10);
     drop(reopened);
+    assert_eq!(
+        ViewPreferences::open(fixture.path(), |_| {})
+            .expect("reopen")
+            .gallery_folder(),
+        None
+    );
 }
 
 #[test]
@@ -78,10 +88,10 @@ fn concurrent_owners_merge_only_changed_keys_and_reject_delayed_older_values() {
     write(
         &fixture.path(),
         [(
-            ViewPreference::Resize,
+            ViewPreference::Resize.key(),
             Record {
                 observed: 1,
-                value: 0,
+                value: Choice::Scalar(0),
             },
         )]
         .into(),
@@ -139,10 +149,10 @@ fn failed_replacement_preserves_prior_settings_and_removes_temporary_file() {
     write(
         &fixture.path(),
         [(
-            ViewPreference::Resize,
+            ViewPreference::Resize.key(),
             Record {
                 observed: 1,
-                value: 1,
+                value: Choice::Scalar(1),
             },
         )]
         .into(),
@@ -158,10 +168,10 @@ fn failed_replacement_preserves_prior_settings_and_removes_temporary_file() {
         write(
             &fixture.path(),
             [(
-                ViewPreference::Resize,
+                ViewPreference::Resize.key(),
                 Record {
                     observed: 2,
-                    value: 2
+                    value: Choice::Scalar(2)
                 }
             )]
             .into()

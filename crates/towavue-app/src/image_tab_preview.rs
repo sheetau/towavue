@@ -144,7 +144,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         .folder_snapshot
                         .as_ref()
                         .filter(|snapshot| {
-                            Some(snapshot.folder_path.as_path()) == path.parent()
+                            !snapshot.is_image_selection()
+                                && Some(snapshot.folder_path.as_path()) == path.parent()
                                 && snapshot.items.iter().any(|item| item.path == path)
                         })
                         .cloned(),

@@ -13,6 +13,7 @@ pub(crate) struct Owner {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Scope {
     Gallery,
+    GalleryFolder,
     Filmstrip,
     Playlist,
     Status,
@@ -95,11 +96,11 @@ pub(crate) fn show(
                     chosen = Some(action);
                 }
             }
-            if scope != Scope::Folder {
+            if !matches!(scope, Scope::Folder | Scope::GalleryFolder) {
                 chrome::separator(ui);
             }
             match scope {
-                Scope::Folder => {}
+                Scope::Folder | Scope::GalleryFolder => {}
                 Scope::Gallery => {
                     let response = ui.button(Text::RemoveHistory.in_language(language));
                     items.push((response.id, response.enabled()));
@@ -170,10 +171,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let path = intent.path;
         match intent.scope {
-            Scope::Gallery => {
-                if self.tabs.gallery() != Some(owner.tab)
-                    || !self.recent_paths.contains(&path)
-                    || self.gallery_missing_files.contains(&path)
+            Scope::Gallery | Scope::GalleryFolder => {
+                if (intent.scope == Scope::GalleryFolder) != self.gallery_folder.path.is_some()
+                    || self.tabs.gallery() != Some(owner.tab)
+                    || !self.gallery_has_path(&path)
                     || !self.gallery_matches(&path)
                     || self
                         .gallery_filter
@@ -279,11 +280,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Action::Open if intent.scope == Scope::Filmstrip => {
                 self.handle_ui_action(UiAction::OpenFilmstripMedia(path, false))
             }
-            Action::Tab => self.handle_ui_action(if intent.scope == Scope::Gallery {
-                UiAction::OpenGalleryBackground(path)
-            } else {
-                UiAction::OpenFilmstripMedia(path, true)
-            }),
+            Action::Tab => self.handle_ui_action(
+                if matches!(intent.scope, Scope::Gallery | Scope::GalleryFolder) {
+                    UiAction::OpenGalleryBackground(path)
+                } else {
+                    UiAction::OpenFilmstripMedia(path, true)
+                },
+            ),
             Action::Open | Action::Window => self.handle_recent_action(menu::RecentAction::Open(
                 path,
                 towavue_runtime_windows::RecentKind::File,

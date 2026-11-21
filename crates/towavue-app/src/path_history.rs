@@ -165,6 +165,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             return;
         }
+        if matches!(request.target, Target::Folder(_))
+            && self
+                .folder_snapshot
+                .as_ref()
+                .is_some_and(FolderSnapshot::is_image_selection)
+        {
+            self.folder_snapshot = None;
+        }
         self.navigate_to_unchecked(path.clone());
         if self.path.as_ref() == Some(&path) {
             self.path_history

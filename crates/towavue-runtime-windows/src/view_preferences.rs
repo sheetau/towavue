@@ -19,6 +19,7 @@ pub enum ViewPreference {
     Minification,
     FolderLoop,
     ReuseFolderTab,
+    GroupDroppedImages,
     TabIcons,
     FilmstripGrid,
     ReadingPages,
@@ -31,13 +32,14 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
         Self::Minification,
         Self::FolderLoop,
         Self::ReuseFolderTab,
+        Self::GroupDroppedImages,
         Self::TabIcons,
         Self::FilmstripGrid,
         Self::ReadingPages,
@@ -56,6 +58,7 @@ impl ViewPreference {
             Self::Nearest => "nearest",
             Self::Minification => "minification",
             Self::FolderLoop => "folder-loop",
+            Self::GroupDroppedImages => "group-dropped-images",
             Self::TabIcons => "tab-icons",
             Self::FilmstripGrid => "filmstrip-grid",
             Self::ReuseFolderTab => "reuse-folder-tab",
@@ -73,7 +76,11 @@ impl ViewPreference {
         match self {
             Self::VolumeStep => 2,
             Self::TimelineHeight | Self::AnimationTimelineHeight => 96,
-            Self::Minification | Self::FolderLoop | Self::TabIcons | Self::FilmstripGrid => 1,
+            Self::Minification
+            | Self::FolderLoop
+            | Self::GroupDroppedImages
+            | Self::TabIcons
+            | Self::FilmstripGrid => 1,
             Self::ReadingPages => 202,
             _ => 0,
         }
@@ -92,12 +99,21 @@ impl ViewPreference {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
+enum Choice {
+    Scalar(u16),
+    Gallery(Option<PathBuf>),
+}
+
+const GALLERY_FOLDER: &str = "gallery-folder";
+const MAX_RECORD_BYTES: usize = 4096 + 4 * 32767;
+
+#[derive(Clone)]
 struct Record {
     observed: u128,
-    value: u16,
+    value: Choice,
 }
-type Records = BTreeMap<ViewPreference, Record>;
+type Records = BTreeMap<&'static str, Record>;
 
 #[derive(Default)]
 struct Mailbox {
@@ -179,8 +195,12 @@ impl ViewPreferences {
             .lock()
             .expect("view preference mailbox")
             .current
-            .get(&key)
-            .map_or_else(|| key.default_value(), |record| record.value)
+            .get(key.key())
+            .and_then(|record| match record.value {
+                Choice::Scalar(value) => Some(value),
+                _ => None,
+            })
+            .unwrap_or_else(|| key.default_value())
     }
 
     /// Merge only the changed choice. An older window must not save its other
@@ -189,6 +209,23 @@ impl ViewPreferences {
         if !key.valid(value) {
             return Err(invalid());
         }
+        self.enqueue(key.key(), Choice::Scalar(value));
+        Ok(())
+    }
+
+    pub fn gallery_folder(&self) -> Option<PathBuf> {
+        let mailbox = self.shared.0.lock().expect("view preference mailbox");
+        match &mailbox.current.get(GALLERY_FOLDER)?.value {
+            Choice::Gallery(path) => path.clone(),
+            _ => None,
+        }
+    }
+
+    pub fn remember_gallery_folder(&self, path: Option<PathBuf>) {
+        self.enqueue(GALLERY_FOLDER, Choice::Gallery(path));
+    }
+
+    fn enqueue(&self, key: &'static str, value: Choice) {
         let mut mailbox = self.shared.0.lock().expect("view preference mailbox");
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -199,11 +236,10 @@ impl ViewPreferences {
             observed: mailbox.observed,
             value,
         };
-        mailbox.current.insert(key, record);
+        mailbox.current.insert(key, record.clone());
         mailbox.pending.insert(key, record);
         mailbox.changed = Some(Instant::now());
         self.shared.1.notify_one();
-        Ok(())
     }
 }
 
@@ -235,9 +271,10 @@ fn read(path: &Path) -> io::Result<Records> {
         Err(error) => return Err(error),
     };
     let mut text = String::new();
-    file.take(4097).read_to_string(&mut text)?;
+    file.take(MAX_RECORD_BYTES as u64 + 1)
+        .read_to_string(&mut text)?;
     let mut lines = text.lines();
-    if text.len() > 4096 || lines.next() != Some(HEADER) {
+    if text.len() > MAX_RECORD_BYTES || lines.next() != Some(HEADER) {
         return Err(invalid());
     }
     let mut records = Records::new();
@@ -246,15 +283,35 @@ fn read(path: &Path) -> io::Result<Records> {
         if fields.len() != 3 {
             return Err(invalid());
         }
-        let key = ViewPreference::ALL
-            .into_iter()
-            .find(|key| key.key() == fields[0])
-            .ok_or_else(invalid)?;
+        let (key, value) = if fields[0] == GALLERY_FOLDER {
+            use std::os::windows::ffi::OsStringExt;
+            let raw = fields[2];
+            if raw.len() % 4 != 0 || raw.len() > 4 * 32767 || !raw.is_ascii() {
+                return Err(invalid());
+            }
+            let wide = (0..raw.len())
+                .step_by(4)
+                .map(|i| u16::from_str_radix(&raw[i..i + 4], 16).map_err(|_| invalid()))
+                .collect::<io::Result<Vec<_>>>()?;
+            let folder =
+                (!wide.is_empty()).then(|| PathBuf::from(std::ffi::OsString::from_wide(&wide)));
+            (GALLERY_FOLDER, Choice::Gallery(folder))
+        } else {
+            let key = ViewPreference::ALL
+                .into_iter()
+                .find(|key| key.key() == fields[0])
+                .ok_or_else(invalid)?;
+            let value = fields[2].parse().map_err(|_| invalid())?;
+            if !key.valid(value) {
+                return Err(invalid());
+            }
+            (key.key(), Choice::Scalar(value))
+        };
         let record = Record {
             observed: fields[1].parse().map_err(|_| invalid())?,
-            value: fields[2].parse().map_err(|_| invalid())?,
+            value,
         };
-        if !key.valid(record.value) || records.insert(key, record).is_some() {
+        if records.insert(key, record).is_some() {
             return Err(invalid());
         }
     }
@@ -285,15 +342,29 @@ fn write(path: &Path, updates: Records) -> io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporary = path.with_extension(format!("{}.{next}.tmp", std::process::id()));
-    let mut file = OpenOptions::new()
+    let file = OpenOptions::new()
         .write(true)
         .create_new(true)
         .open(&temporary)?;
     let result = (|| {
-        writeln!(file, "{HEADER}")?;
+        let mut output = io::BufWriter::new(&file);
+        writeln!(output, "{HEADER}")?;
         for (key, record) in records {
-            writeln!(file, "{} {} {}", key.key(), record.observed, record.value)?;
+            write!(output, "{key} {} ", record.observed)?;
+            match record.value {
+                Choice::Scalar(value) => write!(output, "{value}")?,
+                Choice::Gallery(Some(path)) => {
+                    use std::os::windows::ffi::OsStrExt;
+                    for unit in path.as_os_str().encode_wide() {
+                        write!(output, "{unit:04x}")?;
+                    }
+                }
+                Choice::Gallery(None) => {}
+            }
+            writeln!(output)?;
         }
+        output.flush()?;
+        drop(output);
         file.sync_all()?;
         drop(file);
         fs::rename(&temporary, path)

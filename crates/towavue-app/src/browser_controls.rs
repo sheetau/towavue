@@ -51,6 +51,7 @@ mod tests;
 pub(super) struct Counts {
     query: String,
     valid: bool,
+    pub folder: bool,
     dates: std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>,
     today: Option<towavue_core::SearchDate>,
     pub values: [usize; 4],
@@ -64,9 +65,16 @@ impl Counts {
         &mut self,
         dates: &std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>,
     ) {
+        self.folder = false;
         self.dates.clone_from(dates);
         self.invalidate();
     }
+    pub fn folder_source(&mut self) {
+        self.folder = true;
+        self.dates.clear();
+        self.invalidate();
+    }
+
     pub fn update(&mut self, paths: &[PathBuf], query: &str) {
         let today = towavue_runtime_windows::current_local_date();
         if self.valid && self.query == query && self.today == today {
@@ -76,9 +84,12 @@ impl Counts {
         let expression = towavue_core::FileQuery::new(query, today);
         self.values = [0; 4];
         for path in paths {
-            if expression.matches_gallery(path, self.dates.get(path).copied())
-                && let Some(kind) = MediaKind::from_path(path)
-            {
+            let matches = if self.folder {
+                expression.matches_path(path, true)
+            } else {
+                expression.matches_gallery(path, self.dates.get(path).copied())
+            };
+            if matches && let Some(kind) = MediaKind::from_path(path) {
                 self.add(kind);
             }
         }
@@ -103,6 +114,18 @@ pub(super) fn text_button_color(
     selected: bool,
     color: Color32,
 ) -> Response {
+    text_button(ui, rect, id, label, selected, color, 0.0)
+}
+
+fn text_button(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    label: &str,
+    selected: bool,
+    color: Color32,
+    trailing: f32,
+) -> Response {
     let response = ui.interact(rect, id, egui::Sense::click());
     response.widget_info(|| {
         egui::WidgetInfo::selected(
@@ -124,7 +147,7 @@ pub(super) fn text_button_color(
     let galley = egui::WidgetText::from(text).into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        rect.width(),
+        (rect.width() - trailing).max(0.0),
         egui::TextStyle::Body,
     );
     ui.painter()
@@ -135,6 +158,36 @@ pub(super) fn text_button_color(
             color,
         );
     response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+pub(super) fn selector_button(ui: &Ui, rect: Rect, id: Id, popup: Id, label: &str) -> Response {
+    use crate::chrome;
+    let open = egui::Popup::is_id_open(ui.ctx(), popup);
+    let response = text_button(
+        ui,
+        rect,
+        id,
+        label,
+        false,
+        if open {
+            chrome::FOREGROUND
+        } else {
+            chrome::MUTED
+        },
+        18.0,
+    );
+    ui.painter().text(
+        egui::pos2(rect.right() - 8.0, rect.center().y),
+        egui::Align2::CENTER_CENTER,
+        if open { "\u{eab7}" } else { "\u{eab4}" },
+        crate::fonts::icon_font(),
+        if open || response.hovered() || response.has_focus() {
+            chrome::FOREGROUND
+        } else {
+            chrome::MUTED
+        },
+    );
+    response
 }
 
 /// The active Gallery/Filmstrip consumes this request when its header is drawn.
@@ -383,6 +436,11 @@ pub(super) fn filters(
             egui::TextFormat {
                 font_id: FontId::proportional(crate::chrome::TEXT_LG),
                 color: if selected {
+                    crate::chrome::MUTED
+                } else if ui.is_enabled()
+                    && (ui.rect_contains_pointer(slot)
+                        || ui.memory(|memory| memory.has_focus(ui.next_auto_id())))
+                {
                     crate::chrome::FAINT
                 } else {
                     crate::chrome::DISABLED
@@ -419,10 +477,11 @@ pub(super) fn gallery_status(
     ui: &mut Ui,
     id: Id,
     counts: &[usize; 4],
+    (folders, folder): (&[PathBuf], Option<&std::path::Path>),
     query: &mut String,
     filter: &mut Option<MediaKind>,
     summary: egui::RichText,
-) {
+) -> Option<Option<PathBuf>> {
     use crate::localization::Text;
     let language = crate::localization::language(ui.ctx());
     let rect = ui.available_rect_before_wrap();
@@ -447,9 +506,74 @@ pub(super) fn gallery_status(
         Text::GallerySearch.in_language(language),
         query,
     );
+    let mut choice = None;
     if !crate::browser_controls::search_active(ui, id, query) {
-        let label = egui::Rect::from_min_max(search.min + egui::vec2(26.0, 0.0), search.max);
+        let gallery = Text::Gallery.in_language(language);
+        let title = crate::gallery::title(folder, language);
+        let width = crate::status_bar::width(ui, &title) + 18.0;
+        let area = Rect::from_min_max(search.min + egui::vec2(28.0, 0.0), search.max);
+        // Keep space for the hovered filename even with a long folder name.
+        let width = width.min(SEARCH_MAX).min((area.width() * 0.6).max(18.0));
+        let button = area.with_max_x((area.left() + width).min(area.right()));
+        if button.width() >= 18.0 {
+            let popup = id.with("source-popup");
+            let response = selector_button(ui, button, id.with("source"), popup, &title);
+            crate::chrome::menu_popup(&response, popup)
+                .align(egui::RectAlign::TOP_START)
+                .gap(2.0)
+                .style(crate::chrome::menu_style)
+                .show(|ui| {
+                    let font = egui::TextStyle::Button.resolve(ui.style());
+                    let width = folders
+                        .iter()
+                        .take(crate::menu::RECENT_MENU_LIMIT)
+                        .map(|path| crate::folder_navigation::folder_name(path))
+                        .chain(std::iter::once(gallery.to_owned()))
+                        .map(|name| {
+                            ui.painter()
+                                .layout_no_wrap(name, font.clone(), crate::chrome::FOREGROUND)
+                                .size()
+                                .x
+                        })
+                        .fold(0.0, f32::max)
+                        + ui.spacing().interact_size.y
+                        + 2.0 * ui.spacing().button_padding.x;
+                    ui.set_width(width.ceil().min(ui.available_width()));
+                    egui::ScrollArea::vertical()
+                        .max_height((button.top() - ui.ctx().content_rect().top() - 12.0).max(22.0))
+                        .show(ui, |ui| {
+                            for path in folders.iter().take(crate::menu::RECENT_MENU_LIMIT) {
+                                let mut checked = folder == Some(path.as_path());
+                                if ui
+                                    .push_id(path, |ui| {
+                                        crate::chrome::menu_checkbox(
+                                            ui,
+                                            &mut checked,
+                                            crate::folder_navigation::folder_name(path),
+                                        )
+                                    })
+                                    .inner
+                                    .clicked()
+                                {
+                                    choice = Some(Some(path.clone()));
+                                    ui.close();
+                                }
+                            }
+                            if !folders.is_empty() {
+                                crate::chrome::separator(ui);
+                            }
+                            if crate::chrome::menu_checkbox(ui, &mut folder.is_none(), gallery)
+                                .clicked()
+                            {
+                                choice = Some(None);
+                                ui.close();
+                            }
+                        });
+                });
+        }
+        let label = area.with_min_x((button.right() + 2.0).min(area.right()));
         crate::status_bar::item_at(ui, label, summary, false);
     }
     crate::browser_controls::filters(ui, filters, counts, filter);
+    choice
 }

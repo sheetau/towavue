@@ -258,7 +258,7 @@ fn gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert()
                 strip.show_recent_with_policy(
                     ui,
                     std::slice::from_ref(&path),
-                    1,
+                    (1, crate::thumbnail_menu::Scope::Gallery),
                     true,
                     &mut actions,
                     PreparationPolicy::Paused,
@@ -489,7 +489,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                                 strip.show_recent_with_policy(
                                     ui,
                                     &paths,
-                                    1,
+                                    (1, crate::thumbnail_menu::Scope::Gallery),
                                     true,
                                     &mut vec![],
                                     PreparationPolicy::Paused,

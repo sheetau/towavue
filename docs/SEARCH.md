@@ -3,9 +3,9 @@
 Gallery, Filmstrip and the file picker share an expression syntax based on
 [Everything](https://www.voidtools.com/support/everything/search_syntax/).
 Search filters the current surface; it does not add folders to the library or
-change the filesystem. Gallery searches recorded visits, Filmstrip searches its
-current folder, Ctrl+G searches immediate files and Ctrl+P searches recent files
-and the current folder hierarchy.
+change the filesystem. Gallery searches recorded visits or the selected folder. Filmstrip searches the
+current folder or the images grouped in the current tab. Ctrl+G searches immediate
+files and Ctrl+P searches recent files and the current folder hierarchy.
 
 | Expression | Meaning |
 |---|---|
@@ -48,7 +48,7 @@ Filmstrip by this function.
 ## Gallery dates
 
 `dg:` (also `date-gallery:`) searches the local calendar date of the recorded
-visit, the same date used by Gallery's date rail. It is available only in Gallery.
+visit. It is available when Gallery shows recent files with the date rail.
 
 | Expression | Meaning |
 |---|---|

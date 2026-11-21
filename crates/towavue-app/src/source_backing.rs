@@ -51,6 +51,26 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    pub(super) fn restore_recreated_selection(&mut self, id: TabId) {
+        let Some(deleted) = self.deleted_sources.remove(&id) else {
+            return;
+        };
+        if !deleted.before.is_image_selection() {
+            return;
+        }
+        let snapshot = if self.displayed_tab == Some(id) {
+            self.folder_snapshot.as_mut()
+        } else {
+            self.retained_images
+                .get_mut(&id)
+                .and_then(|saved| saved.folder_snapshot.as_mut())
+        };
+        if let Some(current) = snapshot.filter(|snapshot| snapshot.is_image_selection()) {
+            *current = deleted.navigation_snapshot(current);
+            current.generation = current.generation.wrapping_add(1);
+        }
+    }
+
     pub(super) fn reading_snapshot(&self) -> Option<&FolderSnapshot> {
         self.displayed_tab
             .and_then(|id| self.deleted_sources.get(&id))

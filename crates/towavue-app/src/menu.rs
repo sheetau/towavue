@@ -113,6 +113,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             ],
             &[
                 ToggleTabIcons,
+                ToggleGroupDroppedImages,
                 ToggleReuseFolderTab,
                 OpenKeyboardSettings,
                 ReloadShortcuts,
@@ -618,6 +619,8 @@ fn language_menu(
     menu.response
 }
 
+pub(crate) const RECENT_MENU_LIMIT: usize = 10;
+
 fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f32) -> bool {
     crate::chrome::menu(ui);
     use crate::hover_help::HoverHelp;
@@ -631,8 +634,8 @@ fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f3
     let text_width = recent
         .folders
         .iter()
-        .take(10)
-        .chain(recent.files.iter().take(10))
+        .take(RECENT_MENU_LIMIT)
+        .chain(recent.files.iter().take(RECENT_MENU_LIMIT))
         .map(|path| path.display().to_string())
         .chain(std::iter::once(
             text(ui.ctx(), Text::ClearRecentlyOpened).into(),
@@ -661,7 +664,7 @@ fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f3
             (RecentKind::Folder, recent.folders),
             (RecentKind::File, recent.files),
         ] {
-            for path in paths.iter().take(10) {
+            for path in paths.iter().take(RECENT_MENU_LIMIT) {
                 let response = ui
                     .push_id((kind == RecentKind::Folder, path), |ui| {
                         ui.add(egui::Button::new(path.display().to_string()).truncate())
@@ -1397,6 +1400,7 @@ mod tests {
         navigate(egui::Key::ArrowDown, false, "Close tab");
         navigate(egui::Key::ArrowDown, false, "Reopen closed tab");
         navigate(egui::Key::ArrowDown, false, "Tab icons");
+        navigate(egui::Key::ArrowDown, false, "Group dropped images");
         navigate(
             egui::Key::ArrowDown,
             false,
@@ -1873,7 +1877,10 @@ mod tests {
                     } else if let Some((_, rows)) = choices::options(*command) {
                         if matches!(
                             command,
-                            ToggleImageInterpolation | ToggleImageMinification | ToggleTabIcons
+                            ToggleImageInterpolation
+                                | ToggleImageMinification
+                                | ToggleTabIcons
+                                | ToggleGroupDroppedImages
                         ) {
                             assert_eq!(rows.len(), 2);
                             assert_ne!(rows[0].1, rows[1].1);

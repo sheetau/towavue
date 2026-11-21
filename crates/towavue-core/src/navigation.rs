@@ -39,6 +39,7 @@ pub enum FolderSnapshotSource {
     LiveExplorerView,
     PersistedShellView,
     NaturalNameFallback,
+    DroppedImages,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -60,6 +61,18 @@ pub struct FolderSnapshot {
 }
 
 impl FolderSnapshot {
+    pub fn is_image_selection(&self) -> bool {
+        self.source == FolderSnapshotSource::DroppedImages
+    }
+
+    pub fn covers_path(&self, path: &Path) -> bool {
+        if self.is_image_selection() {
+            self.item_index(path).is_some()
+        } else {
+            path.parent() == Some(self.folder_path.as_path())
+        }
+    }
+
     /// Preserve the removed file's ordinal within its media kind, using the new
     /// authoritative Shell view and clamping at the end. Never return the removed path.
     pub fn replacement_after_removal(

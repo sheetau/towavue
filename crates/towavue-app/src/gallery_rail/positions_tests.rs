@@ -19,6 +19,7 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         context.global_style_mut(chrome::style);
         let rail = egui::Rect::from_min_max(point(600.0, 40.0), point(632.0, 360.0));
         let mut clock = 0.0;
+        let content = std::cell::Cell::new(2400.0);
         let mut frame = |selected, snap, events| {
             clock += 1.0 / 60.0;
             let mut offset = 0.0;
@@ -43,9 +44,9 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                         .max_width(320.0)
                         .show(ui, |ui| {
                             if axis == 1 {
-                                ui.set_min_height(2400.0);
+                                ui.set_min_height(content.get());
                             } else {
-                                ui.set_min_width(2400.0);
+                                ui.set_min_width(content.get());
                             }
                         });
                     show_positions(
@@ -122,5 +123,9 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
             settled = frame(7, false, vec![]).1;
         }
         assert!(settled > first && settled < 2400.0);
+        content.set(200.0);
+        let (output, _) = frame(7, false, vec![]);
+        assert!(lines(&output, chrome::FOREGROUND).is_empty());
+        assert!(lines(&output, chrome::MUTED).is_empty());
     }
 }

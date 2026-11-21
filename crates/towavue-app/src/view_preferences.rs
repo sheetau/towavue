@@ -67,6 +67,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.nearest_images = store.value(Key::Nearest) != 0;
         self.high_quality_minification = store.value(Key::Minification) != 0;
         self.folder_navigation_loop = store.value(Key::FolderLoop) != 0;
+        self.group_dropped_images = store.value(Key::GroupDroppedImages) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
@@ -90,7 +91,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             _ => towavue_runtime_windows::VideoExportQuality::High,
         };
         self.prefer_hardware_encode = store.value(Key::HardwareEncode) != 0;
+        self.set_gallery_folder(store.gallery_folder());
         self.view_preferences = Some(store);
+    }
+
+    pub(super) fn groups_dropped_images(&self) -> bool {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.group_dropped_images, |store| {
+                store.value(Key::GroupDroppedImages) != 0
+            })
     }
 
     pub(super) fn filmstrip_is_grid(&self) -> bool {
@@ -167,6 +177,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             VolumeStepTwo | VolumeStepFive | VolumeStepTen | CycleVolumeStep => {
                 (Key::VolumeStep, u16::from(self.volume_step_percent))
             }
+            ToggleGroupDroppedImages => (
+                Key::GroupDroppedImages,
+                u16::from(self.group_dropped_images),
+            ),
             ToggleTabIcons => (Key::TabIcons, u16::from(self.tab_icons)),
             FilmstripGrid | FilmstripRow => (Key::FilmstripGrid, u16::from(self.filmstrip_grid)),
             ToggleReuseFolderTab

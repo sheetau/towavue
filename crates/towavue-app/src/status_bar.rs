@@ -246,7 +246,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         && self.active_export.is_none()
                         && !self.update_is_held()
                     {
-                        self.draw_gallery_status(ui);
+                        self.draw_gallery_status(ui, actions);
                         return;
                     }
                     let info = self.status_info();

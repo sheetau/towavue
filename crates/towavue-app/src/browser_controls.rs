@@ -472,6 +472,15 @@ pub(super) fn filters(
     }
 }
 
+pub(super) enum GalleryFolderAction {
+    Select(Option<PathBuf>),
+    OpenTab(PathBuf),
+}
+
+pub(super) fn gallery_source_popup(status: Id) -> Id {
+    status.with("source-popup")
+}
+
 /// Shared status layout keeps search and filters within the same 24-point row.
 pub(super) fn gallery_status(
     ui: &mut Ui,
@@ -481,7 +490,7 @@ pub(super) fn gallery_status(
     query: &mut String,
     filter: &mut Option<MediaKind>,
     summary: egui::RichText,
-) -> Option<Option<PathBuf>> {
+) -> Option<GalleryFolderAction> {
     use crate::localization::Text;
     let language = crate::localization::language(ui.ctx());
     let rect = ui.available_rect_before_wrap();
@@ -510,13 +519,23 @@ pub(super) fn gallery_status(
     if !crate::browser_controls::search_active(ui, id, query) {
         let gallery = Text::Gallery.in_language(language);
         let title = crate::gallery::title(folder, language);
-        let width = crate::status_bar::width(ui, &title) + 18.0;
+        let width = ui
+            .painter()
+            .layout_no_wrap(
+                title.clone(),
+                FontId::proportional(crate::chrome::TEXT_LG),
+                crate::chrome::MUTED,
+            )
+            .size()
+            .x
+            .ceil()
+            + 18.0;
         let area = Rect::from_min_max(search.min + egui::vec2(28.0, 0.0), search.max);
         // Keep space for the hovered filename even with a long folder name.
         let width = width.min(SEARCH_MAX).min((area.width() * 0.6).max(18.0));
         let button = area.with_max_x((area.left() + width).min(area.right()));
         if button.width() >= 18.0 {
-            let popup = id.with("source-popup");
+            let popup = gallery_source_popup(id);
             let response = selector_button(ui, button, id.with("source"), popup, &title);
             crate::chrome::menu_popup(&response, popup)
                 .align(egui::RectAlign::TOP_START)
@@ -544,7 +563,7 @@ pub(super) fn gallery_status(
                         .show(ui, |ui| {
                             for path in folders.iter().take(crate::menu::RECENT_MENU_LIMIT) {
                                 let mut checked = folder == Some(path.as_path());
-                                if ui
+                                let row = ui
                                     .push_id(path, |ui| {
                                         crate::chrome::menu_checkbox(
                                             ui,
@@ -552,10 +571,12 @@ pub(super) fn gallery_status(
                                             crate::folder_navigation::folder_name(path),
                                         )
                                     })
-                                    .inner
-                                    .clicked()
-                                {
-                                    choice = Some(Some(path.clone()));
+                                    .inner;
+                                if row.middle_clicked() {
+                                    choice = Some(GalleryFolderAction::OpenTab(path.clone()));
+                                    ui.close();
+                                } else if row.clicked() {
+                                    choice = Some(GalleryFolderAction::Select(Some(path.clone())));
                                     ui.close();
                                 }
                             }
@@ -565,7 +586,7 @@ pub(super) fn gallery_status(
                             if crate::chrome::menu_checkbox(ui, &mut folder.is_none(), gallery)
                                 .clicked()
                             {
-                                choice = Some(None);
+                                choice = Some(GalleryFolderAction::Select(None));
                                 ui.close();
                             }
                         });

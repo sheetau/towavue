@@ -174,6 +174,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             && self.tabs.active_id() == self.tabs.gallery()
     }
 
+    fn gallery_status_id(&self) -> egui::Id {
+        egui::Id::new(("gallery-status-search", self.tabs.gallery()))
+    }
+
     pub(super) fn gallery_preparation_policy(
         &self,
         context: &egui::Context,
@@ -187,7 +191,11 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             || self.pending_folder.is_some()
             || self.modal_input_blocked()
             || self.palette_open
-            || egui::Popup::is_any_open(context)
+            || (egui::Popup::is_any_open(context)
+                && !egui::Popup::is_id_open(
+                    context,
+                    crate::browser_controls::gallery_source_popup(self.gallery_status_id()),
+                ))
             || context.input(|input| !input.raw.hovered_files.is_empty())
         {
             PreparationPolicy::Paused
@@ -242,7 +250,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
 
-    pub(super) fn draw_gallery_status(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn draw_gallery_status(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         self.prepare_gallery_listing();
         let language = crate::localization::language(ui.ctx());
         let notice = self.status_notice();
@@ -256,11 +264,12 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             })
             .or_else(|| self.gallery_listing.status_name())
             .unwrap_or_default();
+        let id = self.gallery_status_id();
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
         let selection = crate::browser_controls::gallery_status(
             ui,
-            egui::Id::new(("gallery-status-search", self.tabs.gallery())),
+            id,
             &counts.values,
             (&self.recent_folders, self.gallery_folder.path.as_deref()),
             &mut self.gallery_search,
@@ -273,14 +282,23 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                     crate::chrome::MUTED
                 }),
         );
-        if let Some(folder) = selection
-            && folder != self.gallery_folder.path
-        {
-            if let Some(store) = &self.view_preferences {
-                store.remember_gallery_folder(folder.clone());
+        use crate::browser_controls::GalleryFolderAction;
+        match selection {
+            Some(GalleryFolderAction::Select(folder)) if folder != self.gallery_folder.path => {
+                if let Some(store) = &self.view_preferences {
+                    store.remember_gallery_folder(folder.clone());
+                }
+                self.set_gallery_folder(folder);
+                ui.ctx().request_discard("Change Gallery folder");
             }
-            self.set_gallery_folder(folder);
-            ui.ctx().request_discard("Change Gallery folder");
+            Some(GalleryFolderAction::OpenTab(folder)) => {
+                actions.push(UiAction::Recent(crate::menu::RecentAction::Open(
+                    folder,
+                    towavue_runtime_windows::RecentKind::Folder,
+                    crate::menu::OpenTarget::Tab,
+                )));
+            }
+            _ => {}
         }
     }
 
@@ -519,6 +537,82 @@ mod tests {
         app.prepare_gallery_listing();
         assert_eq!(app.gallery_listing.available, [recent]);
         assert!(!app.gallery_has_path(&image));
+
+        // A middle click uses the same foreground tab route as File > Open Recent.
+        app.gallery_search.clear();
+        click(&mut app, "Gallery", egui::accesskit::Role::Button);
+        let opened = frame(&mut app, window, vec![]);
+        let context = app.ui_context.as_ref().expect("Gallery UI");
+        assert!(
+            app.gallery_preparation_policy(context) == crate::filmstrip::PreparationPolicy::All
+        );
+        assert!(
+            !app.filmstrip.recent_requests_paused(),
+            "menu keeps visible requests active"
+        );
+        let nodes = opened
+            .platform_output
+            .accesskit_update
+            .expect("menu tree")
+            .nodes;
+        let selector = nodes
+            .iter()
+            .find(|(_, n)| {
+                n.role() == egui::accesskit::Role::Button && n.label() == Some("Gallery")
+            })
+            .expect("Gallery selector")
+            .1
+            .bounds()
+            .expect("selector bounds");
+        let text_width = context.fonts_mut(|fonts| {
+            fonts
+                .layout_no_wrap(
+                    "Gallery".into(),
+                    egui::FontId::proportional(crate::chrome::TEXT_LG),
+                    crate::chrome::MUTED,
+                )
+                .size()
+                .x
+        });
+        assert!((selector.width() as f32 - (text_width.ceil() + 18.0)).abs() <= 1.0);
+        let row = nodes
+            .into_iter()
+            .find(|(_, n)| {
+                n.role() == egui::accesskit::Role::CheckBox && n.label() == Some("Folder")
+            })
+            .expect("folder row")
+            .1
+            .bounds()
+            .expect("folder row bounds");
+        let pos = egui::pos2(
+            ((row.x0 + row.x1) / 2.0) as f32,
+            ((row.y0 + row.y1) / 2.0) as f32,
+        );
+        frame(&mut app, window, vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                window,
+                vec![egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Middle,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                }],
+            );
+        }
+        assert!(app.gallery_folder.path.is_none());
+        assert!(matches!(
+            app.pending_folder,
+            Some((_, crate::FolderIntent::Open))
+        ));
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+        while app.pending_folder.is_some() && std::time::Instant::now() < end {
+            app.finish_folder_load();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(app.path.as_ref(), Some(&image));
+        assert!(app.tabs.gallery().is_some() && app.tabs.active_id() != app.tabs.gallery());
     }
 
     #[test]

@@ -13,7 +13,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ReuseFolderTabOff => "separate tabs|new tabs|タブ再利用しない",
         ReuseFolderTabAll => "reuse any media|同じフォルダーで再利用",
         ReuseFolderTabSameKind => "reuse same type|同じ種類で再利用",
-        ToggleGroupDroppedImages => "group dropped images selection|複数画像|ドロップ",
+        ToggleGroupDroppedImages => {
+            "group dropped images selection|combine|merge|bundle images|複数画像|ドロップ|統合|結合|グループ化"
+        }
         ToggleTabIcons => "tab file type icons|タブアイコン|種類表示",
         GoToFile => "open file by name|jump to file|番号で移動|ファイル名で移動",
         OpenRecentFolder => "folder history|recent directories|最近のフォルダー",

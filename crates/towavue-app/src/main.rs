@@ -4711,6 +4711,8 @@ where
             &context,
             self.modal_input_blocked(),
             self.media_kind == Some(MediaKind::Video),
+            &self.file_drop.media,
+            self.groups_dropped_images(),
         );
         if self.image_view.selection != previous_selection {
             // Windowed status is laid out before the media processes input.
@@ -13702,10 +13704,12 @@ where
                 self.refresh_pointer_position();
                 self.request_redraw();
             }
-            WindowEvent::HoveredFile(_) => {
+            WindowEvent::HoveredFile(path) => {
                 if !self.file_drop.hovering {
                     self.seal_dropped_paths();
+                    self.file_drop.media = Default::default();
                 }
+                self.file_drop.media.observe(&path);
                 self.file_drop.hovering = true;
                 self.refresh_pointer_position();
                 self.request_redraw();

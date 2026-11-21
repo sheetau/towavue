@@ -672,6 +672,7 @@ messages! {
     ShortcutUnknownCommand => ("Unknown shortcut command", "不明なショートカットコマンドです"),
     ShortcutsNotPreserved => ("Keyboard shortcuts could not be preserved; the file was not changed.", "ショートカットを保持できなかったため、ファイルは変更していません。"),
     DropGuideBlocked => ("Close the dialog before dropping files", "ファイルをドロップする前にダイアログを閉じてください"),
+    DropGuideGroup => ("(group)", "(グループ)"),
     DropGuideOpen => ("Open with towavue", "towavueで開く"),
     DropGuideBlockedHelp => ("Dropping is unavailable while a dialog is open", "ダイアログを開いている間はドロップできません"),
     DropGuideHelp => ("Drop media files or folders anywhere in the window; move horizontally to choose the tab insertion position", "ウィンドウ内にメディアファイルやフォルダーをドロップできます。左右に動かすとタブの挿入位置を選べます"),

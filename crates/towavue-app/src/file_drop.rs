@@ -5,10 +5,55 @@ use egui::{Color32, Context, Rect, pos2, vec2};
 #[derive(Default)]
 pub(super) struct State {
     pub hovering: bool,
+    pub media: HoverMedia,
     pub batch: Option<Insertion>,
     incoming: Vec<PathBuf>,
     queued: std::collections::VecDeque<(DropTarget, Insertion)>,
     pub folder: Option<FolderDrop>,
+}
+
+#[derive(Default)]
+pub(super) struct HoverMedia {
+    images: usize,
+    videos: usize,
+    audio: usize,
+}
+
+impl HoverMedia {
+    // Native hover events arrive once per item. Inspect directory attributes
+    // here so repainting the cursor badge never queries the filesystem.
+    pub fn observe(&mut self, path: &Path) {
+        let Some(kind) = MediaKind::from_path(path) else {
+            return;
+        };
+        if path.is_dir() {
+            return;
+        }
+        match kind {
+            MediaKind::Image => self.images += 1,
+            MediaKind::Video => self.videos += 1,
+            MediaKind::Audio => self.audio += 1,
+        }
+    }
+
+    fn summary(&self, language: localization::Language, group: bool) -> String {
+        let mut parts = Vec::new();
+        for (label, count) in [
+            (Text::GalleryImages, self.images),
+            (Text::GalleryVideos, self.videos),
+            (Text::GalleryAudio, self.audio),
+        ] {
+            if count > 0 {
+                let mut part = format!("{} {count}", label.in_language(language));
+                if label == Text::GalleryImages && count > 1 && group {
+                    part.push(' ');
+                    part.push_str(Text::DropGuideGroup.in_language(language));
+                }
+                parts.push(part);
+            }
+        }
+        parts.join(" · ")
+    }
 }
 
 enum DropTarget {
@@ -278,7 +323,7 @@ pub(super) fn insertion_pointer(context: &Context, blocked: bool) -> Option<egui
     })
 }
 
-pub(super) fn draw(context: &Context, blocked: bool, video: bool) {
+pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverMedia, group: bool) {
     if !context.input(|input| !input.raw.hovered_files.is_empty()) {
         return;
     }
@@ -349,15 +394,31 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool) {
             Color32::WHITE,
         );
     }
-    if blocked || subtitle {
+    let language = localization::language(context);
+    let summary = if blocked {
+        String::new()
+    } else {
+        media.summary(language, group)
+    };
+    let feedback = match (blocked || subtitle, summary.is_empty()) {
+        (true, false) => format!("{label} · {summary}"),
+        (true, true) => label.to_owned(),
+        (false, _) => summary,
+    };
+    if !feedback.is_empty() {
         let color = context.global_style().visuals.text_color();
         let text = painter.layout(
-            label.into(),
+            feedback.clone(),
             egui::FontId::proportional(crate::hover_help::TEXT_SIZE),
             color,
             (viewport.width() - 16.0).max(1.0),
         );
-        let origin = (badge.right_top() + vec2(6.0, 0.0))
+        let x = if badge.right() + 6.0 + text.size().x + 4.0 <= viewport.right() {
+            badge.right() + 6.0
+        } else {
+            badge.left() - 6.0 - text.size().x
+        };
+        let origin = pos2(x, badge.top())
             .min(viewport.max - text.size() - vec2(4.0, 4.0))
             .max(viewport.min + vec2(4.0, 4.0));
         let frame = crate::hover_help::frame(&context.global_style());
@@ -371,10 +432,13 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool) {
         let offset = reference.size().y * 0.5 - reference.mesh_bounds.center().y;
         painter.galley(origin + vec2(0.0, offset), text, color);
     }
-    let language = localization::language(context);
     context.accesskit_node_builder(egui::Id::new("external-file-drop-notice"), |node| {
         node.set_role(egui::accesskit::Role::Label);
-        node.set_label(label);
+        node.set_label(if feedback.is_empty() {
+            label
+        } else {
+            &feedback
+        });
         node.set_bounds(egui::accesskit::Rect::new(
             badge.left().into(),
             badge.top().into(),
@@ -605,6 +669,58 @@ mod tests {
     }
 
     #[test]
+    fn drag_counts_match_media_and_group_preference_before_drop() {
+        let mut media = HoverMedia::default();
+        let context = crate::fonts::test_context();
+        context.enable_accesskit();
+        for name in ["notes.txt", "one.PNG", "two.jpg", "clip.mkv", "sound.flac"] {
+            media.observe(Path::new(name));
+        }
+        let output = |group, blocked| {
+            context.run_ui(
+                egui::RawInput {
+                    hovered_files: vec![egui::HoveredFile {
+                        path: Some("one.PNG".into()),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                },
+                |_| draw(&context, blocked, false, &media, group),
+            )
+        };
+        for (group, blocked, expected) in [
+            (true, false, "Image 2 (group) · Video 1 · Audio 1"),
+            (false, false, "Image 2 · Video 1 · Audio 1"),
+            (true, true, "Close the dialog before dropping files"),
+        ] {
+            let output = output(group, blocked);
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == expected)));
+            assert!(
+                output
+                    .platform_output
+                    .accesskit_update
+                    .expect("tree")
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label() == Some(expected))
+            );
+        }
+        let mut single = HoverMedia::default();
+        single.observe(Path::new("notes.txt"));
+        assert!(
+            single
+                .summary(localization::Language::English, true)
+                .is_empty()
+        );
+        single.observe(Path::new("one.gif"));
+        assert_eq!(
+            single.summary(localization::Language::Japanese, true),
+            "画像 1"
+        );
+    }
+
+    #[test]
     fn subtitle_drop_guidance_distinguishes_video_targets_and_modal_guards() {
         for language in [
             localization::Language::English,
@@ -630,7 +746,7 @@ mod tests {
                         }],
                         ..Default::default()
                     },
-                    |_| draw(&context, blocked, video),
+                    |_| draw(&context, blocked, video, &HoverMedia::default(), true),
                 );
                 let tree = output.platform_output.accesskit_update.expect("drop guide");
                 assert!(
@@ -663,7 +779,7 @@ mod tests {
                         events: vec![egui::Event::PointerMoved(pos2(400.0, 250.0))],
                         ..Default::default()
                     },
-                    |_| draw(&context, false, false),
+                    |_| draw(&context, false, false, &HoverMedia::default(), true),
                 )
             };
             frame(true);

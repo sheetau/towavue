@@ -77,7 +77,7 @@ fn help_labels_and_fluent_icons_reach_gpu() {
                                 }));
                             }
                         });
-                        crate::file_drop::draw(&context, false, true);
+                        crate::file_drop::draw(&context, false, true, &Default::default(), true);
                     });
                     renderer.clear([0.0, 0.0, 0.0, 1.0]).expect("clear");
                     renderer.render_ui(&context, output).expect("UI");

@@ -89,7 +89,7 @@ fn compact_playback_clock_shows_selection_endpoints_only_with_the_timeline_hidde
     )
     .expect("range");
     for (open, selection, expected) in [
-        (false, Some(range), "0:00 / 0:40 (0:01–0:04)"),
+        (false, Some(range), "0:00 / 0:40 (0:01-0:04)"),
         (true, Some(range), "0:00:000 / 0:40:000"),
         (false, None, "0:00 / 0:40"),
     ] {

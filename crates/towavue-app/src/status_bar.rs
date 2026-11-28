@@ -375,7 +375,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .filter(|_| !self.timeline_is_visible())
                             .map(|range| {
                                 format!(
-                                    " ({}–{})",
+                                    " ({}-{})",
                                     format_time(range.start()),
                                     format_time(range.end())
                                 )

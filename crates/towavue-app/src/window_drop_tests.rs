@@ -721,6 +721,6 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     host.remove_closed();
     assert_eq!(host.windows.len(), original_count);
     eprintln!(
-        "PASS hosted tab drop: captured drag/hover merges dirty in-memory animation at toolbar gaps, including filmstrip-open hosts; external media-area release merges; source media-area release detaches; hidden native GPU indicator and three-state badge; last-tab detach/modal/stale-release rejection; source and destination neighbors retained; OS hit selection injected for hidden windows"
+        "PASS hosted tab drop: captured drag/hover merges dirty in-memory animation at toolbar gaps, including filmstrip-open hosts; external media-area release merges; source media-area release detaches; GPU insertion line, captured tab geometry and move/new-window/forbidden effects; last-tab detach/modal/stale-release rejection; source and destination neighbors retained; OS hit selection injected for hidden windows"
     );
 }

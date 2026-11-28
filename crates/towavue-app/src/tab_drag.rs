@@ -49,7 +49,51 @@ pub(super) struct Layout {
     pressed_tab: Option<TabId>,
 }
 
+pub(super) struct Ghost {
+    gesture: u64,
+    pub layer: Option<towavue_runtime_windows::DragBadge>,
+    pub offset: (i32, i32),
+}
+
 impl Layout {
+    // Sample the last presented tab before this frame paints its source dimming.
+    // Retain even a failed attempt until release so pointer moves never recapture.
+    pub(super) fn prepare_ghost(
+        &self,
+        slot: &mut Option<Ghost>,
+        window: Option<&Arc<Window>>,
+        strip: egui::Rect,
+    ) {
+        let (Some(drag), Some(rect), Some(window)) = (&self.state.drag, self.source_rect, window)
+        else {
+            *slot = None;
+            return;
+        };
+        if slot
+            .as_ref()
+            .is_some_and(|ghost| ghost.gesture == drag.started)
+        {
+            return;
+        }
+        let rect = rect.intersect(strip);
+        let px = |value: f32| (value * drag.density).round() as i32;
+        let bounds = [
+            px(rect.left()),
+            px(rect.top()),
+            px(rect.right()),
+            px(rect.bottom()),
+        ];
+        *slot = Some(Ghost {
+            gesture: drag.started,
+            layer: towavue_runtime_windows::DragBadge::capture_tab(
+                window,
+                bounds,
+                3.0 * drag.density,
+            ),
+            offset: (px(drag.origin.x) - bounds[0], px(drag.origin.y) - bounds[1]),
+        });
+    }
+
     pub(super) fn new(
         ui: &egui::Ui,
         tabs: Vec<(TabId, Option<PathBuf>)>,

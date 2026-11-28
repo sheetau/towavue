@@ -280,11 +280,14 @@ fn exercise_tab_drops(
     let original = host.windows[&source].tabs.active().expect("source tab").id;
     let history = host.windows[&source].edits[&original].clone();
     let windows = host.windows.len();
+    let was_grid = host.windows[&source].filmstrip_is_grid();
     for target in [source, other] {
         let previous = host.windows[&target].tabs.clone();
         let app = host.windows.get_mut(&source).expect("source");
         app.folder_snapshot = Some(snapshot(paths));
         app.filmstrip_open = true;
+        // Row thumbnails support transfer; grid thumbnails use drag to scroll.
+        app.dispatch(CommandId::FilmstripRow);
         for _ in 0..3 {
             drag_frame(app, vec![]);
         }
@@ -425,6 +428,12 @@ fn exercise_tab_drops(
         assert_eq!(app.tabs.tabs(), previous.tabs());
         assert_eq!(app.tabs.active(), previous.active());
         assert!(!host.windows[&source].filmstrip_open);
+    }
+    if was_grid {
+        host.windows
+            .get_mut(&source)
+            .expect("source")
+            .dispatch(CommandId::FilmstripGrid);
     }
     eprintln!(
         "PASS filmstrip tab drops: full UI press/hold/release to local and another host's body; shared feedback, modal suppression, one clean original tab at the gap, unchanged source history, no new HWND, late replay empty; native windows and GPU, external hit selection injected"

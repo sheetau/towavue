@@ -19,16 +19,21 @@ use windows::{
 };
 
 /// A UI-thread-owned, input-transparent drag decoration. It never owns capture,
-/// focus, a message loop, a graphics device, or a reference to the source window.
+/// focus, a message loop, or a graphics device. A captured tab keeps its owner alive.
 /// Layered + transparent also excludes it from native point picking.
 pub struct DragBadge {
     window: HWND,
+    _owner: Option<std::sync::Arc<winit::window::Window>>,
     position: Option<(i32, i32, bool)>,
     _thread: PhantomData<Rc<()>>,
 }
 
 impl DragBadge {
     pub fn new() -> windows::core::Result<Self> {
+        Self::create(None)
+    }
+
+    fn create(owner: Option<HWND>) -> windows::core::Result<Self> {
         // SAFETY: the predefined static class needs no callback-owned state. The
         // resulting window belongs exclusively to this UI thread and stays hidden.
         let window = unsafe {
@@ -40,12 +45,17 @@ impl DragBadge {
                     | WS_EX_TOPMOST,
                 w!("STATIC"),
                 w!(""),
-                WS_POPUP,
+                WS_POPUP
+                    | if owner.is_some() {
+                        windows::Win32::UI::WindowsAndMessaging::WS_DISABLED
+                    } else {
+                        Default::default()
+                    },
                 0,
                 0,
                 1,
                 1,
-                None,
+                owner,
                 None,
                 None,
                 None,
@@ -53,9 +63,59 @@ impl DragBadge {
         };
         Ok(Self {
             window,
+            _owner: None,
             position: None,
             _thread: PhantomData,
         })
+    }
+
+    /// Capture the displayed client pixels once, before the source tab is dimmed.
+    /// The layer retains its copy; pointer motion only repositions the window.
+    pub fn capture_tab(
+        window: &std::sync::Arc<winit::window::Window>,
+        bounds: [i32; 4],
+        radius: f32,
+    ) -> Option<Self> {
+        use windows::Win32::{
+            Graphics::Gdi::{BitBlt, GdiFlush, SRCCOPY},
+            Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow},
+        };
+        let owner = crate::tab_cursor::hwnd(window)?;
+        let [left, top, right, bottom] = bounds;
+        // Bound temporary DIBs to the physical caption area, including on wide monitors.
+        if left < 0 || top < 0 || right <= left || bottom <= top || right > 32768 || bottom > 512 {
+            return None;
+        }
+        let (width, height) = (right - left, bottom - top);
+        let client = Surface::new(right, bottom).ok()?;
+        let tab = Surface::new(width, height).ok()?;
+        // SAFETY: both DCs and their selected DIBs outlive the synchronous client
+        // print and crop. Flush GDI before CPU access to the unshared tab DIB.
+        unsafe {
+            if !PrintWindow(owner, client.dc, PRINT_WINDOW_FLAGS(3)).as_bool() {
+                return None;
+            }
+            BitBlt(
+                tab.dc,
+                0,
+                0,
+                width,
+                height,
+                Some(client.dc),
+                left,
+                top,
+                SRCCOPY,
+            )
+            .ok()?;
+            let _ = GdiFlush();
+            let bytes =
+                std::slice::from_raw_parts_mut(tab.bits, width as usize * height as usize * 4);
+            mask_tab(bytes, width as usize, height as usize, radius);
+        }
+        let mut layer = Self::create(Some(owner)).ok()?;
+        layer._owner = Some(window.clone());
+        layer.upload(&tab, width, height).ok()?;
+        Some(layer)
     }
 
     /// Replace the bounded top-down premultiplied RGBA decoration. User32 copies
@@ -74,45 +134,10 @@ impl DragBadge {
             )
             .into());
         }
-        let info = BITMAPINFO {
-            bmiHeader: BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: size as i32,
-                biHeight: -(size as i32),
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            },
-            ..Default::default()
-        };
-        let mut bits = std::ptr::null_mut();
-        // SAFETY: bounded DIB dimensions and stack-owned description. The returned
-        // objects remain on this thread; Surface restores selection before disposal.
-        let surface = unsafe {
-            let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
-            let dc = CreateCompatibleDC(None);
-            if dc.0.is_null() {
-                let error = windows::core::Error::from_thread();
-                let _ = DeleteObject(bitmap.into());
-                return Err(error.into());
-            }
-            let previous = SelectObject(dc, bitmap.into());
-            if previous.0.is_null() {
-                let error = windows::core::Error::from_thread();
-                let _ = DeleteObject(bitmap.into());
-                let _ = DeleteDC(dc);
-                return Err(error.into());
-            }
-            Surface {
-                bitmap,
-                dc,
-                previous,
-            }
-        };
+        let surface = Surface::new(size as i32, size as i32)?;
         // SAFETY: this unshared DIB contains exactly the validated RGBA byte count;
         // only this thread writes it, before the synchronous native copy.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), rgba.len()) };
+        let pixels = unsafe { std::slice::from_raw_parts_mut(surface.bits, rgba.len()) };
         for (source, target) in rgba
             .as_chunks::<4>()
             .0
@@ -121,6 +146,15 @@ impl DragBadge {
         {
             target.copy_from_slice(&[source[2], source[1], source[0], source[3]]);
         }
+        self.upload(&surface, size as i32, size as i32)
+    }
+
+    fn upload(
+        &self,
+        surface: &Surface,
+        width: i32,
+        height: i32,
+    ) -> Result<(), Box<dyn std::error::Error>> {
         let mut rect = RECT::default();
         let blend = BLENDFUNCTION {
             BlendOp: AC_SRC_OVER as u8,
@@ -140,8 +174,8 @@ impl DragBadge {
                     y: rect.top,
                 }),
                 Some(&SIZE {
-                    cx: size as i32,
-                    cy: size as i32,
+                    cx: width,
+                    cy: height,
                 }),
                 Some(surface.dc),
                 Some(&POINT::default()),
@@ -206,10 +240,71 @@ impl Drop for DragBadge {
     }
 }
 
+// UpdateLayeredWindow expects premultiplied BGRA. Clip the captured strip
+// background from the rounded corners and apply the drag opacity only once.
+fn mask_tab(bytes: &mut [u8], width: usize, height: usize, radius: f32) {
+    let radius = radius.min(width.min(height) as f32 / 2.);
+    for (y, row) in bytes.chunks_exact_mut(width * 4).enumerate() {
+        let dy = (radius - y.min(height - 1 - y) as f32 - 0.5).max(0.);
+        for (x, pixel) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let dx = (radius - x.min(width - 1 - x) as f32 - 0.5).max(0.);
+            let coverage = (radius + 0.5 - dx.hypot(dy)).clamp(0., 1.);
+            // Match the reference tab ghost's 75% opacity before compositing.
+            let alpha = (191. * coverage).round() as u16;
+            for channel in &mut pixel[..3] {
+                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
+            }
+            pixel[3] = alpha as u8;
+        }
+    }
+}
+
 struct Surface {
+    bits: *mut u8,
     bitmap: HBITMAP,
     dc: HDC,
     previous: HGDIOBJ,
+}
+impl Surface {
+    fn new(width: i32, height: i32) -> Result<Self, windows::core::Error> {
+        let info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height,
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bits = std::ptr::null_mut();
+        // SAFETY: bounded DIB dimensions and stack-owned description. The returned
+        // objects remain on this thread; Surface restores selection before disposal.
+        unsafe {
+            let bitmap = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0)?;
+            let dc = CreateCompatibleDC(None);
+            if dc.0.is_null() {
+                let error = windows::core::Error::from_thread();
+                let _ = DeleteObject(bitmap.into());
+                return Err(error);
+            }
+            let previous = SelectObject(dc, bitmap.into());
+            if previous.0.is_null() {
+                let error = windows::core::Error::from_thread();
+                let _ = DeleteObject(bitmap.into());
+                let _ = DeleteDC(dc);
+                return Err(error);
+            }
+            Ok(Self {
+                bitmap,
+                dc,
+                previous,
+                bits: bits.cast(),
+            })
+        }
+    }
 }
 impl Drop for Surface {
     fn drop(&mut self) {
@@ -284,6 +379,7 @@ mod tests {
             )
             .expect("owned target");
             let mut underneath = DragBadge {
+                _owner: None,
                 window: hwnd,
                 position: None,
                 _thread: PhantomData,

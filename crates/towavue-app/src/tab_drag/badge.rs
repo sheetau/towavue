@@ -22,19 +22,6 @@ impl Badge {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn verify_placement(&self, kind: Kind, point: (i32, i32), density: f32) {
-        let size = (23.0 * density).round() as u32;
-        let offset = (12.0 * density).round() as i32;
-        assert_eq!(self.image, Some((kind, size)));
-        assert_eq!(
-            self.window
-                .verification_bounds()
-                .expect("native badge bounds"),
-            (point.0 + offset, point.1 + offset, size as i32, size as i32)
-        );
-    }
-
     pub(crate) fn density_at(
         &mut self,
         event_loop: &winit::event_loop::ActiveEventLoop,

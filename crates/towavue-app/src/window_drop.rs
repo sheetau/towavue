@@ -1,4 +1,5 @@
 use super::*;
+use towavue_runtime_windows::{DropCursor, TabDragCursor};
 
 #[cfg(test)]
 #[path = "window_drop_tests.rs"]
@@ -10,6 +11,7 @@ struct DragFeedback {
     target: Option<(WindowKey, egui::Pos2)>,
     cursor: egui::CursorIcon,
     badge: Option<tab_drag::badge::Kind>,
+    native: Option<(DropCursor, Option<WindowKey>)>,
     point: egui::Pos2,
 }
 
@@ -130,8 +132,10 @@ impl WindowHost {
                 target: None,
                 cursor: egui::CursorIcon::NoDrop,
                 badge: None,
+                native: None,
                 point,
             };
+            let mut destination = None;
             if local_drop {
                 if !thumbnail || (can_detach && app.incoming_gap(point).is_some()) {
                     feedback.cursor = egui::CursorIcon::Move;
@@ -139,22 +143,24 @@ impl WindowHost {
                         feedback.target = Some((*key, point));
                     }
                 }
-            } else if (!thumbnail || !context.content_rect().contains(point)) && can_detach {
+            } else if !thumbnail || !context.content_rect().contains(point) {
                 if let Some((target, point)) = pick(self, *key, point) {
-                    if self
-                        .windows
-                        .get(&target)
-                        .and_then(|app| app.incoming_gap(point))
-                        .is_some()
+                    destination = Some(target);
+                    if can_detach
+                        && self
+                            .windows
+                            .get(&target)
+                            .and_then(|app| app.incoming_gap(point))
+                            .is_some()
                     {
                         feedback.target = Some((target, point));
                         feedback.cursor = egui::CursorIcon::Move;
                     }
-                } else if thumbnail || app.tabs.tab_ids().count() > 1 {
+                } else if can_detach && (thumbnail || app.tabs.tab_ids().count() > 1) {
                     feedback.cursor = egui::CursorIcon::Move;
                 }
             }
-            if thumbnail || !local_drop {
+            if thumbnail {
                 feedback.badge = Some(if feedback.cursor == egui::CursorIcon::NoDrop {
                     tab_drag::badge::Kind::Forbidden
                 } else if feedback.target.is_some() {
@@ -162,6 +168,15 @@ impl WindowHost {
                 } else {
                     tab_drag::badge::Kind::New
                 });
+            } else {
+                let effect = if feedback.cursor == egui::CursorIcon::NoDrop {
+                    DropCursor::Forbidden
+                } else if local_drop || feedback.target.is_some() {
+                    DropCursor::Move
+                } else {
+                    DropCursor::NewWindow
+                };
+                feedback.native = Some((effect, destination));
             }
             Some(feedback)
         })
@@ -179,7 +194,7 @@ impl WindowHost {
             apply(previous, previous.platform_cursor);
         }
         self.tab_cursor_owner = source;
-        if let Some(feedback) = feedback
+        if let Some(feedback) = feedback.filter(|f| f.native.is_none())
             && let Some(app) = self.windows.get(&feedback.source)
         {
             // Reapply after rendering/native mouse messages, even if the effect did not change.
@@ -341,9 +356,13 @@ impl WindowHost {
             .filter_map(|(key, app)| app.pending_tab_drop.take().map(|request| (*key, request)))
             .collect();
         if !pending.is_empty() {
+            self.drag_cursor = None;
             self.tab_badge = None;
         }
         for (source, (request, point, anchor)) in pending {
+            if let Some(app) = self.windows.get_mut(&source) {
+                app.tab_ghost = None;
+            }
             if self
                 .windows
                 .get(&source)
@@ -396,11 +415,47 @@ impl WindowHost {
                 app.request_redraw();
             }
         }
+        let native = feedback.and_then(|f| f.native.map(|(style, target)| (f, style, target)));
+        // Clear stale overrides before restoring the source's ordinary winit cursor.
+        if native.is_none() {
+            self.drag_cursor = None;
+        }
+        let screen =
+            native.and_then(|(f, _, _)| self.source_client_position(f.source, f.point).ok());
+        for (key, app) in &mut self.windows {
+            if native.is_some_and(|(f, _, _)| f.source == *key) {
+                if let Some(ghost) = &mut app.tab_ghost
+                    && let Some(layer) = &mut ghost.layer
+                    && let Some(point) = screen
+                {
+                    let _ = layer.move_to(
+                        (
+                            point.x.saturating_sub(ghost.offset.0),
+                            point.y.saturating_sub(ghost.offset.1),
+                        ),
+                        visible,
+                    );
+                }
+            } else {
+                app.tab_ghost = None;
+            }
+        }
         let feedback = self.update_drag_badge(event_loop, feedback, visible);
         self.update_tab_cursor_with(feedback, |app, cursor| {
             if visible && let Some(window) = &app.window {
                 cursor::set_native(window, cursor, app.media_cursors.as_ref());
             }
         });
+        if let Some((f, style, target)) = native
+            && visible
+            && let Some(source) = self
+                .windows
+                .get(&f.source)
+                .and_then(|app| app.window.as_ref())
+        {
+            let target = target.and_then(|key| self.windows.get(&key)?.window.as_ref());
+            source.set_cursor_visible(true);
+            TabDragCursor::show(&mut self.drag_cursor, source, target, style);
+        }
     }
 }

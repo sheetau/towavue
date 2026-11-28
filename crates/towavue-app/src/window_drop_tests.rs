@@ -18,7 +18,7 @@ pub(crate) fn assert_thumbnail_feedback(
         } else {
             tab_drag::badge::Kind::New
         }),
-        "filmstrip uses the same transfer badge as dragged tabs"
+        "thumbnail drags retain the transfer badge"
     );
     assert_eq!(
         feedback.target,
@@ -72,7 +72,7 @@ fn gallery_drag_reorders_locally_but_rejects_external_targets_and_detach_fallbac
         let feedback = host
             .tab_drag_feedback(|_, _, _| destination)
             .expect("feedback");
-        assert_eq!(feedback.badge, Some(tab_drag::badge::Kind::Forbidden));
+        assert_eq!(feedback.native.map(|n| n.0), Some(DropCursor::Forbidden));
         assert!(feedback.target.is_none());
     }
     let app = host.windows.get_mut(&source).expect("app");
@@ -167,10 +167,10 @@ fn drag_feedback_tracks_local_ownership_and_restores_after_release_or_cancel() {
         let mut applied = Vec::new();
         host.update_tab_cursor_with(Some(feedback), |_, cursor| applied.push(cursor));
         host.update_tab_cursor_with(Some(feedback), |_, cursor| applied.push(cursor));
-        assert_eq!(
-            applied,
-            [egui::CursorIcon::Move; 2],
-            "reassert after native messages"
+        assert_eq!(feedback.native, Some((DropCursor::Move, None)));
+        assert!(
+            applied.is_empty(),
+            "winit leaves the OLE cursor to the native override"
         );
         for point in [egui::pos2(500.0, 200.0), egui::pos2(-40.0, 90.0)] {
             render(
@@ -242,6 +242,7 @@ fn drag_cursor_restores_the_previous_owner_when_feedback_changes_windows() {
                 target: None,
                 cursor: egui::CursorIcon::Move,
                 badge: None,
+                native: None,
                 point: egui::Pos2::ZERO,
             }),
             |app, icon| applied.push((app.window_key.expect("key"), icon)),
@@ -346,7 +347,7 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
         let feedback = host
             .tab_drag_feedback(|_, _, _| pick)
             .expect("Gallery drag");
-        assert_eq!(feedback.badge, Some(tab_drag::badge::Kind::Forbidden));
+        assert_eq!(feedback.native.map(|n| n.0), Some(DropCursor::Forbidden));
         assert!(feedback.target.is_none());
     }
     let app = host.windows.get_mut(&source).expect("source");
@@ -386,20 +387,26 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, point)));
     assert_eq!(host.windows[&target].incoming_tab_pointer, Some(point));
     assert!(
-        host.tab_badge.is_some() && !host.tab_badge_failed,
-        "real hidden native badge"
+        host.tab_badge.is_none()
+            && host.windows[&source]
+                .tab_ghost
+                .as_ref()
+                .is_some_and(|ghost| ghost.layer.is_some()),
+        "captured tab ghost without a symbol badge"
     );
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| Some((target, point)))
             .expect("feedback")
-            .badge,
-        Some(tab_drag::badge::Kind::Move)
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::Move)
     );
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| None)
             .expect("feedback")
-            .badge,
-        Some(tab_drag::badge::Kind::New)
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::NewWindow)
     );
 
     let origin = host.windows[&source]
@@ -439,19 +446,20 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
             vec![egui::Event::PointerMoved(client(screen))],
         );
         host.update_tab_drops_with(event_loop, false, |_, _, _| None);
-        host.tab_badge
+        let ghost = host.windows[&source].tab_ghost.as_ref().expect("gesture");
+        let (x, y, w, h) = ghost
+            .layer
             .as_ref()
-            .expect("monitor badge")
-            .verify_placement(
-                tab_drag::badge::Kind::New,
-                screen,
-                monitor.scale_factor() as f32,
-            );
+            .expect("ghost")
+            .verification_bounds()
+            .expect("layer bounds");
+        assert_eq!((x + ghost.offset.0, y + ghost.offset.1), screen);
+        assert!(w > h && h > 0, "tab-sized ghost");
         checked_monitors += 1;
     }
     assert!(checked_monitors > 0);
     eprintln!(
-        "PASS native drag badge geometry on {checked_monitors} monitors; hidden window, scripted positions"
+        "PASS native tab ghost geometry on {checked_monitors} monitors; hidden window, scripted positions"
     );
     frame(
         host.windows.get_mut(&source).expect("source"),
@@ -485,8 +493,9 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| Some((target, point)))
             .expect("feedback")
-            .badge,
-        Some(tab_drag::badge::Kind::Forbidden)
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::Forbidden)
     );
 
     assert_eq!(
@@ -518,8 +527,9 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| Some((target, body)))
             .expect("body badge")
-            .badge,
-        Some(tab_drag::badge::Kind::Move)
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::Move)
     );
     let context = host.windows[&target]
         .ui_context
@@ -540,8 +550,9 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| Some((target, body)))
             .expect("stale target")
-            .badge,
-        Some(tab_drag::badge::Kind::Forbidden),
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::Forbidden),
         "unknown target layout cannot silently detach"
     );
     for _ in 0..3 {
@@ -689,8 +700,9 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(
         host.tab_drag_feedback(|_, _, _| None)
             .expect("last-tab feedback")
-            .badge,
-        Some(tab_drag::badge::Kind::Forbidden)
+            .native
+            .map(|n| n.0),
+        Some(DropCursor::Forbidden)
     );
     let before = host.windows.len();
     frame(

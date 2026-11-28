@@ -124,7 +124,7 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     app.audio_export_settings.insert(id, audio_options);
     app.metadata_export_settings
         .insert(id, metadata_options.clone());
-    app.filmstrip_open = true;
+    app.filmstrip_open = false;
     app.video_repeat = true;
     tab_focus::tests::hardware_focus(app, "Play / replay", true);
     app.time_selection = Some(
@@ -235,7 +235,6 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(app.metadata_export_settings[&moved], metadata_options);
     assert_eq!(app.time_selection, selection);
     assert!(app.video_repeat, "live transfer keeps video repeat");
-    assert!(app.filmstrip_open);
     tab_focus::tests::hardware_focus(app, "Play / replay", false);
     assert_frame(app, position, frame, generation);
     let instance = app.media_generation;
@@ -244,12 +243,19 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
         host.move_tab(source, target, &request, 0).is_err(),
         "stale tab request"
     );
+    // Filmstrip hides the transport. Check its retention on the return trip
+    // after verifying the live transport focus on the outward transfer.
+    host.windows
+        .get_mut(&target)
+        .expect("target")
+        .filmstrip_open = true;
     let back_request = host.windows[&target]
         .tab_detach_request(moved)
         .expect("return request");
     let returned = host
         .move_tab(target, source, &back_request, 1)
         .expect("return live tab");
+    assert!(host.windows[&source].filmstrip_open);
     host.windows
         .get_mut(&target)
         .expect("target")

@@ -108,6 +108,7 @@ pub(crate) struct WindowHost {
     video_export_quality: Arc<std::sync::Mutex<towavue_runtime_windows::VideoExportQuality>>,
     idle_graphics: Option<idle_graphics::IdleGraphics>,
     tab_cursor_owner: Option<WindowKey>,
+    drag_cursor: Option<towavue_runtime_windows::TabDragCursor>,
     tab_badge: Option<tab_drag::badge::Badge>,
     tab_badge_failed: bool,
     #[cfg(test)]
@@ -159,6 +160,7 @@ impl WindowHost {
             video_export_quality: Arc::default(),
             idle_graphics: None,
             tab_cursor_owner: None,
+            drag_cursor: None,
             tab_badge: None,
             tab_badge_failed: false,
             #[cfg(test)]

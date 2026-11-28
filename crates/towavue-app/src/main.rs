@@ -1105,6 +1105,7 @@ struct Application<N> {
     pending_tab_drop: Option<(tab_transfer::DetachRequest, egui::Pos2, egui::Vec2)>,
     incoming_tab_pointer: Option<egui::Pos2>,
     file_drop: file_drop::State,
+    tab_ghost: Option<tab_drag::Ghost>,
     hosted_graphics: bool,
     graphics_recovery_request: Option<window_host::GraphicsRecoveryRequest>,
     window: Option<Arc<Window>>,
@@ -1425,6 +1426,7 @@ where
             pending_tab_drop: None,
             incoming_tab_pointer: None,
             file_drop: file_drop::State::default(),
+            tab_ghost: None,
             hosted_graphics: false,
             graphics_recovery_request: None,
             window: None,
@@ -6073,6 +6075,11 @@ where
                                         self.graphics_epoch,
                                     ),
                                     !self.modal_input_blocked(),
+                                );
+                                drag_layout.prepare_ghost(
+                                    &mut self.tab_ghost,
+                                    self.window.as_ref(),
+                                    strip,
                                 );
                                 for (index, id) in self.tabs.tab_ids().enumerate() {
                                     if self.tabs.is_utility(id) {

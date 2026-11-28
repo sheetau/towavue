@@ -1,6 +1,6 @@
 use super::*;
 use crate::localization::Text;
-use egui::{Color32, Context, Rect, pos2, vec2};
+use egui::{Context, Rect, pos2, vec2};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -21,7 +21,7 @@ pub(super) struct HoverMedia {
 
 impl HoverMedia {
     // Native hover events arrive once per item. Inspect directory attributes
-    // here so repainting the cursor badge never queries the filesystem.
+    // here so repainting the hover summary never queries the filesystem.
     pub fn observe(&mut self, path: &Path) {
         let Some(kind) = MediaKind::from_path(path) else {
             return;
@@ -147,6 +147,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return true;
         }
         false
+    }
+
+    pub(super) fn sync_file_drop_policy(&self) {
+        if let Some(target) = &self.native_file_drop {
+            target.set_policy(
+                self.modal_input_blocked(),
+                self.media_kind == Some(MediaKind::Video),
+            );
+        }
     }
 
     pub(super) fn enqueue_dropped_path(&mut self, path: PathBuf) {
@@ -359,41 +368,6 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
         Text::DropGuideOpen
     }
     .in_language(localization::language(context));
-    let kind = if blocked || (subtitle && !video) {
-        tab_drag::badge::Kind::Forbidden
-    } else {
-        tab_drag::badge::Kind::Move
-    };
-    let size = (23.0 * context.pixels_per_point())
-        .round()
-        .clamp(1.0, 256.0) as u32;
-    let cache_id = egui::Id::new("external-file-drop-badge");
-    let cached = context
-        .data(|data| data.get_temp::<(tab_drag::badge::Kind, u32, egui::TextureHandle)>(cache_id));
-    let texture = match cached {
-        Some((old, pixels, texture)) if old == kind && pixels == size => Some(texture),
-        _ => tab_drag::badge::render(kind, size).map(|pixels| {
-            let texture = context.load_texture(
-                "file-drop-badge",
-                egui::ColorImage::from_rgba_premultiplied([size as usize; 2], pixels.data()),
-                egui::TextureOptions::LINEAR,
-            );
-            context.data_mut(|data| data.insert_temp(cache_id, (kind, size, texture.clone())));
-            texture
-        }),
-    };
-    let origin = (pointer + vec2(12.0, 12.0))
-        .min(viewport.max - vec2(23.0, 23.0))
-        .max(viewport.min);
-    let badge = Rect::from_min_size(origin, vec2(23.0, 23.0));
-    if let Some(texture) = texture {
-        painter.image(
-            texture.id(),
-            badge,
-            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-            Color32::WHITE,
-        );
-    }
     let language = localization::language(context);
     let summary = if blocked {
         String::new()
@@ -405,6 +379,7 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
         (true, true) => label.to_owned(),
         (false, _) => summary,
     };
+    let mut notice = Rect::from_min_size(pointer, egui::Vec2::ZERO);
     if !feedback.is_empty() {
         let color = context.global_style().visuals.text_color();
         let text = painter.layout(
@@ -413,16 +388,17 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
             color,
             (viewport.width() - 16.0).max(1.0),
         );
-        let x = if badge.right() + 6.0 + text.size().x + 4.0 <= viewport.right() {
-            badge.right() + 6.0
+        let x = if pointer.x + 12.0 + text.size().x + 4.0 <= viewport.right() {
+            pointer.x + 12.0
         } else {
-            badge.left() - 6.0 - text.size().x
+            pointer.x - 12.0 - text.size().x
         };
-        let origin = pos2(x, badge.top())
+        let origin = pos2(x, pointer.y + 12.0)
             .min(viewport.max - text.size() - vec2(4.0, 4.0))
             .max(viewport.min + vec2(4.0, 4.0));
         let frame = crate::hover_help::frame(&context.global_style());
         let bounds = Rect::from_min_size(origin, text.size());
+        notice = bounds;
         painter.add(frame.paint(bounds));
         let reference = painter.layout_no_wrap(
             "H".into(),
@@ -440,10 +416,10 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
             &feedback
         });
         node.set_bounds(egui::accesskit::Rect::new(
-            badge.left().into(),
-            badge.top().into(),
-            badge.right().into(),
-            badge.bottom().into(),
+            notice.left().into(),
+            notice.top().into(),
+            notice.right().into(),
+            notice.bottom().into(),
         ));
         node.set_description(
             if blocked {
@@ -759,7 +735,7 @@ mod tests {
     }
 
     #[test]
-    fn file_hover_uses_compact_shared_badge_without_covering_media() {
+    fn file_hover_leaves_the_native_cursor_unobstructed() {
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
@@ -784,16 +760,12 @@ mod tests {
             };
             frame(true);
             let output = frame(true);
-            let badge = output
-                .shapes
-                .iter()
-                .find_map(|shape| match &shape.shape {
-                    egui::Shape::Mesh(mesh) => Some(mesh.calc_bounds()),
-                    _ => None,
-                })
-                .expect("shared cursor badge");
-            assert_eq!(badge.size(), vec2(23.0, 23.0));
-            assert_eq!(badge.min, pos2(412.0, 262.0));
+            assert!(
+                !output
+                    .shapes
+                    .iter()
+                    .any(|shape| matches!(shape.shape, egui::Shape::Mesh(_)))
+            );
             assert!(!output.shapes.iter().any(
                 |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == viewport)
             ));

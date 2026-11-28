@@ -393,6 +393,12 @@ impl Filmstrip {
         self.drag.active_pointer(context, current)
     }
 
+    pub(crate) fn thumbnail_ghost(&self) -> Option<(u64, Rect, egui::Pos2)> {
+        self.drag
+            .thumbnail()
+            .or_else(|| self.recent_drag.thumbnail())
+    }
+
     pub(crate) fn active_recent_drag(&self, context: &Context) -> Option<(&Path, u64, egui::Pos2)> {
         self.recent_drag.recent_pointer(context)
     }

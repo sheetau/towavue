@@ -121,7 +121,6 @@ templates! {
     track_drag_failed(error: &str) => ("Could not start track drag: {error}", "曲のドラッグ操作を開始できませんでした: {error}"),
     video_export_quality(label: &str) => ("Video export quality: {label}", "動画の書き出し品質: {label}"),
     tab_move_failed(error: &str) => ("Could not move tab: {error}", "タブを移動できませんでした: {error}"),
-    tab_drag_feedback_failed(error: &str) => ("Could not show tab drag feedback: {error}", "タブのドラッグ中の表示を更新できませんでした: {error}"),
     dragged_media_open_failed(error: &str) => ("Could not open dragged media: {error}", "ドラッグしたメディアを開けませんでした: {error}"),
     moved_file(path: &str) => ("File moved: {path}", "ファイルを移動しました: {path}"),
     copied_source_retained(path: &str) => ("A copy was created at {path}; the original could not be removed and remains open.", "コピーを作成しました: {path}。元ファイルを削除できなかったため、元ファイルを開いたままにしています。"),

@@ -1,8 +1,10 @@
 //! Windows-specific media, graphics, audio, and Shell integration boundary.
 
-mod drag_badge;
+mod drag_ghost;
+mod file_drop_target;
+pub use file_drop_target::FileDropTarget;
 mod tab_cursor;
-pub use drag_badge::DragBadge;
+pub use drag_ghost::DragGhost;
 pub use tab_cursor::{DropCursor, TabDragCursor};
 
 mod audio;

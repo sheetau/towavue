@@ -1,7 +1,5 @@
 use crate::*;
 
-pub(crate) mod badge;
-
 #[cfg(test)]
 pub(crate) mod tests;
 
@@ -51,7 +49,7 @@ pub(super) struct Layout {
 
 pub(super) struct Ghost {
     gesture: u64,
-    pub layer: Option<towavue_runtime_windows::DragBadge>,
+    pub layer: Option<towavue_runtime_windows::DragGhost>,
     pub offset: (i32, i32),
 }
 
@@ -69,14 +67,30 @@ impl Layout {
             *slot = None;
             return;
         };
-        if slot
-            .as_ref()
-            .is_some_and(|ghost| ghost.gesture == drag.started)
-        {
+        Ghost::prepare(
+            slot,
+            window,
+            drag.started,
+            rect.intersect(strip),
+            drag.origin,
+            drag.density,
+        );
+    }
+}
+
+impl Ghost {
+    pub(super) fn prepare(
+        slot: &mut Option<Self>,
+        window: &Arc<Window>,
+        gesture: u64,
+        rect: egui::Rect,
+        origin: egui::Pos2,
+        density: f32,
+    ) {
+        if slot.as_ref().is_some_and(|ghost| ghost.gesture == gesture) {
             return;
         }
-        let rect = rect.intersect(strip);
-        let px = |value: f32| (value * drag.density).round() as i32;
+        let px = |value: f32| (value * density).round() as i32;
         let bounds = [
             px(rect.left()),
             px(rect.top()),
@@ -84,16 +98,14 @@ impl Layout {
             px(rect.bottom()),
         ];
         *slot = Some(Ghost {
-            gesture: drag.started,
-            layer: towavue_runtime_windows::DragBadge::capture_tab(
-                window,
-                bounds,
-                3.0 * drag.density,
-            ),
-            offset: (px(drag.origin.x) - bounds[0], px(drag.origin.y) - bounds[1]),
+            gesture,
+            layer: towavue_runtime_windows::DragGhost::capture(window, bounds, 3.0 * density),
+            offset: (px(origin.x) - bounds[0], px(origin.y) - bounds[1]),
         });
     }
+}
 
+impl Layout {
     pub(super) fn new(
         ui: &egui::Ui,
         tabs: Vec<(TabId, Option<PathBuf>)>,

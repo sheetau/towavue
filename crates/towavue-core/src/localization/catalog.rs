@@ -92,8 +92,6 @@ messages! {
     NativeCaptionWindowThread => ("Native caption must be installed on its window thread", "ネイティブタイトルバーはウィンドウのスレッド上で設定する必要があります"),
     NativeCaptionInstallFailed => ("Could not install the native caption", "ネイティブタイトルバーを設定できませんでした"),
     NativeCursorLockPosition => ("Cursor locking requires a focused window and an interior position", "カーソルを固定するには、ウィンドウがアクティブで、位置がウィンドウ内にある必要があります"),
-    NativeDragBadgePixels => ("Invalid drag badge pixels", "ドラッグ表示の画像データが不正です"),
-    NativeDragBadgeRenderFailed => ("Could not render drag badge", "ドラッグ表示の画像を描画できませんでした"),
     ClipboardImageCopyCancelled => ("Image copy cancelled", "画像のコピーをキャンセルしました"),
     ClipboardImageFrameUnavailable => ("Image frame is unavailable", "画像のフレームを利用できません"),
     ClipboardImageCopyMemoryLimit => ("Image copy exceeds its memory limit", "コピーする画像がメモリ上限を超えています"),

@@ -398,6 +398,7 @@ enum UiAction {
 }
 
 enum AppEvent {
+    NativeFileDrag(Vec<WindowEvent>),
     Redraw,
     Language(localization::Language),
     RestartLanguage(localization::Language),
@@ -1106,12 +1107,14 @@ struct Application<N> {
     incoming_tab_pointer: Option<egui::Pos2>,
     file_drop: file_drop::State,
     tab_ghost: Option<tab_drag::Ghost>,
+    thumbnail_ghost: Option<tab_drag::Ghost>,
     hosted_graphics: bool,
     graphics_recovery_request: Option<window_host::GraphicsRecoveryRequest>,
     window: Option<Arc<Window>>,
     window_size: Option<winit::dpi::PhysicalSize<u32>>,
     surface_resize_pending: bool,
     native_caption: Option<NativeCaption>,
+    native_file_drop: Option<towavue_runtime_windows::FileDropTarget>,
     initial_window_placement: Option<towavue_runtime_windows::SavedWindowPlacement>,
     native_taskbar: Option<NativeTaskbar>,
     taskbar_ui: taskbar::State,
@@ -1427,12 +1430,14 @@ where
             incoming_tab_pointer: None,
             file_drop: file_drop::State::default(),
             tab_ghost: None,
+            thumbnail_ghost: None,
             hosted_graphics: false,
             graphics_recovery_request: None,
             window: None,
             window_size: None,
             surface_resize_pending: false,
             native_caption: None,
+            native_file_drop: None,
             initial_window_placement: None,
             native_taskbar: None,
             taskbar_ui: taskbar::State::default(),
@@ -1682,7 +1687,9 @@ where
     ) -> Result<(), Box<dyn Error>> {
         self.prefetch_initial_image();
         let prepared_fonts = fonts::prepare();
+        use winit::platform::windows::WindowAttributesExtWindows;
         let attributes = Window::default_attributes()
+            .with_drag_and_drop(false)
             .with_title(self.title())
             .with_inner_size(LogicalSize::new(960, 576))
             .with_min_inner_size(LogicalSize::new(420, 260))
@@ -1697,6 +1704,12 @@ where
         #[cfg(feature = "presentation-verification")]
         towavue_runtime_windows::towavue_presentation_stage(10);
         let window = Arc::new(event_loop.create_window(attributes)?);
+        let notify = Arc::clone(&self.notify);
+        let native_file_drop = towavue_runtime_windows::FileDropTarget::register(
+            &window,
+            subtitles::supported,
+            move |events| notify(AppEvent::NativeFileDrag(events)),
+        )?;
         window_icon::apply(&window, window.scale_factor());
         self.media_cursors = Some(cursor::MediaCursors::new(event_loop, window.scale_factor()));
         let native_caption = NativeCaption::new(window.clone())?;
@@ -1801,6 +1814,8 @@ where
         towavue_runtime_windows::towavue_presentation_stage(14);
         self.window = Some(window);
         self.native_caption = Some(native_caption);
+        self.native_file_drop = Some(native_file_drop);
+        self.sync_file_drop_policy();
         self.native_taskbar = native_taskbar;
         self.renderer = renderer;
         self.ui_context = Some(context);
@@ -3601,6 +3616,7 @@ where
             return;
         }
         match event {
+            AppEvent::NativeFileDrag(_) => unreachable!("native input routed through window_event"),
             AppEvent::Redraw => unreachable!("redraw handled before publication deferral"),
             AppEvent::Language(_) | AppEvent::RestartLanguage(_) => {} // Handled by the host.
             AppEvent::VideoExportQualityChanged => self.request_redraw(),
@@ -4709,6 +4725,21 @@ where
             self.image_loading || self.state == PlaybackState::Loading,
             !self.fullscreen,
         );
+        if let Some((gesture, rect, origin)) = self.filmstrip.thumbnail_ghost()
+            && let Some(window) = &self.window
+            && context.input(|i| i.pointer.primary_down())
+        {
+            tab_drag::Ghost::prepare(
+                &mut self.thumbnail_ghost,
+                window,
+                gesture,
+                rect,
+                origin,
+                context.pixels_per_point(),
+            );
+        } else {
+            self.thumbnail_ghost = None;
+        }
         file_drop::draw(
             &context,
             self.modal_input_blocked(),
@@ -13325,8 +13356,16 @@ where
         }
     }
 
-    fn user_event(&mut self, _event_loop: &ActiveEventLoop, event: AppEvent) {
-        self.handle_app_event(event);
+    fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
+        if let AppEvent::NativeFileDrag(events) = event {
+            if let Some(id) = self.window.as_ref().map(|w| w.id()) {
+                for event in events {
+                    self.window_event(event_loop, id, event);
+                }
+            }
+        } else {
+            self.handle_app_event(event);
+        }
     }
 
     fn window_event(

@@ -109,8 +109,6 @@ pub(crate) struct WindowHost {
     idle_graphics: Option<idle_graphics::IdleGraphics>,
     tab_cursor_owner: Option<WindowKey>,
     drag_cursor: Option<towavue_runtime_windows::TabDragCursor>,
-    tab_badge: Option<tab_drag::badge::Badge>,
-    tab_badge_failed: bool,
     #[cfg(test)]
     captured_events: CapturedEvents,
 }
@@ -161,8 +159,6 @@ impl WindowHost {
             idle_graphics: None,
             tab_cursor_owner: None,
             drag_cursor: None,
-            tab_badge: None,
-            tab_badge_failed: false,
             #[cfg(test)]
             captured_events: Arc::default(),
         };
@@ -1023,6 +1019,7 @@ impl WindowHost {
         let mut wait = self.update_wait();
         for app in self.windows.values_mut() {
             wait = earliest_wait(wait, app.schedule());
+            app.sync_file_drop_policy();
         }
         self.recover_pending_graphics();
         self.remove_closed();
@@ -1076,7 +1073,14 @@ impl ApplicationHandler<Event> for WindowHost {
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
-        self.route(event);
+        match event {
+            Event::Window(key, drag @ AppEvent::NativeFileDrag(_)) => {
+                if let Some(app) = self.windows.get_mut(&key) {
+                    app.user_event(event_loop, drag);
+                }
+            }
+            other => self.route(other),
+        }
         self.start_pending(event_loop, true);
         self.open_pending_launches(event_loop, true);
         self.open_pending_windows(event_loop, true);

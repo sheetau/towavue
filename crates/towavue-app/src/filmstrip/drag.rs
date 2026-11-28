@@ -24,6 +24,8 @@ struct Drag {
     origin: egui::Pos2,
     offset: Vec2,
     crossed: bool,
+    thumbnail: Rect,
+    started: u64,
     exclusion: Option<Rect>,
 }
 
@@ -142,10 +144,19 @@ impl State {
                 origin,
                 offset: origin - response.rect.min,
                 crossed: false,
+                thumbnail: exclusion
+                    .unwrap_or(response.rect)
+                    .intersect(response.interact_rect),
+                started: response.ctx.cumulative_frame_nr(),
                 exclusion,
             });
             self.claimed = Some(response.ctx.cumulative_frame_nr());
         }
+    }
+
+    pub(super) fn thumbnail(&self) -> Option<(u64, Rect, egui::Pos2)> {
+        let drag = self.drag.as_ref().filter(|drag| drag.crossed)?;
+        Some((drag.started, drag.thumbnail, drag.origin))
     }
 
     pub(super) fn active_pointer(

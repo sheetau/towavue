@@ -333,13 +333,35 @@ fn exercise_tab_drops(
         );
         host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, drop)));
         assert_eq!(host.windows[&target].incoming_tab_pointer, Some(drop));
-        assert!(host.tab_badge.is_some() && !host.tab_badge_failed);
+        let ghost = host.windows[&source]
+            .thumbnail_ghost
+            .as_ref()
+            .expect("thumbnail ghost");
+        let (x, y, w, h) = ghost
+            .layer
+            .as_ref()
+            .expect("captured thumbnail")
+            .verification_bounds()
+            .expect("ghost bounds");
+        let screen = host.source_client_position(source, end).expect("cursor");
+        assert_eq!(
+            (x + ghost.offset.0, y + ghost.offset.1),
+            (screen.x, screen.y)
+        );
+        assert!(w > 0 && h > 0);
+        let density = host.windows[&source]
+            .ui_context
+            .as_ref()
+            .expect("source UI")
+            .pixels_per_point() as f64;
+        assert!((f64::from(w) - (bounds.x1 - bounds.x0) * density).abs() <= 2.0);
+        assert!((f64::from(h) - (bounds.y1 - bounds.y0) * density).abs() <= 2.0);
+
         drag_frame(
             host.windows.get_mut(&source).expect("source"),
             vec![egui::Event::PointerMoved(origin)],
         );
         host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, drop)));
-        assert!(host.tab_badge.is_none(), "band reentry removes the badge");
         assert!(host.tab_cursor_owner.is_none());
         assert!(host.windows[&target].incoming_tab_pointer.is_none());
         drag_frame(
@@ -347,11 +369,21 @@ fn exercise_tab_drops(
             vec![egui::Event::PointerMoved(end)],
         );
         host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, drop)));
-        assert!(host.tab_badge.is_some() && !host.tab_badge_failed);
+        assert!(
+            host.windows[&source]
+                .thumbnail_ghost
+                .as_ref()
+                .is_some_and(|g| g.layer.is_some())
+        );
         if target != source {
             dropping::tests::assert_thumbnail_feedback(host, None, egui::CursorIcon::Move);
             host.update_tab_drops_with(event_loop, false, |_, _, _| None);
-            assert!(host.tab_badge.is_some() && !host.tab_badge_failed);
+            assert!(
+                host.windows[&source]
+                    .thumbnail_ghost
+                    .as_ref()
+                    .is_some_and(|g| g.layer.is_some())
+            );
             assert!(host.windows[&target].incoming_tab_pointer.is_none());
             host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, drop)));
         }
@@ -418,8 +450,8 @@ fn exercise_tab_drops(
         assert_eq!(host.windows.len(), windows, "merge creates no HWND");
         assert!(host.tab_cursor_owner.is_none());
         assert!(
-            host.tab_badge.is_none(),
-            "release disposes the transfer badge"
+            host.windows[&source].thumbnail_ghost.is_none(),
+            "release disposes the thumbnail ghost"
         );
         host.open_pending_windows_with(event_loop, false, |_, _, _| panic!("release replay"));
         let app = host.windows.get_mut(&target).expect("target");
@@ -842,7 +874,7 @@ fn exercise_gallery_scroll_without_transfer(
         host.update_tab_drops_with(event_loop, false, |_, _, _| {
             destination.map(|key| (key, drop))
         });
-        assert!(host.tab_badge.is_none());
+        assert!(host.windows[&source].thumbnail_ghost.is_none());
         let app = host.windows.get_mut(&source).expect("source");
         drag_frame(app, vec![button(end, false)]);
         assert!(app.pending_window_open.is_none());
@@ -872,6 +904,6 @@ fn exercise_gallery_scroll_without_transfer(
     assert_eq!(app.edits, history);
     assert_eq!(std::fs::read(path).expect("original bitmap"), source_bytes);
     eprintln!(
-        "PASS Gallery scroll gesture: native UI press/hold/release cannot create tabs or windows; no transfer badge or pending request; source Gallery, media edits and bytes preserved"
+        "PASS Gallery scroll gesture: native UI press/hold/release cannot create tabs or windows; no transfer ghost or pending request; source Gallery, media edits and bytes preserved"
     );
 }

@@ -19,21 +19,20 @@ use windows::{
 };
 
 /// A UI-thread-owned, input-transparent drag decoration. It never owns capture,
-/// focus, a message loop, or a graphics device. A captured tab keeps its owner alive.
+/// focus, a message loop, or a graphics device. A captured item keeps its owner alive.
 /// Layered + transparent also excludes it from native point picking.
-pub struct DragBadge {
+pub struct DragGhost {
     window: HWND,
-    _owner: Option<std::sync::Arc<winit::window::Window>>,
+    _owner: std::sync::Arc<winit::window::Window>,
     position: Option<(i32, i32, bool)>,
     _thread: PhantomData<Rc<()>>,
 }
 
-impl DragBadge {
-    pub fn new() -> windows::core::Result<Self> {
-        Self::create(None)
-    }
-
-    fn create(owner: Option<HWND>) -> windows::core::Result<Self> {
+impl DragGhost {
+    fn create(
+        owner: &std::sync::Arc<winit::window::Window>,
+        hwnd: HWND,
+    ) -> windows::core::Result<Self> {
         // SAFETY: the predefined static class needs no callback-owned state. The
         // resulting window belongs exclusively to this UI thread and stays hidden.
         let window = unsafe {
@@ -45,17 +44,12 @@ impl DragBadge {
                     | WS_EX_TOPMOST,
                 w!("STATIC"),
                 w!(""),
-                WS_POPUP
-                    | if owner.is_some() {
-                        windows::Win32::UI::WindowsAndMessaging::WS_DISABLED
-                    } else {
-                        Default::default()
-                    },
+                WS_POPUP | windows::Win32::UI::WindowsAndMessaging::WS_DISABLED,
                 0,
                 0,
                 1,
                 1,
-                owner,
+                Some(hwnd),
                 None,
                 None,
                 None,
@@ -63,15 +57,15 @@ impl DragBadge {
         };
         Ok(Self {
             window,
-            _owner: None,
+            _owner: owner.clone(),
             position: None,
             _thread: PhantomData,
         })
     }
 
-    /// Capture the displayed client pixels once, before the source tab is dimmed.
+    /// Capture the displayed client pixels once, including their current thumbnail or tab artwork.
     /// The layer retains its copy; pointer motion only repositions the window.
-    pub fn capture_tab(
+    pub fn capture(
         window: &std::sync::Arc<winit::window::Window>,
         bounds: [i32; 4],
         radius: f32,
@@ -82,8 +76,13 @@ impl DragBadge {
         };
         let owner = crate::tab_cursor::hwnd(window)?;
         let [left, top, right, bottom] = bounds;
-        // Bound temporary DIBs to the physical caption area, including on wide monitors.
-        if left < 0 || top < 0 || right <= left || bottom <= top || right > 32768 || bottom > 512 {
+        // The input is a clipped physical client rectangle. Bound allocation for malformed geometry.
+        if left < 0
+            || top < 0
+            || right <= left
+            || bottom <= top
+            || i64::from(right) * i64::from(bottom) > 64 * 1024 * 1024
+        {
             return None;
         }
         let (width, height) = (right - left, bottom - top);
@@ -112,41 +111,9 @@ impl DragBadge {
                 std::slice::from_raw_parts_mut(tab.bits, width as usize * height as usize * 4);
             mask_tab(bytes, width as usize, height as usize, radius);
         }
-        let mut layer = Self::create(Some(owner)).ok()?;
-        layer._owner = Some(window.clone());
+        let layer = Self::create(window, owner).ok()?;
         layer.upload(&tab, width, height).ok()?;
         Some(layer)
-    }
-
-    /// Replace the bounded top-down premultiplied RGBA decoration. User32 copies
-    /// the pixels before return, so the temporary DIB can be released immediately.
-    pub fn set_image(&mut self, size: u32, rgba: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
-        if !(1..=256).contains(&size)
-            || rgba.len() != size as usize * size as usize * 4
-            || rgba
-                .as_chunks::<4>()
-                .0
-                .iter()
-                .any(|p| p[..3].iter().any(|c| *c > p[3]))
-        {
-            return Err(crate::NativeUiError::Message(
-                towavue_core::localization::Text::NativeDragBadgePixels,
-            )
-            .into());
-        }
-        let surface = Surface::new(size as i32, size as i32)?;
-        // SAFETY: this unshared DIB contains exactly the validated RGBA byte count;
-        // only this thread writes it, before the synchronous native copy.
-        let pixels = unsafe { std::slice::from_raw_parts_mut(surface.bits, rgba.len()) };
-        for (source, target) in rgba
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .zip(pixels.as_chunks_mut::<4>().0)
-        {
-            target.copy_from_slice(&[source[2], source[1], source[0], source[3]]);
-        }
-        self.upload(&surface, size as i32, size as i32)
     }
 
     fn upload(
@@ -203,6 +170,16 @@ impl DragBadge {
         ))
     }
 
+    pub fn hide(&mut self) {
+        if let Some((x, y, true)) = self.position {
+            // SAFETY: the ghost is owned by this UI thread and never activates.
+            unsafe {
+                let _ = ShowWindow(self.window, SW_HIDE);
+            }
+            self.position = Some((x, y, false));
+        }
+    }
+
     pub fn move_to(&mut self, position: (i32, i32), visible: bool) -> windows::core::Result<()> {
         if self.position == Some((position.0, position.1, visible)) {
             return Ok(());
@@ -233,7 +210,7 @@ impl DragBadge {
     }
 }
 
-impl Drop for DragBadge {
+impl Drop for DragGhost {
     fn drop(&mut self) {
         // SAFETY: !Send/!Sync ensures disposal on the window's creating thread.
         let _ = unsafe { DestroyWindow(self.window) };
@@ -314,153 +291,6 @@ impl Drop for Surface {
             SelectObject(self.dc, self.previous);
             let _ = DeleteObject(self.bitmap.into());
             let _ = DeleteDC(self.dc);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use windows::Win32::UI::WindowsAndMessaging::{
-        GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, IsWindow, IsWindowVisible,
-        WindowFromPoint,
-    };
-
-    use windows::Win32::UI::HiDpi::{
-        DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-        SetThreadDpiAwarenessContext,
-    };
-
-    struct DpiContext(DPI_AWARENESS_CONTEXT);
-    impl Drop for DpiContext {
-        fn drop(&mut self) {
-            // SAFETY: restore only this test thread's prior awareness context.
-            unsafe {
-                SetThreadDpiAwarenessContext(self.0);
-            }
-        }
-    }
-
-    #[test]
-    fn hidden_badge_keeps_focus_bounds_validation_and_lifetime() {
-        exercise(false);
-    }
-
-    #[test]
-    #[ignore = "briefly shows two small owned nonactivating windows to check native point picking"]
-    fn visible_badge_passes_native_hit_testing_without_activation() {
-        exercise(true);
-    }
-
-    fn exercise(visible: bool) {
-        // SAFETY: all windows and reads belong to this synchronous test thread.
-        // No keyboard/mouse input is generated and no external pixels are read.
-        unsafe {
-            let dpi = DpiContext(SetThreadDpiAwarenessContext(
-                DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
-            ));
-            assert!(!dpi.0.0.is_null());
-            let foreground = GetForegroundWindow();
-            // WindowFromPoint deliberately skips static-text controls. A button
-            // class gives this read-only hit-test control a real, owned target.
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
-                w!("BUTTON"),
-                w!(""),
-                WS_POPUP,
-                0,
-                0,
-                1,
-                1,
-                None,
-                None,
-                None,
-                None,
-            )
-            .expect("owned target");
-            let mut underneath = DragBadge {
-                _owner: None,
-                window: hwnd,
-                position: None,
-                _thread: PhantomData,
-            };
-            underneath
-                .set_image(92, &vec![255; 92 * 92 * 4])
-                .expect("underlying pixels");
-            underneath
-                .move_to((240, 180), visible)
-                .expect("owned target placement");
-            if visible {
-                assert_eq!(
-                    WindowFromPoint(POINT { x: 260, y: 200 }),
-                    hwnd,
-                    "reference target must be independently hittable before the badge exists"
-                );
-            }
-            let mut badge = DragBadge::new().expect("badge");
-            let badge_hwnd = badge.window;
-            let style = GetWindowLongPtrW(badge_hwnd, GWL_EXSTYLE) as u32;
-            let required = (WS_EX_LAYERED
-                | WS_EX_TRANSPARENT
-                | WS_EX_NOACTIVATE
-                | WS_EX_TOOLWINDOW
-                | WS_EX_TOPMOST)
-                .0;
-            assert_eq!(style & required, required);
-            for size in [23, 46, 69] {
-                let mut rgba = vec![0; size * size * 4];
-                for pixel in rgba.as_chunks_mut::<4>().0 {
-                    pixel.copy_from_slice(&[128, 0, 0, 128]);
-                }
-                badge
-                    .set_image(size as u32, &rgba)
-                    .expect("premultiplied decoration");
-                badge.move_to((250, 190), visible).expect("badge placement");
-                let mut rect = RECT::default();
-                GetWindowRect(badge_hwnd, &mut rect).expect("bounds");
-                assert_eq!(
-                    (
-                        rect.left,
-                        rect.top,
-                        rect.right - rect.left,
-                        rect.bottom - rect.top
-                    ),
-                    (250, 190, size as i32, size as i32)
-                );
-                assert_eq!(IsWindowVisible(badge_hwnd).as_bool(), visible);
-                if visible {
-                    assert_eq!(
-                        WindowFromPoint(POINT { x: 260, y: 200 }),
-                        hwnd,
-                        "layered badge must not obstruct drop target picking"
-                    );
-                }
-                assert_eq!(GetForegroundWindow(), foreground);
-            }
-            let error = badge.set_image(0, &[]).expect_err("invalid owned pixels");
-            assert_eq!(error.to_string(), "Invalid drag badge pixels");
-            assert_eq!(
-                crate::native_ui_error_message(
-                    error.as_ref(),
-                    towavue_core::localization::Language::Japanese
-                ),
-                "ドラッグ表示の画像データが不正です"
-            );
-            assert!(badge.set_image(257, &[]).is_err());
-            assert!(badge.set_image(1, &[255, 0, 0, 128]).is_err());
-            assert!(badge.set_image(2, &[0; 4]).is_err());
-            badge
-                .move_to((-1234, -567), false)
-                .expect("negative screen coordinates");
-            assert!(!IsWindowVisible(badge_hwnd).as_bool());
-            drop(badge);
-            assert!(
-                !IsWindow(Some(badge_hwnd)).as_bool(),
-                "cancel destroys the helper"
-            );
-            drop(underneath);
-            assert!(!IsWindow(Some(hwnd)).as_bool());
-            assert_eq!(GetForegroundWindow(), foreground);
         }
     }
 }

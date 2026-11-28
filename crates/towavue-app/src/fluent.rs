@@ -27,8 +27,6 @@ pub(crate) enum Kind {
     Audio,
     Back,
     Move,
-    New,
-    Forbidden,
 }
 
 /// Shared, pinned SVG geometry for UI glyphs and the native taskbar transport.
@@ -149,8 +147,6 @@ mod tests {
             Kind::Audio,
             Kind::Back,
             Kind::Move,
-            Kind::New,
-            Kind::Forbidden,
             Kind::Search,
             Kind::ChevronUp,
             Kind::Dismiss,

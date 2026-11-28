@@ -404,14 +404,6 @@ impl RetainedPlaybackTab {
             if let Some(owner) = &mut self.resume {
                 owner.natural_end = true;
             }
-            if self.playback_selection.is_some() {
-                self.status = Some((
-                    towavue_core::localization::Text::SelectionEnded
-                        .in_language(self.language)
-                        .into(),
-                    Instant::now(),
-                ));
-            }
             if let Err(error) = self.session.as_mut().expect("session").set_paused(true) {
                 self.fail(error.message(self.language));
             }

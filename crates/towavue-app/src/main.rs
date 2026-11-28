@@ -154,7 +154,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use egui::{Align2, Color32, RichText, TextureHandle, TextureOptions};
+use egui::{Color32, RichText, TextureHandle, TextureOptions};
 use egui_winit::accesskit_winit;
 use image_color::color_image;
 #[cfg(test)]
@@ -7276,15 +7276,6 @@ where
                         )
                     });
                 }
-                if self.playback_selection.is_some() && rect.width() >= 440.0 {
-                    ui.painter().with_clip_rect(rect).text(
-                        rect.center_top() + egui::vec2(0.0, 2.0),
-                        Align2::CENTER_TOP,
-                        localization::Text::SelectionPlayback.in_language(language),
-                        egui::FontId::proportional(crate::chrome::TEXT_SM),
-                        chrome::FOREGROUND,
-                    );
-                }
                 if self.media_kind == Some(MediaKind::Video)
                     && self
                         .session
@@ -10886,16 +10877,6 @@ where
         if !paused && let Some(tab) = self.tabs.active() {
             self.arm_audio_queue(tab.id);
         }
-        if self.playback_selection.is_some() {
-            self.set_status(
-                if paused {
-                    localization::Text::SelectedTimePaused.in_language(language)
-                } else {
-                    localization::Text::SelectedTimePlaying.in_language(language)
-                }
-                .into(),
-            );
-        }
         self.refresh_title();
         self.request_redraw();
     }
@@ -11506,7 +11487,6 @@ where
     }
 
     fn check_eof(&mut self) {
-        let language = self.language();
         if self.source_save.frozen {
             return;
         }
@@ -11543,13 +11523,6 @@ where
             if was_playing && self.media_kind == Some(MediaKind::Video) && self.video_repeat {
                 self.toggle_pause();
                 return;
-            }
-            if self.playback_selection.is_some() {
-                self.set_status(
-                    localization::Text::SelectionEnded
-                        .in_language(language)
-                        .into(),
-                );
             }
             if !was_playing {
                 self.suppress_paused_audio_eof();

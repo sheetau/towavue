@@ -221,7 +221,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn play_time_selection(&mut self) {
-        let display_language = self.language();
         let Some(range) = self.time_selection else {
             return;
         };
@@ -237,13 +236,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.seek_to(range.start());
         if matches!(self.state, PlaybackState::Paused | PlaybackState::Ended) {
             self.toggle_pause();
-        }
-        if self.state == PlaybackState::Playing {
-            self.set_status(
-                localization::Text::SelectedTimePlaying
-                    .in_language(display_language)
-                    .into(),
-            );
         }
     }
 

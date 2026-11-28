@@ -1278,6 +1278,8 @@ fn run_app_trial(root: PathBuf, audio: bool) {
                 localization::Language::Japanese,
             ] {
                 localization::set_language(&context, language);
+                app.set_status("Existing status".into());
+                let previous_notice = app.status_message.clone();
                 app.play_time_selection();
                 assert_eq!(app.state, PlaybackState::Playing);
                 app.activate_tab(other);
@@ -1294,19 +1296,9 @@ fn run_app_trial(root: PathBuf, audio: bool) {
                 }
                 assert_eq!(saved.state, PlaybackState::Ended);
                 assert_eq!(saved.position(), time(2000));
-                assert_eq!(
-                    saved.status.as_ref().expect("range ended notice").0,
-                    localization::Text::SelectionEnded.in_language(language)
-                );
+                assert_eq!(saved.status, previous_notice);
                 app.activate_tab(tab);
-                assert_eq!(
-                    app.status_notice(),
-                    Some(
-                        localization::Text::SelectionEnded
-                            .in_language(language)
-                            .into()
-                    )
-                );
+                assert_eq!(app.status_message, previous_notice);
                 assert_eq!(app.edits[&tab], history);
                 app.set_time_selection(None);
                 app.set_time_selection(Some(range(1000, 2000)));

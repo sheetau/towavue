@@ -70,6 +70,37 @@ fn click_button(
 }
 
 #[test]
+fn compact_playback_clock_shows_selection_endpoints_only_with_the_timeline_hidden() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "status_bar::tests::compact_playback_clock_shows_selection_endpoints_only_with_the_timeline_hidden",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    app.ui_context = Some(fonts::test_context());
+    let path = root.join("clip.mp4");
+    app.displayed_tab = Some(app.tabs.open_new(path.clone(), MediaKind::Video));
+    app.path = Some(path);
+    app.media_kind = Some(MediaKind::Video);
+    app.media_duration = Some(Duration::from_secs(40));
+    let range = towavue_core::TimeRange::new(
+        media_time(Duration::from_millis(1500)),
+        media_time(Duration::from_millis(4275)),
+    )
+    .expect("range");
+    for (open, selection, expected) in [
+        (false, Some(range), "0:00 / 0:40 (0:01–0:04)"),
+        (true, Some(range), "0:00:000 / 0:40:000"),
+        (false, None, "0:00 / 0:40"),
+    ] {
+        app.timeline_open = open;
+        app.time_selection = selection;
+        let output = frame(&mut app, vec![]).0;
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected)), "{expected}");
+    }
+}
+
+#[test]
 fn status_access_uses_commands_and_path_menu_ignores_notifications() {
     let Some(root) = crate::tests::isolated_test_root(
         "status_bar::tests::status_access_uses_commands_and_path_menu_ignores_notifications",

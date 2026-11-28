@@ -370,10 +370,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 },
                             );
                         }
-                        let full_time = format!("{} / {duration}", time_text.text);
+                        let selection = self
+                            .time_selection
+                            .filter(|_| !self.timeline_is_visible())
+                            .map(|range| {
+                                format!(
+                                    " ({}–{})",
+                                    format_time(range.start()),
+                                    format_time(range.end())
+                                )
+                            })
+                            .unwrap_or_default();
+                        let full_time = format!("{} / {duration}{selection}", time_text.text);
                         if !compact {
-                            time_text.append(&format!(" / {duration}"), 0.0, format);
+                            time_text.append(&format!(" / {duration}"), 0.0, format.clone());
                         }
+                        time_text.append(&selection, 0.0, format);
                         let time_width = if compact {
                             (ui.available_width()
                                 - self.audio_track_controls_width(ui)

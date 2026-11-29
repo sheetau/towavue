@@ -140,15 +140,36 @@ pub(super) unsafe fn show_initialized_save_as_dialog(
     suggested: &str,
     owner: HWND,
     choices: Choices,
+    source: Option<&std::path::Path>,
 ) -> Result<Option<crate::SaveAsTarget>, DialogError> {
     // SAFETY: caller retains the owner and STA for preparation, Show and Drop.
     unsafe {
-        let prepared = prepare_save_dialog(language, suggested, SaveFilter::SaveAs { choices })?;
+        let prepared = prepare_save_as(language, suggested, choices, source)?;
         let Some(path) = show_prepared(&prepared, owner)? else {
             return Ok(None);
         };
         prepared.take_accepted(&path).map(Some)
     }
+}
+
+unsafe fn prepare_save_as(
+    language: Language,
+    suggested: &str,
+    choices: Choices,
+    source: Option<&std::path::Path>,
+) -> Result<PreparedSave, DialogError> {
+    // SAFETY: the native caller retains the dialog STA for the returned object's lifetime.
+    let prepared =
+        unsafe { prepare_save_dialog(language, suggested, SaveFilter::SaveAs { choices })? };
+    if let Some(source) = source
+        && let Ok(absolute) = std::path::absolute(source)
+        && let Some(parent) = absolute.parent()
+    {
+        // A source folder can disappear while a retained document stays open.
+        // Let the Shell choose its normal location if the folder is unavailable.
+        let _ = set_dialog_folder(&prepared.dialog, parent);
+    }
+    Ok(prepared)
 }
 
 impl PreparedSave {
@@ -425,12 +446,16 @@ mod tests {
             let missing = folder.join("new.png");
             std::fs::write(&existing, b"selected version").expect("destination fixture");
             let choices = Choices::new(vec![Format::Png], &existing).expect("formats");
-            let dialog = prepare_save_dialog(
-                Language::English,
-                "existing.png",
-                SaveFilter::SaveAs { choices },
-            )
-            .expect("native Save as dialog");
+            let dialog =
+                prepare_save_as(Language::English, "existing.png", choices, Some(&existing))
+                    .expect("native Save as dialog");
+            let selected_folder = dialog.GetFolder().expect("initial source folder");
+            let path = selected_folder
+                .GetDisplayName(SIGDN_FILESYSPATH)
+                .expect("filesystem path");
+            let initial = PathBuf::from(path.to_string().expect("folder name"));
+            CoTaskMemFree(Some(path.0.cast()));
+            assert_eq!(initial, folder);
             assert_eq!(dialog.GetFileTypeIndex().expect("selected type"), 1);
             let sink = SaveEvents {
                 language: Language::English,

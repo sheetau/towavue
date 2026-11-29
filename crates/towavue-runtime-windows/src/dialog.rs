@@ -121,6 +121,7 @@ pub fn pick_save_as(
     language: Language,
     owner: Arc<impl HasWindowHandle + Send + Sync + 'static>,
     suggested_name: String,
+    source: Option<PathBuf>,
     request: crate::ExportDialogRequest,
     notify: impl FnOnce(Result<Option<crate::SaveAsTarget>, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
@@ -152,6 +153,7 @@ pub fn pick_save_as(
                     &suggested_name,
                     HWND(native_owner as *mut _),
                     choices,
+                    source.as_deref(),
                 )
             }
         },
@@ -574,13 +576,27 @@ fn dialog_thread(
     }
 }
 
+fn set_dialog_folder(
+    dialog: &windows::Win32::UI::Shell::IFileDialog,
+    folder: &std::path::Path,
+) -> windows::core::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows::Win32::UI::Shell::{IShellItem, SHCreateItemFromParsingName};
+    let wide: Vec<u16> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: the Shell copies the path while the buffer and the worker STA are live.
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
+        dialog.SetFolder(&item)
+    }
+}
+
 unsafe fn show_relocation_dialog(
     language: Language,
     source: &std::path::Path,
     owner: HWND,
     moving: bool,
 ) -> Result<Option<PathBuf>, DialogError> {
-    use windows::Win32::UI::Shell::{IFileDialog, IShellItem, SHCreateItemFromParsingName};
+    use windows::Win32::UI::Shell::IFileDialog;
     use windows::core::Interface;
     // Caller retains the worker STA and owner for all interfaces and path buffers.
     unsafe {
@@ -620,10 +636,7 @@ unsafe fn show_relocation_dialog(
         dialog.SetTitle(PCWSTR(title.as_ptr()))?;
         dialog.SetOkButtonLabel(PCWSTR(accept.as_ptr()))?;
         if let Some(parent) = source.parent() {
-            use std::os::windows::ffi::OsStrExt;
-            let wide: Vec<u16> = parent.as_os_str().encode_wide().chain(Some(0)).collect();
-            let folder: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
-            dialog.SetFolder(&folder)?;
+            set_dialog_folder(&dialog, parent)?;
         }
         if let Err(error) = dialog.Show(Some(owner)) {
             if error.code().0 as u32 == ERROR_CANCELLED_HRESULT {

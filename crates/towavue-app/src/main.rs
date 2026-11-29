@@ -9363,6 +9363,8 @@ where
                     self.language(),
                     window,
                     suggested_name,
+                    (!self.current_document_untitled())
+                        .then(|| request.input.logical_path().to_owned()),
                     *request,
                     move |result| notify(AppEvent::SaveAsDialogFinished(result)),
                 )

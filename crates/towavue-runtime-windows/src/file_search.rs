@@ -1,4 +1,6 @@
 mod error;
+#[cfg(test)]
+mod everything_trial;
 pub use error::FileSearchFailure;
 
 use std::collections::BinaryHeap;

@@ -621,3 +621,7 @@ an available shared audio endpoint; an endpoint skip is not a pass. Export
 controls probe the generated files and verify empty-audio output and independent
 retention intersection. Run the workspace suite for changes spanning history,
 playback and export.
+
+## Optional Everything recursive-search trial
+
+Run the ignored runtime test `compare_recursive_palette_results` with `TOWAVUE_TRIAL_ES` pointing to the installed Everything CLI and `TOWAVUE_TRIAL_ROOT` pointing to a stable indexed fixture. Run it in Release with `--ignored --nocapture --test-threads=1`. Use nested folders, supported and unsupported files, Unicode names and more than 1,000 matching paths. The trial compares totals, the ordered capped result and skipped entries against the existing recursive palette scan, and measures full request latency including IPC and path validation. It uses the running index without changing its settings.

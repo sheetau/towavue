@@ -784,7 +784,8 @@ fn metadata_settings_read_save_resave_derivative_guard_and_reset_with_source() {
         assert!(app.export_error.is_some());
         assert!(app.edits[&tab].is_dirty());
         assert_eq!(std::fs::read(&bad_target).expect("target"), b"existing");
-        app.handle_ui_action(UiAction::DismissExportError);
+        app.show_pending_native_prompt();
+        app.finish_native_prompt(Ok(crate::PromptResponse::Ok));
         app.pending_dialog = Some(intent(&app, ExportOutput::Media));
         app.finish_test_dialog(Ok(None));
         assert_eq!(app.metadata_export_settings.get(&tab), Some(&setting()));

@@ -46,6 +46,10 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
                 (
                     formatted::native_save_guard(language, &name, save),
                     PromptButtons::SaveDiscardCancel {
+                        active_export_cancellable: self
+                            .active_export
+                            .as_ref()
+                            .map(|export| export.job.cancellable() && !export.cancelling),
                         discard_all: matches!(
                             self.pending_guard,
                             Some(GuardedAction::Exit | GuardedAction::CoordinatedExit(_))
@@ -89,7 +93,10 @@ mod tests {
         assert!(message.contains("元のファイルに上書き保存"));
         assert!(matches!(
             buttons,
-            PromptButtons::SaveDiscardCancel { discard_all: true }
+            PromptButtons::SaveDiscardCancel {
+                discard_all: true,
+                active_export_cancellable: None
+            }
         ));
         assert!(!app.exit_requested);
         let (message, buttons) =

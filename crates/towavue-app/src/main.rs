@@ -386,7 +386,6 @@ enum UiAction {
     CancelExport,
     RevealExport(Instant),
     OpenExport(Instant),
-    DismissExportError,
     Update(updates::Action),
     FinishResize(Option<towavue_core::ImageResize>),
     FinishRotation(u64, Option<towavue_core::ImageRotation>),
@@ -4153,28 +4152,18 @@ where
             towavue_runtime_windows::diagnostic!("Startup graphics failed: {error}");
         }
         self.advance_media();
-        if self.startup_failed
-            && self
+        let has_surface = self.renderer.is_some() || self.startup_surface.is_some();
+        if !has_surface
+            || self
                 .window
                 .as_ref()
                 .is_some_and(|window| window.is_visible() == Some(true))
         {
-            self.show_native_fallback();
+            self.show_pending_native_prompt();
         }
-        if self.renderer.is_none() && self.startup_surface.is_none() {
+        if !has_surface {
             self.finish_reading_drag(true);
-            self.show_native_fallback();
             return;
-        }
-        if self.pending_guard.is_some()
-            && self.active_export.is_none()
-            && self.export_error.is_none()
-            && self
-                .window
-                .as_ref()
-                .is_some_and(|window| window.is_visible() == Some(true))
-        {
-            self.open_native_prompt(FallbackPrompt::Guard);
         }
         let (Some(window), Some(context)) = (self.window.as_ref(), self.ui_context.clone()) else {
             return;
@@ -4457,7 +4446,6 @@ where
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         tab_icons::set(root.ctx(), self.shows_tab_icons());
-        let language = self.language();
         self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
             tab,
             instance: self.media_generation,
@@ -4671,36 +4659,12 @@ where
         if self.palette_open && !modal_blocked {
             self.draw_command_palette(&context, media_panel.response.rect.top(), actions);
         }
-        if !self.about_open && self.native_prompt.is_none() {
-            if let Some(error) = &self.export_error {
-                let modal =
-                    chrome::modal(&context, "export-error".into(), false).show(&context, |ui| {
-                        chrome::modal_body(
-                            ui,
-                            localization::Text::ExportFailed.in_language(language),
-                            &[localization::Text::NativeOk.in_language(language)],
-                            |ui| {
-                                ui.label(localization::Text::ExportEditsKept.in_language(language));
-                                ui.label(error);
-                            },
-                        );
-                        let buttons = chrome::modal_actions(
-                            ui,
-                            &[(localization::Text::NativeOk.in_language(language), true)],
-                        );
-                        if buttons[0].clicked() {
-                            actions.push(UiAction::DismissExportError);
-                        }
-                    });
-                if modal.is_top_modal
-                    && !modal.any_popup_open
-                    && context.input_mut(|input| {
-                        input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                    })
-                {
-                    actions.push(UiAction::DismissExportError);
-                }
-            } else if self.pending_guard.is_some() {
+        if !self.about_open
+            && self.pending_dialog.is_none()
+            && self.native_prompt.is_none()
+            && self.export_error.is_none()
+        {
+            if self.pending_guard.is_some() {
                 self.draw_unsaved_guard(&context, actions);
             } else if self.audio_export_dialog.is_some() {
                 self.show_audio_export_options(&context, actions);
@@ -7598,7 +7562,6 @@ where
                 UiAction::ResolveGuard(_) => {
                     self.pending_guard.is_some() && self.export_error.is_none()
                 }
-                UiAction::DismissExportError => self.export_error.is_some(),
                 UiAction::Update(_) => {
                     (self.update_notice.is_some() || self.update_is_held())
                         && self.pending_guard.is_none()
@@ -7940,10 +7903,6 @@ where
                 self.request_redraw();
             }
             UiAction::Update(action) => self.handle_update_action(action),
-            UiAction::DismissExportError => {
-                self.export_error = None;
-                self.request_redraw();
-            }
         }
     }
 
@@ -10116,7 +10075,12 @@ where
                 GuardedAction::Exit | GuardedAction::CoordinatedExit(_) => true,
             };
             if affects_export {
-                if self.renderer.is_none() && self.startup_surface.is_none() {
+                if self.renderer.is_none() && self.startup_surface.is_none()
+                    || self
+                        .window
+                        .as_ref()
+                        .is_some_and(|window| window.is_visible() == Some(true))
+                {
                     self.open_native_prompt(FallbackPrompt::ExportBusy);
                 }
                 self.set_status(
@@ -11143,7 +11107,7 @@ where
         self.fail_with_message(error.to_string(), message);
     }
 
-    fn show_native_fallback(&mut self) {
+    fn show_pending_native_prompt(&mut self) {
         if self.pending_dialog.is_some() || self.native_prompt.is_some() || self.about_open {
             return;
         }
@@ -11166,7 +11130,8 @@ where
         #[cfg(test)]
         if matches!(
             prompt,
-            FallbackPrompt::UpdateNotice(_)
+            FallbackPrompt::ExportError
+                | FallbackPrompt::UpdateNotice(_)
                 | FallbackPrompt::LanguageNotice(_)
                 | FallbackPrompt::LanguageRestart(..)
         ) && self
@@ -11206,6 +11171,15 @@ where
                 self.language(),
                 &error.message(self.language()),
             ));
+        }
+        if matches!(prompt, FallbackPrompt::ExportError)
+            && let Some(message) = self.export_error.take()
+        {
+            self.set_status(towavue_core::localization::formatted::native_export_error(
+                self.language(),
+                &message,
+            ));
+            self.request_redraw();
         }
         if matches!(prompt, FallbackPrompt::Guard) {
             self.resolve_guard(GuardDecision::Cancel);
@@ -11248,6 +11222,16 @@ where
                 self.request_graphics_recovery(position, true);
             }
             FallbackPrompt::Recovery { .. } => {}
+            FallbackPrompt::Guard if response == PromptResponse::CancelExport => {
+                if let Some(export) = self
+                    .active_export
+                    .as_mut()
+                    .filter(|export| export.job.cancellable())
+                {
+                    export.job.cancel();
+                    export.cancelling = true;
+                }
+            }
             FallbackPrompt::Guard => self.resolve_guard(match response {
                 PromptResponse::Yes => GuardDecision::Save,
                 PromptResponse::No => GuardDecision::Discard,
@@ -14281,7 +14265,8 @@ mod tests {
         app.handle_ui_action(UiAction::ResolveGuard(GuardDecision::Discard));
         assert_eq!(app.edits[&tab], history);
         assert!(app.pending_guard.is_some());
-        app.handle_ui_action(UiAction::DismissExportError);
+        app.show_pending_native_prompt();
+        app.finish_native_prompt(Ok(PromptResponse::Ok));
         let (tree, _) = frame(&mut app, vec![]);
         let cancel = tree
             .nodes
@@ -17365,8 +17350,7 @@ mod tests {
                     );
                 }
                 let expected: &[&str] = match mode {
-                    1 => &["Export failed", "OK"],
-                    2 | 3 | 5..=8 => &[],
+                    1..=3 | 5..=8 => &[],
                     4 => &[
                         "Unsaved edits",
                         "Save and continue",
@@ -17392,6 +17376,13 @@ mod tests {
                     .filter(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
                     .collect();
                 let progress = matches!(mode, 2 | 3 | 5..=8);
+                if mode == 1 {
+                    assert!(
+                        dialogs.is_empty(),
+                        "export failures belong to the native owner"
+                    );
+                    continue;
+                }
                 if progress {
                     assert!(dialogs.is_empty(), "export progress never opens a modal");
                 } else {
@@ -17528,7 +17519,6 @@ mod tests {
                 }
                 let action = match mode {
                     0 => UiAction::ResolveGuard(GuardDecision::Cancel),
-                    1 => UiAction::DismissExportError,
                     _ => UiAction::CancelExport,
                 };
                 assert!(
@@ -17610,7 +17600,9 @@ mod tests {
             }
             let actions = render(&mut app, escape());
             if error_visible {
-                assert!(matches!(actions.as_slice(), [UiAction::DismissExportError]));
+                assert!(actions.is_empty());
+                app.show_pending_native_prompt();
+                app.finish_native_prompt(Ok(PromptResponse::Ok));
             } else {
                 assert!(matches!(
                     actions.as_slice(),
@@ -23350,7 +23342,11 @@ mod tests {
             std::fs::read(target).expect("retained target"),
             b"existing output"
         );
-        app.native_prompt = Some(FallbackPrompt::ExportError);
+        app.show_pending_native_prompt();
+        assert!(matches!(
+            app.native_prompt,
+            Some(FallbackPrompt::ExportError)
+        ));
         app.finish_native_prompt(Ok(PromptResponse::Ok));
         assert!(matches!(app.pending_guard, Some(GuardedAction::Exit)));
         app.native_prompt = Some(FallbackPrompt::Guard);

@@ -691,7 +691,8 @@ fn audio_export_settings_drive_save_resave_derivative_cancel_stale_dialog_and_so
             app.finish_test_dialog(Ok(Some(target.clone())));
             drain_export(&mut app, &events);
             assert!(app.export_error.is_some(), "audio-only AVI is refused");
-            app.handle_ui_action(UiAction::DismissExportError);
+            app.show_pending_native_prompt();
+            app.finish_native_prompt(Ok(crate::PromptResponse::Ok));
             assert_eq!(
                 std::fs::read(&target).expect("retained video target"),
                 before

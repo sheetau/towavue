@@ -760,7 +760,8 @@ fn metadata_save_resave_all_keep_remove_format_failure_guard_and_source_lifecycl
     );
     assert!(app.edits[&tab].is_dirty());
     assert_eq!(app.metadata_export_settings.get(&tab), Some(&setting()));
-    app.handle_ui_action(UiAction::DismissExportError);
+    app.show_pending_native_prompt();
+    app.finish_native_prompt(Ok(crate::PromptResponse::Ok));
     app.request_guarded(GuardedAction::Exit);
     app.handle_ui_action(UiAction::ResolveGuard(GuardDecision::Save));
     assert!(!app.exit_requested);

@@ -4,7 +4,6 @@ use crate::*;
 #[derive(Clone, Copy)]
 enum Surface {
     Guard,
-    Window,
     Toolbar,
     Status,
 }
@@ -109,7 +108,6 @@ fn paint(
         },
         |ui| match surface {
             Surface::Guard => app.draw_unsaved_guard(&context, &mut actions),
-            Surface::Window => app.draw_ui(ui, &mut actions),
             Surface::Toolbar => app.draw_top_bar(ui, &mut actions),
             Surface::Status => {
                 app.draw_status_bar(ui, &mut actions, &mut Vec::new());
@@ -315,32 +313,6 @@ fn japanese_fallback_guard_keeps_decisions_and_export_disable_state() {
             assert!(matches!(actions.as_slice(), [UiAction::CancelExport]));
             assert_eq!(app.edits, history);
         }
-    }
-}
-
-#[test]
-fn japanese_fallback_export_error_preserves_detail_and_dismisses_only_the_error() {
-    let Some(_root) = crate::tests::isolated_test_root(
-        "localization::surfaces_tests::japanese_fallback_export_error_preserves_detail_and_dismisses_only_the_error",
-    ) else {
-        return;
-    };
-    for density in [1.0, 1.25, 2.0] {
-        let size = egui::vec2(800.0, 600.0);
-        let mut app = Application::new(None, |_| {}).expect("app");
-        app.ui_context = Some(test_ui::japanese_context(density));
-        app.export_error = Some("Windows detail: 日本語{file}.png".into());
-        app.pending_guard = Some(GuardedAction::Exit);
-        let output = settle(&mut app, Surface::Window, size);
-        painted(&output, "書き出しに失敗しました");
-        painted(&output, "編集内容と既存のファイルは保持されています。");
-        painted(&output, "Windows detail: 日本語{file}.png");
-        test_ui::visible_button(&output, "OK", size, true);
-        let event = test_ui::action(&output, "OK", None);
-        let (_, actions) = paint(&mut app, Surface::Window, size, vec![event]);
-        assert!(matches!(actions.as_slice(), [UiAction::DismissExportError]));
-        assert!(matches!(app.pending_guard, Some(GuardedAction::Exit)));
-        assert!(!app.exit_requested);
     }
 }
 

@@ -27,6 +27,7 @@ use windows::core::PCWSTR;
 #[cfg(test)]
 use windows::core::w;
 
+const IDCANCEL_EXPORT: i32 = 101;
 const ERROR_CANCELLED_HRESULT: u32 = 0x8007_04c7;
 
 mod about;
@@ -167,7 +168,10 @@ pub enum PromptButtons {
     Ok,
     RetryCancel,
     YesNoCancel,
-    SaveDiscardCancel { discard_all: bool },
+    SaveDiscardCancel {
+        discard_all: bool,
+        active_export_cancellable: Option<bool>,
+    },
     InstallUpdate,
     RestartApplication,
 }
@@ -176,6 +180,7 @@ pub enum PromptButtons {
 pub enum PromptResponse {
     Ok,
     Retry,
+    CancelExport,
     Yes,
     No,
     Cancel,
@@ -301,8 +306,11 @@ pub fn show_prompt(
                 unsafe { OleInitialize(None) }?;
                 let _apartment = DialogApartment;
                 let (labels, title, instruction, default_button) = match buttons {
-                    PromptButtons::SaveDiscardCancel { discard_all } => (
-                        unsaved_prompt_buttons(language, discard_all).to_vec(),
+                    PromptButtons::SaveDiscardCancel {
+                        discard_all,
+                        active_export_cancellable,
+                    } => (
+                        unsaved_prompt_buttons(language, discard_all, active_export_cancellable),
                         Text::NativeUnsavedTitle,
                         Text::NativeUnsavedInstruction,
                         IDCANCEL.0,
@@ -342,6 +350,7 @@ pub fn show_prompt(
                 // no native/COM/graphics resources or borrowed pointers leave this call.
                 unsafe { TaskDialogIndirect(&config, Some(&mut result), None, None) }?;
                 return Ok(match result {
+                    IDCANCEL_EXPORT => PromptResponse::CancelExport,
                     value if value == IDYES.0 => PromptResponse::Yes,
                     value if value == IDNO.0 => PromptResponse::No,
                     _ => PromptResponse::Cancel,
@@ -443,22 +452,31 @@ pub fn show_restart_failure(language: Language, error: &str) {
     };
 }
 
-fn unsaved_prompt_buttons(language: Language, discard_all: bool) -> [(i32, Vec<u16>); 3] {
-    button_labels(
-        language,
-        [
-            (IDYES.0, Text::NativeSaveContinue),
-            (
-                IDNO.0,
-                if discard_all {
-                    Text::NativeDiscardAll
-                } else {
-                    Text::NativeDiscard
-                },
-            ),
-            (IDCANCEL.0, Text::Cancel),
-        ],
-    )
+fn unsaved_prompt_buttons(
+    language: Language,
+    discard_all: bool,
+    active_export_cancellable: Option<bool>,
+) -> Vec<(i32, Vec<u16>)> {
+    let mut labels = Vec::new();
+    if active_export_cancellable.is_none() {
+        labels.push((IDYES.0, Text::NativeSaveContinue));
+    }
+    labels.push((
+        IDNO.0,
+        if discard_all {
+            Text::NativeDiscardAll
+        } else {
+            Text::NativeDiscard
+        },
+    ));
+    labels.push((IDCANCEL.0, Text::Cancel));
+    if active_export_cancellable == Some(true) {
+        labels.push((IDCANCEL_EXPORT, Text::CancelCurrentExport));
+    }
+    labels
+        .into_iter()
+        .map(|(id, label)| (id, wide(label.in_language(language))))
+        .collect()
 }
 
 fn start_dialog_worker<T: Send + 'static>(
@@ -794,7 +812,9 @@ mod tests {
             ["今すぐインストール", "次回起動時にインストール"]
         );
         for all in [false, true] {
-            let labels = unsaved_prompt_buttons(Language::Japanese, all);
+            let labels: [_; 3] = unsaved_prompt_buttons(Language::Japanese, all, None)
+                .try_into()
+                .expect("three normal actions");
             let buttons = labels.each_ref().map(button_view);
             assert_eq!(
                 buttons.map(|button| button.nButtonID),
@@ -903,8 +923,20 @@ mod tests {
 
     #[test]
     fn unsaved_prompt_buttons_use_explicit_actions_and_exit_scope() {
+        for (cancellable, expected) in [
+            (true, vec![IDNO.0, IDCANCEL.0, IDCANCEL_EXPORT]),
+            (false, vec![IDNO.0, IDCANCEL.0]),
+        ] {
+            let labels = unsaved_prompt_buttons(Language::English, false, Some(cancellable));
+            assert_eq!(
+                labels.iter().map(|(id, _)| *id).collect::<Vec<_>>(),
+                expected
+            );
+        }
         for all in [false, true] {
-            let labels = unsaved_prompt_buttons(Language::English, all);
+            let labels: [_; 3] = unsaved_prompt_buttons(Language::English, all, None)
+                .try_into()
+                .expect("three normal actions");
             let buttons = labels.each_ref().map(button_view);
             assert_eq!(
                 buttons.map(|button| button.nButtonID),

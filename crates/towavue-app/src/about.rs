@@ -146,6 +146,8 @@ mod tests {
         // Native About owns the window until its completion is consumed.
         app.export_error = Some("fixture export failure".into());
         app.pending_guard = Some(GuardedAction::Exit);
+        app.show_pending_native_prompt();
+        assert!(app.native_prompt.is_none());
         for _ in 0..2 {
             let _ = context.run_ui(egui::RawInput::default(), |ui| {
                 app.draw_ui(ui, &mut Vec::new());
@@ -162,9 +164,15 @@ mod tests {
                 app.draw_ui(ui, &mut Vec::new());
             });
         }
-        assert!(context.memory(|memory| memory.top_modal_layer().is_some()));
-        app.export_error = None;
+        assert!(context.memory(|memory| memory.top_modal_layer().is_none()));
+        app.show_pending_native_prompt();
+        assert!(matches!(
+            app.native_prompt,
+            Some(crate::FallbackPrompt::ExportError)
+        ));
         app.pending_guard = None;
+        app.finish_native_prompt(Ok(crate::PromptResponse::Ok));
+        assert!(app.export_error.is_none());
         app.dispatch(CommandId::About);
         app.pending_guard = Some(GuardedAction::Exit);
         app.handle_app_event(AppEvent::About(AboutEvent::Closed(Ok(

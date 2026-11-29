@@ -9,7 +9,7 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{E_HANDLE, POINTL},
+        Foundation::{E_HANDLE, HWND, LPARAM, LRESULT, POINTL, WPARAM},
         System::{
             Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL},
             Ole::{
@@ -19,7 +19,15 @@ use windows::{
             },
             SystemServices::MODIFIERKEYS_FLAGS,
         },
-        UI::Shell::{DragQueryFileW, HDROP},
+        UI::{
+            Shell::{
+                DefSubclassProc, DragAcceptFiles, DragQueryFileW, HDROP, RemoveWindowSubclass,
+                SetWindowSubclass,
+            },
+            WindowsAndMessaging::{
+                GWL_EXSTYLE, STYLESTRUCT, WM_NCDESTROY, WM_STYLECHANGING, WS_EX_ACCEPTFILES,
+            },
+        },
     },
     core::{Ref, Result, implement},
 };
@@ -77,6 +85,10 @@ impl FileDropTarget {
         // changes run on this STA, and the owning HWND outlives the registration.
         unsafe {
             RegisterDragDrop(hwnd, &target)?;
+            if let Err(error) = disable_legacy_drops(hwnd) {
+                let _ = RevokeDragDrop(hwnd);
+                return Err(error);
+            }
         }
         Ok(Self {
             window: window.clone(),
@@ -94,8 +106,41 @@ impl std::ops::Drop for FileDropTarget {
             // SAFETY: Rc makes the registration thread-affine and the HWND is retained.
             unsafe {
                 let _ = RevokeDragDrop(hwnd);
+                let _ = RemoveWindowSubclass(hwnd, Some(file_style_proc), 1);
             }
         }
+    }
+}
+
+// winit's frame styles include WS_EX_ACCEPTFILES even with its OLE handler
+// disabled. That legacy route acknowledges COPY before our target can reject a
+// drop. Frame/DPI/fullscreen changes can reapply the entire extended style.
+fn disable_legacy_drops(hwnd: HWND) -> Result<()> {
+    // SAFETY: installed and removed on the HWND's owning STA, without callback data.
+    unsafe {
+        SetWindowSubclass(hwnd, Some(file_style_proc), 1, 0).ok()?;
+        DragAcceptFiles(hwnd, false);
+    }
+    Ok(())
+}
+
+unsafe extern "system" fn file_style_proc(
+    hwnd: HWND,
+    message: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+    id: usize,
+    _: usize,
+) -> LRESULT {
+    // SAFETY: WM_STYLECHANGING supplies a writable STYLESTRUCT for this message only.
+    unsafe {
+        if message == WM_STYLECHANGING && wparam.0 as i32 == GWL_EXSTYLE.0 {
+            let style = &mut *(lparam.0 as *mut STYLESTRUCT);
+            style.styleNew &= !WS_EX_ACCEPTFILES.0;
+        } else if message == WM_NCDESTROY {
+            let _ = RemoveWindowSubclass(hwnd, Some(file_style_proc), id);
+        }
+        DefSubclassProc(hwnd, message, wparam, lparam)
     }
 }
 
@@ -225,6 +270,46 @@ mod tests {
         Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName},
         core::PCWSTR,
     };
+
+    #[test]
+    fn frame_style_changes_cannot_restore_legacy_file_acceptance() -> Result<()> {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{
+                CreateWindowExW, DestroyWindow, GetWindowLongW, SetWindowLongW, WINDOW_STYLE,
+                WS_EX_TOOLWINDOW,
+            },
+            core::w,
+        };
+        // SAFETY: a hidden fixture HWND, created and destroyed on this test thread.
+        unsafe {
+            let hwnd = CreateWindowExW(
+                WS_EX_ACCEPTFILES,
+                w!("STATIC"),
+                None,
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )?;
+            disable_legacy_drops(hwnd)?;
+            let styles = || GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+            assert_eq!(styles() & WS_EX_ACCEPTFILES.0, 0);
+            SetWindowLongW(
+                hwnd,
+                GWL_EXSTYLE,
+                (styles() | WS_EX_ACCEPTFILES.0 | WS_EX_TOOLWINDOW.0) as i32,
+            );
+            assert_eq!(styles() & WS_EX_ACCEPTFILES.0, 0);
+            assert_ne!(styles() & WS_EX_TOOLWINDOW.0, 0);
+            DestroyWindow(hwnd)?;
+        }
+        Ok(())
+    }
 
     #[test]
     fn shell_file_hover_reports_policy_changes_and_clears_rejected_drops()

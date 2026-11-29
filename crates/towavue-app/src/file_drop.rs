@@ -388,10 +388,11 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
             color,
             (viewport.width() - 16.0).max(1.0),
         );
-        let x = if pointer.x + 12.0 + text.size().x + 4.0 <= viewport.right() {
-            pointer.x + 12.0
+        let gap = 12.0 + 10.0 / context.pixels_per_point();
+        let x = if pointer.x + gap + text.size().x + 4.0 <= viewport.right() {
+            pointer.x + gap
         } else {
-            pointer.x - 12.0 - text.size().x
+            pointer.x - gap - text.size().x
         };
         let origin = pos2(x, pointer.y + 12.0)
             .min(viewport.max - text.size() - vec2(4.0, 4.0))

@@ -65,7 +65,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         ];
         self.volume_step_percent = store.value(Key::VolumeStep) as u8;
         self.nearest_images = store.value(Key::Nearest) != 0;
-        self.high_quality_minification = store.value(Key::Minification) != 0;
+        let high = store.value(Key::Minification) != 0;
+        if self.high_quality_minification != high {
+            self.high_quality_minification = high;
+            if let Some(context) = &self.ui_context {
+                crate::image_color::set_thumbnail_quality(context, high);
+            }
+        }
         self.folder_navigation_loop = store.value(Key::FolderLoop) != 0;
         self.group_dropped_images = store.value(Key::GroupDroppedImages) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;

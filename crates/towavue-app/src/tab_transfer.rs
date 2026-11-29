@@ -235,10 +235,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Ok((
                     path.clone(),
                     ImagePreviewPresentation {
-                        texture: context.load_texture(
+                        texture: crate::image_color::load_thumbnail(
+                            context,
                             format!("loading-preview:{}", path.display()),
                             Arc::clone(&pixels),
-                            TextureOptions::LINEAR,
+                            Some(MediaKind::Image),
                         ),
                         pixels,
                         source_size: preview.source_size,

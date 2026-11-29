@@ -429,7 +429,7 @@ fn mip_generation_reports_upload_draw_and_texel_costs() -> Result<()> {
     let id = TextureId::Managed(1_000_000);
     surface.submit(id, [640, 480])?;
     wait(&surface.immediate)?;
-    for size in [[4096, 2304], [8706, 5949]] {
+    for size in [[240, 160], [4096, 2304], [8706, 5949]] {
         let original = Arc::new(checker(size));
         for round in 0..3 {
             for mip in if round % 2 == 0 {
@@ -460,7 +460,7 @@ fn mip_generation_reports_upload_draw_and_texel_costs() -> Result<()> {
                 let mut draw_total = Duration::ZERO;
                 for _ in 0..5 {
                     let start = Instant::now();
-                    surface.submit(id, [640, 480])?;
+                    surface.submit(id, if size == [240, 160] { [108, 72] } else { [640, 480] })?;
                     wait(&surface.immediate)?;
                     draw_total += start.elapsed();
                 }

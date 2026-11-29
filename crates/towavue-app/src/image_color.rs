@@ -19,6 +19,67 @@ thread_local! {
     pub(crate) static PACKED_PREVIEW_COLORS: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
 }
 
+const THUMBNAIL_PREFIX: &str = "image-thumbnail:";
+const THUMBNAIL_QUALITY: &str = "image-thumbnail-quality";
+
+pub(crate) fn thumbnail_options(high: bool) -> egui::TextureOptions {
+    egui::TextureOptions {
+        mipmap_mode: high.then_some(egui::TextureFilter::Linear),
+        ..egui::TextureOptions::LINEAR
+    }
+}
+
+pub(crate) fn load_thumbnail(
+    context: &egui::Context,
+    name: String,
+    pixels: impl Into<egui::ImageData>,
+    kind: Option<towavue_core::MediaKind>,
+) -> egui::TextureHandle {
+    if kind != Some(towavue_core::MediaKind::Image) {
+        return context.load_texture(name, pixels, egui::TextureOptions::LINEAR);
+    }
+    let high = context.data(|data| {
+        data.get_temp(egui::Id::new(THUMBNAIL_QUALITY))
+            .unwrap_or(true)
+    });
+    context.load_texture(
+        format!("{THUMBNAIL_PREFIX}{name}"),
+        pixels,
+        thumbnail_options(high),
+    )
+}
+
+// One manager owns every live managed texture in this window, including
+// retained background tabs. Update only our tagged textures on a preference change.
+pub(crate) fn set_thumbnail_quality(context: &egui::Context, high: bool) {
+    let id = egui::Id::new(THUMBNAIL_QUALITY);
+    let previous = context.data_mut(|data| {
+        let previous = data.get_temp::<bool>(id).unwrap_or(true);
+        data.insert_temp(id, high);
+        previous
+    });
+    if previous == high {
+        return;
+    }
+    let manager = context.tex_manager();
+    let mut manager = manager.write();
+    let options = thumbnail_options(high);
+    let ids: Vec<_> = manager
+        .allocated()
+        .filter_map(|(id, meta)| meta.name.starts_with(THUMBNAIL_PREFIX).then_some(*id))
+        .collect();
+    for id in ids {
+        manager.set(
+            id,
+            egui::epaint::ImageDelta::partial(
+                [0, 0],
+                egui::ColorImage::new([0, 0], vec![]),
+                options,
+            ),
+        );
+    }
+}
+
 pub(crate) fn preview_color_image(
     image: &towavue_runtime_windows::PreviewImage,
 ) -> egui::ColorImage {
@@ -137,4 +198,37 @@ fn parallel_trial_uses_the_instrumented_entry_without_changing_pixels() {
         }
     }
     assert_eq!(COLOR_IMAGE_CONVERSIONS.get() - before, calls);
+}
+
+#[cfg(test)]
+mod thumbnail_tests {
+    use super::*;
+    use towavue_core::MediaKind;
+
+    #[test]
+    fn quality_toggles_existing_image_thumbnails_without_changing_video_or_uploading_pixels() {
+        let ctx = egui::Context::default();
+        let pixels = egui::ColorImage::filled([7, 5], egui::Color32::RED);
+        let image = load_thumbnail(&ctx, "image".into(), pixels.clone(), Some(MediaKind::Image));
+        let video = load_thumbnail(&ctx, "video".into(), pixels, Some(MediaKind::Video));
+        let manager = ctx.tex_manager();
+        let initial = manager.write().take_delta();
+        for (handle, expected) in [(&image, true), (&video, false)] {
+            assert!(
+                initial
+                    .set
+                    .iter()
+                    .any(|(id, d)| *id == handle.id() && d.options == thumbnail_options(expected))
+            );
+        }
+        for high in [false, true] {
+            set_thumbnail_quality(&ctx, high);
+            let delta = manager.write().take_delta();
+            assert_eq!(delta.set.len(), 1);
+            let (id, update) = &delta.set[0];
+            assert_eq!(*id, image.id());
+            assert_eq!(update.image.size(), [0, 0]);
+            assert_eq!(update.options, thumbnail_options(high));
+        }
+    }
 }

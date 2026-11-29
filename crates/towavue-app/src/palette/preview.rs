@@ -72,10 +72,11 @@ impl FilePreview {
             return false;
         }
         self.texture = Some(result.map(|preview| {
-            context.load_texture(
-                "picker-file-preview",
+            crate::image_color::load_thumbnail(
+                context,
+                "picker-file-preview".into(),
                 crate::image_color::preview_color_image(&preview.image),
-                egui::TextureOptions::LINEAR,
+                MediaKind::from_path(path),
             )
         }));
         true

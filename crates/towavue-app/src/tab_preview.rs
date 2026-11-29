@@ -4,7 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::media_preview::SIZE;
-use egui::{TextureHandle, TextureOptions};
+use egui::TextureHandle;
+#[cfg(test)]
+use egui::TextureOptions;
 use towavue_core::{MediaKind, Tab, TabId, TabSet};
 use towavue_runtime_windows::{LatestTask, PreviewCache, PreviewImage};
 
@@ -413,10 +415,11 @@ impl TabPreview {
             if image.width as usize > limit || image.height as usize > limit {
                 return Err("Preview exceeds texture limit".into());
             }
-            Ok(context.load_texture(
+            Ok(crate::image_color::load_thumbnail(
+                context,
                 format!("tab-preview:{}", target.path.display()),
                 crate::image_color::preview_color_image(&image),
-                TextureOptions::LINEAR,
+                Some(target.kind),
             ))
         }));
         context.request_repaint();

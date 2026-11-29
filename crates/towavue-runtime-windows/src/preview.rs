@@ -24,7 +24,7 @@ const WARMING_RESERVE_BYTES: u64 = 256 * 1024;
 const MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const STATIC_THUMBNAIL_BYTE_LIMIT: usize = 128 * 1024 * 1024;
 const IMAGE_PREVIEW_FILE_LIMIT: usize = 1024 * 1024;
-const IMAGE_PREVIEW_VARIANT: &str = "filmstrip-image-v4";
+const IMAGE_PREVIEW_VARIANT: &str = "filmstrip-image-v5";
 #[path = "video_preview_sheet.rs"]
 mod video_sheet;
 pub use video_sheet::{VideoPreviewSheet, VideoSheetLayout};
@@ -1056,7 +1056,7 @@ impl PreviewCache {
             let frame = crate::image::first_animation_frame(path, byte_limit, current).ok()??;
             Some(CachedImagePreview {
                 source_size: (frame.width, frame.height),
-                image: preview_pixels(frame.width, frame.height, &frame.rgba),
+                image: preview_pixels(frame.width, frame.height, &frame.rgba, current)?,
             })
         })
     }
@@ -1127,7 +1127,9 @@ impl PreviewCache {
                 return;
             }
         }
-        let preview = preview_pixels(source_width, source_height, pixels);
+        let Some(preview) = preview_pixels(source_width, source_height, pixels, current) else {
+            return;
+        };
         if current() && cache_key(path, IMAGE_PREVIEW_VARIANT).ok().as_ref() == Some(&key) {
             let mut memory = self.memory.lock().expect("preview memory");
             memory.insert(key, preview);
@@ -1230,26 +1232,34 @@ impl PreviewCache {
     }
 }
 
-fn preview_pixels(source_width: u32, source_height: u32, pixels: &[u8]) -> PreviewImage {
+fn preview_pixels(
+    source_width: u32,
+    source_height: u32,
+    pixels: &[u8],
+    current: &dyn Fn() -> bool,
+) -> Option<PreviewImage> {
     let scale = (240.0 / f64::from(source_width))
         .min(160.0 / f64::from(source_height))
         .min(1.0);
     let width = (f64::from(source_width) * scale).round().max(1.0) as u32;
     let height = (f64::from(source_height) * scale).round().max(1.0) as u32;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        let source_y = u64::from(y) * u64::from(source_height) / u64::from(height);
-        for x in 0..width {
-            let source_x = u64::from(x) * u64::from(source_width) / u64::from(width);
-            let index = ((source_y * u64::from(source_width) + source_x) * 4) as usize;
-            rgba.extend_from_slice(&pixels[index..index + 4]);
+    if (width, height) == (source_width, source_height) {
+        return Some(PreviewImage {
+            width,
+            height,
+            rgba: pixels.to_vec().into(),
+        });
+    }
+    let mut rows = crate::image::thumbnail::Rows::new(source_width, source_height, width, height);
+    for (y, row) in pixels.chunks_exact(source_width as usize * 4).enumerate() {
+        if !current() {
+            return None;
         }
+        rows.push(y as u32, |x| {
+            row[x * 4..x * 4 + 4].try_into().expect("RGBA pixel")
+        });
     }
-    PreviewImage {
-        width,
-        height,
-        rgba: rgba.into(),
-    }
+    Some(rows.finish())
 }
 
 fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
@@ -1277,7 +1287,7 @@ fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
             .and_then(|value| value.to_str())
             .is_some_and(|value| value.eq_ignore_ascii_case("avif"))
     {
-        "filmstrip-avif-v5"
+        "filmstrip-avif-v6"
     } else {
         variant
     };
@@ -1311,45 +1321,33 @@ fn static_thumbnail_pixels(
     current: &dyn Fn() -> bool,
 ) -> Option<CachedImagePreview> {
     let format = image::ImageFormat::from_path(source).ok();
-    let streamed = (format == Some(image::ImageFormat::Png))
-        .then(|| {
-            crate::image::png_thumbnail(source, byte_limit, current)
-                .ok()
-                .flatten()
-        })
-        .flatten();
-    let (source_size, small) = if let Some(preview) = streamed {
-        (
-            preview.source_size,
-            image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(
-                preview.image.width,
-                preview.image.height,
-                Arc::unwrap_or_clone(preview.image.rgba),
-            )?),
-        )
+    if format == Some(image::ImageFormat::Png)
+        && let Some(preview) = crate::image::png_thumbnail(source, byte_limit, current)
+            .ok()
+            .flatten()
+    {
+        return Some(preview);
+    }
+    let frame = if format == Some(image::ImageFormat::Avif) {
+        // Static prefetch excludes AVIF sequences; use the first oriented frame.
+        crate::image::first_animation_frame(source, byte_limit, current).ok()??
     } else {
-        let frame = if format == Some(image::ImageFormat::Avif) {
-            // The static prefetch decoder deliberately excludes AVIF sequences.
-            // Decode only their first composited/oriented frame, including alpha.
-            crate::image::first_animation_frame(source, byte_limit, current).ok()??
-        } else {
-            match crate::image::decode_image_for_prefetch(source, byte_limit, current).ok()? {
-                Some(image) => image.frames.into_iter().next()?,
-                // Animation is excluded from original-image prefetch, not from thumbnails.
-                None => crate::image::first_animation_frame(source, byte_limit, current).ok()??,
-            }
-        };
-        let source_size = (frame.width, frame.height);
-        let image = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)?;
-        (
-            source_size,
-            image::DynamicImage::ImageRgba8(image).resize(
-                240,
-                160,
-                image::imageops::FilterType::Nearest,
-            ),
-        )
+        match crate::image::decode_image_for_prefetch(source, byte_limit, current).ok()? {
+            Some(image) => image.frames.into_iter().next()?,
+            None => crate::image::first_animation_frame(source, byte_limit, current).ok()??,
+        }
     };
+    let source_size = (frame.width, frame.height);
+    if frame.width > 240 || frame.height > 160 {
+        let image = preview_pixels(frame.width, frame.height, &frame.rgba, current)?;
+        return Some(CachedImagePreview { source_size, image });
+    }
+    let image = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)?;
+    let small = image::DynamicImage::ImageRgba8(image).resize(
+        240,
+        160,
+        image::imageops::FilterType::Nearest,
+    );
     // Keep the decoded/sampled pixels instead of decoding our new cache PNG again.
     let image = PreviewImage {
         width: small.width(),
@@ -1713,15 +1711,8 @@ mod tests {
             .expect("source-sized preview");
         assert_eq!(loading.source_size, (600, 800));
         assert_eq!(loading.image, preview.image);
-        for y in 0..160_u32 {
-            for x in 0..120_u32 {
-                let offset = ((y * 120 + x) * 4) as usize;
-                assert_eq!(
-                    &preview.image.rgba[offset..offset + 4],
-                    &pixels.get_pixel(x * 5, y * 5).0
-                );
-            }
-        }
+        let expected = crate::image::thumbnail::reference(pixels);
+        assert_eq!(preview.image.rgba.as_slice(), expected.as_raw());
         assert!(
             fs::read_dir(&cache.root)
                 .expect("cache directory")
@@ -1867,7 +1858,7 @@ mod tests {
             .expect("available cache")
             .filmstrip(&source, MediaKind::Image)
             .expect("retry persistence");
-        let key = cache_key(&source, "filmstrip-image-v4").expect("cache key");
+        let key = cache_key(&source, IMAGE_PREVIEW_VARIANT).expect("cache key");
         assert!(cache_path.join(format!("{key}.png")).is_file());
         assert_eq!(fs::read(&source).expect("unchanged source"), source_bytes);
         fs::remove_dir_all(root).expect("remove isolated fixture");
@@ -2446,7 +2437,7 @@ mod tests {
                     "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,pad=240:160:(ow-iw)/2:(oh-ih)/2", None)
             })
             .expect("seed legacy padded cache");
-        let key = cache_key(&source, "filmstrip-image-v4").expect("card key");
+        let key = cache_key(&source, IMAGE_PREVIEW_VARIANT).expect("card key");
         let temporary = cache.root.join(format!("{key}.png"));
         fs::write(&temporary, b"held cache file").expect("temporary fixture");
         let lock = fs::OpenOptions::new()

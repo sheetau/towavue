@@ -1818,6 +1818,7 @@ where
         self.sync_file_drop_policy();
         self.native_taskbar = native_taskbar;
         self.renderer = renderer;
+        image_color::set_thumbnail_quality(&context, self.high_quality_minification);
         self.ui_context = Some(context);
         self.ui_state = Some(state);
         let recent_result = shortcuts::config_path().and_then(|path| {
@@ -3293,10 +3294,11 @@ where
         self.image_previews.insert(
             path.clone(),
             ImagePreviewPresentation {
-                texture: context.load_texture(
+                texture: crate::image_color::load_thumbnail(
+                    context,
                     format!("loading-preview:{}", path.display()),
                     Arc::clone(&pixels),
-                    TextureOptions::LINEAR,
+                    Some(MediaKind::Image),
                 ),
                 pixels,
                 source_size: preview.source_size,
@@ -8406,6 +8408,9 @@ where
             }
             CommandId::ToggleImageMinification => {
                 self.high_quality_minification = !self.high_quality_minification;
+                if let Some(context) = &self.ui_context {
+                    image_color::set_thumbnail_quality(context, self.high_quality_minification);
+                }
                 self.set_status(
                     (if self.high_quality_minification {
                         localization::Text::ImageReductionQuality
@@ -11303,7 +11308,10 @@ where
         textures.extend(self.image_previews.values().map(|preview| {
             (
                 preview.texture.id(),
-                egui::epaint::ImageDelta::full(Arc::clone(&preview.pixels), TextureOptions::LINEAR),
+                egui::epaint::ImageDelta::full(
+                    Arc::clone(&preview.pixels),
+                    image_color::thumbnail_options(self.high_quality_minification),
+                ),
             )
         }));
         textures

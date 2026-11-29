@@ -2556,17 +2556,15 @@ mod tests {
                 .unwrap_or_else(|| panic!("prefetched first frame: {extension}"));
             assert_eq!(preview.source_size, (480, 320));
             assert_eq!((preview.image.width, preview.image.height), (240, 160));
-            for y in 0..160usize {
-                for x in 0..240usize {
-                    let source = (y * 2 * 480 + x * 2) * 4;
-                    let target = (y * 240 + x) * 4;
-                    assert_eq!(
-                        preview.image.rgba[target..target + 4],
-                        reference.frames[0].rgba[source..source + 4],
-                        "{extension}: {x},{y}"
-                    );
-                }
-            }
+            let expected = crate::image::thumbnail::reference(
+                image::RgbaImage::from_raw(480, 320, reference.frames[0].rgba.clone())
+                    .expect("first frame"),
+            );
+            assert_eq!(
+                preview.image.rgba.as_slice(),
+                expected.as_raw(),
+                "{extension}"
+            );
             assert!(
                 loader
                     .shared

@@ -61,79 +61,73 @@ pub(crate) fn png_thumbnail(
             png::BitDepth::Sixteen => 2,
             _ => return Ok(None),
         };
-        // Nearest sampling and EXIF transforms are separable: retain one map per
-        // axis, not one entry per target pixel. Offsets add to the oriented target.
-        let inverse = |sx, sy| match orientation {
-            Orientation::NoTransforms => (sx, sy),
-            Orientation::FlipHorizontal => (width - 1 - sx, sy),
-            Orientation::FlipVertical => (sx, height - 1 - sy),
-            Orientation::Rotate180 => (width - 1 - sx, height - 1 - sy),
-            Orientation::Rotate90 => (sy, height - 1 - sx),
-            Orientation::Rotate270 => (width - 1 - sy, sx),
-            Orientation::Rotate90FlipH => (sy, sx),
-            Orientation::Rotate270FlipH => (width - 1 - sy, height - 1 - sx),
-        };
-        let mut columns =
-            Vec::with_capacity(if swapped { target_height } else { target_width } as usize);
-        let mut rows =
-            Vec::with_capacity(if swapped { target_width } else { target_height } as usize);
-        for x in 0..target_width {
-            let sx = (((x as f32 + 0.5) * (source_size.0 as f32 / target_width as f32)) as u32)
-                .min(source_size.0 - 1);
-            let (sx, sy) = inverse(sx, 0);
-            if swapped {
-                rows.push((sy, x as usize * 4));
+        let reducing = target_width < source_size.0 || target_height < source_size.1;
+        let mut filter = reducing.then(|| {
+            let (tw, th) = if swapped {
+                (target_height, target_width)
             } else {
-                columns.push((sx, x as usize * 4));
-            }
+                (target_width, target_height)
+            };
+            let reverse_x = matches!(
+                orientation,
+                Orientation::FlipHorizontal
+                    | Orientation::Rotate180
+                    | Orientation::Rotate270
+                    | Orientation::Rotate270FlipH
+            );
+            let reverse_y = matches!(
+                orientation,
+                Orientation::FlipVertical
+                    | Orientation::Rotate180
+                    | Orientation::Rotate90
+                    | Orientation::Rotate270FlipH
+            );
+            super::thumbnail::Rows::oriented(width, height, tw, th, reverse_x, reverse_y)
+        });
+        let mut small_source = Vec::new();
+        if !reducing {
+            small_source.reserve_exact(width as usize * height as usize * 4);
         }
-        for y in 0..target_height {
-            let sy = (((y as f32 + 0.5) * (source_size.1 as f32 / target_height as f32)) as u32)
-                .min(source_size.1 - 1);
-            let (sx, sy) = inverse(0, sy);
-            let offset = (y * target_width) as usize * 4;
-            if swapped {
-                columns.push((sx, offset));
-            } else {
-                rows.push((sy, offset));
-            }
-        }
-        columns.sort_unstable_by_key(|&(x, _)| x);
-        rows.sort_unstable_by_key(|&(y, _)| y);
-        let mut pixels = vec![0; (target_width * target_height * 4) as usize];
-        let mut next = 0;
         for y in 0..height {
             check_current(current)?;
             let row = reader.next_row()?.ok_or(ImageDecodeError::Empty)?;
-            while let Some(&(sy, row_offset)) = rows.get(next) {
-                if sy != y {
-                    break;
+            let pixel = |sx: usize| {
+                let offset = sx * channels * sample_bytes;
+                let channel = |index| {
+                    let offset = offset + index * sample_bytes;
+                    if sample_bytes == 1 {
+                        row.data()[offset]
+                    } else {
+                        let value =
+                            u16::from_be_bytes([row.data()[offset], row.data()[offset + 1]]);
+                        ((u32::from(value) + 128) / 257) as u8
+                    }
+                };
+                match color {
+                    png::ColorType::Grayscale => [channel(0), channel(0), channel(0), 255],
+                    png::ColorType::GrayscaleAlpha => {
+                        [channel(0), channel(0), channel(0), channel(1)]
+                    }
+                    png::ColorType::Rgb => [channel(0), channel(1), channel(2), 255],
+                    png::ColorType::Rgba => [channel(0), channel(1), channel(2), channel(3)],
+                    png::ColorType::Indexed => unreachable!("palette expanded above"),
                 }
-                for &(sx, column_offset) in &columns {
-                    let destination = row_offset + column_offset;
-                    let offset = sx as usize * channels * sample_bytes;
-                    let channel = |index| {
-                        let offset = offset + index * sample_bytes;
-                        if sample_bytes == 1 {
-                            row.data()[offset]
-                        } else {
-                            let value =
-                                u16::from_be_bytes([row.data()[offset], row.data()[offset + 1]]);
-                            ((u32::from(value) + 128) / 257) as u8
-                        }
-                    };
-                    let rgba = match color {
-                        png::ColorType::Grayscale => [channel(0), channel(0), channel(0), 255],
-                        png::ColorType::GrayscaleAlpha => {
-                            [channel(0), channel(0), channel(0), channel(1)]
-                        }
-                        png::ColorType::Rgb => [channel(0), channel(1), channel(2), 255],
-                        png::ColorType::Rgba => [channel(0), channel(1), channel(2), channel(3)],
-                        png::ColorType::Indexed => return Ok(None),
-                    };
-                    pixels[destination..destination + 4].copy_from_slice(&rgba);
+            };
+            if let Some(filter) = &mut filter {
+                match (color, sample_bytes) {
+                    (png::ColorType::Rgb, 1) => filter.push(y, |x| {
+                        let rgb = &row.data()[3 * x..3 * x + 3];
+                        [rgb[0], rgb[1], rgb[2], 255]
+                    }),
+                    (png::ColorType::Rgba, 1) => filter.push(y, |x| {
+                        row.data()[4 * x..4 * x + 4].try_into().expect("RGBA pixel")
+                    }),
+                    _ => filter.push(y, pixel),
                 }
-                next += 1;
+            } else {
+                for x in 0..width {
+                    small_source.extend_from_slice(&pixel(x as usize));
+                }
             }
         }
         // Consume the trailing image data/CRC as well; sampled pixels alone aren't validity proof.
@@ -141,12 +135,32 @@ pub(crate) fn png_thumbnail(
             return Err(ImageDecodeError::TooLarge);
         }
         reader.finish()?;
+        let raw = if let Some(filter) = filter {
+            let reduced = filter.finish();
+            image::RgbaImage::from_raw(
+                reduced.width,
+                reduced.height,
+                std::sync::Arc::unwrap_or_clone(reduced.rgba),
+            )
+        } else {
+            image::RgbaImage::from_raw(width, height, small_source)
+        }
+        .expect("complete thumbnail");
+        let mut oriented = DynamicImage::ImageRgba8(raw);
+        oriented.apply_orientation(orientation);
+        if !reducing && (target_width, target_height) != source_size {
+            oriented = oriented.resize_exact(
+                target_width,
+                target_height,
+                image::imageops::FilterType::Nearest,
+            );
+        }
         Ok(Some(CachedImagePreview {
             source_size,
             image: PreviewImage {
                 width: target_width,
                 height: target_height,
-                rgba: pixels.into(),
+                rgba: oriented.into_rgba8().into_raw().into(),
             },
         }))
     })();

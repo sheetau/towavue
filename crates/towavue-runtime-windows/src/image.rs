@@ -23,6 +23,7 @@ mod png_preview;
 mod png_static;
 #[cfg(test)]
 mod reference_tests;
+pub(crate) mod thumbnail;
 mod tiff_static;
 mod webp_rgba;
 pub(crate) use jpeg_preview::jpeg_thumbnail;
@@ -38,7 +39,9 @@ pub(crate) fn first_image_preview(
         .map_err(ImageDecodeError::Open)?;
     match reader.format() {
         Some(ImageFormat::Jpeg) => jpeg_preview::jpeg_preview(path, byte_limit, current),
-        Some(ImageFormat::Bmp) => bmp_preview::bmp_preview(reader.into_inner(), byte_limit),
+        Some(ImageFormat::Bmp) => {
+            bmp_preview::bmp_preview(reader.into_inner(), byte_limit, current)
+        }
         _ => Ok(None),
     }
 }

@@ -922,9 +922,7 @@ fn check_native_thumbnail_publication(sample_count: usize) {
             }))
         });
         pixels.save(&source).expect("owned alpha PNG");
-        let expected = image::DynamicImage::ImageRgba8(pixels)
-            .resize(240, 160, image::imageops::FilterType::Nearest)
-            .into_rgba8();
+        let expected = crate::image::thumbnail::reference(pixels);
         let original = fs::read(&source).expect("warm source");
         let modified = fs::metadata(&source)
             .expect("source")
@@ -1354,12 +1352,10 @@ fn animated_thumbnails_use_the_first_composited_frame_with_bounded_native_decodi
         let reference = crate::decode_image(&source).expect("original animation");
         assert_eq!(reference.frames.len(), 2, "{extension}");
         let first = &reference.frames[0];
-        let expected = image::DynamicImage::ImageRgba8(
+        let expected = crate::image::thumbnail::reference(
             image::RgbaImage::from_raw(first.width, first.height, first.rgba.clone())
                 .expect("first frame"),
-        )
-        .resize(240, 160, image::imageops::FilterType::Nearest)
-        .into_rgba8();
+        );
         let (bytes, ready) = static_thumbnail_ready(&source, 320 * 200 * 4, &|| true)
             .expect("native thumbnail without external FFmpeg fallback");
         assert_eq!(thumbnail_source_size(&bytes), Some((320, 200)));
@@ -1418,12 +1414,10 @@ fn animation_thumbnail_native_generation_reports_helper_comparison() -> Result<(
         let source = animation_fixture(&root, extension, size, false);
         let reference = crate::decode_image(&source).expect("reference animation");
         let frame = &reference.frames[0];
-        let expected = image::DynamicImage::ImageRgba8(
+        let expected = crate::image::thumbnail::reference(
             image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
                 .expect("reference pixels"),
-        )
-        .resize(240, 160, image::imageops::FilterType::Nearest)
-        .into_rgba8();
+        );
         drop(reference);
         let baseline = || {
             frame_preview(
@@ -2084,19 +2078,16 @@ fn direct_static_thumbnails_preserve_sampled_pixels_and_bound_original_bytes() {
         )
         .expect("PNG");
         assert_eq!((direct.width, direct.height), (240, 160));
-        for y in 0..160_usize {
-            for x in 0..240_usize {
-                let sample = ((y * 2 + 1) * 480 + x * 2 + 1) * 4;
-                let target = (y * 240 + x) * 4;
-                assert_eq!(
-                    &direct.rgba[target..target + 4],
-                    &original.frames[0].rgba[sample..sample + 4],
-                    "{extension} ({x},{y})"
-                );
-            }
-        }
-        // JPEG cards use reduced decoding when possible, not the full decoder's
-        // nearest-neighbor samples checked above. Other formats keep those pixels.
+        let reference = crate::image::thumbnail::reference(
+            image::RgbaImage::from_raw(480, 320, original.frames[0].rgba.clone())
+                .expect("decoded fixture"),
+        );
+        assert_eq!(
+            &*direct.rgba,
+            reference.as_raw(),
+            "{extension} box reduction"
+        );
+        // JPEG cards prefer reduced decoding when available.
         let direct = if extension == "jpg" {
             crate::image::jpeg_thumbnail(&path, required, &|| true)
                 .expect("reduced JPEG")
@@ -2654,7 +2645,7 @@ fn speculative_preview_drops_changed_cancelled_or_failed_results_and_releases_it
             }
             Some(CachedImagePreview {
                 source_size: (1, 1),
-                image: preview_pixels(1, 1, &[12, 34, 56, 255]),
+                image: preview_pixels(1, 1, &[12, 34, 56, 255], &|| true).expect("pixel"),
             })
         });
         assert!(result.is_none(), "{mode}");

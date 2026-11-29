@@ -1,10 +1,11 @@
 use super::*;
-use crate::{CachedImagePreview, PreviewImage};
+use crate::CachedImagePreview;
 
 /// Sample only needed scanlines of plain 24-bit BMPs; original decoding remains authoritative.
 pub(super) fn bmp_preview(
     mut reader: impl Read + Seek,
     byte_limit: usize,
+    current: &dyn Fn() -> bool,
 ) -> Result<Option<CachedImagePreview>, ImageDecodeError> {
     let mut header = [0; 54];
     reader
@@ -53,36 +54,38 @@ pub(super) fn bmp_preview(
         return Ok(None);
     }
     let mut row = vec![0; stride as usize];
-    let mut rgba = vec![0; (target_width * target_height * 4) as usize];
+    let mut filter = super::thumbnail::Rows::new(width, height, target_width, target_height);
+    // Sample several scanlines per bin while preserving the existing total I/O cap.
+    let max_rows = ((32 * 1024 * 1024) / (stride * u64::from(target_height))).clamp(1, 4) as u32;
     for y in 0..target_height {
-        let source_y =
-            (u64::from(2 * y + 1) * u64::from(height) / u64::from(2 * target_height)) as u32;
-        let file_y = if signed_height > 0 {
-            height - 1 - source_y
-        } else {
-            source_y
-        };
-        reader
-            .seek(SeekFrom::Start(offset + stride * u64::from(file_y)))
-            .map_err(ImageDecodeError::Open)?;
-        reader
-            .read_exact(&mut row)
-            .map_err(ImageDecodeError::Open)?;
-        for x in 0..target_width {
-            let source_x =
-                (u64::from(2 * x + 1) * u64::from(width) / u64::from(2 * target_width)) as usize;
-            let source = &row[source_x * 3..source_x * 3 + 3];
-            let target = ((y * target_width + x) * 4) as usize;
-            rgba[target..target + 4].copy_from_slice(&[source[2], source[1], source[0], 255]);
+        check_current(current)?;
+        let edge = |i| (u64::from(i) * u64::from(height) / u64::from(target_height)) as u32;
+        let first = edge(y);
+        let end = edge(y + 1);
+        let n = (end - first).min(max_rows);
+        for i in 0..n {
+            let sy =
+                first + (u64::from(2 * i + 1) * u64::from(end - first) / u64::from(2 * n)) as u32;
+            let file_y = if signed_height > 0 {
+                height - 1 - sy
+            } else {
+                sy
+            };
+            reader
+                .seek(SeekFrom::Start(offset + stride * u64::from(file_y)))
+                .map_err(ImageDecodeError::Open)?;
+            reader
+                .read_exact(&mut row)
+                .map_err(ImageDecodeError::Open)?;
+            filter.push(if i + 1 == n { end - 1 } else { sy }, |x| {
+                let p = &row[x * 3..][..3];
+                [p[2], p[1], p[0], 255]
+            });
         }
     }
     Ok(Some(CachedImagePreview {
         source_size: (width, height),
-        image: PreviewImage {
-            width: target_width,
-            height: target_height,
-            rgba: rgba.into(),
-        },
+        image: filter.finish(),
     }))
 }
 
@@ -93,6 +96,12 @@ mod tests {
 
     use super::*;
 
+    fn read_bmp(
+        reader: impl Read + Seek,
+        limit: usize,
+    ) -> Result<Option<CachedImagePreview>, ImageDecodeError> {
+        bmp_preview(reader, limit, &|| true)
+    }
     struct Counted<'a> {
         inner: Cursor<&'a [u8]>,
         bytes: &'a Cell<usize>,
@@ -142,7 +151,7 @@ mod tests {
                     }
                 }
                 let bytes = Cell::new(0);
-                let preview = bmp_preview(
+                let preview = read_bmp(
                     Counted {
                         inner: Cursor::new(&encoded),
                         bytes: &bytes,
@@ -155,18 +164,31 @@ mod tests {
                 let image = preview.image;
                 assert!(image.width <= 240 && image.height <= 160);
                 assert_eq!(image.rgba.len(), (image.width * image.height * 4) as usize);
-                assert_eq!(bytes.get(), 54 + stride * image.height as usize);
-                assert!(bytes.get() < encoded.len() / 10);
+                assert_eq!(bytes.get(), 54 + stride * image.height as usize * 4);
+                assert!(bytes.get() < encoded.len() && bytes.get() < 32 * 1024 * 1024 + 54);
                 for y in 0..image.height {
+                    let y0 = y * height / image.height;
+                    let y1 = (y + 1) * height / image.height;
                     for x in 0..image.width {
-                        let sx = ((u64::from(x) * 2 + 1) * u64::from(width)
-                            / (u64::from(image.width) * 2)) as u32;
-                        let sy = ((u64::from(y) * 2 + 1) * u64::from(height)
-                            / (u64::from(image.height) * 2))
-                            as u32;
-                        let rgb = source.get_pixel(sx, sy).0;
+                        let x0 = x * width / image.width;
+                        let x1 = (x + 1) * width / image.width;
+                        let mut sum = [0u32; 3];
+                        for sample in 0..4 {
+                            let sy = y0 + (2 * sample + 1) * (y1 - y0) / 8;
+                            for sx in x0..x1 {
+                                let rgb = source.get_pixel(sx, sy);
+                                for c in 0..3 {
+                                    sum[c] += u32::from(rgb[c]);
+                                }
+                            }
+                        }
+                        let count = 4 * (x1 - x0);
                         let index = ((y * image.width + x) * 4) as usize;
-                        assert_eq!(image.rgba[index..index + 4], [rgb[0], rgb[1], rgb[2], 255]);
+                        assert_eq!(
+                            image.rgba[index..index + 3],
+                            sum.map(|v| ((v + count / 2) / count) as u8)
+                        );
+                        assert_eq!(image.rgba[index + 3], 255);
                     }
                 }
                 std::fs::write(&path, &encoded).expect("owned extensionless BMP");
@@ -206,20 +228,20 @@ mod tests {
             let mut invalid = encoded.clone();
             invalid[offset..offset + replacement.len()].copy_from_slice(replacement);
             assert!(
-                bmp_preview(Cursor::new(invalid), IMAGE_BYTE_LIMIT)
+                read_bmp(Cursor::new(invalid), IMAGE_BYTE_LIMIT)
                     .expect("unsupported skip")
                     .is_none()
             );
         }
         assert!(
-            bmp_preview(Cursor::new(&encoded[..encoded.len() - 1]), IMAGE_BYTE_LIMIT)
+            read_bmp(Cursor::new(&encoded[..encoded.len() - 1]), IMAGE_BYTE_LIMIT)
                 .expect("truncated pixels")
                 .is_none()
         );
-        assert!(bmp_preview(Cursor::new(&encoded[..53]), IMAGE_BYTE_LIMIT).is_err());
+        assert!(read_bmp(Cursor::new(&encoded[..53]), IMAGE_BYTE_LIMIT).is_err());
         let bytes = Cell::new(0);
         assert!(
-            bmp_preview(
+            read_bmp(
                 Counted {
                     inner: Cursor::new(&encoded),
                     bytes: &bytes
@@ -239,11 +261,11 @@ mod tests {
             },
             is_current: &current,
         };
-        assert!(bmp_preview(reader, IMAGE_BYTE_LIMIT).is_err());
+        assert!(read_bmp(reader, IMAGE_BYTE_LIMIT).is_err());
         assert!(bytes.get() < 30_000);
         let (_, small) = encoded_bmp(16, 16);
         assert!(
-            bmp_preview(Cursor::new(small), IMAGE_BYTE_LIMIT)
+            read_bmp(Cursor::new(small), IMAGE_BYTE_LIMIT)
                 .expect("small skip")
                 .is_none()
         );
@@ -251,7 +273,7 @@ mod tests {
         wide[18..22].copy_from_slice(&400_000u32.to_le_bytes());
         wide[22..26].copy_from_slice(&20u32.to_le_bytes());
         assert!(
-            bmp_preview(Cursor::new(wide), IMAGE_BYTE_LIMIT)
+            read_bmp(Cursor::new(wide), IMAGE_BYTE_LIMIT)
                 .expect("row cap")
                 .is_none()
         );
@@ -259,7 +281,7 @@ mod tests {
         many_rows[18..22].copy_from_slice(&100_000u32.to_le_bytes());
         many_rows[22..26].copy_from_slice(&100_000u32.to_le_bytes());
         assert!(
-            bmp_preview(Cursor::new(many_rows), usize::MAX)
+            read_bmp(Cursor::new(many_rows), usize::MAX)
                 .expect("total scanline cap")
                 .is_none()
         );

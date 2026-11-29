@@ -729,10 +729,11 @@ impl Filmstrip {
                     self.gallery_video_uvs
                         .insert(preview.path.clone(), gallery_video_uv(&image));
                 }
-                let texture = context.load_texture(
+                let texture = crate::image_color::load_thumbnail(
+                    context,
                     format!("filmstrip:{}", preview.path.display()),
                     crate::image_color::preview_color_image(&image),
-                    egui::TextureOptions::LINEAR,
+                    MediaKind::from_path(&preview.path),
                 );
                 (texture, media.duration)
             });

@@ -69,12 +69,10 @@ fn png_row_thumbnail_reports_full_decode_comparison() {
                     .expect("valid PNG fixture")
                     .expect("valid PNG fixture");
                 let frame = image.frames.into_iter().next().expect("valid PNG fixture");
-                let small = DynamicImage::ImageRgba8(
+                let small = super::super::thumbnail::reference(
                     image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
                         .expect("valid PNG fixture"),
-                )
-                .resize(240, 160, image::imageops::FilterType::Nearest)
-                .into_rgba8();
+                );
                 CachedImagePreview {
                     source_size: (frame.width, frame.height),
                     image: PreviewImage {
@@ -127,9 +125,7 @@ fn compare(path: &Path) {
     let frame = &reference.frames[0];
     let image = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba.clone())
         .expect("valid PNG fixture");
-    let expected = DynamicImage::ImageRgba8(image)
-        .resize(240, 160, image::imageops::FilterType::Nearest)
-        .into_rgba8();
+    let expected = super::super::thumbnail::reference(image);
     assert_eq!(
         (preview.image.width, preview.image.height),
         expected.dimensions()

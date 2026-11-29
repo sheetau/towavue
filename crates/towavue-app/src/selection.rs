@@ -138,7 +138,7 @@ pub fn controls(
     kind: MediaKind,
     enabled: bool,
 ) -> (Option<UnitRect>, bool) {
-    let Some(crop) = PixelCrop::from_selection(selection, size, kind) else {
+    let Some(crop) = PixelCrop::selection_bounds(selection, size) else {
         return (None, false);
     };
     let step = if kind == MediaKind::Video { 2 } else { 1 };

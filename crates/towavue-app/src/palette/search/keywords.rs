@@ -73,6 +73,8 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ResizeViewKeepScale => "retain zoom|倍率を維持",
         ClearSelection => "deselect|unselect|選択解除",
         SelectAll => "select entire|全選択|全体を選択",
+        ExpandSelection => "grow selection|expand|選択範囲を広げる",
+        ContractSelection => "shrink selection|contract|選択範囲を狭める",
         ZoomSelection => "magnify selection|選択範囲を拡大",
         ToggleReadingMode => "comic|manga|book|reader|漫画|読書|見開き",
         IncreaseReadingPages => "more pages|increase spread|表示ページを増やす",

@@ -103,6 +103,8 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::CoverWindow => Text::CommandCoverWindow,
         CommandId::SelectAll => Text::CommandSelectAll,
         CommandId::ClearSelection => Text::CommandClearSelection,
+        CommandId::ExpandSelection => Text::CommandExpandSelection,
+        CommandId::ContractSelection => Text::CommandContractSelection,
         CommandId::ZoomSelection => Text::CommandZoomSelection,
         CommandId::ToggleReadingMode => Text::CommandToggleReadingMode,
         CommandId::ReadingLeft => Text::CommandReadingLeft,

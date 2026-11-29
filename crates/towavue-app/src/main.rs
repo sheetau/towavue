@@ -7976,6 +7976,8 @@ where
                     | CommandId::SelectAspectSixteenNine
                     | CommandId::SelectAspectNineSixteen
                     | CommandId::ApplyCrop
+                    | CommandId::ExpandSelection
+                    | CommandId::ContractSelection
                     | CommandId::ZoomSelection
                     | CommandId::ToggleReadingMode
             )
@@ -8033,6 +8035,8 @@ where
                     | CommandId::ActualSize
                     | CommandId::FitToWindow
                     | CommandId::CoverWindow
+                    | CommandId::ExpandSelection
+                    | CommandId::ContractSelection
                     | CommandId::ZoomSelection
                     | CommandId::ToggleTimeline
             )
@@ -8343,6 +8347,16 @@ where
                 self.image_view.cover();
                 self.qualify_current_history();
                 self.request_redraw();
+            }
+            CommandId::ExpandSelection | CommandId::ContractSelection => {
+                if let Some((bounds, size)) = self.selection_bounds() {
+                    self.image_view.selection = Some(
+                        bounds
+                            .adjust_selection(size, command == CommandId::ExpandSelection)
+                            .unit_rect(size),
+                    );
+                    self.request_redraw();
+                }
             }
             CommandId::ClearSelection => {
                 self.set_time_selection(None);
@@ -9745,6 +9759,21 @@ where
         self.request_redraw();
     }
 
+    fn selection_bounds(&self) -> Option<(PixelCrop, (u32, u32))> {
+        let selection = self.image_view.selection?;
+        let source = match self.media_kind? {
+            MediaKind::Image => self.image.as_ref()?.dimensions(),
+            MediaKind::Video => {
+                let (w, h, _) = self.session.as_ref()?.video_geometry()?;
+                (w, h)
+            }
+            MediaKind::Audio => return None,
+        };
+        let (w, h) = self.visual_transform(source).size;
+        let size = (w as u32, h as u32);
+        Some((PixelCrop::selection_bounds(selection, size)?, size))
+    }
+
     fn visual_selection_status(&self) -> Option<String> {
         let language = self.language();
         let kind = self.media_kind?;
@@ -9756,20 +9785,7 @@ where
         {
             held.selection_crop()?
         } else {
-            let source_size = match kind {
-                MediaKind::Image => self.image.as_ref()?.dimensions(),
-                MediaKind::Video => {
-                    let (width, height, _) = self.session.as_ref()?.video_geometry()?;
-                    (width, height)
-                }
-                MediaKind::Audio => return None,
-            };
-            let size = self.visual_transform(source_size).size;
-            PixelCrop::from_selection(
-                self.image_view.selection?,
-                (size.0 as u32, size.1 as u32),
-                kind,
-            )?
+            self.selection_bounds()?.0
         };
         let (right, bottom) = match (self.view_drag, self.image_view.selection) {
             (Some(ViewDrag::Selection { mode, point, .. }), Some(selection)) => {
@@ -11937,6 +11953,9 @@ where
                 .is_some_and(|image| image.decoded.is_animated()),
             animation_timeline: self.animation_timeline_open(),
             has_time_selection: self.time_selection.is_some(),
+            has_visual_selection: self.image_view.selection.is_some()
+                && (self.media_kind != Some(MediaKind::Image)
+                    || self.image_error.is_none() && !self.image_edit_pending),
             can_history_back: self.history_available(false),
             can_history_forward: self.history_available(true),
             media_kind: self.media_kind,

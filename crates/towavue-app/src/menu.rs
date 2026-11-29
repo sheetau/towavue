@@ -127,7 +127,13 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[CopyImage, PasteImage],
             &[ResizeImage, ResizeVideo],
             &[FreeRotateImage, FreeRotateVideo],
-            &[SelectAll, ApplyCrop, ClearSelection],
+            &[
+                SelectAll,
+                ExpandSelection,
+                ContractSelection,
+                ApplyCrop,
+                ClearSelection,
+            ],
             &[
                 SelectAspectSquare,
                 SelectAspectFourThree,

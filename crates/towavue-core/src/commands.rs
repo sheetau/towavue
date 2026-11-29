@@ -64,6 +64,8 @@ pub enum CommandId {
     ResizeViewKeepArea,
     ResizeViewKeepScale,
     ClearSelection,
+    ExpandSelection,
+    ContractSelection,
     SelectAll,
     ZoomSelection,
     ToggleReadingMode,
@@ -267,6 +269,8 @@ impl CommandId {
             Self::ResizeViewKeepScale => "resize_view_keep_scale",
             Self::CoverWindow => "cover_window",
             Self::ClearSelection => "clear_selection",
+            Self::ExpandSelection => "expand_selection",
+            Self::ContractSelection => "contract_selection",
             Self::SelectAll => "select_all",
             Self::ZoomSelection => "zoom_selection",
             Self::ToggleReadingMode => "toggle_reading_mode",
@@ -574,6 +578,7 @@ pub struct CommandContext {
     pub animated_image: bool,
     pub animation_timeline: bool,
     pub has_time_selection: bool,
+    pub has_visual_selection: bool,
     pub media_kind: Option<MediaKind>,
     pub palette_open: bool,
     pub filmstrip_open: bool,
@@ -685,6 +690,13 @@ impl CommandDefinition {
             return false;
         }
 
+        if matches!(
+            self.id,
+            CommandId::ExpandSelection | CommandId::ContractSelection
+        ) && !context.has_visual_selection
+        {
+            return false;
+        }
         if self.id == CommandId::EditSpeed
             && (!context.timeline_open || context.playback_blocked || context.source_deleted)
         {
@@ -733,6 +745,8 @@ impl CommandDefinition {
                     | CommandId::ActualSize
                     | CommandId::FitToWindow
                     | CommandId::CoverWindow
+                    | CommandId::ExpandSelection
+                    | CommandId::ContractSelection
                     | CommandId::ZoomSelection
                     | CommandId::SelectAll
                     | CommandId::ClearSelection
@@ -784,6 +798,8 @@ impl CommandDefinition {
                         | CommandId::FlipVertical
                         | CommandId::FreeRotateVideo
                         | CommandId::ResizeVideo
+                        | CommandId::ExpandSelection
+                        | CommandId::ContractSelection
                         | CommandId::ZoomSelection
                 ))
             && (!matches!(
@@ -819,6 +835,8 @@ impl CommandDefinition {
                         | CommandId::SelectAspectTwoThree
                         | CommandId::SelectAspectSixteenNine
                         | CommandId::SelectAspectNineSixteen
+                        | CommandId::ExpandSelection
+                        | CommandId::ContractSelection
                         | CommandId::ZoomSelection
                         | CommandId::ApplyCrop
                         | CommandId::RotateClockwise
@@ -910,6 +928,8 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::CoverWindow, VISUAL_MEDIA),
     command(CommandId::SelectAll, ANY_MEDIA),
     command(CommandId::ClearSelection, ANY_MEDIA),
+    command(CommandId::ExpandSelection, VISUAL_MEDIA),
+    command(CommandId::ContractSelection, VISUAL_MEDIA),
     command(CommandId::ZoomSelection, VISUAL_MEDIA),
     command(CommandId::ToggleReadingMode, &[MediaKind::Image]),
     reading_command(CommandId::ReadingLeft, &[MediaKind::Image]),

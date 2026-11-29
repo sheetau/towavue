@@ -255,6 +255,10 @@ fn verify_video_selection_zoom<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mu
         assert_eq!(app.image_view.zoom, ZoomMode::Fit);
         assert!(app.view_drag.is_none());
         verify_status(app, "Selection(XY:10,2 · 20×18px)");
+        app.dispatch(CommandId::ContractSelection);
+        verify_status(app, "Selection(XY:11,3 · 18×16px)");
+        app.dispatch(CommandId::ExpandSelection);
+        verify_status(app, "Selection(XY:10,2 · 20×18px)");
         app.timeline_open = false;
         assert!(
             app.visual_selection_status().is_none(),
@@ -522,6 +526,30 @@ fn image_aspect_presets_use_edited_geometry_preserve_history_and_export_selected
         app.pending_guard = None;
         app.image_error = None;
     }
+    app.dispatch(CommandId::ContractSelection);
+    assert_eq!(
+        app.selection_bounds().expect("contracted").0,
+        PixelCrop {
+            x: 1,
+            y: 21,
+            width: 78,
+            height: 78,
+        }
+    );
+    app.dispatch(CommandId::ExpandSelection);
+    assert_eq!(app.image_view.selection, before);
+    app.dispatch(CommandId::ExpandSelection);
+    assert_eq!(
+        app.selection_bounds().expect("clamped").0,
+        PixelCrop {
+            x: 0,
+            y: 19,
+            width: 80,
+            height: 82,
+        }
+    );
+    app.image_view.selection = before;
+    assert_eq!(app.edits, history);
     let copied = app.image_copy_request().expect("copy snapshot");
     assert_eq!(copied.size, (80, 80));
     app.dispatch(CommandId::ApplyCrop);

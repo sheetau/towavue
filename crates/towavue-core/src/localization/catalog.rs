@@ -1311,6 +1311,8 @@ messages! {
     CommandCoverWindow => ("Cover window with media", "ウィンドウを埋める"),
     CommandSelectAll => ("Select all", "すべて選択"),
     CommandClearSelection => ("Deselect all", "選択を解除"),
+    CommandExpandSelection => ("Expand selection by 1 px", "選択範囲を1 px拡張"),
+    CommandContractSelection => ("Contract selection by 1 px", "選択範囲を1 px縮小"),
     CommandZoomSelection => ("Zoom to selection", "選択範囲を拡大表示"),
     CommandToggleReadingMode => ("Toggle reading mode", "読書モードを切り替え"),
     CommandReadingLeft => ("Move reading spread left", "見開きを左へ移動"),

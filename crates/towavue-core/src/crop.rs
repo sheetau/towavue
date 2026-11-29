@@ -55,6 +55,15 @@ impl PixelCrop {
             MediaKind::Video => 2,
             MediaKind::Audio => return None,
         };
+        Self::on_grid(region, size, step)
+    }
+
+    /// Exact pixel bounds for selection feedback, including one-pixel video adjustments.
+    pub fn selection_bounds(region: UnitRect, size: (u32, u32)) -> Option<Self> {
+        Self::on_grid(region, size, 1)
+    }
+
+    fn on_grid(region: UnitRect, size: (u32, u32), step: u32) -> Option<Self> {
         let axis = |min: f32, max: f32, dimension: u32| {
             if !min.is_finite() || !max.is_finite() || min < 0.0 || max > 1.0 || min >= max {
                 return None;
@@ -77,6 +86,32 @@ impl PixelCrop {
             width,
             height,
         })
+    }
+
+    /// Move all four edges by one edited-media pixel. A contraction that would
+    /// erase the rectangle leaves the whole selection in place.
+    pub fn adjust_selection(self, size: (u32, u32), expand: bool) -> Self {
+        if !expand {
+            if self.width <= 2 || self.height <= 2 {
+                return self;
+            }
+            return Self {
+                x: self.x + 1,
+                y: self.y + 1,
+                width: self.width - 2,
+                height: self.height - 2,
+            };
+        }
+        let x = self.x.saturating_sub(1);
+        let y = self.y.saturating_sub(1);
+        let right = (self.x + self.width).saturating_add(1).min(size.0);
+        let bottom = (self.y + self.height).saturating_add(1).min(size.1);
+        Self {
+            x,
+            y,
+            width: right - x,
+            height: bottom - y,
+        }
     }
 
     pub fn unit_rect(self, size: (u32, u32)) -> UnitRect {

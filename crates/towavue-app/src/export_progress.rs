@@ -22,6 +22,7 @@ impl GestureHint {
 enum LoadingOwner {
     Media(Option<TabId>, u64),
     Folder(u64),
+    Search(u64),
 }
 
 #[derive(Default)]
@@ -109,6 +110,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         )),
                         FolderIntent::Refresh(_) => None,
                     })
+            })
+            .or_else(|| {
+                use towavue_runtime_windows::FileSearchScope;
+                if !self.palette_open {
+                    return None;
+                }
+                self.file_search.pending().map(|(revision, scope)| {
+                    let label = match scope {
+                        FileSearchScope::Everything => Text::SearchingEverything,
+                        FileSearchScope::CurrentFiles | FileSearchScope::CurrentFolders => {
+                            Text::SearchingCurrentFolder
+                        }
+                        FileSearchScope::RecursiveFiles => Text::SearchingSubfolders,
+                    };
+                    (LoadingOwner::Search(revision), label.in_language(language))
+                })
             });
         let progress = &mut self.loading_progress;
         let Some((owner, label)) = pending.filter(|_| self.active_export.is_none()) else {

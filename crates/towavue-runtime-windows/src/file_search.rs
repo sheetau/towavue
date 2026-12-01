@@ -111,6 +111,16 @@ impl FileSearch {
         true
     }
 
+    /// The request currently awaiting publication, for delayed foreground progress.
+    pub fn pending(&self) -> Option<(u64, FileSearchScope)> {
+        let state = self.state.lock().expect("file search state");
+        state
+            .request
+            .as_ref()
+            .filter(|_| state.result.is_none())
+            .map(|request| (state.revision, request.scope))
+    }
+
     pub fn result(&self) -> Option<Arc<FileSearchResult>> {
         self.state.lock().expect("file search state").result.clone()
     }
@@ -362,6 +372,7 @@ mod tests {
             started_rx
                 .recv_timeout(Duration::from_secs(5))
                 .expect("paused before publication");
+            let first_revision = worker.pending().expect("unpublished request").0;
             let expected = match mode {
                 5 => Some(FileSearchRequest {
                     root: root.clone(),
@@ -400,11 +411,19 @@ mod tests {
                 continue;
             }
             worker.update(expected.clone());
+            assert_eq!(
+                worker.pending().map(|(revision, scope)| {
+                    assert_ne!(revision, first_revision);
+                    scope
+                }),
+                expected.as_ref().map(|request| request.scope)
+            );
             assert!(worker.result().is_none());
             release_tx.send(()).expect("finish obsolete scan");
             if let Some(expected) = expected {
                 rx.recv_timeout(Duration::from_secs(5))
                     .expect("latest result");
+                assert!(worker.pending().is_none());
                 let result = worker.result().expect("latest result");
                 assert_eq!(result.request, expected);
                 if mode == 2 {

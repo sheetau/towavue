@@ -264,8 +264,8 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
             ui.visuals_mut().override_text_color = Some(crate::chrome::FOREGROUND);
             crate::resize::unframed_text_input_with_id(ui, id, "", query)
         });
-        let response = response.help_text(crate::localization::text(
-            ui.ctx(),
+        let response = response.help_text(crate::localization::query_help(
+            crate::localization::language(ui.ctx()),
             crate::localization::Text::FileQueryHelp,
         ));
         response.widget_info(|| {

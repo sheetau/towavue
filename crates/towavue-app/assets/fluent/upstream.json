@@ -24,7 +24,8 @@
     "ChevronUp": "assets/Chevron Up/SVG/ic_fluent_chevron_up_16_regular.svg",
     "Dismiss": "assets/Dismiss/SVG/ic_fluent_dismiss_16_regular.svg",
     "Folder": "assets/Folder/SVG/ic_fluent_folder_16_regular.svg",
-    "Document": "assets/Document/SVG/ic_fluent_document_16_regular.svg"
+    "FolderOpen": "assets/Folder Open/SVG/ic_fluent_folder_open_16_regular.svg",
+    "DocumentArrowRight": "assets/Document Arrow Right/SVG/ic_fluent_document_arrow_right_16_regular.svg"
   },
   "sha256": {
     "ic_fluent_play_16_filled.svg": "8e605c988e57d87d25d95bcd4653fa992d157ea43516c3726510c33c8790dfc9",
@@ -51,6 +52,7 @@
     "ic_fluent_chevron_up_16_regular.svg": "b45ee2186e7f8f2a85c5f0a8dc6b03a82afd5c8ad82dd4214ea4a825a54d4b5b",
     "ic_fluent_dismiss_16_regular.svg": "118c94c171be3364e5104983a97ba3d37d53b21ebc4d6f127eef31dc4aa76716",
     "ic_fluent_folder_16_regular.svg": "562b453e0c75c7172f110af0abec600097aff009cc1c43918ffdc14b16b6c1e2",
-    "ic_fluent_document_16_regular.svg": "c06cbbf87a35ebe3fc4ef53e2df66eacfb8d404ab8dee8bd94aa2de2cc839b64"
+    "ic_fluent_folder_open_16_regular.svg": "484d0a09af2d1beac370a342a7df91629f96c38ab547ee9e7b66675d3376b74f",
+    "ic_fluent_document_arrow_right_16_regular.svg": "118a35756d7b8e4a737eb8312190872ce18f9b61acc99a98f1a6d184e1c5ac84"
   }
 }

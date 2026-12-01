@@ -89,6 +89,7 @@ fn media_reference_layouts_reach_the_gpu() {
                 .unwrap_or_else(|| self.root.clone());
             std::fs::create_dir_all(&output).expect("reference output directory");
             for density in [1.0, 1.25, 2.0] {
+                pending_palette_pixels(&mut renderer, density);
                 for scene in [
                     "image",
                     "image-deleted",
@@ -653,6 +654,87 @@ fn media_reference_layouts_reach_the_gpu() {
         .run_app(&mut trial)
         .expect("reference trial");
     assert!(trial.complete, "GPU reference must not silently skip");
+}
+
+// Keep the worker pending deterministically while rendering with the normal picker
+// and GPU backend. A bright clear exposes even a single missing panel or shadow.
+fn pending_palette_pixels(renderer: &mut FrameRenderer, density: f32) {
+    let context = fonts::test_context();
+    context.set_pixels_per_point(density);
+    context.global_style_mut(chrome::style);
+    let size = egui::vec2(640.0, 420.0);
+    let width = (size.x * density) as usize;
+    renderer
+        .resize_surface(width as u32, (size.y * density) as u32)
+        .expect("picker surface");
+    let mut picker = palette::CommandPalette::default();
+    let bindings = shortcuts::defaults();
+    let frame = |renderer: &mut FrameRenderer, picker: &mut palette::CommandPalette, sources| {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        let output = context.run_ui(input, |_| {
+            let (action, close) = picker.show_with_sources(
+                &context,
+                CommandContext::default(),
+                &bindings,
+                32.0,
+                sources,
+            );
+            assert!(action.is_none() && !close);
+        });
+        renderer.clear([1.0; 4]).expect("bright background");
+        renderer.render_ui(&context, output).expect("picker draw");
+        renderer.verification_surface_rgba().expect("picker pixels")
+    };
+    for _ in 0..3 {
+        frame(renderer, &mut picker, Default::default());
+    }
+    let previous = frame(renderer, &mut picker, Default::default());
+    let rect = context.memory(|m| m.area_rect("command-palette").expect("settled picker"));
+    let below_input = ((rect.top() + f32::from(chrome::PADDING) + chrome::ROW_HEIGHT + 3.0)
+        * density)
+        .ceil() as usize
+        * width
+        * 4;
+    let bottom =
+        ((rect.bottom() - 2.0) * density) as usize * width + (rect.center().x * density) as usize;
+    assert!(
+        previous[bottom * 4..bottom * 4 + 3]
+            .iter()
+            .all(|channel| *channel < 32),
+        "dark picker over the bright backdrop"
+    );
+    for folders in [false, true] {
+        picker.open_everything(folders);
+        for _ in 0..2 {
+            let pending = frame(
+                renderer,
+                &mut picker,
+                palette::OpenSources {
+                    can_search: true,
+                    ..Default::default()
+                },
+            );
+            assert_eq!(
+                context.memory(|m| m.area_rect("command-palette")),
+                Some(rect)
+            );
+            let first_difference = previous[below_input..]
+                .iter()
+                .zip(&pending[below_input..])
+                .position(|(a, b)| a != b)
+                .map(|byte| {
+                    let pixel = (byte + below_input) / 4;
+                    (pixel % width, pixel / width)
+                });
+            assert_eq!(
+                first_difference, None,
+                "pending body, shadow and surrounding pixels at {density}"
+            );
+        }
+    }
 }
 
 fn fixture(root: &Path, context: &egui::Context, scene: &str) -> Application<fn(AppEvent)> {

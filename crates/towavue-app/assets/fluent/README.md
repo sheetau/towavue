@@ -13,7 +13,7 @@ Image Multiple serves Gallery tabs; Keyboard serves keyboard-shortcut settings t
 Link and Link Off, rotated 90 degrees at rasterization, serve the Resize
 aspect-ratio toggle. Link Off's smallest upstream artwork is 20 units; the
 generator normalizes its coordinates to the shared 16-unit drawing space.
-Document and Folder open the native pickers from Everything search.
+Document Arrow Right and Folder Open open the native pickers from Everything search.
 Arrow Left and Arrow Right serve path-history navigation. Compound filled outlines
 are rasterized with their original winding and without adding a stroke.
 The UI uses a 16-point box and taskbar buttons use 32 points.

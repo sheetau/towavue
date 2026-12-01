@@ -66,6 +66,7 @@ mod native_import_tests;
 #[cfg(test)]
 mod native_input_tests;
 mod overlay_input;
+mod paint_snapshot;
 mod palette;
 mod path_history;
 mod playback_tab;
@@ -4670,6 +4671,8 @@ where
         }
         if self.palette_open && !modal_blocked {
             self.draw_command_palette(&context, media_panel.response.rect.top(), actions);
+        } else {
+            self.palette.clear_presented_results();
         }
         if !self.about_open
             && self.pending_dialog.is_none()
@@ -7433,9 +7436,7 @@ where
                 folders: &self.recent_folders,
                 folder: self.folder_snapshot.as_ref(),
                 search: search.as_deref(),
-                searching: self.palette.everything
-                    || self.path.is_some()
-                    || self.folder_snapshot.is_some(),
+                can_search: self.file_search_root().is_some(),
             },
         );
         match chosen {
@@ -7512,28 +7513,25 @@ where
         self.update_file_search();
     }
 
+    fn file_search_root(&self) -> Option<&Path> {
+        if self.palette.everything {
+            return Some(Path::new(""));
+        }
+        self.folder_snapshot
+            .as_ref()
+            .filter(|snapshot| !snapshot.is_image_selection())
+            .map(|snapshot| snapshot.folder_path.as_path())
+            .or_else(|| self.path.as_deref().and_then(Path::parent))
+    }
+
     fn update_file_search(&mut self) {
         let request = self
             .palette_open
             .then(|| self.palette.file_query())
             .flatten()
             .and_then(|query| {
-                let root = if self.palette.everything {
-                    PathBuf::new()
-                } else {
-                    self.folder_snapshot
-                        .as_ref()
-                        .filter(|snapshot| !snapshot.is_image_selection())
-                        .map(|folder| folder.folder_path.clone())
-                        .or_else(|| {
-                            self.path
-                                .as_ref()
-                                .and_then(|path| path.parent())
-                                .map(Path::to_path_buf)
-                        })?
-                };
                 Some(towavue_runtime_windows::FileSearchRequest {
-                    root,
+                    root: self.file_search_root()?.to_path_buf(),
                     query,
                     scope: self.palette.search_scope(),
                 })

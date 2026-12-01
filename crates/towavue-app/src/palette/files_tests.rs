@@ -1112,7 +1112,7 @@ fn current_search_status_replaces_one_category_with_shared_heading_style() {
                 }
                 let sources = OpenSources {
                     search: (state != 3).then_some(&result),
-                    searching: state == 3,
+                    can_search: state == 3,
                     ..Default::default()
                 };
                 let mut output = egui::FullOutput::default();
@@ -1240,7 +1240,7 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
         };
         let sources = OpenSources {
             search: Some(&result),
-            searching: true,
+            can_search: true,
             ..Default::default()
         };
         let frame = |palette: &mut CommandPalette, sources, events| {
@@ -1279,16 +1279,29 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
             })
         };
         let settled = height();
+        let initial = super::tests::panel_rect(&output, &context);
         for events in [
             vec![egui::Event::Text("missing".into())],
             vec![],
             vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
         ] {
-            assert!(frame(&mut palette, sources, events).1.is_empty());
+            let (pending, choices) = frame(&mut palette, sources, events);
+            assert!(choices.is_empty());
+            assert_eq!(super::tests::panel_rect(&pending, &context), initial);
             assert!(
-                height() >= settled - 1.0,
-                "pending height {} after {settled}",
-                height()
+                picker_text(&pending, "0.png").is_some(),
+                "previous row stays painted"
+            );
+            assert!(
+                !pending
+                    .platform_output
+                    .accesskit_update
+                    .as_ref()
+                    .expect("tree")
+                    .nodes
+                    .iter()
+                    .any(|(_, node)| node.label().is_some_and(|label| label.ends_with("0.png"))),
+                "previous rows are not actionable"
             );
         }
         let empty = FileSearchResult {
@@ -1337,6 +1350,55 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
                 ],
             );
             assert_eq!(choices, [Choice::Browse(browse)]);
+        }
+    }
+}
+
+#[test]
+fn switches_keep_the_painted_body_and_top_edge_until_current_results_arrive() {
+    for (size, density) in [
+        (egui::vec2(800.0, 560.0), 1.0),
+        (egui::vec2(320.0, 200.0), 1.25),
+        (egui::vec2(300.0, 180.0), 2.0),
+    ] {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(crate::chrome::style);
+        let layout = (size, 32.0, density);
+        let mut palette = CommandPalette::default();
+        let frame = |palette: &mut CommandPalette, sources| {
+            open_frame_at(&context, palette, sources, vec![], layout).0
+        };
+        for _ in 0..3 {
+            frame(&mut palette, Default::default());
+        }
+        let previous = frame(&mut palette, Default::default());
+        let settled = super::tests::panel_rect(&previous, &context);
+        assert!(picker_text(&previous, "Open file").is_some());
+        assert!((settled.top() - 38.0).abs() <= 1.0 / density && settled.bottom() <= size.y);
+        for mode in 0..4 {
+            if mode < 2 {
+                palette.open_everything(mode == 1);
+            } else {
+                palette.open_current(mode == 3);
+            }
+            for _ in 0..3 {
+                let output = frame(
+                    &mut palette,
+                    OpenSources {
+                        can_search: true,
+                        ..Default::default()
+                    },
+                );
+                assert_eq!(
+                    super::tests::panel_rect(&output, &context),
+                    settled,
+                    "mode={mode}, density={density}"
+                );
+                assert!(
+                    picker_text(&output, "Open file").is_some(),
+                    "no intermediate status-only frame"
+                );
+            }
         }
     }
 }

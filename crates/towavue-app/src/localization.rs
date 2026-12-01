@@ -28,6 +28,14 @@ pub(crate) fn language(context: &egui::Context) -> Language {
         .unwrap_or_default()
 }
 
+pub(crate) fn query_help(language: Language, examples: Text) -> String {
+    format!(
+        "{}\n{}",
+        Text::FileQueryOperators.in_language(language),
+        examples.in_language(language)
+    )
+}
+
 pub(crate) fn text(context: &egui::Context, key: Text) -> &'static str {
     key.in_language(language(context))
 }

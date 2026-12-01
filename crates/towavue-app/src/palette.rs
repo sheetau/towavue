@@ -25,6 +25,15 @@ mod preview;
 mod row;
 use row::{RowActions, label_gap, overlay_scroll_bar, row_button, row_icon};
 
+struct PresentedResults {
+    paint: crate::paint_snapshot::PaintSnapshot,
+    origin: egui::Pos2,
+    size: egui::Vec2,
+    viewport: egui::Rect,
+    density: f32,
+    language: localization::Language,
+}
+
 pub struct CommandPalette {
     next_values: std::collections::BTreeMap<CommandId, String>,
     step: Option<options::Step>,
@@ -40,7 +49,7 @@ pub struct CommandPalette {
     fresh: bool,
     ime_composing: bool,
     list_height: f32,
-    settled_height: f32,
+    presented: Option<PresentedResults>,
     preview: Option<preview::FilePreview>,
 }
 
@@ -61,7 +70,7 @@ impl Default for CommandPalette {
             fresh: true,
             ime_composing: false,
             list_height: 264.0,
-            settled_height: 0.0,
+            presented: None,
             preview: None,
         }
     }
@@ -74,7 +83,7 @@ pub(crate) struct OpenSources<'a> {
     pub folders: &'a [PathBuf],
     pub folder: Option<&'a towavue_core::FolderSnapshot>,
     pub search: Option<&'a towavue_runtime_windows::FileSearchResult>,
-    pub searching: bool,
+    pub can_search: bool,
 }
 
 #[derive(Debug, PartialEq)]
@@ -201,12 +210,17 @@ impl CommandPalette {
         changed
     }
 
+    pub fn clear_presented_results(&mut self) {
+        self.presented = None;
+    }
+
     pub fn reset(&mut self) {
         self.clear_preview();
         let preview = self.preview.take();
         *self = Self {
             preview,
             index_preview: self.index_preview.take(),
+            presented: self.presented.take(),
             ..Self::default()
         };
     }
@@ -352,27 +366,32 @@ impl CommandPalette {
             self.back();
             close = false;
         }
+        let viewport = context.content_rect();
+        let content_width = (viewport.width() - 50.0)
+            .clamp(120.0, 586.0)
+            .min((viewport.width() - 12.0).max(1.0));
+        let frame = egui::Frame::new()
+            .fill(crate::chrome::BACKGROUND)
+            .stroke((1.0, crate::chrome::BORDER))
+            .inner_margin(crate::chrome::PADDING)
+            .corner_radius(context.global_style().visuals.menu_corner_radius)
+            .shadow(context.global_style().visuals.popup_shadow);
+        let top = (top + 6.0).clamp(viewport.top(), viewport.bottom());
+        let left = viewport.center().x - (content_width + frame.total_margin().sum().x) * 0.5;
         egui::Window::new(Text::PaletteTitle.in_language(language))
             .id("command-palette".into())
             .order(egui::Order::Foreground)
-            .anchor(
-                egui::Align2::CENTER_TOP,
-                [0.0, top - context.content_rect().top() + 6.0],
-            )
+            .fade_in(false)
+            .fixed_pos(egui::pos2(left, top))
+            .constrain_to(viewport.with_min_y(top))
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .frame(
-                egui::Frame::new()
-                    .fill(crate::chrome::BACKGROUND)
-                    .stroke(egui::Stroke::new(1.0, crate::chrome::BORDER))
-                    .inner_margin(crate::chrome::PADDING)
-                    .corner_radius(context.global_style().visuals.menu_corner_radius),
-            )
+            .frame(frame)
             .show(context, |ui| {
                 ui.spacing_mut().scroll.fade.strength = 0.0;
                 ui.visuals_mut().disabled_alpha = 1.0;
-                ui.set_width((context.content_rect().width() - 50.0).clamp(120.0, 586.0));
+                ui.set_width(content_width);
                 ui.spacing_mut().item_spacing =
                     egui::vec2(crate::chrome::PADDING as f32, crate::chrome::ITEM_GAP);
                 ui.style_mut().override_font_id =
@@ -434,7 +453,7 @@ impl CommandPalette {
                             }),
                     )
                     .help_text(if self.everything {
-                        Text::EverythingHelp.in_language(language).into()
+                        localization::query_help(language, Text::EverythingHelp)
                     } else if !folder_mode
                         && self.step.is_none()
                         && !previous_query.starts_with('>')
@@ -442,15 +461,23 @@ impl CommandPalette {
                         format!(
                             "{}\n{}",
                             Text::PaletteHelp.in_language(language),
-                            Text::FileQueryHelp.in_language(language)
+                            localization::query_help(language, Text::FileQueryHelp)
                         )
                     } else {
                         Text::PaletteHelp.in_language(language).into()
                     });
                     if self.everything {
                         for (folders, kind, label) in [
-                            (false, crate::fluent::Kind::Document, Text::GalleryOpenFile),
-                            (true, crate::fluent::Kind::Folder, Text::GalleryOpenFolder),
+                            (
+                                false,
+                                crate::fluent::Kind::DocumentArrowRight,
+                                Text::GalleryOpenFile,
+                            ),
+                            (
+                                true,
+                                crate::fluent::Kind::FolderOpen,
+                                Text::GalleryOpenFolder,
+                            ),
                         ] {
                             let label = label.in_language(language);
                             let (rect, response) = ui.allocate_exact_size(
@@ -474,7 +501,11 @@ impl CommandPalette {
                                     crate::chrome::MUTED
                                 },
                             );
-                            if response.help_text(label).clicked() {
+                            if response
+                                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                                .help_text(label)
+                                .clicked()
+                            {
                                 chosen = Some(Choice::Browse(folders));
                             }
                         }
@@ -485,9 +516,6 @@ impl CommandPalette {
                 }
                 if back {
                     self.back();
-                }
-                if let Some(step) = &self.step {
-                    row::category(ui, &step.title);
                 }
                 ui.visuals_mut().weak_text_color = weak_text_color;
                 let command_mode =
@@ -518,38 +546,75 @@ impl CommandPalette {
                     self.hidden_paths.clear();
                     self.removed_selection = None;
                 }
-                if self.step.is_some() {
-                    chosen = self.show_options(ui, navigation, enter.is_some(), query_changed);
-                    return;
-                }
-                if !command_mode {
-                    chosen = self
-                        .show_files(ui, &sources, navigation, enter, query_changed)
-                        .map(Choice::Open);
-                    // Input changes are painted before the worker receives the new request.
-                    // Retain the settled body height across that frame and the pending search.
-                    let pending = self.file_query().is_some_and(|query| {
-                        (query_changed || sources.searching)
-                            && sources.search.is_none_or(|result| {
-                                result.request.scope != self.search_scope()
-                                    || result.request.query != query
-                            })
+                let origin = ui.cursor().min;
+                let density = context.pixels_per_point();
+                let pending = sources.can_search
+                    && self.file_query().is_some_and(|query| {
+                        sources.search.is_none_or(|r| {
+                            r.request.scope != self.search_scope() || r.request.query != query
+                        })
                     });
-                    if pending {
-                        ui.set_min_height(self.settled_height.min(ui.max_rect().height()));
-                    } else {
-                        self.settled_height = ui.min_rect().height();
+                if pending
+                    && let Some(previous) = &self.presented
+                    && previous.viewport == viewport
+                    && previous.density == density
+                    && previous.language == language
+                {
+                    // Repaint the settled rows without registering obsolete hit targets.
+                    // The input stays live, including when a shortcut changes picker kind.
+                    let height = previous
+                        .size
+                        .y
+                        .min((viewport.bottom() - origin.y - frame.total_margin().bottom).max(0.0));
+                    let delta = origin - previous.origin;
+                    // Use each recorded scroll clip, including the scrollbar in the frame padding.
+                    let painter = context
+                        .layer_painter(ui.layer_id())
+                        .with_clip_rect(viewport);
+                    for entry in &previous.paint.shapes {
+                        let mut shape = entry.shape.clone();
+                        if delta != egui::Vec2::ZERO {
+                            shape.translate(delta);
+                        }
+                        painter
+                            .with_clip_rect(entry.clip_rect.translate(delta))
+                            .add(shape);
                     }
+                    ui.allocate_space(egui::vec2(previous.size.x, height));
                     return;
                 }
-                chosen = self.show_commands(
-                    ui,
-                    commands,
-                    shortcuts,
-                    sources.commands,
-                    (navigation, enter.is_some()),
-                    query_changed,
-                );
+                let first =
+                    context.graphics_mut(|graphics| graphics.entry(ui.layer_id()).next_idx());
+                chosen = if let Some(step) = &self.step {
+                    row::category(ui, &step.title);
+                    self.show_options(ui, navigation, enter.is_some(), query_changed)
+                } else if command_mode {
+                    self.show_commands(
+                        ui,
+                        commands,
+                        shortcuts,
+                        sources.commands,
+                        (navigation, enter.is_some()),
+                        query_changed,
+                    )
+                } else {
+                    self.show_files(ui, &sources, navigation, enter, query_changed)
+                        .map(Choice::Open)
+                };
+                if !pending && !ui.is_sizing_pass() {
+                    self.presented = Some(PresentedResults {
+                        paint: crate::paint_snapshot::PaintSnapshot::capture(
+                            context,
+                            ui.layer_id(),
+                            first,
+                        ),
+                        origin,
+                        size: (ui.min_rect().max - origin).max(egui::Vec2::ZERO),
+                        viewport,
+                        density,
+                        language,
+                    });
+                }
             });
         (chosen, close || (!opened && self.outside_press(context)))
     }
@@ -658,37 +723,25 @@ impl CommandPalette {
                 open_target(modifiers),
             )
         });
+        if paths.is_empty() && sources.can_search && search.is_none() && self.file_query().is_some()
+        {
+            return None;
+        }
         let status = if !folders || current {
-            search
-                .and_then(|result| {
-                    if let Some(error) = &result.error {
-                        Some(error.message(language))
-                    } else if result.matches > result.paths.len() as u64 || result.skipped != 0 {
-                        Some(formatted::file_search_summary(
-                            language,
-                            result.paths.len(),
-                            result.matches,
-                            result.skipped,
-                        ))
-                    } else {
-                        None
-                    }
-                })
-                .or_else(|| {
-                    (search.is_none() && sources.searching && (current || !query.is_empty())).then(
-                        || {
-                            if self.everything {
-                                Text::SearchEverything
-                            } else if current {
-                                Text::SearchingCurrentFolder
-                            } else {
-                                Text::SearchingSubfolders
-                            }
-                            .in_language(language)
-                            .to_owned()
-                        },
-                    )
-                })
+            search.and_then(|result| {
+                if let Some(error) = &result.error {
+                    Some(error.message(language))
+                } else if result.matches > result.paths.len() as u64 || result.skipped != 0 {
+                    Some(formatted::file_search_summary(
+                        language,
+                        result.paths.len(),
+                        result.matches,
+                        result.skipped,
+                    ))
+                } else {
+                    None
+                }
+            })
         } else {
             None
         }
@@ -1116,6 +1169,27 @@ fn next_enabled(current: Option<usize>, enabled: &[bool], forward: bool) -> Opti
 mod tests {
     use super::*;
 
+    pub(super) fn panel_rect(output: &egui::FullOutput, context: &egui::Context) -> egui::Rect {
+        let visuals = &context.global_style().visuals;
+        output
+            .shapes
+            .iter()
+            .find_map(|entry| {
+                let egui::Shape::Vec(shapes) = &entry.shape else {
+                    return None;
+                };
+                let [egui::Shape::Rect(shadow), egui::Shape::Rect(frame)] = &shapes[..] else {
+                    return None;
+                };
+                (frame.fill == crate::chrome::BACKGROUND
+                    && frame.stroke.color == crate::chrome::BORDER
+                    && frame.corner_radius == visuals.menu_corner_radius
+                    && shadow.fill == visuals.popup_shadow.color)
+                    .then_some(frame.rect)
+            })
+            .expect("palette frame with the shared popup shadow")
+    }
+
     #[test]
     fn palette_centers_text_placeholder_and_white_caret() {
         for density in [1.0, 1.25, 2.0] {
@@ -1301,19 +1375,7 @@ mod tests {
                 );
             }
             let verify = |output: &egui::FullOutput, selected: &Path| {
-                let panel = output
-                    .shapes
-                    .iter()
-                    .find_map(|shape| match &shape.shape {
-                        egui::Shape::Rect(rect)
-                            if rect.fill == crate::chrome::BACKGROUND
-                                && rect.stroke.color == crate::chrome::BORDER =>
-                        {
-                            Some(rect.rect)
-                        }
-                        _ => None,
-                    })
-                    .expect("palette panel");
+                let panel = panel_rect(output, &context);
                 assert!(
                     panel.left() >= 0.0 && panel.right() <= size.x && panel.bottom() <= size.y,
                     "bounded panel at {size:?}/{scale}: {panel:?}"
@@ -2667,21 +2729,7 @@ mod tests {
             }
             let (output, chosen) = frame(vec![]);
             assert!(chosen.is_empty());
-            let panel = output
-                .shapes
-                .iter()
-                .find_map(|shape| match &shape.shape {
-                    egui::Shape::Rect(rect)
-                        if rect.fill == crate::chrome::BACKGROUND
-                            && rect.stroke.color == crate::chrome::BORDER
-                            && rect.corner_radius
-                                == context.global_style().visuals.menu_corner_radius =>
-                    {
-                        Some(rect.rect)
-                    }
-                    _ => None,
-                })
-                .expect("dark palette panel");
+            let panel = panel_rect(&output, &context);
             assert!(panel.left() >= 0.0 && panel.right() <= size.x);
             assert!((panel.top() - top - 6.0).abs() <= 1.0 && panel.bottom() <= size.y);
             assert!(panel.width() <= 600.0);

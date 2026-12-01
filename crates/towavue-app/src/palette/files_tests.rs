@@ -1213,3 +1213,130 @@ fn everything_keeps_index_order_and_opens_folders_with_media_extensions_as_folde
         ))]
     );
 }
+
+#[test]
+fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult, FileSearchScope};
+    let context = crate::fonts::test_context();
+    context.enable_accesskit();
+    context.global_style_mut(crate::chrome::style);
+    let layout = (egui::vec2(640.0, 520.0), 0.0, 1.0);
+    for folders in [false, true] {
+        let mut palette = CommandPalette::default();
+        palette.open_everything(folders);
+        let result = FileSearchResult {
+            request: FileSearchRequest {
+                root: PathBuf::new(),
+                query: palette.search_query(),
+                scope: FileSearchScope::Everything,
+            },
+            paths: (0..20)
+                .map(|n| PathBuf::from(format!("C:/test/{n}.png")))
+                .collect(),
+            folders: Default::default(),
+            matches: 20,
+            skipped: 0,
+            error: None,
+        };
+        let sources = OpenSources {
+            search: Some(&result),
+            searching: true,
+            ..Default::default()
+        };
+        let frame = |palette: &mut CommandPalette, sources, events| {
+            open_frame_at(&context, palette, sources, events, layout)
+        };
+        let mut output = frame(&mut palette, sources, vec![]).0;
+        for _ in 0..3 {
+            output = frame(&mut palette, sources, vec![]).0;
+        }
+        let bounds = |label: &str| {
+            output
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .expect("accessibility tree")
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some(label))
+                .and_then(|(_, node)| node.bounds())
+                .expect(label)
+        };
+        let input = bounds(Text::SearchEverything.in_language(localization::language(&context)));
+        let file = bounds(Text::GalleryOpenFile.in_language(localization::language(&context)));
+        let folder = bounds(Text::GalleryOpenFolder.in_language(localization::language(&context)));
+        for button in [file, folder] {
+            assert_eq!(button.width(), button.height());
+            assert_eq!((button.y0, button.y1), (input.y0, input.y1));
+        }
+        assert!((input.x1 - file.x0).abs() <= 1.0 && (file.x1 - folder.x0).abs() <= 1.0);
+        let height = || {
+            context.memory(|memory| {
+                memory
+                    .area_rect("command-palette")
+                    .expect("palette window")
+                    .height()
+            })
+        };
+        let settled = height();
+        for events in [
+            vec![egui::Event::Text("missing".into())],
+            vec![],
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        ] {
+            assert!(frame(&mut palette, sources, events).1.is_empty());
+            assert!(
+                height() >= settled - 1.0,
+                "pending height {} after {settled}",
+                height()
+            );
+        }
+        let empty = FileSearchResult {
+            request: FileSearchRequest {
+                query: palette.search_query(),
+                ..result.request.clone()
+            },
+            paths: vec![],
+            folders: Default::default(),
+            matches: 0,
+            skipped: 0,
+            error: None,
+        };
+        for _ in 0..3 {
+            frame(
+                &mut palette,
+                OpenSources {
+                    search: Some(&empty),
+                    ..Default::default()
+                },
+                vec![],
+            );
+        }
+        assert!(
+            height() < settled - 50.0,
+            "completed empty search can shrink"
+        );
+        for (button, browse) in [(file, false), (folder, true)] {
+            let pos = egui::pos2(
+                (button.x0 + button.x1) as f32 * 0.5,
+                (button.y0 + button.y1) as f32 * 0.5,
+            );
+            let events = [true, false].map(|pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let (_, choices) = frame(
+                &mut palette,
+                Default::default(),
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    events[0].clone(),
+                    events[1].clone(),
+                ],
+            );
+            assert_eq!(choices, [Choice::Browse(browse)]);
+        }
+    }
+}

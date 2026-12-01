@@ -9,7 +9,8 @@ use towavue_core::{CommandId, KeySequence, ShortcutBindings};
 mod editor;
 pub use editor::save_command;
 
-const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v17";
+const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v18";
+const PORTABLE_BINDING_HEADER: &str = "# towavue shortcuts v17";
 const SAME_KIND_BINDING_HEADER: &str = "# towavue shortcuts v16";
 const FOCUS_BINDING_HEADER: &str = "# towavue shortcuts v15";
 const HISTORY_BINDING_HEADER: &str = "# towavue shortcuts v14";
@@ -59,7 +60,6 @@ pub fn defaults() -> ShortcutBindings {
     let mut bindings = ShortcutBindings::default();
     for (command, shortcut) in [
         (CommandId::OpenFile, "Ctrl+O"),
-        (CommandId::SearchEverything, "F3"),
         (CommandId::GoToFile, "Ctrl+P"),
         (CommandId::OpenRecentFolder, "Ctrl+Shift+F"),
         (CommandId::FocusSearch, "Ctrl+F"),
@@ -226,9 +226,13 @@ pub fn defaults() -> ShortcutBindings {
 
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
-    let portable_bindings = text
+    let current_bindings = text
         .lines()
         .any(|line| line.trim() == CURRENT_BINDING_HEADER);
+    let portable_bindings = current_bindings
+        || text
+            .lines()
+            .any(|line| line.trim() == PORTABLE_BINDING_HEADER);
     let same_kind_bindings = portable_bindings
         || text
             .lines()
@@ -490,24 +494,36 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
         bindings.remove(CommandId::ReloadShortcuts);
         declared.remove(&CommandId::ReloadShortcuts);
     }
+    let search = CommandId::SearchEverything;
+    let old_search = if portable_bindings {
+        "F3"
+    } else {
+        "Ctrl+Alt+P"
+    };
+    if !current_bindings
+        && bindings.all(search)
+            == [old_search
+                .parse::<KeySequence>()
+                .expect("former search default")]
+    {
+        bindings.remove(search);
+    }
     if !portable_bindings {
-        for (command, old) in [
-            (CommandId::SearchEverything, "Ctrl+Alt+P"),
-            (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R"),
-        ] {
-            let replacement = standard.get(command).expect("default shortcut");
-            if declared.contains(&command)
-                && bindings.all(command) == [old.parse::<KeySequence>().expect("former default")]
-                && !declared.iter().any(|other| {
-                    *other != command
-                        && bindings.all(*other).iter().any(|bound| {
-                            bound.strokes().starts_with(replacement.strokes())
-                                || replacement.strokes().starts_with(bound.strokes())
-                        })
-                })
-            {
-                bindings.set(command, replacement.clone());
-            }
+        let command = CommandId::ToggleVideoRepeat;
+        let replacement = standard.get(command).expect("default repeat shortcut");
+        if bindings.all(command)
+            == ["Ctrl+Alt+R"
+                .parse::<KeySequence>()
+                .expect("former repeat default")]
+            && !declared.iter().any(|other| {
+                *other != command
+                    && bindings.all(*other).iter().any(|bound| {
+                        bound.strokes().starts_with(replacement.strokes())
+                            || replacement.strokes().starts_with(bound.strokes())
+                    })
+            })
+        {
+            bindings.set(command, replacement.clone());
         }
     }
     let recent_folder = CommandId::OpenRecentFolder;
@@ -2741,10 +2757,33 @@ mod tests {
 
     #[test]
     fn portable_search_and_repeat_migrate_only_free_generated_keys() {
-        for (command, old, new) in [
-            (CommandId::SearchEverything, "Ctrl+Alt+P", "F3"),
-            (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R", "Shift+R"),
+        for (header, old) in [
+            (PORTABLE_BINDING_HEADER, "F3"),
+            (SAME_KIND_BINDING_HEADER, "Ctrl+Alt+P"),
         ] {
+            for (key, expected) in [(old, None), ("Ctrl+F9", Some("Ctrl+F9")), ("", None)] {
+                let text = format!("{header}\nsearch_everything = {key}\n");
+                assert_eq!(
+                    parse(&text, defaults())
+                        .expect("valid previous configuration")
+                        .get(CommandId::SearchEverything)
+                        .map(ToString::to_string)
+                        .as_deref(),
+                    expected
+                );
+            }
+            let text = format!("{CURRENT_BINDING_HEADER}\nsearch_everything = {old}\n");
+            assert_eq!(
+                parse(&text, defaults())
+                    .expect("valid custom configuration")
+                    .get(CommandId::SearchEverything)
+                    .expect("explicit binding")
+                    .to_string(),
+                old
+            );
+        }
+        {
+            let (command, old, new) = (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R", "Shift+R");
             let text = format!("{SAME_KIND_BINDING_HEADER}\n{} = {old}\n", command.as_str());
             let keys = |s: &str| {
                 parse(s, defaults())

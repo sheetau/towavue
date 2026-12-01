@@ -40,6 +40,7 @@ pub struct CommandPalette {
     fresh: bool,
     ime_composing: bool,
     list_height: f32,
+    settled_height: f32,
     preview: Option<preview::FilePreview>,
 }
 
@@ -60,6 +61,7 @@ impl Default for CommandPalette {
             fresh: true,
             ime_composing: false,
             list_height: 264.0,
+            settled_height: 0.0,
             preview: None,
         }
     }
@@ -154,7 +156,7 @@ impl CommandPalette {
     }
 
     pub fn open_everything(&mut self, folders: bool) {
-        self.open_files(folders);
+        self.open_files(false);
         self.everything = true;
         if folders {
             self.query.push_str("folder: ");
@@ -404,8 +406,10 @@ impl CommandPalette {
                         .on_hover_text(Text::CommandHistoryBack.in_language(language))
                         .clicked();
                     }
+                    let height = crate::chrome::ROW_HEIGHT;
+                    let actions_width = if self.everything { 2.0 * height } else { 0.0 };
                     ui.add_sized(
-                        [ui.available_width(), crate::chrome::ROW_HEIGHT],
+                        [(ui.available_width() - actions_width).max(1.0), height],
                         egui::TextEdit::singleline(&mut self.query)
                             .frame(egui::Frame::NONE.inner_margin(egui::Margin {
                                 left: crate::chrome::PADDING,
@@ -430,7 +434,7 @@ impl CommandPalette {
                             }),
                     )
                     .help_text(if self.everything {
-                        Text::EverythingHint.in_language(language).into()
+                        Text::EverythingHelp.in_language(language).into()
                     } else if !folder_mode
                         && self.step.is_none()
                         && !previous_query.starts_with('>')
@@ -443,20 +447,40 @@ impl CommandPalette {
                     } else {
                         Text::PaletteHelp.in_language(language).into()
                     });
-                });
-                if self.everything
-                    && ui
-                        .button(
-                            if self.folders {
-                                Text::GalleryOpenFolder
-                            } else {
-                                Text::GalleryOpenFile
+                    if self.everything {
+                        for (folders, kind, label) in [
+                            (false, crate::fluent::Kind::Document, Text::GalleryOpenFile),
+                            (true, crate::fluent::Kind::Folder, Text::GalleryOpenFolder),
+                        ] {
+                            let label = label.in_language(language);
+                            let (rect, response) = ui.allocate_exact_size(
+                                egui::Vec2::splat(height),
+                                egui::Sense::click(),
+                            );
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    response.enabled(),
+                                    label,
+                                )
+                            });
+                            crate::fluent::paint(
+                                ui,
+                                rect,
+                                kind,
+                                if response.hovered() || response.has_focus() {
+                                    crate::chrome::FOREGROUND
+                                } else {
+                                    crate::chrome::MUTED
+                                },
+                            );
+                            if response.help_text(label).clicked() {
+                                chosen = Some(Choice::Browse(folders));
                             }
-                            .in_language(language),
-                        )
-                        .clicked()
-                {
-                    chosen = Some(Choice::Browse(self.folders));
+                        }
+                    }
+                });
+                if chosen.is_some() {
                     return;
                 }
                 if back {
@@ -502,6 +526,20 @@ impl CommandPalette {
                     chosen = self
                         .show_files(ui, &sources, navigation, enter, query_changed)
                         .map(Choice::Open);
+                    // Input changes are painted before the worker receives the new request.
+                    // Retain the settled body height across that frame and the pending search.
+                    let pending = self.file_query().is_some_and(|query| {
+                        (query_changed || sources.searching)
+                            && sources.search.is_none_or(|result| {
+                                result.request.scope != self.search_scope()
+                                    || result.request.query != query
+                            })
+                    });
+                    if pending {
+                        ui.set_min_height(self.settled_height.min(ui.max_rect().height()));
+                    } else {
+                        self.settled_height = ui.min_rect().height();
+                    }
                     return;
                 }
                 chosen = self.show_commands(

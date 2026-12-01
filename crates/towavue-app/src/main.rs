@@ -8079,6 +8079,8 @@ where
         self.command_overlay_return_focus = if matches!(
             command,
             CommandId::ToggleCommandPalette
+                | CommandId::OpenFile
+                | CommandId::OpenFolder
                 | CommandId::SearchEverything
                 | CommandId::GoToFile
                 | CommandId::OpenRecentFolder
@@ -12493,6 +12495,8 @@ where
         let entry_prefix = |sequence: &[KeyStroke]| {
             [
                 CommandId::OpenKeyboardSettings,
+                CommandId::OpenFile,
+                CommandId::OpenFolder,
                 CommandId::FocusSearch,
                 CommandId::SearchEverything,
                 CommandId::GoToFile,
@@ -12513,13 +12517,18 @@ where
             && !self.modal_input_blocked()
             && !egui::Popup::is_any_open(context)
             && (self.prefix_started.is_some() && entry_prefix(&self.entered_shortcut)
-                || (stroke.modifiers.control || stroke.modifiers.logo)
+                || (stroke.modifiers.control
+                    || stroke.modifiers.logo
+                    || stroke.modifiers.alt
+                    || matches!(stroke.key, Key::Function(_)))
                     && match self
                         .shortcuts
                         .resolve(std::slice::from_ref(stroke), self.command_context())
                     {
                         ShortcutMatch::Command(
                             CommandId::OpenKeyboardSettings
+                            | CommandId::OpenFile
+                            | CommandId::OpenFolder
                             | CommandId::FocusSearch
                             | CommandId::SearchEverything
                             | CommandId::GoToFile
@@ -21902,6 +21911,35 @@ mod tests {
             );
         }
         assert!(!app.owns_focused_shortcut(&stroke("Enter")));
+        app.shortcuts = shortcuts::defaults();
+        app.shortcuts.set(
+            CommandId::SearchEverything,
+            "F3".parse().expect("custom search"),
+        );
+        let entries = [
+            CommandId::ToggleCommandPalette,
+            CommandId::SearchEverything,
+            CommandId::GoToFile,
+            CommandId::OpenRecentFolder,
+            CommandId::SearchCurrentFiles,
+            CommandId::SearchCurrentFolders,
+        ];
+        for source in entries {
+            app.dispatch(source);
+            for target in entries
+                .into_iter()
+                .chain([CommandId::OpenFile, CommandId::OpenFolder])
+            {
+                let key = app
+                    .shortcuts
+                    .get(target)
+                    .expect("picker shortcut")
+                    .strokes()[0]
+                    .clone();
+                assert!(app.owns_focused_shortcut(&key), "{source:?} to {target:?}");
+            }
+            app.cancel_command_overlay();
+        }
     }
 
     #[test]

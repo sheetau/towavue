@@ -7,7 +7,7 @@ change the filesystem. Gallery searches recorded visits or the selected folder. 
 current folder or the images grouped in the current tab. Ctrl+G searches immediate
 files and Ctrl+P searches recent files and the current folder hierarchy.
 
-F3 searches the running Everything index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File and Open Folder also enter it when Everything is available. Use the browse button in the picker to open the Windows dialog.
+The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File and Open Folder also enter it when Everything is available. The file and folder icons beside the search field open the corresponding Windows dialogs. Search Everything can also be assigned a shortcut in Keyboard Settings.
 
 | Expression | Meaning |
 |---|---|

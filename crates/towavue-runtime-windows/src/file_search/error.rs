@@ -6,6 +6,8 @@ pub enum FileSearchFailure {
     InvalidRequest,
     #[error("Cannot search this folder: {0}")]
     Folder(#[source] std::io::Error),
+    #[error("Everything is unavailable or did not respond")]
+    Everything,
     #[error("{0}")]
     Diagnostic(String),
 }
@@ -13,6 +15,7 @@ pub enum FileSearchFailure {
 impl FileSearchFailure {
     pub fn message(&self, language: Language) -> String {
         match self {
+            Self::Everything => Text::EverythingUnavailable.in_language(language).into(),
             Self::InvalidRequest => Text::FileSearchInvalidRequest.in_language(language).into(),
             Self::Folder(error) => {
                 formatted::file_search_folder_failed(language, &error.to_string())

@@ -58,6 +58,7 @@ pub fn defaults() -> ShortcutBindings {
     let mut bindings = ShortcutBindings::default();
     for (command, shortcut) in [
         (CommandId::OpenFile, "Ctrl+O"),
+        (CommandId::SearchEverything, "Ctrl+Alt+P"),
         (CommandId::GoToFile, "Ctrl+P"),
         (CommandId::OpenRecentFolder, "Ctrl+Shift+F"),
         (CommandId::FocusSearch, "Ctrl+F"),
@@ -552,6 +553,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                         | CommandId::RotateFineClockwise
                         | CommandId::RotateFineCounterclockwise
                         | CommandId::ToggleVideoRepeat
+                        | CommandId::SearchEverything
                         | CommandId::GoToFile
                         | CommandId::OpenRecentFolder
                         | CommandId::FocusSearch

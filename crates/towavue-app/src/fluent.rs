@@ -20,6 +20,7 @@ pub(crate) enum Kind {
     Shuffle,
     ShuffleOff,
     Image,
+    Folder,
     ImageMultiple,
     Link,
     LinkOff,

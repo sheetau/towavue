@@ -1,7 +1,7 @@
 mod error;
-#[cfg(test)]
-mod everything_trial;
+mod everything;
 pub use error::FileSearchFailure;
+pub use everything::available as everything_available;
 
 use std::collections::BinaryHeap;
 use std::fs;
@@ -22,6 +22,7 @@ pub enum FileSearchScope {
     RecursiveFiles,
     CurrentFiles,
     CurrentFolders,
+    Everything,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +36,7 @@ pub struct FileSearchRequest {
 pub struct FileSearchResult {
     pub request: FileSearchRequest,
     pub paths: Vec<PathBuf>,
+    pub folders: std::collections::HashSet<PathBuf>,
     pub matches: u64,
     /// Unreadable entries, reparse points, and directories beyond the depth bound.
     pub skipped: u64,
@@ -124,6 +126,7 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
     let mut result = FileSearchResult {
         request,
         paths: Vec::new(),
+        folders: Default::default(),
         matches: 0,
         skipped: 0,
         error: None,
@@ -132,6 +135,12 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
         return None;
     }
     let scope = result.request.scope;
+    if scope == FileSearchScope::Everything {
+        if let Err(error) = everything::search(&mut result, cancellation) {
+            result.error = Some(error);
+        }
+        return (!cancellation.is_cancelled()).then_some(result);
+    }
     let expression = FileQuery::new(&result.request.query, None);
     if !result.request.root.is_absolute()
         || scope == FileSearchScope::RecursiveFiles && result.request.query.trim().is_empty()

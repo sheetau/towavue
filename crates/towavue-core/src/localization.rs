@@ -48,6 +48,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ReuseFolderTabAll => Text::ReuseFolderTabAll,
         CommandId::ReuseFolderTabSameKind => Text::ReuseFolderTabSameKind,
 
+        CommandId::SearchEverything => Text::SearchEverything,
         CommandId::GoToFile => Text::CommandGoToFile,
         CommandId::OpenRecentFolder => Text::CommandOpenRecentFolder,
         CommandId::FocusSearch => Text::CommandFocusSearch,

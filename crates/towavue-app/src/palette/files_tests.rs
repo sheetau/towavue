@@ -238,6 +238,7 @@ fn current_prefixes_exclude_history_and_stale_scopes_and_keep_open_modifiers() {
         assert_eq!(palette.file_query(), Some(String::new()));
         let history = vec![PathBuf::from("C:/elsewhere/history.png")];
         let mut result = FileSearchResult {
+            folders: Default::default(),
             request: FileSearchRequest {
                 root: "C:/media".into(),
                 query: String::new(),
@@ -599,6 +600,7 @@ fn search_result_dismissal_is_query_local_and_recent_results_stay_deduplicated()
     palette.query = "image".into();
     let recent = vec![PathBuf::from("C:/media/image-old.png")];
     let result = towavue_runtime_windows::FileSearchResult {
+        folders: Default::default(),
         request: towavue_runtime_windows::FileSearchRequest {
             scope: towavue_runtime_windows::FileSearchScope::RecursiveFiles,
             root: "C:/media".into(),
@@ -1085,6 +1087,7 @@ fn current_search_status_replaces_one_category_with_shared_heading_style() {
             let mut palette = CommandPalette::default();
             palette.open_current(folders);
             let mut result = FileSearchResult {
+                folders: Default::default(),
                 request: FileSearchRequest {
                     root: "C:/media".into(),
                     query: String::new(),
@@ -1151,4 +1154,62 @@ fn current_search_status_replaces_one_category_with_shared_heading_style() {
             }
         }
     }
+}
+
+#[test]
+fn everything_keeps_index_order_and_opens_folders_with_media_extensions_as_folders() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult, FileSearchScope};
+    let context = crate::fonts::test_context();
+    crate::tab_icons::set(&context, false);
+    let mut palette = CommandPalette::default();
+    palette.open_everything(false);
+    palette.query = "Folder: | ext:PNG".into();
+    assert_eq!(palette.file_query().as_deref(), Some("Folder: | ext:PNG"));
+    let folder = PathBuf::from("C:/index/album.png");
+    let file = PathBuf::from("C:/index/A.png");
+    let result = FileSearchResult {
+        request: FileSearchRequest {
+            root: PathBuf::new(),
+            query: palette.query.clone(),
+            scope: FileSearchScope::Everything,
+        },
+        paths: vec![folder.clone(), file.clone()],
+        folders: [folder.clone()].into(),
+        matches: 2,
+        skipped: 0,
+        error: None,
+    };
+    let sources = OpenSources {
+        search: Some(&result),
+        ..Default::default()
+    };
+    let mut frame = |events| {
+        open_frame_at(
+            &context,
+            &mut palette,
+            sources,
+            events,
+            (egui::vec2(640.0, 480.0), 0.0, 1.0),
+        )
+    };
+    for _ in 0..4 {
+        frame(vec![]);
+    }
+    assert_eq!(
+        frame(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]).1,
+        [Choice::Open(RecentAction::Open(
+            folder,
+            RecentKind::Folder,
+            OpenTarget::Tab
+        ))]
+    );
+    frame(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+    assert_eq!(
+        frame(vec![key(egui::Key::Enter, egui::Modifiers::CTRL)]).1,
+        [Choice::Open(RecentAction::Open(
+            file,
+            RecentKind::File,
+            OpenTarget::Window
+        ))]
+    );
 }

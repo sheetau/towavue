@@ -1916,7 +1916,8 @@ mod tests {
                 .map(|definition| definition.id)
                 .filter(|id| !matches!(
                     id,
-                    CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab
+                    // Open File and Open Folder already expose the Everything picker.
+                    SearchEverything | CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab
                 ))
                 .collect()
         );

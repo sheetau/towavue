@@ -1761,6 +1761,12 @@ fn preview_loader_serves_memory_then_persisted_images_before_uncached_sources() 
     }
     let completed = loader.take_completed();
     drop(loader);
+    // Ready is delivered before the worker flushes the browser cache. Closing
+    // its sender confirms that the last publication has released this fixture.
+    assert_eq!(
+        ready.recv_timeout(Duration::from_secs(10)),
+        Err(mpsc::RecvTimeoutError::Disconnected)
+    );
     assert_eq!(
         completed.iter().map(|item| &item.path).collect::<Vec<_>>(),
         [&later, &new_source],
@@ -3063,4 +3069,29 @@ fn disk_pruning_preserves_publication_lock_identity() {
     assert!(independent.publication_lock().is_none());
     drop(held);
     fs::remove_dir_all(store.root).expect("owned cleanup");
+}
+
+#[test]
+fn index_previews_cannot_publish_or_evict_browser_entries() -> Result<(), Box<dyn std::error::Error>>
+{
+    let store = cache("transient-index");
+    let index = store.transient();
+    store.load_or_generate("keep".into(), || Ok(png()))?;
+    let before = fs::read_dir(&store.root)?
+        .map(|entry| entry.expect("directory entry").file_name())
+        .collect::<std::collections::BTreeSet<_>>();
+    let image = index.load_or_generate("index-result".into(), || Ok(png()))?;
+    assert_eq!((image.width, image.height), (2, 2));
+    assert_eq!(
+        fs::read_dir(&store.root)?
+            .map(|entry| entry.expect("directory entry").file_name())
+            .collect::<std::collections::BTreeSet<_>>(),
+        before
+    );
+    let mut original = store.memory.lock().expect("preview memory");
+    assert!(original.get("keep").is_some());
+    assert!(original.get("index-result").is_none());
+    drop(original);
+    fs::remove_dir_all(&store.root)?;
+    Ok(())
 }

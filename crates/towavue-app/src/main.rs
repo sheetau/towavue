@@ -7411,7 +7411,9 @@ where
                 folders: &self.recent_folders,
                 folder: self.folder_snapshot.as_ref(),
                 search: search.as_deref(),
-                searching: self.path.is_some() || self.folder_snapshot.is_some(),
+                searching: self.palette.everything
+                    || self.path.is_some()
+                    || self.folder_snapshot.is_some(),
             },
         );
         match chosen {
@@ -7456,6 +7458,14 @@ where
                     }
                 }
             }
+            Some(palette::Choice::Browse(folders)) => {
+                self.cancel_command_overlay();
+                if folders {
+                    self.begin_dialog(FileDialogKind::OpenFolder, DialogIntent::OpenFolder);
+                } else {
+                    self.begin_dialog(FileDialogKind::OpenFile, DialogIntent::OpenFile);
+                }
+            }
             Some(palette::Choice::Configure(command)) => {
                 actions.push(UiAction::ConfigureKeybinding(command));
             }
@@ -7486,17 +7496,20 @@ where
             .then(|| self.palette.file_query())
             .flatten()
             .and_then(|query| {
-                let root = self
-                    .folder_snapshot
-                    .as_ref()
-                    .filter(|snapshot| !snapshot.is_image_selection())
-                    .map(|folder| folder.folder_path.clone())
-                    .or_else(|| {
-                        self.path
-                            .as_ref()
-                            .and_then(|path| path.parent())
-                            .map(Path::to_path_buf)
-                    })?;
+                let root = if self.palette.everything {
+                    PathBuf::new()
+                } else {
+                    self.folder_snapshot
+                        .as_ref()
+                        .filter(|snapshot| !snapshot.is_image_selection())
+                        .map(|folder| folder.folder_path.clone())
+                        .or_else(|| {
+                            self.path
+                                .as_ref()
+                                .and_then(|path| path.parent())
+                                .map(Path::to_path_buf)
+                        })?
+                };
                 Some(towavue_runtime_windows::FileSearchRequest {
                     root,
                     query,
@@ -8035,6 +8048,7 @@ where
         self.command_overlay_return_focus = if matches!(
             command,
             CommandId::ToggleCommandPalette
+                | CommandId::SearchEverything
                 | CommandId::GoToFile
                 | CommandId::OpenRecentFolder
                 | CommandId::SearchCurrentFiles
@@ -8064,6 +8078,19 @@ where
                 self.view_resize_mode = view_resize::Mode::from_command(command);
                 self.view_resize_anchor = None;
                 self.pending_view_resize = None;
+                self.request_redraw();
+            }
+            CommandId::OpenFile | CommandId::OpenFolder
+                if towavue_runtime_windows::everything_available() =>
+            {
+                self.palette
+                    .open_everything(command == CommandId::OpenFolder);
+                self.palette_open = true;
+                self.request_redraw();
+            }
+            CommandId::SearchEverything => {
+                self.palette.open_everything(false);
+                self.palette_open = true;
                 self.request_redraw();
             }
             CommandId::OpenFile => {
@@ -12423,6 +12450,7 @@ where
             [
                 CommandId::OpenKeyboardSettings,
                 CommandId::FocusSearch,
+                CommandId::SearchEverything,
                 CommandId::GoToFile,
                 CommandId::OpenRecentFolder,
                 CommandId::SearchCurrentFiles,
@@ -12449,6 +12477,7 @@ where
                         ShortcutMatch::Command(
                             CommandId::OpenKeyboardSettings
                             | CommandId::FocusSearch
+                            | CommandId::SearchEverything
                             | CommandId::GoToFile
                             | CommandId::OpenRecentFolder
                             | CommandId::SearchCurrentFiles

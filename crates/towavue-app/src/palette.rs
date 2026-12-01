@@ -35,6 +35,8 @@ pub struct CommandPalette {
     hidden_paths: std::collections::HashSet<String>,
     removed_selection: Option<usize>,
     folders: bool,
+    pub(super) everything: bool,
+    index_preview: Option<preview::FilePreview>,
     fresh: bool,
     ime_composing: bool,
     list_height: f32,
@@ -53,6 +55,8 @@ impl Default for CommandPalette {
             hidden_paths: Default::default(),
             removed_selection: None,
             folders: false,
+            everything: false,
+            index_preview: None,
             fresh: true,
             ime_composing: false,
             list_height: 264.0,
@@ -74,6 +78,7 @@ pub(crate) struct OpenSources<'a> {
 #[derive(Debug, PartialEq)]
 pub(crate) enum Choice {
     Command(CommandId),
+    Browse(bool),
     RemoveCommand(CommandId),
     Configure(CommandId),
     Open(RecentAction),
@@ -82,9 +87,10 @@ pub(crate) enum Choice {
 
 impl CommandPalette {
     pub fn preview_is_idle(&self) -> bool {
-        self.preview
-            .as_ref()
-            .is_none_or(|preview| preview.is_idle())
+        [&self.preview, &self.index_preview]
+            .into_iter()
+            .flatten()
+            .all(|preview| preview.is_idle())
     }
 
     pub fn outside_press(&self, context: &egui::Context) -> bool {
@@ -103,6 +109,9 @@ impl CommandPalette {
 
     pub fn search_scope(&self) -> towavue_runtime_windows::FileSearchScope {
         use towavue_runtime_windows::FileSearchScope::*;
+        if self.everything {
+            return Everything;
+        }
         match self.query.chars().next() {
             Some('@') => CurrentFiles,
             Some(':') => CurrentFolders,
@@ -111,10 +120,14 @@ impl CommandPalette {
     }
 
     fn folder_mode(&self) -> bool {
-        self.query.starts_with(':') || self.folders && !self.query.starts_with('@')
+        !self.everything
+            && (self.query.starts_with(':') || self.folders && !self.query.starts_with('@'))
     }
 
     fn search_query(&self) -> String {
+        if self.everything {
+            return self.query.trim().to_owned();
+        }
         normalized(
             self.query
                 .strip_prefix(['@', ':'])
@@ -124,6 +137,9 @@ impl CommandPalette {
     }
 
     pub fn file_query(&self) -> Option<String> {
+        if self.everything {
+            return Some(self.search_query());
+        }
         if self.step.is_some() {
             return None;
         }
@@ -137,30 +153,50 @@ impl CommandPalette {
         self.query = format!(">{query}");
     }
 
+    pub fn open_everything(&mut self, folders: bool) {
+        self.open_files(folders);
+        self.everything = true;
+        if folders {
+            self.query.push_str("folder: ");
+        }
+    }
+
     pub fn open_current(&mut self, folders: bool) {
         self.open_files(false);
         self.query.push(if folders { ':' } else { '@' });
     }
     pub fn with_previews(
         cache: towavue_runtime_windows::PreviewCache,
-        notify: impl Fn() + Send + 'static,
+        notify: impl Fn() + Clone + Send + 'static,
     ) -> std::io::Result<Self> {
         Ok(Self {
+            index_preview: Some(preview::FilePreview::new(
+                cache.transient(),
+                notify.clone(),
+            )?),
             preview: Some(preview::FilePreview::new(cache, notify)?),
             ..Self::default()
         })
     }
 
     pub fn clear_preview(&mut self) {
-        if let Some(preview) = &mut self.preview {
+        for preview in [&mut self.preview, &mut self.index_preview]
+            .into_iter()
+            .flatten()
+        {
             preview.clear();
         }
     }
 
     pub fn finish_preview(&mut self, context: &egui::Context) -> bool {
-        self.preview
-            .as_mut()
-            .is_some_and(|preview| preview.finish(context))
+        let mut changed = false;
+        for preview in [&mut self.preview, &mut self.index_preview]
+            .into_iter()
+            .flatten()
+        {
+            changed |= preview.finish(context);
+        }
+        changed
     }
 
     pub fn reset(&mut self) {
@@ -168,6 +204,7 @@ impl CommandPalette {
         let preview = self.preview.take();
         *self = Self {
             preview,
+            index_preview: self.index_preview.take(),
             ..Self::default()
         };
     }
@@ -192,6 +229,7 @@ impl CommandPalette {
             choice.and_then(|choice| match choice {
                 Choice::Command(command) => Some(command),
                 Choice::Open(_)
+                | Choice::Browse(_)
                 | Choice::RemoveCommand(_)
                 | Choice::Configure(_)
                 | Choice::Option(..) => None,
@@ -379,7 +417,9 @@ impl CommandPalette {
                             .id(query_id)
                             .text_color(crate::chrome::FOREGROUND)
                             .desired_width(f32::INFINITY)
-                            .hint_text(if self.step.is_some() {
+                            .hint_text(if self.everything {
+                                Text::EverythingHint.in_language(language)
+                            } else if self.step.is_some() {
                                 Text::PaletteOptionHint.in_language(language)
                             } else if folder_mode {
                                 Text::PaletteFolderHint.in_language(language)
@@ -389,18 +429,36 @@ impl CommandPalette {
                                 Text::PaletteFileHint.in_language(language)
                             }),
                     )
-                    .help_text(
-                        if !folder_mode && self.step.is_none() && !previous_query.starts_with('>') {
-                            format!(
-                                "{}\n{}",
-                                Text::PaletteHelp.in_language(language),
-                                Text::FileQueryHelp.in_language(language)
-                            )
-                        } else {
-                            Text::PaletteHelp.in_language(language).into()
-                        },
-                    );
+                    .help_text(if self.everything {
+                        Text::EverythingHint.in_language(language).into()
+                    } else if !folder_mode
+                        && self.step.is_none()
+                        && !previous_query.starts_with('>')
+                    {
+                        format!(
+                            "{}\n{}",
+                            Text::PaletteHelp.in_language(language),
+                            Text::FileQueryHelp.in_language(language)
+                        )
+                    } else {
+                        Text::PaletteHelp.in_language(language).into()
+                    });
                 });
+                if self.everything
+                    && ui
+                        .button(
+                            if self.folders {
+                                Text::GalleryOpenFolder
+                            } else {
+                                Text::GalleryOpenFile
+                            }
+                            .in_language(language),
+                        )
+                        .clicked()
+                {
+                    chosen = Some(Choice::Browse(self.folders));
+                    return;
+                }
                 if back {
                     self.back();
                 }
@@ -408,13 +466,16 @@ impl CommandPalette {
                     row::category(ui, &step.title);
                 }
                 ui.visuals_mut().weak_text_color = weak_text_color;
-                let command_mode = self.step.is_some() || self.query.starts_with('>');
+                let command_mode =
+                    self.step.is_some() || !self.everything && self.query.starts_with('>');
                 if command_mode {
                     self.clear_preview();
                     self.folders = false;
                 }
                 context.accesskit_node_builder(query_id, |node| {
-                    node.set_label(if command_mode {
+                    node.set_label(if self.everything {
+                        Text::SearchEverything.in_language(language)
+                    } else if command_mode {
                         Text::SearchCommands.in_language(language)
                     } else if self.folder_mode() {
                         Text::SearchRecentFolders.in_language(language)
@@ -539,17 +600,25 @@ impl CommandPalette {
         self.selected_path = selected.map(|index| paths[index].clone());
         // Reserve the card before laying out rows, then paint it with this
         // frame's hovered row without changing the keyboard/Enter selection.
-        let preview_slot = (!folders && selected.is_some())
-            .then(|| preview::reserve(ui))
-            .flatten();
-        let mut hovered_path = None;
-        let kind = if folders {
-            RecentKind::Folder
-        } else {
-            RecentKind::File
+        let kind_for = |path: &Path| {
+            if folders || search.is_some_and(|r| r.folders.contains(path)) {
+                RecentKind::Folder
+            } else {
+                RecentKind::File
+            }
         };
+        let preview_slot = (!folders
+            && selected.is_some()
+            && (!self.everything || paths.iter().any(|path| kind_for(path) == RecentKind::File)))
+        .then(|| preview::reserve(ui))
+        .flatten();
+        let mut hovered_path = None;
         let mut chosen = enter.zip(selected).map(|(modifiers, index)| {
-            RecentAction::Open(paths[index].clone(), kind, open_target(modifiers))
+            RecentAction::Open(
+                paths[index].clone(),
+                kind_for(paths[index]),
+                open_target(modifiers),
+            )
         });
         let status = if !folders || current {
             search
@@ -570,7 +639,9 @@ impl CommandPalette {
                 .or_else(|| {
                     (search.is_none() && sources.searching && (current || !query.is_empty())).then(
                         || {
-                            if current {
+                            if self.everything {
+                                Text::SearchEverything
+                            } else if current {
                                 Text::SearchingCurrentFolder
                             } else {
                                 Text::SearchingSubfolders
@@ -585,7 +656,9 @@ impl CommandPalette {
         }
         .or_else(|| {
             paths.is_empty().then(|| {
-                if folders {
+                if self.everything {
+                    Text::NoMatchingFiles
+                } else if folders {
                     Text::NoMatchingFolders
                 } else {
                     crate::browser_controls::query_error(&expression, false)
@@ -600,7 +673,9 @@ impl CommandPalette {
         let category_height = 16.0;
         let groups: Vec<_> = (0..paths.len().max(1))
             .filter_map(|index| {
-                let label = if current && index == 0 {
+                let label = if self.everything && index == 0 {
+                    Text::SearchEverything
+                } else if current && index == 0 {
                     if folders {
                         Text::CurrentFolderFolders
                     } else {
@@ -717,6 +792,7 @@ impl CommandPalette {
                         continue;
                     }
                     let path = *path;
+                    let kind = kind_for(path);
                     let name = path
                         .file_name()
                         .unwrap_or(path.as_os_str())
@@ -743,12 +819,15 @@ impl CommandPalette {
                     let row_actions = RowActions::new(row, close, false);
                     let body = row_actions.body;
                     let background = ui.painter().add(egui::Shape::Noop);
-                    let icon = (!folders
-                        && !current
-                        && index < recent_count
-                        && crate::tab_icons::enabled(ui.ctx()))
-                    .then(|| crate::tab_icons::media(Some(path.as_path())))
-                    .flatten();
+                    let icon = if self.everything && kind == RecentKind::Folder {
+                        Some(crate::fluent::Kind::Folder)
+                    } else {
+                        (!folders
+                            && (self.everything || !current && index < recent_count)
+                            && crate::tab_icons::enabled(ui.ctx()))
+                        .then(|| crate::tab_icons::media(Some(path.as_path())))
+                        .flatten()
+                    };
                     let icon_width = if icon.is_some() {
                         crate::chrome::ICON_SIZE + crate::chrome::PADDING as f32
                     } else {
@@ -868,10 +947,15 @@ impl CommandPalette {
                     .hidden_paths
                     .contains(&normalized(&path.to_string_lossy()))
             })
-            .or(self.selected_path.as_deref());
+            .or(self.selected_path.as_deref())
+            .filter(|path| kind_for(path) == RecentKind::File);
         if folders {
             self.clear_preview();
-        } else if let Some(preview) = &mut self.preview {
+        } else if let Some(preview) = if self.everything {
+            &mut self.index_preview
+        } else {
+            &mut self.preview
+        } {
             preview.show(ui, preview_path, preview_slot);
         } else {
             preview::paint(ui, preview_path, None, preview_slot);
@@ -1143,6 +1227,7 @@ mod tests {
             palette.open_files(false);
             palette.query = "image".into();
             let mut result = FileSearchResult {
+                folders: Default::default(),
                 request: FileSearchRequest {
                     scope: towavue_runtime_windows::FileSearchScope::RecursiveFiles,
                     root: "C:/media".into(),
@@ -1480,6 +1565,7 @@ mod tests {
             palette.open_files(false);
             palette.query = "image".into();
             let result = FileSearchResult {
+                folders: Default::default(),
                 request: FileSearchRequest {
                     scope: towavue_runtime_windows::FileSearchScope::RecursiveFiles,
                     root: PathBuf::from("C:/owned"),

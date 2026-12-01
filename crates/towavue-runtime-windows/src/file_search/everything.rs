@@ -1,0 +1,243 @@
+//! Everything's published IPC2 Unicode query/list wire format (Everything_IPC.h).
+use super::*;
+use std::ffi::OsString;
+use std::os::windows::ffi::OsStringExt;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, Instant};
+use windows::Win32::Foundation::*;
+use windows::Win32::System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{PCWSTR, w};
+
+const CLASS: PCWSTR = w!("towavue-everything-reply");
+const FULL_PATH: u32 = 4;
+static NEXT_REPLY: AtomicU32 = AtomicU32::new(1);
+
+fn server() -> Option<HWND> {
+    // SAFETY: both class names are static, null-terminated UTF-16.
+    unsafe {
+        FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION"), None)
+            .or_else(|_| FindWindowW(w!("EVERYTHING_TASKBAR_NOTIFICATION_(1.5a)"), None))
+            .ok()
+    }
+}
+
+pub fn available() -> bool {
+    server().is_some()
+}
+
+struct Reply {
+    cookie: u32,
+    bytes: Option<Vec<u8>>,
+}
+struct Receiver(HWND);
+impl Drop for Receiver {
+    fn drop(&mut self) {
+        // SAFETY: created and dropped on the search worker before its Reply goes out of scope.
+        unsafe {
+            let _ = DestroyWindow(self.0);
+        }
+    }
+}
+
+unsafe extern "system" fn receive(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: the worker owns this message-only HWND and its Reply for the entire
+    // callback lifetime. WM_COPYDATA bytes are valid only during the synchronous call.
+    unsafe {
+        if msg == WM_COPYDATA && lp.0 != 0 {
+            let reply = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Reply;
+            let data = &*(lp.0 as *const COPYDATASTRUCT);
+            if !reply.is_null()
+                && data.dwData == (*reply).cookie as usize
+                && !data.lpData.is_null()
+                && (20..=64 * 1024 * 1024).contains(&data.cbData)
+            {
+                (*reply).bytes = Some(
+                    std::slice::from_raw_parts(data.lpData.cast(), data.cbData as usize).to_vec(),
+                );
+                return LRESULT(1);
+            }
+            return LRESULT(0);
+        }
+        DefWindowProcW(hwnd, msg, wp, lp)
+    }
+}
+
+pub(super) fn search(
+    result: &mut FileSearchResult,
+    cancellation: &Cancellation,
+) -> Result<(), FileSearchFailure> {
+    let unavailable = || FileSearchFailure::Everything;
+    let server = server().ok_or_else(unavailable)?;
+    let extensions = MediaKind::EXTENSIONS
+        .iter()
+        .flat_map(|(_, ext)| ext.iter().copied())
+        .collect::<Vec<_>>()
+        .join(";");
+    let mut query = format!("<folder:|ext:{extensions}>");
+    if !result.request.query.trim().is_empty() {
+        query.push_str(&format!(" <{}>", result.request.query.trim()));
+    }
+    if query.contains('\0') || query.encode_utf16().count() > 32_767 {
+        return Err(FileSearchFailure::InvalidRequest);
+    }
+    let mut reply = Reply {
+        cookie: NEXT_REPLY.fetch_add(1, Ordering::Relaxed),
+        bytes: None,
+    };
+    // SAFETY: each request owns a reply HWND on this worker. Only synchronous
+    // WM_COPYDATA crosses processes. No pointer is embedded in the IPC2 payload.
+    unsafe {
+        let instance = GetModuleHandleW(None).map_err(|_| unavailable())?.into();
+        let class = WNDCLASSW {
+            lpfnWndProc: Some(receive),
+            hInstance: instance,
+            lpszClassName: CLASS,
+            ..Default::default()
+        };
+        if RegisterClassW(&class) == 0 && GetLastError() != ERROR_CLASS_ALREADY_EXISTS {
+            return Err(unavailable());
+        }
+        let hwnd = Receiver(
+            CreateWindowExW(
+                WINDOW_EX_STYLE::default(),
+                CLASS,
+                None,
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                0,
+                0,
+                Some(HWND_MESSAGE),
+                None,
+                Some(instance),
+                None,
+            )
+            .map_err(|_| unavailable())?,
+        );
+        SetWindowLongPtrW(hwnd.0, GWLP_USERDATA, (&raw mut reply) as isize);
+        let mut bytes: Vec<u8> = [
+            hwnd.0.0 as usize as u32,
+            reply.cookie,
+            0,
+            0,
+            FILE_SEARCH_LIMIT as u32,
+            FULL_PATH,
+            1,
+        ]
+        .into_iter()
+        .flat_map(u32::to_le_bytes)
+        .collect();
+        bytes.extend(
+            query
+                .encode_utf16()
+                .chain(Some(0))
+                .flat_map(u16::to_le_bytes),
+        );
+        let data = COPYDATASTRUCT {
+            dwData: 18,
+            cbData: bytes.len() as u32,
+            lpData: bytes.as_mut_ptr().cast(),
+        };
+        let mut accepted = 0;
+        if SendMessageTimeoutW(
+            server,
+            WM_COPYDATA,
+            WPARAM(hwnd.0.0 as usize),
+            LPARAM((&raw const data) as isize),
+            SMTO_ABORTIFHUNG,
+            500,
+            Some(&mut accepted),
+        )
+        .0 == 0
+            || accepted == 0
+        {
+            return Err(unavailable());
+        }
+        let limit = Instant::now() + Duration::from_secs(3);
+        while !cancellation.is_cancelled() && Instant::now() < limit {
+            let mut msg = MSG::default();
+            while PeekMessageW(&mut msg, Some(hwnd.0), 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            if let Some(bytes) = reply.bytes.take() {
+                return parse(&bytes, result).ok_or_else(unavailable);
+            }
+            let _ = MsgWaitForMultipleObjectsEx(None, 25, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
+        }
+    }
+    Err(unavailable())
+}
+
+fn parse(bytes: &[u8], result: &mut FileSearchResult) -> Option<()> {
+    let word = |offset: usize| -> Option<u32> {
+        Some(u32::from_le_bytes(
+            bytes.get(offset..offset.checked_add(4)?)?.try_into().ok()?,
+        ))
+    };
+    let count = word(4)? as usize;
+    if count > FILE_SEARCH_LIMIT || word(12)? != FULL_PATH || bytes.len() < 20 + count * 8 {
+        return None;
+    }
+    let mut paths = Vec::with_capacity(count);
+    let mut folders = std::collections::HashSet::new();
+    for index in 0..count {
+        let flags = word(20 + index * 8)?;
+        let offset = word(24 + index * 8)? as usize;
+        let length = word(offset)? as usize;
+        if offset < 20 + count * 8 || length > 32767 {
+            return None;
+        }
+        let start = offset + 4;
+        let data = bytes.get(start..start + length * 2)?;
+        let units = data
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
+            .collect::<Vec<_>>();
+        let path = PathBuf::from(OsString::from_wide(&units));
+        if !path.is_absolute() {
+            continue;
+        }
+        if flags & 7 != 0 {
+            folders.insert(path.clone());
+        } else if MediaKind::from_path(&path).is_none() {
+            continue;
+        }
+        paths.push(path);
+    }
+    result.matches = word(0)?.into();
+    result.paths = paths;
+    result.folders = folders;
+    Some(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "requires a running Everything index on this desktop"]
+    fn live_index() {
+        for (query, folders) in [("folder:", true), ("file: ext:png", false)] {
+            let result = scan(
+                FileSearchRequest {
+                    root: PathBuf::new(),
+                    query: query.into(),
+                    scope: FileSearchScope::Everything,
+                },
+                &Cancellation::default(),
+            )
+            .expect("completed index search");
+            assert!(result.error.is_none(), "{:?}", result.error);
+            assert!(!result.paths.is_empty() && result.matches >= result.paths.len() as u64);
+            assert!(
+                result
+                    .paths
+                    .iter()
+                    .all(|p| result.folders.contains(p) == folders)
+            );
+        }
+    }
+}

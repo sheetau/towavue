@@ -187,6 +187,7 @@ pub struct PreviewCache {
     memory: Arc<Mutex<PreviewMemory>>,
     in_flight: InFlight,
     spare_only: bool,
+    transient: bool,
 }
 
 impl PreviewCache {
@@ -209,7 +210,18 @@ impl PreviewCache {
             memory: Arc::default(),
             in_flight: Arc::default(),
             spare_only: false,
+            transient: false,
         })
+    }
+
+    /// Read existing thumbnails, but keep search generations out of the browser caches.
+    pub fn transient(&self) -> Self {
+        Self {
+            memory: Arc::default(),
+            in_flight: Arc::default(),
+            transient: true,
+            ..self.clone()
+        }
     }
 
     pub fn cancellable(&self, cancellation: Cancellation) -> Self {
@@ -219,6 +231,7 @@ impl PreviewCache {
             memory: Arc::clone(&self.memory),
             in_flight: Arc::clone(&self.in_flight),
             spare_only: self.spare_only,
+            transient: self.transient,
         }
     }
 
@@ -249,6 +262,7 @@ impl PreviewCache {
             memory: Arc::default(),
             in_flight: Arc::clone(&self.in_flight),
             spare_only: true,
+            transient: false,
         };
         match warming.filmstrip(source, kind) {
             Ok(_) => Ok(true),
@@ -964,6 +978,9 @@ impl PreviewCache {
             None => decode_png(&bytes)?,
         };
         self.check_cancelled()?;
+        if self.transient {
+            return Ok(image);
+        }
         let temporary = self.root.join(format!(
             "{key}.{}.{}.tmp",
             std::process::id(),
@@ -2310,6 +2327,7 @@ mod tests {
         let cache = PreviewCache {
             in_flight: Arc::default(),
             spare_only: false,
+            transient: false,
             root: PathBuf::from("must-not-create-cache"),
             cancellation: Some(cancellation),
             memory: Arc::default(),

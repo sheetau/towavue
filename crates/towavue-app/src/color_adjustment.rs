@@ -2,10 +2,10 @@ use super::*;
 use crate::localization::Text;
 use std::sync::mpsc;
 use towavue_core::ImageColor;
-use towavue_runtime_windows::{DecodedImage, DecodedImageFrame, LatestTask};
+use towavue_runtime_windows::{DecodedImage, LatestTask};
 
 enum Update {
-    Source(Option<Arc<DecodedImage>>),
+    Source(bool),
     Pixels(ImageColor, Result<egui::ColorImage, String>),
 }
 
@@ -14,17 +14,18 @@ pub(super) struct ColorDialog {
     tab: TabId,
     generation: (u64, u64),
     source: Arc<DecodedImage>,
-    sample: Option<Arc<DecodedImage>>,
+    supported: Option<bool>,
+    sampling: egui::TextureOptions,
     worker: LatestTask,
     send: mpsc::Sender<Update>,
     receive: mpsc::Receiver<Update>,
-    points: [u8; 5],
+    points: Vec<(u8, u8)>,
+    dragging: Option<usize>,
     selected: usize,
     saturation: u16,
     requested: Option<ImageColor>,
     displayed: Option<ImageColor>,
     texture: Option<egui::TextureHandle>,
-    unavailable: bool,
     error: Option<String>,
 }
 
@@ -55,18 +56,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         };
         let source = image.decoded.clone();
-        let transform = self.visual_transform(image.dimensions());
+        let sampling = image.sampling.get();
         let (send, receive) = mpsc::channel();
         let updates = send.clone();
         let input = self.document_input(tab);
         let context = self.ui_context.clone();
-        let original = source.clone();
         worker.submit(move |cancel| {
             let allowed = input
                 .is_some_and(|input| towavue_runtime_windows::supports_color_edit(input.path()));
             if !cancel.is_cancelled() {
-                let sample = allowed.then(|| Arc::new(sample_image(&original, transform)));
-                let _ = updates.send(Update::Source(sample));
+                let _ = updates.send(Update::Source(allowed));
                 if let Some(context) = context {
                     context.request_repaint();
                 }
@@ -83,17 +82,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             tab,
             generation: (self.media_generation, self.image_edit_generation),
             source,
-            sample: None,
+            supported: None,
+            sampling,
             worker,
             send,
             receive,
-            points: ImageColor::INPUT,
-            selected: 2,
+            points: ImageColor::default().points().to_vec(),
+            selected: 0,
+            dragging: None,
             saturation: 100,
             requested: None,
             displayed: None,
             texture: None,
-            unavailable: false,
             error: None,
         });
         self.request_redraw();
@@ -110,8 +110,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let dialog = self.color_dialog.take().expect("matching color dialog");
         let value = dialog.value();
         if apply
-            && dialog.displayed == Some(value)
-            && value != ImageColor::default()
+            && dialog.can_apply()
+            && !value.is_identity()
             && self.tabs.active_id() == Some(dialog.tab)
             && dialog.generation == (self.media_generation, self.image_edit_generation)
             && self
@@ -125,60 +125,33 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 }
 
-fn sample_image(source: &DecodedImage, transform: ImageTransform) -> DecodedImage {
-    let frame = &source.frames[0];
-    // Sample the current crop/orientation before filtering; preview cost is bounded.
-    let scale = (320.0 / transform.size.0)
-        .min(180.0 / transform.size.1)
-        .min(1.0);
-    let width = (transform.size.0 * scale).round().max(1.0) as u32;
-    let height = (transform.size.1 * scale).round().max(1.0) as u32;
-    let mut rgba = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let uv = bilinear_uv(
-                transform.uv,
-                (x as f32 + 0.5) / width as f32,
-                (y as f32 + 0.5) / height as f32,
-            );
-            let sx = ((uv.x * frame.width as f32) as u32).min(frame.width - 1);
-            let sy = ((uv.y * frame.height as f32) as u32).min(frame.height - 1);
-            let i = (sy as usize * frame.width as usize + sx as usize) * 4;
-            rgba.extend_from_slice(&frame.rgba[i..i + 4]);
-        }
-    }
-    DecodedImage {
-        animation_plays: 1,
-        format: source.format,
-        frames: vec![DecodedImageFrame {
-            width,
-            height,
-            rgba,
-            delay: frame.delay,
-        }],
-    }
-}
-
 impl ColorDialog {
     fn value(&self) -> ImageColor {
-        ImageColor::new(self.points, self.saturation).expect("bounded monotone controls")
+        ImageColor::new(&self.points, self.saturation).expect("ordered curve inputs")
+    }
+
+    fn can_apply(&self) -> bool {
+        self.supported == Some(true)
+            && (self.error.is_none() || self.requested != Some(self.value()))
     }
 
     fn update_preview(&mut self, context: &egui::Context) {
         let value = self.value();
         for update in self.receive.try_iter() {
             match update {
-                Update::Source(sample) => {
-                    self.unavailable = sample.is_none();
-                    self.sample = sample;
-                }
+                Update::Source(allowed) => self.supported = Some(allowed),
                 Update::Pixels(color, result) if color == value => match result {
                     Ok(pixels) => {
-                        self.texture = Some(context.load_texture(
-                            "color-adjustment-preview",
-                            pixels,
-                            egui::TextureOptions::LINEAR,
-                        ));
+                        if let Some(texture) = &mut self.texture {
+                            texture.set(pixels, self.sampling);
+                        } else {
+                            self.texture = Some(context.load_texture(
+                                "color-adjustment-preview",
+                                pixels,
+                                self.sampling,
+                            ));
+                        }
+                        context.request_repaint();
                         self.displayed = Some(color);
                         self.error = None;
                     }
@@ -193,15 +166,29 @@ impl ColorDialog {
         if self.requested == Some(value) {
             return;
         }
-        let Some(sample) = self.sample.clone() else {
+        if self.supported != Some(true) {
             return;
-        };
+        }
         self.requested = Some(value);
+        self.error = None;
+        if self.displayed == Some(value) {
+            self.worker.clear();
+            return;
+        }
+        if value.is_identity() {
+            self.worker.clear();
+            self.displayed = Some(value);
+            self.texture = None;
+            self.error = None;
+            context.request_repaint();
+            return;
+        }
+        let source = self.source.clone();
         let send = self.send.clone();
         let context = context.clone();
         self.worker.submit(move |cancel| {
             let result = towavue_runtime_windows::render_image_edits(
-                &sample,
+                &source,
                 &[EditOperation::AdjustColor(value)],
                 &cancel,
             )
@@ -220,81 +207,139 @@ impl ColorDialog {
         });
     }
 
+    pub(super) fn preview_texture(&self, source: &Arc<DecodedImage>) -> Option<egui::TextureId> {
+        Arc::ptr_eq(source, &self.source)
+            .then(|| self.texture.as_ref().map(|t| t.id()))
+            .flatten()
+    }
+
+    fn input_range(&self, index: usize) -> std::ops::RangeInclusive<u8> {
+        let low = index.checked_sub(1).map_or(0, |i| self.points[i].0 + 1);
+        let high = self.points.get(index + 1).map_or(255, |p| p.0 - 1);
+        low..=high
+    }
+
     fn curve(&mut self, ui: &mut egui::Ui) {
         let lang = localization::language(ui.ctx());
         ui.label(Text::ToneCurve.in_language(lang));
-        let (rect, response) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width().min(320.0), 96.0),
-            egui::Sense::click_and_drag(),
-        );
-        let plot = rect.shrink(4.0);
-        if (response.clicked() || response.drag_started() || response.dragged())
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            if !response.dragged() || response.drag_started() {
-                let input = ((pos.x - plot.left()) / plot.width() * 255.0).round() as i32;
-                self.selected = ImageColor::INPUT
-                    .iter()
-                    .enumerate()
-                    .min_by_key(|(_, x)| (i32::from(**x) - input).abs())
-                    .expect("five curve controls")
-                    .0;
-            }
-            let (low, high) = self.range();
-            self.points[self.selected] =
-                (((plot.bottom() - pos.y) / plot.height() * 255.0).round() as u8).clamp(low, high);
-        }
-        let point = |i: usize| {
+        let side = ui.available_width().min(225.0);
+        let (rect, response) =
+            ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click_and_drag());
+        let plot = rect.shrink(5.0);
+        let screen = |x: f64, y: f64| {
             egui::pos2(
-                plot.left() + plot.width() * f32::from(ImageColor::INPUT[i]) / 255.0,
-                plot.bottom() - plot.height() * f32::from(self.points[i]) / 255.0,
+                plot.left() + plot.width() * x as f32 / 255.0,
+                plot.bottom() - plot.height() * y as f32 / 255.0,
             )
         };
-        let p = ui.painter();
-        p.rect_filled(rect, 0.0, chrome::BACKGROUND);
-        p.line_segment([plot.left_bottom(), plot.right_top()], (1.0, chrome::TRACK));
-        for i in 0..5 {
-            if i > 0 {
-                p.line_segment([point(i - 1), point(i)], (1.5, chrome::FOREGROUND));
+        let levels = |pos: egui::Pos2| {
+            (
+                ((pos.x - plot.left()) / plot.width() * 255.0).round() as u8,
+                ((plot.bottom() - pos.y) / plot.height() * 255.0).round() as u8,
+            )
+        };
+        if response.clicked() || response.drag_started() {
+            let origin = if response.drag_started() {
+                ui.input(|i| i.pointer.press_origin())
+            } else {
+                response.interact_pointer_pos()
+            };
+            self.dragging = origin.and_then(|pos| {
+                let nearest = self
+                    .points
+                    .iter()
+                    .enumerate()
+                    .map(|(i, &(x, y))| (i, screen(x.into(), y.into()).distance(pos)))
+                    .filter(|(_, d)| *d <= 7.0)
+                    .min_by(|a, b| a.1.total_cmp(&b.1));
+                if let Some((i, _)) = nearest {
+                    return Some(i);
+                }
+                let point = levels(pos);
+                match self.points.binary_search_by_key(&point.0, |p| p.0) {
+                    Ok(i) => Some(i),
+                    Err(i)
+                        if self.points.len() < ImageColor::MAX_POINTS
+                            && i > 0
+                            && i < self.points.len() =>
+                    {
+                        self.points.insert(i, point);
+                        Some(i)
+                    }
+                    _ => None,
+                }
+            });
+            if let Some(i) = self.dragging {
+                self.selected = i;
             }
-            p.circle_filled(
-                point(i),
+        }
+        if let Some(i) = self.dragging
+            && let Some(pos) = response.interact_pointer_pos()
+        {
+            if response.drag_stopped()
+                && i > 0
+                && i + 1 < self.points.len()
+                && !rect.expand(6.0).contains(pos)
+            {
+                self.points.remove(i);
+                self.selected = i - 1;
+            } else if response.dragged() || response.drag_stopped() {
+                let (x, y) = levels(pos);
+                let range = self.input_range(i);
+                self.points[i] = (x.clamp(*range.start(), *range.end()), y);
+            }
+        }
+        if response.drag_stopped() || response.clicked() {
+            self.dragging = None;
+        }
+        let painter = ui.painter();
+        painter.rect_filled(rect, 0.0, chrome::FLOATING_BACKGROUND);
+        painter.line_segment([plot.left_bottom(), plot.right_top()], (1.0, chrome::TRACK));
+        painter.add(egui::Shape::line(
+            self.value()
+                .curve()
+                .iter()
+                .enumerate()
+                .map(|(x, &y)| screen(x as f64, y))
+                .collect(),
+            (1.5, chrome::FOREGROUND),
+        ));
+        for (i, &(x, y)) in self.points.iter().enumerate() {
+            painter.circle_filled(
+                screen(x.into(), y.into()),
                 if i == self.selected { 4.0 } else { 2.5 },
                 chrome::FOREGROUND,
             );
         }
-        ui.horizontal_wrapped(|ui| {
-            let label = ui.label(Text::CurveInput.in_language(lang));
-            egui::ComboBox::from_id_salt("tone-input")
-                .selected_text(ImageColor::INPUT[self.selected].to_string())
-                .show_ui(ui, |ui| {
-                    for (i, x) in ImageColor::INPUT.into_iter().enumerate() {
-                        ui.selectable_value(&mut self.selected, i, x.to_string());
-                    }
+        let labels =
+            [Text::CurveInput, Text::CurveOutput, Text::Saturation].map(|t| t.in_language(lang));
+        let width = resize::label_width(ui, &labels);
+        let range = self.input_range(self.selected);
+        let point = &mut self.points[self.selected];
+        let fields = [
+            (
+                f64::from(point.0),
+                f64::from(*range.start())..=f64::from(*range.end()),
+                "",
+            ),
+            (f64::from(point.1), 0.0..=255.0, ""),
+            (f64::from(self.saturation), 0.0..=200.0, "%"),
+        ];
+        for (i, (mut value, range, suffix)) in fields.into_iter().enumerate() {
+            let changed = ui
+                .horizontal(|ui| {
+                    resize::aligned_label(ui, labels[i], width);
+                    chrome::integer_input(ui, &mut value, range, 120.0, suffix, labels[i]).changed()
                 })
-                .response
-                .labelled_by(label.id);
-            let label = ui.label(Text::CurveOutput.in_language(lang));
-            let (low, high) = self.range();
-            ui.add(egui::DragValue::new(&mut self.points[self.selected]).range(low..=high))
-                .labelled_by(label.id);
-        });
-        ui.horizontal(|ui| {
-            let label = ui.label(Text::Saturation.in_language(lang));
-            ui.add(
-                egui::DragValue::new(&mut self.saturation)
-                    .range(0..=200)
-                    .suffix("%"),
-            )
-            .labelled_by(label.id);
-        });
-    }
-    fn range(&self) -> (u8, u8) {
-        let low = self.selected.checked_sub(1).map_or(0, |i| self.points[i]);
-        (
-            low,
-            self.points.get(self.selected + 1).copied().unwrap_or(255),
-        )
+                .inner;
+            if changed {
+                match i {
+                    0 => point.0 = value.round() as u8,
+                    1 => point.1 = value.round() as u8,
+                    _ => self.saturation = value.round() as u16,
+                }
+            }
+        }
     }
 
     pub(super) fn show(&mut self, context: &egui::Context) -> Option<bool> {
@@ -312,33 +357,18 @@ impl ColorDialog {
                 Text::AdjustImageColor.in_language(lang),
                 &labels,
                 |ui| {
-                    if self.unavailable {
+                    if self.supported == Some(false) {
                         chrome::modal_description(ui, Text::ColorSourceRequired.in_language(lang));
                         return;
                     }
                     if let Some(error) = &self.error {
                         chrome::modal_description(ui, error.clone());
                     }
-                    if let Some(tex) = &self.texture {
-                        let size = tex.size_vec2();
-                        let size = size * (ui.available_width() / size.x).min(1.0);
-                        ui.image((tex.id(), size));
-                    } else {
-                        ui.label(Text::StateLoading.in_language(lang));
-                    }
                     self.curve(ui);
                 },
             );
-            let buttons = chrome::modal_actions(
-                ui,
-                &[
-                    (
-                        labels[0],
-                        self.displayed == Some(self.value()) && self.error.is_none(),
-                    ),
-                    (labels[1], true),
-                ],
-            );
+            let buttons =
+                chrome::modal_actions(ui, &[(labels[0], self.can_apply()), (labels[1], true)]);
             if buttons[0].clicked() {
                 action = Some(true);
             }
@@ -381,8 +411,65 @@ mod tests {
         for apply in [false, true] {
             app.dispatch(CommandId::AdjustImageColor);
             let dialog = app.color_dialog.as_mut().expect("open color modal");
+            let mut graph = |events: Vec<egui::Event>| {
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(640.0, 480.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| dialog.curve(ui),
+                );
+                output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if r.fill == chrome::FLOATING_BACKGROUND && r.rect.width() == 225.0 =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .expect("curve plot")
+            };
+            let plot = graph(vec![]);
+            let center = plot.center();
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            graph(vec![
+                egui::Event::PointerMoved(center),
+                button(center, true),
+            ]);
+            graph(vec![button(center, false)]);
+            let outside = plot.right_center() + egui::vec2(15.0, 0.0);
+            graph(vec![button(center, true)]);
+            graph(vec![egui::Event::PointerMoved(outside)]);
+            graph(vec![button(outside, false)]);
+            assert_eq!(dialog.points, [(0, 0), (255, 255)]);
+            let start = plot.center() - egui::vec2(0.0, 35.0);
+            let output = context.run_ui(
+                egui::RawInput {
+                    events: vec![
+                        egui::Event::PointerMoved(start),
+                        button(start, true),
+                        button(start, false),
+                    ],
+                    ..Default::default()
+                },
+                |ui| dialog.curve(ui),
+            );
+            assert!(!output.shapes.is_empty());
+            assert_eq!(dialog.points.len(), 3);
+            assert!(dialog.points[1].1 > dialog.points[1].0);
             dialog.saturation = 0;
-            dialog.points[2] = 151;
             let value = dialog.value();
             let deadline = Instant::now() + Duration::from_secs(10);
             while dialog.displayed != Some(value) {
@@ -397,7 +484,28 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             }
             let token = dialog.token;
+            let texture = dialog.preview_texture(&baseline).expect("preview texture");
+            let preview = context.run_ui(egui::RawInput::default(), |ui| app.draw_image(ui));
+            assert!(
+                preview
+                    .shapes
+                    .iter()
+                    .any(|s| s.shape.texture_id() == texture),
+                "the media viewport draws the adjusted pixels"
+            );
             assert_eq!(app.image.as_ref().expect("pasted image").decoded, baseline);
+            let value = if apply {
+                let dialog = app.color_dialog.as_mut().expect("open dialog");
+                dialog.saturation = 5;
+                assert!(
+                    dialog.can_apply(),
+                    "Apply stays available while the newer preview is pending"
+                );
+                assert_ne!(dialog.displayed, Some(dialog.value()));
+                dialog.value()
+            } else {
+                value
+            };
             app.handle_ui_action(UiAction::FinishColor(token, apply));
             assert!(app.color_dialog.is_none());
             if apply {

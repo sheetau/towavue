@@ -50,6 +50,30 @@ fn media_reference_layouts_reach_the_gpu() {
         .expect("generate video")
         .success()
     );
+    // The color dialog validates the file header before previewing the retained pixels.
+    assert!(
+        std::process::Command::new(
+            PathBuf::from(std::env::var_os("FFMPEG_DIR").expect("FFmpeg tools"))
+                .join("bin/ffmpeg.exe")
+        )
+        .creation_flags(0x0800_0000)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=c=0x2060a0:s=960x640",
+            "-frames:v",
+            "1",
+            "-pix_fmt",
+            "rgb24"
+        ])
+        .arg(root.join("Color sample.png"))
+        .status()
+        .expect("generate SDR PNG")
+        .success()
+    );
     struct Trial {
         root: PathBuf,
         complete: bool,
@@ -83,6 +107,7 @@ fn media_reference_layouts_reach_the_gpu() {
                     "image-gallery-menu",
                     "image-modal-resize",
                     "image-modal-rotate",
+                    "image-modal-color",
                     "image-modal-error",
                     "image-export",
                     "image-export-wait",
@@ -103,7 +128,8 @@ fn media_reference_layouts_reach_the_gpu() {
                         scene,
                         "image-palette" | "image-palette-search" | "image-files" | "image-options"
                     );
-                    if menu_scene
+                    if scene == "image-modal-color"
+                        || menu_scene
                         || scene.starts_with("image-filmstrip")
                         || scene.starts_with("image-gallery")
                     {
@@ -150,6 +176,7 @@ fn media_reference_layouts_reach_the_gpu() {
                         }
                         "image-modal-resize" => app.dispatch(CommandId::ResizeImage),
                         "image-modal-rotate" => app.dispatch(CommandId::FreeRotateImage),
+                        "image-modal-color" => app.dispatch(CommandId::AdjustImageColor),
                         "image-modal-error" => {
                             app.export_error = Some(
                                 "Generated error details. Existing files remain unchanged.\n"
@@ -227,7 +254,25 @@ fn media_reference_layouts_reach_the_gpu() {
                         .expect("surface size");
                     let mut pixels = Vec::new();
                     let mut menu_target = None;
-                    for frame in 0..4 {
+                    let mut saturation = None;
+                    let deadline = Instant::now() + Duration::from_secs(15);
+                    for frame in 0.. {
+                        if frame >= 4 {
+                            if scene != "image-modal-color" {
+                                break;
+                            }
+                            let offset = ((354.0 * density) as usize * width as usize
+                                + (614.0 * density) as usize)
+                                * 4;
+                            if pixels[offset..offset + 4] == [87, 87, 87, 255] {
+                                break;
+                            }
+                            assert!(
+                                Instant::now() < deadline,
+                                "live color preview reaches the GPU"
+                            );
+                            std::thread::sleep(Duration::from_millis(8));
+                        }
                         let mut input = egui::RawInput {
                             time: Some(frame as f64 * 0.25),
                             max_texture_side: Some(renderer.max_texture_side()),
@@ -257,6 +302,16 @@ fn media_reference_layouts_reach_the_gpu() {
                                 },
                                 egui::Event::Text(">open".into()),
                             ]);
+                        }
+                        if scene == "image-modal-color" && frame == 2 {
+                            input.events.push(egui::Event::AccessKitActionRequest(
+                                egui::accesskit::ActionRequest {
+                                    target_tree: egui::accesskit::TreeId::ROOT,
+                                    target_node: saturation.expect("saturation field"),
+                                    action: egui::accesskit::Action::SetValue,
+                                    data: Some(egui::accesskit::ActionData::NumericValue(0.0)),
+                                },
+                            ));
                         }
                         if menu_scene && frame == 2 {
                             input.events.push(egui::Event::AccessKitActionRequest(
@@ -295,6 +350,21 @@ fn media_reference_layouts_reach_the_gpu() {
                             // Seed the retained production envelope, so the later readbacks
                             // inspect vector peaks rather than the initial loading texture.
                             app.verification_complete_waveform(true);
+                        }
+                        if scene == "image-modal-color" && frame <= 1 {
+                            let tree = ui
+                                .platform_output
+                                .accesskit_update
+                                .as_ref()
+                                .expect("control tree");
+                            saturation = tree
+                                .nodes
+                                .iter()
+                                .find(|(_, n)| {
+                                    n.label() == Some("Saturation") && n.numeric_value().is_some()
+                                })
+                                .map(|(id, _)| *id)
+                                .or(saturation);
                         }
                         if menu_scene && frame == 1 {
                             menu_target = ui
@@ -382,29 +452,30 @@ fn media_reference_layouts_reach_the_gpu() {
                     };
                     if scene.starts_with("image-modal") {
                         for y in [35.0, 674.0] {
-                            if scene == "image-modal-error" {
-                                assert!(
-                                    at(614.0, y)[2] < 140,
-                                    "error modal dims media outside its placement bounds"
-                                );
+                            let expected = if scene == "image-modal-color" {
+                                [87, 87, 87, 255]
                             } else {
-                                assert_eq!(
-                                    at(614.0, y),
-                                    [32, 96, 160, 255],
-                                    "image preview remains undimmed outside the bottom-right panel"
-                                );
-                            }
+                                [32, 96, 160, 255]
+                            };
+                            assert_eq!(
+                                at(614.0, y),
+                                expected,
+                                "viewport pixel outside the dialog in {scene}"
+                            );
                         }
-                        assert!(
-                            pixels
-                                .as_chunks::<4>()
-                                .0
-                                .iter()
-                                .filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180)
-                                .count()
-                                > 50,
-                            "modal title reaches the GPU at the shared twelve-point size"
-                        );
+                        // Export errors use an owned Windows dialog, outside this UI surface.
+                        if scene != "image-modal-error" {
+                            assert!(
+                                pixels
+                                    .as_chunks::<4>()
+                                    .0
+                                    .iter()
+                                    .filter(|p| p[0] > 180 && p[1] > 180 && p[2] > 180)
+                                    .count()
+                                    > 50,
+                                "modal title reaches the GPU at the shared twelve-point size"
+                            );
+                        }
                     } else if palette_scene {
                         assert!(app.palette_open);
                         assert_eq!(at(614.0, 600.0), [32, 96, 160, 255]);
@@ -568,7 +639,11 @@ fn fixture(root: &Path, context: &egui::Context, scene: &str) -> Application<fn(
     } else if kind == MediaKind::Image {
         [
             "Landscape.png",
-            "Study.png",
+            if scene == "image-modal-color" {
+                "Color sample.png"
+            } else {
+                "Study.png"
+            },
             "Portrait.png",
             "Texture.png",
             "Diagram.png",

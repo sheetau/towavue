@@ -2663,7 +2663,8 @@ fn color_curve_and_saturation_match_saved_rgba_and_preserve_alpha()
     fs::write(&source, fixture())?;
     let original = crate::decode_image(&source)?;
     let mut save = request(&source, &target);
-    let color = ImageColor::new([12, 85, 150, 234, 250], 0).expect("valid adjustment");
+    let color = ImageColor::new(&[(0, 12), (64, 85), (128, 150), (192, 234), (255, 250)], 0)
+        .expect("valid adjustment");
     save.operations.push(EditOperation::AdjustColor(color));
     let expected =
         crate::render_image_edits(&original, &save.operations, &crate::Cancellation::default())?;

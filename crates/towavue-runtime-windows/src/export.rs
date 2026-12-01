@@ -1798,23 +1798,15 @@ pub(crate) fn visual_filters(operations: &[EditOperation]) -> Vec<String> {
 }
 
 fn color_filter(color: towavue_core::ImageColor) -> String {
-    use towavue_core::ImageColor;
-    let points = color.points();
     let mut filters = vec!["format=rgba".to_owned()];
-    if points != ImageColor::INPUT {
-        let mut expression = points[4].to_string();
-        for i in (0..4).rev() {
-            let [left, right] = [ImageColor::INPUT[i], ImageColor::INPUT[i + 1]];
-            let slope = points[i + 1] - points[i];
-            let base = points[i];
-            expression = format!(
-                "if(lt(val,{right}),floor({base}+(val-{left})*{slope}/{}+0.5),{expression})",
-                right - left
-            );
-        }
-        filters.push(format!(
-            "lutrgb=r='{expression}':g='{expression}':b='{expression}'"
-        ));
+    if color.points() != [(0, 0), (255, 255)] {
+        let points = color
+            .points()
+            .iter()
+            .map(|&(x, y)| format!("{}/{}", f64::from(x) / 255.0, f64::from(y) / 255.0))
+            .collect::<Vec<_>>()
+            .join(" ");
+        filters.push(format!("curves=interp=natural:all='{points}'"));
     }
     if color.saturation() != 100 {
         // Round once after mixing all channels. Rounding each contribution

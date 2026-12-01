@@ -102,30 +102,104 @@ impl PlaybackRange {
     }
 }
 
-/// Output levels at five fixed input levels in encoded SDR RGB, followed by saturation.
+/// Composite SDR curve control points in ascending input order, followed by saturation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ImageColor {
-    points: [u8; 5],
+    points: [(u8, u8); Self::MAX_POINTS],
+    len: u8,
     saturation: u16,
 }
+
 impl Default for ImageColor {
     fn default() -> Self {
-        Self {
-            points: Self::INPUT,
-            saturation: 100,
-        }
+        Self::new(&[(0, 0), (255, 255)], 100).expect("identity curve")
     }
 }
+
 impl ImageColor {
-    pub const INPUT: [u8; 5] = [0, 64, 128, 192, 255];
-    pub fn new(points: [u8; 5], saturation: u16) -> Option<Self> {
-        (points.is_sorted() && saturation <= 200).then_some(Self { points, saturation })
+    pub const MAX_POINTS: usize = 16;
+
+    pub fn new(points: &[(u8, u8)], saturation: u16) -> Option<Self> {
+        if !(2..=Self::MAX_POINTS).contains(&points.len())
+            || saturation > 200
+            || points.windows(2).any(|p| p[0].0 >= p[1].0)
+        {
+            return None;
+        }
+        let mut stored = [(0, 0); Self::MAX_POINTS];
+        stored[..points.len()].copy_from_slice(points);
+        Some(Self {
+            points: stored,
+            len: points.len() as u8,
+            saturation,
+        })
     }
-    pub fn points(self) -> [u8; 5] {
-        self.points
+
+    pub fn points(&self) -> &[(u8, u8)] {
+        &self.points[..usize::from(self.len)]
     }
+
     pub fn saturation(self) -> u16 {
         self.saturation
+    }
+
+    pub fn is_identity(&self) -> bool {
+        let points = self.points();
+        self.saturation == 100
+            && points.first() == Some(&(0, 0))
+            && points.last() == Some(&(255, 255))
+            && points.iter().all(|(x, y)| x == y)
+    }
+
+    /// Natural cubic spline with constant extensions outside the first/last inputs.
+    pub fn curve(&self) -> [f64; 256] {
+        let points = self.points();
+        let n = points.len();
+        let mut diagonal = [1.0; Self::MAX_POINTS];
+        let mut upper = [0.0; Self::MAX_POINTS];
+        let mut second = [0.0; Self::MAX_POINTS];
+        for i in 1..n - 1 {
+            let (x0, y0) = points[i - 1];
+            let (x1, y1) = points[i];
+            let (x2, y2) = points[i + 1];
+            let left = f64::from(x1 - x0);
+            let right = f64::from(x2 - x1);
+            let factor = left / diagonal[i - 1];
+            diagonal[i] = 2.0 * (left + right) - factor * upper[i - 1];
+            upper[i] = right;
+            second[i] = 6.0
+                * ((f64::from(y2) - f64::from(y1)) / right
+                    - (f64::from(y1) - f64::from(y0)) / left)
+                - factor * second[i - 1];
+        }
+        for i in (1..n - 1).rev() {
+            second[i] = (second[i] - upper[i] * second[i + 1]) / diagonal[i];
+        }
+        let mut segment = 0;
+        std::array::from_fn(|input| {
+            let x = input as u8;
+            if x <= points[0].0 {
+                return f64::from(points[0].1);
+            }
+            if x >= points[n - 1].0 {
+                return f64::from(points[n - 1].1);
+            }
+            while x > points[segment + 1].0 {
+                segment += 1;
+            }
+            let (x0, y0) = points[segment];
+            let (x1, y1) = points[segment + 1];
+            let width = f64::from(x1 - x0);
+            let b = f64::from(x - x0) / width;
+            let a = 1.0 - b;
+            (a * f64::from(y0)
+                + b * f64::from(y1)
+                + ((a * a * a - a) * second[segment] + (b * b * b - b) * second[segment + 1])
+                    * width
+                    * width
+                    / 6.0)
+                .clamp(0.0, 255.0)
+        })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -332,7 +406,7 @@ impl EditHistory {
     }
 
     pub fn push(&mut self, operation: EditOperation, kind: MediaKind) -> bool {
-        if matches!(operation, EditOperation::AdjustColor(value) if value == ImageColor::default())
+        if matches!(operation, EditOperation::AdjustColor(value) if value.is_identity())
             || matches!(operation, EditOperation::RotateImage(rotation) if rotation.tenths() == 0)
             || matches!(operation, EditOperation::RotateVideo(rotation) if rotation.tenths() == 0)
             || matches!(operation, EditOperation::ResizeVideo(resize) if resize.is_identity())
@@ -1131,5 +1205,31 @@ mod audio_output_tests {
             EditOperation::SetAudioTrackOutput(AudioTrackTarget::All, false),
             MediaKind::Audio
         ));
+    }
+}
+
+#[cfg(test)]
+mod color_curve_tests {
+    use super::ImageColor;
+
+    #[test]
+    fn natural_curve_interpolates_movable_points_and_clamps_outside_endpoints() {
+        let points = [(16, 10), (64, 34), (160, 210), (232, 195)];
+        let color = ImageColor::new(&points, 100).expect("valid spline");
+        let curve = color.curve();
+        for (x, y) in points {
+            assert_eq!(curve[x as usize], f64::from(y));
+        }
+        assert_eq!(curve[0], 10.0);
+        assert_eq!(curve[255], 195.0);
+        assert!((curve[96] - (34.0 + 176.0 / 3.0)).abs() > 1.0);
+        assert!(ImageColor::new(&[(0, 0), (100, 45), (100, 90)], 100).is_none());
+        let full: Vec<_> = (0..16).map(|i| (i * 17, i * 17)).collect();
+        assert!(
+            ImageColor::new(&full, 100)
+                .expect("sixteen ordered points")
+                .is_identity()
+        );
+        assert!(ImageColor::new(&[(0, 0); 17], 100).is_none());
     }
 }

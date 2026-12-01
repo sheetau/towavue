@@ -4860,7 +4860,11 @@ where
             }
             return;
         };
-        let texture = image.texture.id();
+        let texture = self
+            .color_dialog
+            .as_ref()
+            .and_then(|dialog| dialog.preview_texture(&image.decoded))
+            .unwrap_or_else(|| image.texture.id());
         if let Some(preview) = self.image_modal_preview() {
             preview.draw(ui, texture, !self.fullscreen);
             return;

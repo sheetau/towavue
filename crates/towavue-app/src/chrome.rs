@@ -42,7 +42,7 @@ pub use tokens::*;
 mod theme;
 pub use theme::{configure_input, flat_buttons, menu, menu_style, style, surface_hover};
 mod inputs;
-pub use inputs::{input_style, number_input, text_edit};
+pub use inputs::{input_style, integer_input, number_input, text_edit};
 pub const TITLE_HEIGHT: f32 = 32.0;
 pub const STATUS_HEIGHT: f32 = 30.0;
 pub const STATUS_BUTTON_SIZE: f32 = ROW_HEIGHT;

@@ -43,6 +43,29 @@ pub fn number_input(
     suffix: &str,
     label: &str,
 ) -> egui::Response {
+    numeric_editor(ui, value, range, width, suffix, label, 1)
+}
+
+pub fn integer_input(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    width: f32,
+    suffix: &str,
+    label: &str,
+) -> egui::Response {
+    numeric_editor(ui, value, range, width, suffix, label, 0)
+}
+
+fn numeric_editor(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    width: f32,
+    suffix: &str,
+    label: &str,
+    decimals: usize,
+) -> egui::Response {
     let response = ui
         .scope(|ui| {
             input_style(ui);
@@ -74,8 +97,8 @@ pub fn number_input(
                         *value
                     })
                     .range(range)
-                    .speed(0.1)
-                    .fixed_decimals(1)
+                    .speed(if decimals == 0 { 1.0 } else { 0.1 })
+                    .fixed_decimals(decimals)
                     .suffix((egui::Atom::grow(), suffix))
                     .custom_parser(|text| {
                         text.trim().parse::<f64>().ok().filter(|v| v.is_finite())

@@ -10,6 +10,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 const CLASS: PCWSTR = w!("towavue-everything-reply");
+const MATCH_PATH: u32 = 0x00000004;
 const FULL_PATH: u32 = 4;
 static NEXT_REPLY: AtomicU32 = AtomicU32::new(1);
 
@@ -119,7 +120,7 @@ pub(super) fn search(
         let mut bytes: Vec<u8> = [
             hwnd.0.0 as usize as u32,
             reply.cookie,
-            0,
+            MATCH_PATH,
             0,
             FILE_SEARCH_LIMIT as u32,
             FULL_PATH,
@@ -220,6 +221,27 @@ mod tests {
     #[test]
     #[ignore = "requires a running Everything index on this desktop"]
     fn live_index() {
+        // This tracked PNG has the directory and filename terms in distinct components.
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/images/towavue-product-preview.png")
+            .canonicalize()
+            .expect("tracked product image");
+        let result = scan(
+            FileSearchRequest {
+                root: PathBuf::new(),
+                query: "docs towavue-product-preview ext:png".into(),
+                scope: FileSearchScope::Everything,
+            },
+            &Cancellation::default(),
+        )
+        .expect("index reply");
+        assert!(
+            result
+                .paths
+                .iter()
+                .any(|found| found.canonicalize().ok().as_ref() == Some(&path)),
+            "parent and filename terms must match together"
+        );
         for (query, folders) in [("folder:", true), ("file: ext:png", false)] {
             let result = scan(
                 FileSearchRequest {

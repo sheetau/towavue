@@ -192,7 +192,7 @@ fn verify_video_repeat<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
     assert_eq!(app.time_selection, Some(selected));
     assert_eq!(app.edits[&tab], history);
 
-    app.process_shortcut("Ctrl+Alt+R".parse().expect("video repeat"));
+    app.process_shortcut("Shift+R".parse().expect("video repeat"));
     assert!(app.video_repeat);
     assert!(
         app.audio_queues.is_empty(),

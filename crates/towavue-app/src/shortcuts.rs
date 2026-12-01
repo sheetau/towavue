@@ -9,7 +9,8 @@ use towavue_core::{CommandId, KeySequence, ShortcutBindings};
 mod editor;
 pub use editor::save_command;
 
-const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v16";
+const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v17";
+const SAME_KIND_BINDING_HEADER: &str = "# towavue shortcuts v16";
 const FOCUS_BINDING_HEADER: &str = "# towavue shortcuts v15";
 const HISTORY_BINDING_HEADER: &str = "# towavue shortcuts v14";
 const SEARCH_BINDING_HEADER: &str = "# towavue shortcuts v13";
@@ -58,7 +59,7 @@ pub fn defaults() -> ShortcutBindings {
     let mut bindings = ShortcutBindings::default();
     for (command, shortcut) in [
         (CommandId::OpenFile, "Ctrl+O"),
-        (CommandId::SearchEverything, "Ctrl+Alt+P"),
+        (CommandId::SearchEverything, "F3"),
         (CommandId::GoToFile, "Ctrl+P"),
         (CommandId::OpenRecentFolder, "Ctrl+Shift+F"),
         (CommandId::FocusSearch, "Ctrl+F"),
@@ -133,7 +134,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::FreeRotateVideo, "Ctrl+Shift+R"),
         (CommandId::CycleAudioRepeat, "Ctrl+R"),
         (CommandId::CycleAudioTrack, "Alt+A"),
-        (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R"),
+        (CommandId::ToggleVideoRepeat, "Shift+R"),
         (CommandId::RotateClockwise, "R"),
         (CommandId::RotateCounterclockwise, "L"),
         (CommandId::RotateFineClockwise, "Alt+R"),
@@ -225,9 +226,13 @@ pub fn defaults() -> ShortcutBindings {
 
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
-    let same_kind_bindings = text
+    let portable_bindings = text
         .lines()
         .any(|line| line.trim() == CURRENT_BINDING_HEADER);
+    let same_kind_bindings = portable_bindings
+        || text
+            .lines()
+            .any(|line| line.trim() == SAME_KIND_BINDING_HEADER);
     let focus_search_bindings =
         same_kind_bindings || text.lines().any(|line| line.trim() == FOCUS_BINDING_HEADER);
     let mut implicit_same_kind =
@@ -484,6 +489,26 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
     {
         bindings.remove(CommandId::ReloadShortcuts);
         declared.remove(&CommandId::ReloadShortcuts);
+    }
+    if !portable_bindings {
+        for (command, old) in [
+            (CommandId::SearchEverything, "Ctrl+Alt+P"),
+            (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R"),
+        ] {
+            let replacement = standard.get(command).expect("default shortcut");
+            if declared.contains(&command)
+                && bindings.all(command) == [old.parse::<KeySequence>().expect("former default")]
+                && !declared.iter().any(|other| {
+                    *other != command
+                        && bindings.all(*other).iter().any(|bound| {
+                            bound.strokes().starts_with(replacement.strokes())
+                                || replacement.strokes().starts_with(bound.strokes())
+                        })
+                })
+            {
+                bindings.set(command, replacement.clone());
+            }
+        }
     }
     let recent_folder = CommandId::OpenRecentFolder;
     let old_recent: KeySequence = "Ctrl+Alt+O".parse().expect("legacy folder shortcut");
@@ -2715,8 +2740,34 @@ mod tests {
     }
 
     #[test]
+    fn portable_search_and_repeat_migrate_only_free_generated_keys() {
+        for (command, old, new) in [
+            (CommandId::SearchEverything, "Ctrl+Alt+P", "F3"),
+            (CommandId::ToggleVideoRepeat, "Ctrl+Alt+R", "Shift+R"),
+        ] {
+            let text = format!("{SAME_KIND_BINDING_HEADER}\n{} = {old}\n", command.as_str());
+            let keys = |s: &str| {
+                parse(s, defaults())
+                    .expect("valid shortcuts")
+                    .get(command)
+                    .map(ToString::to_string)
+            };
+            assert_eq!(keys(&text).as_deref(), Some(new));
+            assert_eq!(
+                keys(&format!("{text}open_file = {new}")).as_deref(),
+                Some(old)
+            );
+            assert_eq!(
+                keys(&text.replace(SAME_KIND_BINDING_HEADER, CURRENT_BINDING_HEADER)).as_deref(),
+                Some(old)
+            );
+            assert!(keys(&text.replace(old, "")).is_none());
+        }
+    }
+
+    #[test]
     fn video_repeat_is_contextual_and_keeps_existing_resize_and_custom_bindings() {
-        let key = "Ctrl+Alt+R".parse::<KeySequence>().expect("repeat key");
+        let key = "Shift+R".parse::<KeySequence>().expect("repeat key");
         let bindings = parse("# existing settings\n", defaults()).expect("migrate");
         for kind in [
             None,
@@ -2745,7 +2796,7 @@ mod tests {
             timeline_open: true,
             ..Default::default()
         };
-        let custom = parse("resize_video = Ctrl+Alt+R\n", defaults()).expect("existing custom key");
+        let custom = parse("resize_video = Shift+R\n", defaults()).expect("existing custom key");
         assert_eq!(
             custom.resolve(key.strokes(), video),
             ShortcutMatch::Command(CommandId::ResizeVideo)

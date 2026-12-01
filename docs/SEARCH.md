@@ -7,7 +7,7 @@ change the filesystem. Gallery searches recorded visits or the selected folder. 
 current folder or the images grouped in the current tab. Ctrl+G searches immediate
 files and Ctrl+P searches recent files and the current folder hierarchy.
 
-Ctrl+Alt+P searches the running Everything index, including directories and supported media across drives. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File and Open Folder also enter it when Everything is available. Use the browse button in the picker to open the Windows dialog.
+F3 searches the running Everything index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File and Open Folder also enter it when Everything is available. Use the browse button in the picker to open the Windows dialog.
 
 | Expression | Meaning |
 |---|---|

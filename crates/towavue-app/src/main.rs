@@ -12772,6 +12772,17 @@ where
     }
 
     fn key_stroke(&self, event: &KeyEvent) -> Option<KeyStroke> {
+        use winit::platform::modifier_supplement::KeyEventExtModifierSupplement;
+        // On Windows, Ctrl+Alt can produce a control character or an unidentified
+        // logical key. Shortcut capture still needs the layout's underlying letter.
+        let printable = matches!(&event.logical_key, WinitKey::Character(s) if s.chars().count() == 1 && !s.chars().any(char::is_control));
+        if self.modifiers.control_key() && self.modifiers.alt_key() && !printable {
+            let base = event.key_without_modifiers();
+            if matches!(&base, WinitKey::Character(s) if s.len() == 1 && s.as_bytes()[0].is_ascii_alphabetic())
+            {
+                return self.key_stroke_for(&base, event.physical_key);
+            }
+        }
         self.key_stroke_for(&event.logical_key, event.physical_key)
     }
 

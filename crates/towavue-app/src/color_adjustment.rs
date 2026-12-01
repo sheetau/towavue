@@ -4,9 +4,10 @@ use std::sync::mpsc;
 use towavue_core::ImageColor;
 use towavue_runtime_windows::{DecodedImage, LatestTask};
 
-enum Update {
-    Source(bool),
-    Pixels(ImageColor, Result<egui::ColorImage, String>),
+struct PointDrag {
+    index: usize,
+    removed: Option<(u8, u8)>,
+    last_position: egui::Pos2,
 }
 
 pub(super) struct ColorDialog {
@@ -15,18 +16,15 @@ pub(super) struct ColorDialog {
     generation: (u64, u64),
     source: Arc<DecodedImage>,
     supported: Option<bool>,
-    sampling: egui::TextureOptions,
-    worker: LatestTask,
-    send: mpsc::Sender<Update>,
-    receive: mpsc::Receiver<Update>,
+    source_texture: egui::TextureId,
+    _probe: LatestTask,
+    receive: mpsc::Receiver<bool>,
     points: Vec<(u8, u8)>,
-    dragging: Option<usize>,
+    dragging: Option<PointDrag>,
     selected: usize,
     saturation: u16,
-    requested: Option<ImageColor>,
     displayed: Option<ImageColor>,
     texture: Option<egui::TextureHandle>,
-    error: Option<String>,
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
@@ -56,16 +54,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         };
         let source = image.decoded.clone();
-        let sampling = image.sampling.get();
+        let source_texture = image.texture.id();
         let (send, receive) = mpsc::channel();
-        let updates = send.clone();
         let input = self.document_input(tab);
         let context = self.ui_context.clone();
         worker.submit(move |cancel| {
             let allowed = input
                 .is_some_and(|input| towavue_runtime_windows::supports_color_edit(input.path()));
             if !cancel.is_cancelled() {
-                let _ = updates.send(Update::Source(allowed));
+                let _ = send.send(allowed);
                 if let Some(context) = context {
                     context.request_repaint();
                 }
@@ -83,18 +80,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             generation: (self.media_generation, self.image_edit_generation),
             source,
             supported: None,
-            sampling,
-            worker,
-            send,
+            source_texture,
+            _probe: worker,
             receive,
             points: ImageColor::default().points().to_vec(),
             selected: 0,
             dragging: None,
             saturation: 100,
-            requested: None,
             displayed: None,
             texture: None,
-            error: None,
         });
         self.request_redraw();
     }
@@ -132,79 +126,31 @@ impl ColorDialog {
 
     fn can_apply(&self) -> bool {
         self.supported == Some(true)
-            && (self.error.is_none() || self.requested != Some(self.value()))
     }
 
     fn update_preview(&mut self, context: &egui::Context) {
         let value = self.value();
-        for update in self.receive.try_iter() {
-            match update {
-                Update::Source(allowed) => self.supported = Some(allowed),
-                Update::Pixels(color, result) if color == value => match result {
-                    Ok(pixels) => {
-                        if let Some(texture) = &mut self.texture {
-                            texture.set(pixels, self.sampling);
-                        } else {
-                            self.texture = Some(context.load_texture(
-                                "color-adjustment-preview",
-                                pixels,
-                                self.sampling,
-                            ));
-                        }
-                        context.request_repaint();
-                        self.displayed = Some(color);
-                        self.error = None;
-                    }
-                    Err(error) => {
-                        self.error = Some(error);
-                        self.displayed = None;
-                    }
-                },
-                _ => {}
-            }
-        }
-        if self.requested == Some(value) {
+        if !self.can_apply() || self.displayed == Some(value) {
             return;
         }
-        if self.supported != Some(true) {
-            return;
-        }
-        self.requested = Some(value);
-        self.error = None;
-        if self.displayed == Some(value) {
-            self.worker.clear();
-            return;
-        }
-        if value.is_identity() {
-            self.worker.clear();
-            self.displayed = Some(value);
-            self.texture = None;
-            self.error = None;
+        let identity = u8::from(value.is_identity());
+        let pixels = value
+            .curve()
+            .map(|y| egui::Color32::from_rgb(y.round() as u8, value.saturation() as u8, identity));
+        let image = egui::ColorImage::new([256, 1], pixels.to_vec());
+        if let Some(texture) = &mut self.texture {
+            texture.set(image, egui::TextureOptions::NEAREST);
+        } else {
+            let texture = context.load_texture(
+                "color-adjustment-lookup",
+                image,
+                egui::TextureOptions::NEAREST,
+            );
+            towavue_runtime_windows::set_color_preview(context, texture.id(), self.source_texture);
+            self.texture = Some(texture);
             context.request_repaint();
-            return;
         }
-        let source = self.source.clone();
-        let send = self.send.clone();
-        let context = context.clone();
-        self.worker.submit(move |cancel| {
-            let result = towavue_runtime_windows::render_image_edits(
-                &source,
-                &[EditOperation::AdjustColor(value)],
-                &cancel,
-            )
-            .map(|image| {
-                let f = &image.frames[0];
-                egui::ColorImage::from_rgba_unmultiplied(
-                    [f.width as usize, f.height as usize],
-                    &f.rgba,
-                )
-            })
-            .map_err(|error| error.to_string());
-            if !cancel.is_cancelled() {
-                let _ = send.send(Update::Pixels(value, result));
-                context.request_repaint();
-            }
-        });
+        self.displayed = Some(value);
     }
 
     pub(super) fn preview_texture(&self, source: &Arc<DecodedImage>) -> Option<egui::TextureId> {
@@ -238,62 +184,141 @@ impl ColorDialog {
                 ((plot.bottom() - pos.y) / plot.height() * 255.0).round() as u8,
             )
         };
-        if response.clicked() || response.drag_started() {
-            let origin = if response.drag_started() {
-                ui.input(|i| i.pointer.press_origin())
-            } else {
-                response.interact_pointer_pos()
+        // Process the press before egui's general drag threshold, and retain the
+        // point's slot while it is outside so re-entry can restore it.
+        let events = ui.input(|input| input.events.clone());
+        for event in &events {
+            let (pos, pressed, released) = match *event {
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    ..
+                } => (pos, pressed, !pressed),
+                egui::Event::PointerMoved(pos) => (pos, false, false),
+                _ => continue,
             };
-            self.dragging = origin.and_then(|pos| {
+            if pressed
+                && response.interact_rect.contains(pos)
+                && ui.ctx().layer_id_at(pos) == Some(ui.layer_id())
+            {
                 let nearest = self
                     .points
                     .iter()
                     .enumerate()
                     .map(|(i, &(x, y))| (i, screen(x.into(), y.into()).distance(pos)))
                     .filter(|(_, d)| *d <= 7.0)
-                    .min_by(|a, b| a.1.total_cmp(&b.1));
-                if let Some((i, _)) = nearest {
-                    return Some(i);
-                }
+                    .min_by(|a, b| a.1.total_cmp(&b.1))
+                    .map(|(i, _)| i);
                 let point = levels(pos);
-                match self.points.binary_search_by_key(&point.0, |p| p.0) {
-                    Ok(i) => Some(i),
-                    Err(i)
-                        if self.points.len() < ImageColor::MAX_POINTS
-                            && i > 0
-                            && i < self.points.len() =>
-                    {
-                        self.points.insert(i, point);
-                        Some(i)
-                    }
-                    _ => None,
+                let index =
+                    nearest.or_else(
+                        || match self.points.binary_search_by_key(&point.0, |p| p.0) {
+                            Ok(i) => Some(i),
+                            Err(i)
+                                if self.points.len() < ImageColor::MAX_POINTS
+                                    && i > 0
+                                    && i < self.points.len() =>
+                            {
+                                self.points.insert(i, point);
+                                Some(i)
+                            }
+                            _ => None,
+                        },
+                    );
+                if let Some(index) = index {
+                    self.selected = index;
+                    self.dragging = Some(PointDrag {
+                        index,
+                        removed: None,
+                        last_position: pos,
+                    });
                 }
-            });
-            if let Some(i) = self.dragging {
-                self.selected = i;
+            } else if let Some(mut drag) = self.dragging.take() {
+                let i = drag.index;
+                if !rect.expand(tab_drag::DETACH_MARGIN).contains(pos)
+                    && (drag.removed.is_some() || i > 0 && i + 1 < self.points.len())
+                {
+                    if drag.removed.is_none() {
+                        drag.removed = Some(self.points.remove(i));
+                        self.selected = i - 1;
+                    }
+                } else {
+                    let restored = drag.removed.take();
+                    if let Some(point) = restored {
+                        self.points.insert(i, point);
+                        self.selected = i;
+                    }
+                    if pos != drag.last_position || restored.is_some() {
+                        let (x, y) = levels(pos);
+                        let range = self.input_range(i);
+                        self.points[i] = (x.clamp(*range.start(), *range.end()), y);
+                        drag.last_position = pos;
+                    }
+                }
+                if !released {
+                    self.dragging = Some(drag);
+                }
             }
         }
-        if let Some(i) = self.dragging
-            && let Some(pos) = response.interact_pointer_pos()
-        {
-            if response.drag_stopped()
-                && i > 0
-                && i + 1 < self.points.len()
-                && !rect.expand(6.0).contains(pos)
-            {
-                self.points.remove(i);
-                self.selected = i - 1;
-            } else if response.dragged() || response.drag_stopped() {
-                let (x, y) = levels(pos);
-                let range = self.input_range(i);
-                self.points[i] = (x.clamp(*range.start(), *range.end()), y);
-            }
-        }
-        if response.drag_stopped() || response.clicked() {
+        if !ui.input(|input| input.pointer.primary_down()) {
             self.dragging = None;
         }
+        let labels =
+            [Text::CurveInput, Text::CurveOutput, Text::Saturation].map(|t| t.in_language(lang));
+        let width = resize::label_width(ui, &labels);
+        let range = self.input_range(self.selected);
+        let point = &mut self.points[self.selected];
+        let fields = [
+            (
+                f64::from(point.0),
+                f64::from(*range.start())..=f64::from(*range.end()),
+                "",
+            ),
+            (f64::from(point.1), 0.0..=255.0, ""),
+            (f64::from(self.saturation), 0.0..=200.0, "%"),
+        ];
+        for (i, (mut value, range, suffix)) in fields.into_iter().enumerate() {
+            if i == 0 || i == 2 {
+                chrome::modal_group_gap(ui);
+            }
+            let changed = ui
+                .horizontal(|ui| {
+                    resize::aligned_label(ui, labels[i], width);
+                    chrome::integer_input(ui, &mut value, range, 120.0, suffix, labels[i]).changed()
+                })
+                .inner;
+            if changed {
+                match i {
+                    0 => point.0 = value.round() as u8,
+                    1 => point.1 = value.round() as u8,
+                    _ => self.saturation = value.round() as u16,
+                }
+            }
+        }
         let painter = ui.painter();
-        painter.rect_filled(rect, 0.0, chrome::FLOATING_BACKGROUND);
+        let pixel = 1.0 / ui.ctx().pixels_per_point();
+        painter.rect(
+            rect,
+            chrome::INPUT_RADIUS,
+            chrome::FLOATING_BACKGROUND,
+            (pixel, chrome::BORDER),
+            egui::StrokeKind::Inside,
+        );
+        for i in 1..4 {
+            let fraction = i as f32 / 4.0;
+            let x = egui::lerp(rect.x_range(), fraction);
+            let y = egui::lerp(rect.y_range(), fraction);
+            let stroke = (if i == 2 { 2.0 * pixel } else { pixel }, chrome::BORDER);
+            painter.line_segment(
+                [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
+                stroke,
+            );
+            painter.line_segment(
+                [egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)],
+                stroke,
+            );
+        }
         painter.line_segment([plot.left_bottom(), plot.right_top()], (1.0, chrome::TRACK));
         painter.add(egui::Shape::line(
             self.value()
@@ -311,45 +336,17 @@ impl ColorDialog {
                 chrome::FOREGROUND,
             );
         }
-        let labels =
-            [Text::CurveInput, Text::CurveOutput, Text::Saturation].map(|t| t.in_language(lang));
-        let width = resize::label_width(ui, &labels);
-        let range = self.input_range(self.selected);
-        let point = &mut self.points[self.selected];
-        let fields = [
-            (
-                f64::from(point.0),
-                f64::from(*range.start())..=f64::from(*range.end()),
-                "",
-            ),
-            (f64::from(point.1), 0.0..=255.0, ""),
-            (f64::from(self.saturation), 0.0..=200.0, "%"),
-        ];
-        for (i, (mut value, range, suffix)) in fields.into_iter().enumerate() {
-            let changed = ui
-                .horizontal(|ui| {
-                    resize::aligned_label(ui, labels[i], width);
-                    chrome::integer_input(ui, &mut value, range, 120.0, suffix, labels[i]).changed()
-                })
-                .inner;
-            if changed {
-                match i {
-                    0 => point.0 = value.round() as u8,
-                    1 => point.1 = value.round() as u8,
-                    _ => self.saturation = value.round() as u16,
-                }
-            }
-        }
     }
 
     pub(super) fn show(&mut self, context: &egui::Context) -> Option<bool> {
-        self.update_preview(context);
+        if let Ok(allowed) = self.receive.try_recv() {
+            self.supported = Some(allowed);
+        }
         let lang = localization::language(context);
         let labels = [
             Text::Apply.in_language(lang),
             Text::Cancel.in_language(lang),
         ];
-        let before = self.value();
         let mut action = None;
         let modal = chrome::modal(context, "adjust-image-color".into(), true).show(context, |ui| {
             chrome::modal_body(
@@ -360,9 +357,6 @@ impl ColorDialog {
                     if self.supported == Some(false) {
                         chrome::modal_description(ui, Text::ColorSourceRequired.in_language(lang));
                         return;
-                    }
-                    if let Some(error) = &self.error {
-                        chrome::modal_description(ui, error.clone());
                     }
                     self.curve(ui);
                 },
@@ -376,9 +370,7 @@ impl ColorDialog {
                 action = Some(false);
             }
         });
-        if before != self.value() {
-            context.request_repaint();
-        }
+        self.update_preview(context);
         if modal.is_top_modal
             && !modal.any_popup_open
             && context.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
@@ -423,7 +415,7 @@ mod tests {
                     },
                     |ui| dialog.curve(ui),
                 );
-                output
+                let rect = output
                     .shapes
                     .iter()
                     .find_map(|s| match &s.shape {
@@ -434,9 +426,10 @@ mod tests {
                         }
                         _ => None,
                     })
-                    .expect("curve plot")
+                    .expect("curve plot");
+                (rect, dialog.points.clone())
             };
-            let plot = graph(vec![]);
+            let (plot, _) = graph(vec![]);
             let center = plot.center();
             let button = |pos, pressed| egui::Event::PointerButton {
                 pos,
@@ -449,9 +442,20 @@ mod tests {
                 button(center, true),
             ]);
             graph(vec![button(center, false)]);
-            let outside = plot.right_center() + egui::vec2(15.0, 0.0);
-            graph(vec![button(center, true)]);
-            graph(vec![egui::Event::PointerMoved(outside)]);
+            let outside = plot.right_center() + egui::vec2(tab_drag::DETACH_MARGIN + 1.0, 0.0);
+            let (_, initial) = graph(vec![button(center, true)]);
+            let (_, shifted) = graph(vec![egui::Event::PointerMoved(
+                center + egui::vec2(1.0, 0.0),
+            )]);
+            assert_ne!(initial[1].0, shifted[1].0, "first pixel moves the point");
+            let (_, inside) = graph(vec![egui::Event::PointerMoved(
+                plot.right_center() + egui::vec2(tab_drag::DETACH_MARGIN, 0.0),
+            )]);
+            assert_eq!(inside.len(), 3);
+            let (_, outside_points) = graph(vec![egui::Event::PointerMoved(outside)]);
+            assert_eq!(outside_points.len(), 2, "removed before release");
+            let (_, restored) = graph(vec![egui::Event::PointerMoved(center)]);
+            assert_eq!(restored, initial, "re-entry restores the middle point");
             graph(vec![button(outside, false)]);
             assert_eq!(dialog.points, [(0, 0), (255, 255)]);
             let start = plot.center() - egui::vec2(0.0, 35.0);
@@ -476,11 +480,7 @@ mod tests {
                 let _ = context.run_ui(egui::RawInput::default(), |ui| {
                     dialog.show(ui.ctx());
                 });
-                assert!(
-                    Instant::now() < deadline && dialog.error.is_none(),
-                    "{:?}",
-                    dialog.error
-                );
+                assert!(Instant::now() < deadline);
                 std::thread::sleep(Duration::from_millis(5));
             }
             let token = dialog.token;

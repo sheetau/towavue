@@ -254,24 +254,26 @@ fn media_reference_layouts_reach_the_gpu() {
                         .expect("surface size");
                     let mut pixels = Vec::new();
                     let mut menu_target = None;
-                    let mut saturation = None;
+                    let mut color_fields = [None; 2];
                     let deadline = Instant::now() + Duration::from_secs(15);
+                    let mut edit_frame = None;
                     for frame in 0.. {
-                        if frame >= 4 {
-                            if scene != "image-modal-color" {
-                                break;
-                            }
-                            let offset = ((354.0 * density) as usize * width as usize
-                                + (614.0 * density) as usize)
-                                * 4;
-                            if pixels[offset..offset + 4] == [87, 87, 87, 255] {
-                                break;
-                            }
-                            assert!(
-                                Instant::now() < deadline,
-                                "live color preview reaches the GPU"
-                            );
-                            std::thread::sleep(Duration::from_millis(8));
+                        if frame >= 4 && (scene != "image-modal-color" || edit_frame.is_some()) {
+                            break;
+                        }
+                        assert!(Instant::now() < deadline, "color source probe completes");
+                        let apply_color = scene == "image-modal-color"
+                            && frame >= 2
+                            && edit_frame.is_none()
+                            && app.color_dialog.as_ref().is_some_and(|dialog| {
+                                dialog
+                                    .preview_texture(
+                                        &app.image.as_ref().expect("source image").decoded,
+                                    )
+                                    .is_some()
+                            });
+                        if apply_color {
+                            edit_frame = Some(frame);
                         }
                         let mut input = egui::RawInput {
                             time: Some(frame as f64 * 0.25),
@@ -303,15 +305,19 @@ fn media_reference_layouts_reach_the_gpu() {
                                 egui::Event::Text(">open".into()),
                             ]);
                         }
-                        if scene == "image-modal-color" && frame == 2 {
-                            input.events.push(egui::Event::AccessKitActionRequest(
-                                egui::accesskit::ActionRequest {
-                                    target_tree: egui::accesskit::TreeId::ROOT,
-                                    target_node: saturation.expect("saturation field"),
-                                    action: egui::accesskit::Action::SetValue,
-                                    data: Some(egui::accesskit::ActionData::NumericValue(0.0)),
-                                },
-                            ));
+                        if apply_color {
+                            for (node, value) in color_fields.into_iter().zip([51.0, 0.0]) {
+                                input.events.push(egui::Event::AccessKitActionRequest(
+                                    egui::accesskit::ActionRequest {
+                                        target_tree: egui::accesskit::TreeId::ROOT,
+                                        target_node: node.expect("color field"),
+                                        action: egui::accesskit::Action::SetValue,
+                                        data: Some(egui::accesskit::ActionData::NumericValue(
+                                            value,
+                                        )),
+                                    },
+                                ));
+                            }
                         }
                         if menu_scene && frame == 2 {
                             input.events.push(egui::Event::AccessKitActionRequest(
@@ -357,14 +363,18 @@ fn media_reference_layouts_reach_the_gpu() {
                                 .accesskit_update
                                 .as_ref()
                                 .expect("control tree");
-                            saturation = tree
-                                .nodes
-                                .iter()
-                                .find(|(_, n)| {
-                                    n.label() == Some("Saturation") && n.numeric_value().is_some()
-                                })
-                                .map(|(id, _)| *id)
-                                .or(saturation);
+                            for (field, label) in
+                                color_fields.iter_mut().zip(["Output", "Saturation"])
+                            {
+                                *field = tree
+                                    .nodes
+                                    .iter()
+                                    .find(|(_, n)| {
+                                        n.label() == Some(label) && n.numeric_value().is_some()
+                                    })
+                                    .map(|(id, _)| *id)
+                                    .or(*field);
+                            }
                         }
                         if menu_scene && frame == 1 {
                             menu_target = ui
@@ -437,10 +447,36 @@ fn media_reference_layouts_reach_the_gpu() {
                                     .expect("native video before UI")
                             );
                         }
+                        if apply_color {
+                            let lookup = app
+                                .color_dialog
+                                .as_ref()
+                                .expect("color dialog")
+                                .preview_texture(&app.image.as_ref().expect("source image").decoded)
+                                .expect("color lookup");
+                            assert!(
+                                ui.textures_delta
+                                    .set
+                                    .iter()
+                                    .any(|(id, d)| *id == lookup && d.image.size() == [256, 1])
+                            );
+                            assert!(!ui.textures_delta.set.iter().any(|(id, _)| *id
+                                == app.image.as_ref().expect("source image").texture.id()));
+                        }
                         renderer.render_ui(&context, ui).expect("UI submission");
                         pixels = renderer
                             .verification_surface_rgba()
                             .expect("readback before Present");
+                        if apply_color {
+                            let offset = ((35.0 * density) as usize * width as usize
+                                + (614.0 * density) as usize)
+                                * 4;
+                            assert_eq!(
+                                &pixels[offset..offset + 4],
+                                &[121, 121, 121, 255],
+                                "same-frame GPU preview at {density}"
+                            );
+                        }
                         renderer.present_surface().expect("Present");
                     }
                     assert_eq!(pixels.len(), (width * height * 4) as usize);
@@ -453,7 +489,7 @@ fn media_reference_layouts_reach_the_gpu() {
                     if scene.starts_with("image-modal") {
                         for y in [35.0, 674.0] {
                             let expected = if scene == "image-modal-color" {
-                                [87, 87, 87, 255]
+                                [121, 121, 121, 255]
                             } else {
                                 [32, 96, 160, 255]
                             };

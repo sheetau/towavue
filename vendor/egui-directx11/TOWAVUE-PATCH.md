@@ -119,6 +119,11 @@ Local changes:
   GPU event waits and full-pixel checks are verification-only. Run instructions are
   in the repository's DEVELOPMENT guide; no production allocation policy changes.
 
+Color preview meshes use a dedicated lookup texture ID. The renderer samples the original
+media texture with its normal filter and mip levels, then applies the curve and saturation
+in straight encoded RGB and restores premultiplied alpha. Each edit uploads a 256-texel
+table and reuses the resident media texture.
+
 The public marker is additive; native device ownership APIs are unchanged.
 Upstream vertex/index buffer upload and normal blending remain unchanged.
 The existing context-zoom workaround

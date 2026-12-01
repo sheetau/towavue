@@ -422,12 +422,14 @@ impl DropStrip {
     }
 }
 
+pub(super) const DETACH_MARGIN: f32 = 15.0;
+
 fn tab_region(strip: egui::Rect, screen: egui::Rect, point: egui::Pos2) -> bool {
     // Match the reference tab strip's 15-point vertical detach magnetism.
     point.is_finite()
         && screen.contains(point)
-        && point.y >= strip.top() - 15.0
-        && point.y <= strip.bottom() + 15.0
+        && point.y >= strip.top() - DETACH_MARGIN
+        && point.y <= strip.bottom() + DETACH_MARGIN
 }
 
 fn tab_gap(

@@ -25,6 +25,12 @@ fn main() {
             "egui-minification.cso",
         ),
         (
+            include_bytes!("shaders/egui.hlsl").as_slice(),
+            s!("ps_color_preview"),
+            s!("ps_5_0"),
+            "color-preview.cso",
+        ),
+        (
             include_bytes!("shaders/mipmap.hlsl").as_slice(),
             s!("vs_mipmap"),
             s!("vs_5_0"),

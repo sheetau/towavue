@@ -48,6 +48,7 @@ pub struct Renderer {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
     minification_shader: ID3D11PixelShader,
+    color_shader: ID3D11PixelShader,
     rasterizer_state: ID3D11RasterizerState,
     sampler_state: ID3D11SamplerState,
     texture_samplers: HashMap<egui::TextureOptions, ID3D11SamplerState>,
@@ -62,6 +63,11 @@ pub struct Renderer {
 /// The mesh uses the normal texture pool, clipping and draw order; alpha is preserved.
 #[derive(Clone)]
 pub struct InvertMesh(pub egui::epaint::Mesh);
+
+/// Draw meshes tagged with the lookup texture ID using the resident source image.
+pub fn set_color_preview(ctx: &egui::Context, lookup: egui::TextureId, source: egui::TextureId) {
+    ctx.data_mut(|data| data.insert_temp(egui::Id::new("dx11-color-preview"), (lookup, source)));
+}
 
 /// Part of [`egui::FullOutput`] that is consumed by [`Renderer::render`].
 ///
@@ -209,6 +215,11 @@ mod sampling_tests {
                 windows::core::s!("ps_egui"),
                 windows::core::s!("ps_5_0"),
                 include_bytes!(concat!(env!("OUT_DIR"), "/egui-pixel.cso")).as_slice(),
+            ),
+            (
+                windows::core::s!("ps_color_preview"),
+                windows::core::s!("ps_5_0"),
+                include_bytes!(concat!(env!("OUT_DIR"), "/color-preview.cso")).as_slice(),
             ),
             (
                 windows::core::s!("ps_egui_minification"),
@@ -592,6 +603,7 @@ impl Renderer {
         let mut vertex_shader = None;
         let mut pixel_shader = None;
         let mut minification_shader = None;
+        let mut color_shader = None;
         let mut rasterizer_state = None;
         let mut sampler_state = None;
         let mut blend_state = None;
@@ -616,6 +628,11 @@ impl Renderer {
                 None,
                 Some(&mut minification_shader),
             )?;
+            device.CreatePixelShader(
+                include_bytes!(concat!(env!("OUT_DIR"), "/color-preview.cso")),
+                None,
+                Some(&mut color_shader),
+            )?;
             device.CreateRasterizerState(&Self::RASTERIZER_DESC, Some(&mut rasterizer_state))?;
             device.CreateSamplerState(&Self::SAMPLER_DESC, Some(&mut sampler_state))?;
             device.CreateBlendState(&Self::BLEND_DESC, Some(&mut blend_state))?;
@@ -626,6 +643,7 @@ impl Renderer {
             input_layout: input_layout.unwrap(),
             vertex_shader: vertex_shader.unwrap(),
             pixel_shader: pixel_shader.unwrap(),
+            color_shader: color_shader.expect("successful color shader creation"),
             minification_shader: minification_shader
                 .expect("successful minification shader creation"),
             rasterizer_state: rasterizer_state.unwrap(),
@@ -749,6 +767,14 @@ impl Renderer {
         let zoom_factor = egui_ctx.zoom_factor();
 
         let primitives = egui_ctx.tessellate(egui_output.shapes, egui_output.pixels_per_point);
+        let preview = egui_ctx.data(|data| {
+            data.get_temp::<(egui::TextureId, egui::TextureId)>(egui::Id::new("dx11-color-preview"))
+        });
+        let source_for = |id| {
+            preview
+                .filter(|(lookup, _)| *lookup == id)
+                .map(|(_, source)| source)
+        };
         for primitive in &primitives {
             let mesh = match &primitive.primitive {
                 Primitive::Mesh(mesh) => Some(mesh),
@@ -758,8 +784,10 @@ impl Renderer {
                     .map(|payload| &payload.0),
             };
             if let Some(mesh) = mesh.filter(|mesh| !mesh.indices.is_empty()) {
-                self.texture_pool
-                    .prepare_for_draw(device_context, mesh.texture_id)?;
+                self.texture_pool.prepare_for_draw(
+                    device_context,
+                    source_for(mesh.texture_id).unwrap_or(mesh.texture_id),
+                )?;
             }
         }
         self.setup(device_context, render_target, frame_size);
@@ -820,8 +848,10 @@ impl Renderer {
                     clip_rect: clip_rect * egui_output.pixels_per_point * zoom_factor,
                 })
             });
-        let mut mip_shader_bound = false;
-        for mesh in meshes {
+        let mut bound = &self.pixel_shader;
+        for mut mesh in meshes {
+            let lookup =
+                source_for(mesh.tex).map(|source| std::mem::replace(&mut mesh.tex, source));
             let options = self.texture_pool.options(mesh.tex);
             let sampler = match self.texture_samplers.entry(options) {
                 std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -841,17 +871,21 @@ impl Renderer {
             // The context and sampler belong to the same device; the sampler remains
             // owned throughout this draw, with immediate-context calls serialized.
             unsafe {
-                let use_mip_shader = options.mipmap_mode.is_some();
-                if use_mip_shader != mip_shader_bound {
-                    device_context.PSSetShader(
-                        if use_mip_shader {
-                            &self.minification_shader
-                        } else {
-                            &self.pixel_shader
-                        },
-                        None,
-                    );
-                    mip_shader_bound = use_mip_shader;
+                let shader = if let Some(lookup) = lookup {
+                    device_context
+                        .PSSetShaderResources(1, Some(&[self.texture_pool.get_srv(lookup)]));
+                    &self.color_shader
+                } else if options.mipmap_mode.is_some() {
+                    &self.minification_shader
+                } else {
+                    &self.pixel_shader
+                };
+                if shader != bound {
+                    if bound == &self.color_shader && lookup.is_none() {
+                        device_context.PSSetShaderResources(1, Some(&[None]));
+                    }
+                    device_context.PSSetShader(shader, None);
+                    bound = shader;
                 }
                 device_context.PSSetSamplers(0, Some(&[Some(sampler.clone())]));
                 device_context.OMSetBlendState(
@@ -865,6 +899,10 @@ impl Renderer {
                 );
             }
             Self::draw_mesh(&self.device, device_context, &self.texture_pool, mesh)?;
+        }
+        if bound == &self.color_shader {
+            // Release the lookup view even when the adjusted image is the final mesh.
+            unsafe { device_context.PSSetShaderResources(1, Some(&[None])) };
         }
         Ok(())
     }

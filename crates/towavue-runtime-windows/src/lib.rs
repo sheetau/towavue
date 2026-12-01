@@ -98,6 +98,7 @@ pub use video_resume::{
     VideoResume, VideoResumeError, VideoResumeEvent, VideoResumeHistory, VideoResumeSource,
 };
 mod renderer;
+pub use egui_directx11::set_color_preview;
 pub use renderer::startup::{StartupDevice, StartupSurface};
 mod selection_outline;
 mod shell;

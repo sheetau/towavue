@@ -159,6 +159,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 PlayTimeSelection,
             ],
             &[EditSpeed],
+            &[AdjustImageColor],
         ],
     ),
     (

@@ -62,6 +62,87 @@ pub struct DecodedImage {
     pub frames: Vec<DecodedImageFrame>,
 }
 
+/// Inspect the original header before allowing an edit in encoded 8-bit RGB.
+pub fn supports_color_edit(path: &Path) -> bool {
+    let Some(reader) = image::ImageReader::open(path)
+        .ok()
+        .and_then(|r| r.with_guessed_format().ok())
+    else {
+        return false;
+    };
+    match reader.format() {
+        Some(ImageFormat::Png) => png::Decoder::new(reader.into_inner())
+            .read_info()
+            .is_ok_and(|reader| {
+                let info = reader.info();
+                info.bit_depth != png::BitDepth::Sixteen
+                    && info.animation_control.is_none()
+                    && info
+                        .coding_independent_code_points
+                        .is_none_or(|color| matches!(color.transfer_function,1|4..=8|13..=15))
+            }),
+        Some(ImageFormat::WebP) => {
+            WebPDecoder::new(reader.into_inner()).is_ok_and(|decoder| !decoder.has_animation())
+        }
+        Some(ImageFormat::Bmp) => {
+            // The BMP decoder expands arbitrary bitfield masks to RGBA8. Accept
+            // ordinary BI_RGB layouts only when their channel precision is known.
+            let mut header = [0; 34];
+            reader.into_inner().read_exact(&mut header).is_ok()
+                && u32::from_le_bytes(header[14..18].try_into().expect("DIB header size")) >= 40
+                && matches!(
+                    u16::from_le_bytes([header[28], header[29]]),
+                    1 | 4 | 8 | 16 | 24 | 32
+                )
+                && header[30..34] == [0; 4]
+        }
+        Some(ImageFormat::Jpeg) => jpeg_color_source(reader.into_inner()).unwrap_or(false),
+        _ => false,
+    }
+}
+
+// JPEG decoders expose the SDR base image of a multi-picture/gain-map JPEG as RGB8.
+// Check frame precision and the MPF directory before accepting the first scan.
+fn jpeg_color_source(mut reader: impl Read + Seek) -> std::io::Result<bool> {
+    let mut marker = [0; 2];
+    reader.read_exact(&mut marker)?;
+    if marker != [0xff, 0xd8] {
+        return Ok(false);
+    }
+    let mut eight_bit = false;
+    for _ in 0..4096 {
+        reader.read_exact(&mut marker)?;
+        if marker[0] != 0xff {
+            return Ok(false);
+        }
+        while marker[1] == 0xff {
+            reader.read_exact(&mut marker[1..])?;
+        }
+        if marker[1] == 0xda {
+            return Ok(eight_bit);
+        }
+        let mut length = [0; 2];
+        reader.read_exact(&mut length)?;
+        let Some(payload) = u16::from_be_bytes(length).checked_sub(2) else {
+            return Ok(false);
+        };
+        let start = reader.stream_position()?;
+        if matches!(marker[1], 0xc0..=0xc2) && payload >= 1 {
+            let mut precision = [0];
+            reader.read_exact(&mut precision)?;
+            eight_bit = precision == [8];
+        } else if marker[1] == 0xe2 && payload >= 4 {
+            let mut signature = [0; 4];
+            reader.read_exact(&mut signature)?;
+            if signature == *b"MPF\0" {
+                return Ok(false);
+            }
+        }
+        reader.seek(SeekFrom::Start(start + u64::from(payload)))?;
+    }
+    Ok(false)
+}
+
 impl DecodedImage {
     pub fn retained_bytes(&self) -> usize {
         self.frames.iter().map(|frame| frame.rgba.len()).sum()

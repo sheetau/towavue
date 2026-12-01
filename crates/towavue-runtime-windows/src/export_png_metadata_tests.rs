@@ -2652,3 +2652,40 @@ fn export_formats_apng_keep_exact_delays_repetition_poster_and_full_alpha() {
     }
     fs::remove_dir_all(root).expect("owned fixtures");
 }
+
+#[test]
+fn color_curve_and_saturation_match_saved_rgba_and_preserve_alpha()
+-> Result<(), Box<dyn std::error::Error>> {
+    use towavue_core::ImageColor;
+    let root = root("color_curve_save");
+    let source = root.join("original.png");
+    let target = root.join("result.png");
+    fs::write(&source, fixture())?;
+    let original = crate::decode_image(&source)?;
+    let mut save = request(&source, &target);
+    let color = ImageColor::new([12, 85, 150, 234, 250], 0).expect("valid adjustment");
+    save.operations.push(EditOperation::AdjustColor(color));
+    let expected =
+        crate::render_image_edits(&original, &save.operations, &crate::Cancellation::default())?;
+    for (before, after) in original.frames[0]
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(expected.frames[0].rgba.as_chunks::<4>().0.iter())
+    {
+        assert_eq!(before[3], after[3]);
+        assert_eq!(after[0], after[1]);
+        assert_eq!(after[1], after[2]);
+    }
+    assert_eq!(expected.frames[0].rgba[0], 12);
+    export_cancellable(&save, &AtomicBool::new(false), &|_| {})?;
+    assert_eq!(crate::decode_image(&target)?.frames, expected.frames);
+    fs::remove_file(&target)?;
+    image::ImageBuffer::<image::Rgba<u16>, _>::from_pixel(2, 2, image::Rgba([1000; 4]))
+        .save(&source)?;
+    assert!(export_cancellable(&save, &AtomicBool::new(false), &|_| {}).is_err());
+    assert!(!target.exists());
+    fs::remove_dir_all(root)?;
+    Ok(())
+}

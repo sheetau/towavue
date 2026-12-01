@@ -365,6 +365,7 @@ pub(crate) fn export_options_cancellable(
         | EditOperation::FlipHorizontal
         | EditOperation::FlipVertical
         | EditOperation::Resize(_)
+        | EditOperation::AdjustColor(_)
         | EditOperation::RotateImage(_)
         | EditOperation::RotateVideo(_)
         | EditOperation::ResizeVideo(_) => false,
@@ -426,6 +427,14 @@ fn export_configured(
     progress: &(impl Fn(Duration) + Sync),
     analyzing: &(impl Fn(Duration) + Sync),
 ) -> Result<ExportOutcome, ExportError> {
+    if request
+        .operations
+        .iter()
+        .any(|op| matches!(op, EditOperation::AdjustColor(_)))
+        && !crate::image::supports_color_edit(&request.source)
+    {
+        return Err(ExportError::Message(Text::ColorSourceRequired));
+    }
     let options = configuration.audio;
     let video_quality = configuration.video_quality;
     let metadata = &configuration.metadata;
@@ -436,7 +445,9 @@ fn export_configured(
         && request.operations.iter().any(|operation| {
             matches!(
                 operation,
-                EditOperation::RotateImage(_) | EditOperation::Resize(_)
+                EditOperation::AdjustColor(_)
+                    | EditOperation::RotateImage(_)
+                    | EditOperation::Resize(_)
             )
         })
     {
@@ -1786,6 +1797,47 @@ pub(crate) fn visual_filters(operations: &[EditOperation]) -> Vec<String> {
     visual_filters_with_depth(operations, false)
 }
 
+fn color_filter(color: towavue_core::ImageColor) -> String {
+    use towavue_core::ImageColor;
+    let points = color.points();
+    let mut filters = vec!["format=rgba".to_owned()];
+    if points != ImageColor::INPUT {
+        let mut expression = points[4].to_string();
+        for i in (0..4).rev() {
+            let [left, right] = [ImageColor::INPUT[i], ImageColor::INPUT[i + 1]];
+            let slope = points[i + 1] - points[i];
+            let base = points[i];
+            expression = format!(
+                "if(lt(val,{right}),floor({base}+(val-{left})*{slope}/{}+0.5),{expression})",
+                right - left
+            );
+        }
+        filters.push(format!(
+            "lutrgb=r='{expression}':g='{expression}':b='{expression}'"
+        ));
+    }
+    if color.saturation() != 100 {
+        // Round once after mixing all channels. Rounding each contribution
+        // separately can shift a neutral gray even when only saturation changes.
+        let saturation = i32::from(color.saturation());
+        let weights = [2126, 7152, 722].map(|w| w * (100 - saturation));
+        let mut channels = Vec::new();
+        for (index, name) in ["r", "g", "b"].into_iter().enumerate() {
+            let mut row = weights;
+            row[index] += 10000 * saturation;
+            let [r, g, b] = row;
+            channels.push(format!(
+                "{name}='clip(floor(({r}*r(X,Y)+{g}*g(X,Y)+{b}*b(X,Y)+500000)/1000000),0,255)'"
+            ));
+        }
+        filters.push(format!(
+            "format=gbrap,geq={}:a='alpha(X,Y)':interpolation=nearest,format=rgba",
+            channels.join(":")
+        ));
+    }
+    filters.join(",")
+}
+
 fn visual_filters_with_depth(operations: &[EditOperation], high_depth: bool) -> Vec<String> {
     let rgb = if high_depth { "gbrp16le" } else { "gbrp" };
     // The rotate filter accepts full-depth planar YUV, but only 8-bit planar RGB.
@@ -1820,6 +1872,7 @@ fn visual_filters_with_depth(operations: &[EditOperation], high_depth: bool) -> 
                 };
                 Some(format!("format={rotation_format},scale={square_width}:{square_height}:flags=bilinear,format={rotation_format},setsar=1,{rotate},pad={width}:{height}:0:0:color=black,setsar=1"))
             }
+            EditOperation::AdjustColor(color) => Some(color_filter(color)),
             EditOperation::RotateImage(rotation) => Some(match rotation.tenths() {
                 0 => "null".into(),
                 900 => "transpose=clock".into(),

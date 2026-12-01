@@ -155,7 +155,9 @@ pub use file_search::{
 pub use fonts::{
     UiFontFallback, UiFontPreparation, UiFonts, japanese_ui_font, ui_font_fallbacks, ui_symbol_font,
 };
-pub use image::{DecodedImage, DecodedImageFrame, ImageDecodeError, decode_image};
+pub use image::{
+    DecodedImage, DecodedImageFrame, ImageDecodeError, decode_image, supports_color_edit,
+};
 pub use image_clipboard::{ImageCopyJob, ImageCopyRequest};
 pub use image_color::{premultiplied_color_image, premultiplied_rgba_image};
 pub use image_edits::{compare_image_edits, compare_rendered_image_edits, render_image_edits};

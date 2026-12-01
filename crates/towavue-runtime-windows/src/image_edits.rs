@@ -138,6 +138,13 @@ pub fn render_image_edits(
     }) {
         return Err(Text::ImageEditApplyVideo.into());
     }
+    if source.is_animated()
+        && operations
+            .iter()
+            .any(|op| matches!(op, EditOperation::AdjustColor(_)))
+    {
+        return Err(Text::ColorSourceRequired.into());
+    }
     // No partial animation is published. Reject an impossible retained result
     // before allocating pixels or running filters for any earlier frame.
     let mut retained = 0_u64;

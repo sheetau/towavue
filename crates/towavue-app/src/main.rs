@@ -20,6 +20,7 @@ mod chrome;
 #[cfg(test)]
 mod chrome_resize_tests;
 mod closed_tabs;
+mod color_adjustment;
 mod configuration;
 mod cursor;
 mod export_notice;
@@ -388,6 +389,7 @@ enum UiAction {
     OpenExport(Instant),
     Update(updates::Action),
     FinishResize(Option<towavue_core::ImageResize>),
+    FinishColor(u64, bool),
     FinishRotation(u64, Option<towavue_core::ImageRotation>),
     FinishVideoRotation(u64, Option<towavue_core::VideoRotation>),
     FinishVideoResize(u64, Option<towavue_core::VideoResize>),
@@ -1051,6 +1053,7 @@ impl ImageTransform {
                 | EditOperation::SetTrimEnd(_)
                 | EditOperation::SetVolume(_)
                 | EditOperation::SetRate(_)
+                | EditOperation::AdjustColor(_)
                 | EditOperation::Timeline(_) => {}
             }
         }
@@ -1194,6 +1197,7 @@ struct Application<N> {
     nearest_images: bool,
     high_quality_minification: bool,
     resize_dialog: Option<resize::ResizeDialog>,
+    color_dialog: Option<color_adjustment::ColorDialog>,
     rotation_dialog: Option<rotation::RotationDialog>,
     video_rotation_dialog: Option<video_rotation::VideoRotationDialog>,
     video_resize_dialog: Option<video_resize::VideoResizeDialog>,
@@ -1518,6 +1522,7 @@ where
             nearest_images: false,
             high_quality_minification: true,
             resize_dialog: None,
+            color_dialog: None,
             rotation_dialog: None,
             video_rotation_dialog: None,
             video_resize_dialog: None,
@@ -4676,6 +4681,10 @@ where
                 self.show_video_resize(&context, actions);
             } else if self.video_rotation_dialog.is_some() {
                 self.show_video_rotation(&context, actions);
+            } else if let Some(dialog) = &mut self.color_dialog {
+                if let Some(apply) = dialog.show(&context) {
+                    actions.push(UiAction::FinishColor(dialog.token, apply));
+                }
             } else if let Some(dialog) = &mut self.rotation_dialog {
                 if let Some(action) = dialog.show(&context) {
                     actions.push(UiAction::FinishRotation(dialog.token, action));
@@ -7592,6 +7601,11 @@ where
                         && self.pending_guard.is_none()
                         && self.export_error.is_none()
                 }
+                UiAction::FinishColor(..) => {
+                    self.color_dialog.is_some()
+                        && self.pending_guard.is_none()
+                        && self.export_error.is_none()
+                }
                 UiAction::FinishRotation(..) => {
                     self.rotation_dialog.is_some()
                         && self.pending_guard.is_none()
@@ -7640,6 +7654,7 @@ where
             UiAction::FinishVideoRotation(token, value) => self.finish_video_rotation(token, value),
             UiAction::FinishSpeedEdit(token, value) => self.finish_speed_edit(token, value),
             UiAction::FinishVideoResize(token, value) => self.finish_video_resize(token, value),
+            UiAction::FinishColor(token, apply) => self.finish_color(token, apply),
             UiAction::FinishRotation(token, value) => self.finish_rotation(token, value),
             UiAction::FinishResize(value) => {
                 let held = value.and_then(|value| {
@@ -7936,6 +7951,7 @@ where
             && matches!(
                 command,
                 CommandId::ResizeImage
+                    | CommandId::AdjustImageColor
                     | CommandId::FreeRotateImage
                     | CommandId::RotateFineClockwise
                     | CommandId::RotateFineCounterclockwise
@@ -7987,6 +8003,7 @@ where
                     | CommandId::SetTrimStart
                     | CommandId::SetTrimEnd
                     | CommandId::ResizeImage
+                    | CommandId::AdjustImageColor
                     | CommandId::FreeRotateImage
                     | CommandId::FreeRotateVideo
                     | CommandId::ResizeVideo
@@ -8035,7 +8052,8 @@ where
         }
         if matches!(
             command,
-            CommandId::FreeRotateImage
+            CommandId::AdjustImageColor
+                | CommandId::FreeRotateImage
                 | CommandId::FreeRotateVideo
                 | CommandId::ResizeVideo
                 | CommandId::EditSpeed
@@ -8450,6 +8468,7 @@ where
 
                 self.request_redraw();
             }
+            CommandId::AdjustImageColor => self.open_color(),
             CommandId::FreeRotateImage => self.open_rotation(),
             CommandId::FreeRotateVideo => self.open_video_rotation(),
             CommandId::RotateFineClockwise => self.step_rotation(true),
@@ -8808,6 +8827,7 @@ where
         self.image_edit_compared = None;
         self.image_materialized = false;
         self.resize_dialog = None;
+        self.color_dialog = None;
         self.rotation_dialog = None;
         self.video_rotation_dialog = None;
         self.video_resize_dialog = None;
@@ -8877,7 +8897,9 @@ where
         let materialize = operations.iter().any(|operation| {
             matches!(
                 operation,
-                EditOperation::Resize(_) | EditOperation::RotateImage(_)
+                EditOperation::AdjustColor(_)
+                    | EditOperation::Resize(_)
+                    | EditOperation::RotateImage(_)
             )
         });
         if !materialize {
@@ -10010,6 +10032,14 @@ where
         if self.resize_dialog.is_some() {
             self.set_status(
                 localization::Text::ImageResizeBeforeLeaving
+                    .in_language(language)
+                    .into(),
+            );
+            return;
+        }
+        if self.color_dialog.is_some() {
+            self.set_status(
+                localization::Text::ColorBeforeLeaving
                     .in_language(language)
                     .into(),
             );
@@ -12012,6 +12042,7 @@ where
             || self.file_operations.busy()
             || self.keyboard_settings.edit.is_some()
             || self.resize_dialog.is_some()
+            || self.color_dialog.is_some()
             || self.rotation_dialog.is_some()
             || self.video_rotation_dialog.is_some()
             || self.video_resize_dialog.is_some()

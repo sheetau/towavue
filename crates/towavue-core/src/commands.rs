@@ -178,6 +178,7 @@ pub enum CommandId {
     SelectAspectTwoThree,
     SelectAspectSixteenNine,
     SelectAspectNineSixteen,
+    AdjustImageColor,
     FreeRotateImage,
     FreeRotateVideo,
     ResizeVideo,
@@ -374,6 +375,7 @@ impl CommandId {
             Self::SelectAspectTwoThree => "select_aspect_2_3",
             Self::SelectAspectSixteenNine => "select_aspect_16_9",
             Self::SelectAspectNineSixteen => "select_aspect_9_16",
+            Self::AdjustImageColor => "adjust_image_color",
             Self::FreeRotateImage => "free_rotate_image",
             Self::FreeRotateVideo => "free_rotate_video",
             Self::ResizeVideo => "resize_video",
@@ -606,6 +608,9 @@ impl CommandDefinition {
     }
 
     pub fn is_enabled(self, context: CommandContext) -> bool {
+        if self.id == CommandId::AdjustImageColor && context.animated_image {
+            return false;
+        }
         if context.media_kind == Some(MediaKind::Image) {
             if self.id == CommandId::ToggleTimeline {
                 return context.animated_image
@@ -732,6 +737,7 @@ impl CommandDefinition {
                     | CommandId::FlipHorizontal
                     | CommandId::FlipVertical
                     | CommandId::ResizeImage
+                    | CommandId::AdjustImageColor
                     | CommandId::FreeRotateImage
                     | CommandId::DeleteFile
                     | CommandId::RenameFile
@@ -850,6 +856,7 @@ impl CommandDefinition {
                         | CommandId::Undo
                         | CommandId::Redo
                         | CommandId::ResizeImage
+                        | CommandId::AdjustImageColor
                         | CommandId::FreeRotateImage
                 ))
             && (self.media_kinds.is_empty()
@@ -1065,6 +1072,7 @@ const COMMANDS: &[CommandDefinition] = &[
         CommandId::SelectAspectNineSixteen,
         &[MediaKind::Image, MediaKind::Video],
     ),
+    command(CommandId::AdjustImageColor, &[MediaKind::Image]),
     command(CommandId::FreeRotateImage, &[MediaKind::Image]),
     command(CommandId::FreeRotateVideo, &[MediaKind::Video]),
     command(CommandId::ResizeVideo, &[MediaKind::Video]),

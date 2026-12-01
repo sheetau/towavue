@@ -102,10 +102,37 @@ impl PlaybackRange {
     }
 }
 
+/// Output levels at five fixed input levels in encoded SDR RGB, followed by saturation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImageColor {
+    points: [u8; 5],
+    saturation: u16,
+}
+impl Default for ImageColor {
+    fn default() -> Self {
+        Self {
+            points: Self::INPUT,
+            saturation: 100,
+        }
+    }
+}
+impl ImageColor {
+    pub const INPUT: [u8; 5] = [0, 64, 128, 192, 255];
+    pub fn new(points: [u8; 5], saturation: u16) -> Option<Self> {
+        (points.is_sorted() && saturation <= 200).then_some(Self { points, saturation })
+    }
+    pub fn points(self) -> [u8; 5] {
+        self.points
+    }
+    pub fn saturation(self) -> u16 {
+        self.saturation
+    }
+}
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum EditOperation {
     SetAudioTrackOutput(crate::AudioTrackTarget, bool),
     Timeline(crate::TimelineEdit),
+    AdjustColor(ImageColor),
     Resize(ImageResize),
     ResizeVideo(crate::VideoResize),
     RotateImage(ImageRotation),
@@ -125,7 +152,9 @@ impl EditOperation {
     pub fn applies_to(self, kind: MediaKind) -> bool {
         match self {
             Self::Timeline(_) => matches!(kind, MediaKind::Video | MediaKind::Audio),
-            Self::Resize(_) | Self::RotateImage(_) => kind == MediaKind::Image,
+            Self::AdjustColor(_) | Self::Resize(_) | Self::RotateImage(_) => {
+                kind == MediaKind::Image
+            }
             Self::RotateVideo(_) | Self::ResizeVideo(_) | Self::SetAudioTrackOutput(..) => {
                 kind == MediaKind::Video
             }
@@ -187,6 +216,7 @@ impl EditState {
                 EditOperation::Crop(_)
                 | EditOperation::Resize(_)
                 | EditOperation::ResizeVideo(_)
+                | EditOperation::AdjustColor(_)
                 | EditOperation::RotateImage(_)
                 | EditOperation::RotateVideo(_)
                 | EditOperation::Timeline(_) => {}
@@ -302,7 +332,8 @@ impl EditHistory {
     }
 
     pub fn push(&mut self, operation: EditOperation, kind: MediaKind) -> bool {
-        if matches!(operation, EditOperation::RotateImage(rotation) if rotation.tenths() == 0)
+        if matches!(operation, EditOperation::AdjustColor(value) if value == ImageColor::default())
+            || matches!(operation, EditOperation::RotateImage(rotation) if rotation.tenths() == 0)
             || matches!(operation, EditOperation::RotateVideo(rotation) if rotation.tenths() == 0)
             || matches!(operation, EditOperation::ResizeVideo(resize) if resize.is_identity())
         {

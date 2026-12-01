@@ -205,6 +205,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::SelectAspectTwoThree => Text::CommandSelectAspectTwoThree,
         CommandId::SelectAspectSixteenNine => Text::CommandSelectAspectSixteenNine,
         CommandId::SelectAspectNineSixteen => Text::CommandSelectAspectNineSixteen,
+        CommandId::AdjustImageColor => Text::AdjustImageColor,
         CommandId::FreeRotateImage => Text::CommandFreeRotateImage,
         CommandId::FreeRotateVideo => Text::CommandFreeRotateVideo,
         CommandId::ResizeVideo => Text::CommandResizeVideo,

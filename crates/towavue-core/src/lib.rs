@@ -37,7 +37,7 @@ pub use commands::{
 };
 pub use crop::PixelCrop;
 pub use edit::{
-    EditHistory, EditOperation, EditState, ImageResize, ImageRotation, PlaybackRange,
+    EditHistory, EditOperation, EditState, ImageColor, ImageResize, ImageRotation, PlaybackRange,
     ResampleFilter,
 };
 pub use file_query::{FileQuery, FileQueryError, SearchDate};

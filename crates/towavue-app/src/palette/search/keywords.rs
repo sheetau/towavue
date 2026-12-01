@@ -185,6 +185,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         | SelectAspectTwoThree
         | SelectAspectSixteenNine
         | SelectAspectNineSixteen => "aspect ratio selection|比率選択|アスペクト比",
+        AdjustImageColor => {
+            "tone curve|saturation|contrast|color adjustment|色編集|彩度|コントラスト"
+        }
         FreeRotateImage => "rotation angle|straighten image|傾き補正|画像回転角度",
         FreeRotateVideo => "rotation angle|straighten video|傾き補正|動画回転角度",
         StepAudioBackward => "audio step back|audio rewind|音声を戻す",

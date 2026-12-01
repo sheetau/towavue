@@ -1353,3 +1353,46 @@ fn japanese_folder_position_preserves_numeric_indices_and_control_bounds() {
         assert_eq!(card.index, 2, "UI output does not mutate folder state");
     }
 }
+
+#[test]
+fn image_seek_handle_stays_expanded_across_navigation_and_folder_refresh() {
+    let ctx = fonts::test_context();
+    let thumb = egui::Rect::from_min_size(egui::pos2(32.0, 32.0), egui::vec2(160.0, 108.0));
+    let pointer = egui::pos2(thumb.center().x, thumb.bottom() - 1.0);
+    let frame = |time, instance, revision| {
+        let output = ctx.run_ui(
+            egui::RawInput {
+                time: Some(time),
+                events: vec![egui::Event::PointerMoved(pointer)],
+                ..Default::default()
+            },
+            |ui| {
+                FolderPosition {
+                    instance,
+                    revision,
+                    index: 1,
+                    count: 4,
+                    pages: None,
+                    reading: None,
+                }
+                .show(ui, thumb);
+            },
+        );
+        output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Circle(circle) if circle.fill == chrome::FOREGROUND => {
+                    Some(circle.radius)
+                }
+                _ => None,
+            })
+            .fold(0f32, f32::max)
+    };
+    frame(0.0, 1, 1);
+    frame(0.1, 1, 1);
+    let full = frame(0.3, 1, 1);
+    assert!(full > 1.0);
+    assert_eq!(frame(0.32, 2, 1), full);
+    assert_eq!(frame(0.34, 2, 2), full);
+}

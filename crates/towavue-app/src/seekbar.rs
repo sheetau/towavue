@@ -88,7 +88,7 @@ fn show_drag_with_direction(
             );
             // Expand only the upper hit area; keep the track and precision origin fixed.
             response.rect.min.y = response.rect.bottom() - HIT_HEIGHT;
-            show_control(ui, response, progress, allow_timeline, reversed)
+            show_control(ui, response, progress, allow_timeline, reversed, None)
         })
         .inner
 }
@@ -111,7 +111,26 @@ pub fn inline_directed(
     reversed: bool,
 ) -> (Response, timeline_input::Drag) {
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-    show_control(ui, response, progress, false, reversed)
+    show_control(ui, response, progress, false, reversed, None)
+}
+
+/// Folder refreshes invalidate gestures, while hover animation belongs to the tab card.
+pub fn folder_position(
+    ui: &egui::Ui,
+    rect: Rect,
+    id: egui::Id,
+    progress: f32,
+    reversed: bool,
+) -> (Response, timeline_input::Drag) {
+    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
+    show_control(
+        ui,
+        response,
+        progress,
+        false,
+        reversed,
+        Some(ui.layer_id().id.with("folder-position")),
+    )
 }
 
 fn show_control(
@@ -120,6 +139,7 @@ fn show_control(
     progress: f32,
     allow_timeline: bool,
     reversed: bool,
+    visual_id: Option<egui::Id>,
 ) -> (Response, timeline_input::Drag) {
     let context = ui.ctx();
     let rect = response.rect;
@@ -152,10 +172,17 @@ fn show_control(
             .then(|| drag.position.map(|p| compact_ratio(rect, p.x)))
             .flatten()
     });
-    let active = enabled && (response.hovered() || response.has_focus() || preview.is_some());
+    let active = enabled
+        && (response.hovered()
+            || response.has_focus()
+            || preview.is_some()
+            || visual_id.is_some() && ui.rect_contains_pointer(response.interact_rect));
     let progress = preview.unwrap_or(if reversed { 1.0 - progress } else { progress });
-    let animation =
-        crate::media_preview::fade::transition(context, response.id.with("seek-expansion"), active);
+    let animation = crate::media_preview::fade::transition(
+        context,
+        visual_id.unwrap_or(response.id).with("seek-expansion"),
+        active,
+    );
     let animation = if enabled { animation } else { 0.0 };
     if !enabled {
         crate::media_preview::fade::cancel(context, response.id.with("media-preview"));

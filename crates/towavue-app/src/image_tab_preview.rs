@@ -58,7 +58,7 @@ impl FolderPosition {
         let reversed = self.reading.is_some_and(|settings| settings.reversed);
         let progress = image_navigation::image_seek_progress(self.reading, self.index, count);
         ui.add_enabled_ui(count > 1, |ui| {
-            let (response, drag) = seekbar::inline_directed(
+            let (response, drag) = seekbar::folder_position(
                 ui,
                 rect,
                 ui.id()

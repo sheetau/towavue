@@ -625,3 +625,7 @@ playback and export.
 ## Everything search
 
 With Everything running on the same Windows desktop, the optional `live_index` runtime test queries its real index through an invisible reply window. Run it with `cargo test -p towavue-runtime-windows live_index -- --ignored`. No CLI or index configuration is required.
+
+## Windows thumbnail cache experiment
+
+Run `cargo test -p towavue-runtime-windows --release --lib shell_thumbnail_size_and_latency_trial -- --ignored --nocapture` on a quiet Windows system. The trial measures decoded pixels from the Shell cache and the Gallery/Filmstrip worker using generated JPEG, PNG and BMP files. It also checks the returned dimensions and cache behavior after replacing a PNG. This ignored test uses the user's Windows thumbnail cache for its temporary fixtures.

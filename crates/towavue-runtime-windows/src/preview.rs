@@ -16,6 +16,9 @@ use crate::Cancellation;
 
 #[path = "browser_preview.rs"]
 pub(crate) mod browser;
+#[cfg(test)]
+#[path = "shell_thumbnail_trial.rs"]
+mod shell_thumbnail_trial;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CACHE_LIMIT_BYTES: u64 = 64 * 1024 * 1024;

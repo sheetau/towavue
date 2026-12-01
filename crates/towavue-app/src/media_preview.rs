@@ -89,6 +89,17 @@ fn tab_hover_dismissed(response: &Response) -> bool {
     blocked
 }
 
+pub fn tab_owns_seek(context: &egui::Context) -> bool {
+    context
+        .data(|data| data.get_temp::<TabHover>(tab_hover_id()))
+        .is_some_and(|open| {
+            crate::timeline_input::owns_layer(
+                context,
+                egui::LayerId::new(egui::Order::Tooltip, open.source.with("media-preview")),
+            )
+        })
+}
+
 pub fn tab_hovered(response: &Response) -> bool {
     let context = &response.ctx;
     if tab_hover_dismissed(response)

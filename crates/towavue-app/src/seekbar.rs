@@ -31,7 +31,7 @@ pub fn show_drag(
     show_drag_with_direction(
         context,
         status,
-        progress,
+        Progress::Continuous(progress),
         parent,
         enabled,
         allow_timeline,
@@ -39,10 +39,48 @@ pub fn show_drag(
     )
 }
 
+#[derive(Clone, Copy)]
+pub enum Progress {
+    Continuous(f32),
+    Folder { value: f32, positions: usize },
+}
+
+impl Progress {
+    pub fn folder(
+        reading: Option<towavue_core::ReadingSettings>,
+        index: usize,
+        count: usize,
+    ) -> Self {
+        Self::Folder {
+            value: crate::image_navigation::image_seek_progress(reading, index, count),
+            positions: reading.map_or(count, |r| r.spread_count(count)),
+        }
+    }
+    fn value(self) -> f32 {
+        match self {
+            Self::Continuous(p) | Self::Folder { value: p, .. } => p,
+        }
+    }
+    fn snap(self, visual_ratio: f32, reversed: bool) -> f32 {
+        match self {
+            Self::Folder { positions, .. } if positions > 1 => {
+                let logical = if reversed {
+                    1.0 - visual_ratio
+                } else {
+                    visual_ratio
+                };
+                let snapped = item_index(logical, positions) as f32 / (positions - 1) as f32;
+                if reversed { 1.0 - snapped } else { snapped }
+            }
+            _ => visual_ratio,
+        }
+    }
+}
+
 pub fn show_directed_drag(
     context: &Context,
     status: Rect,
-    progress: f32,
+    progress: Progress,
     parent: Option<egui::LayerId>,
     enabled: bool,
     reversed: bool,
@@ -53,7 +91,7 @@ pub fn show_directed_drag(
 fn show_drag_with_direction(
     context: &Context,
     status: Rect,
-    progress: f32,
+    progress: Progress,
     parent: Option<egui::LayerId>,
     enabled: bool,
     allow_timeline: bool,
@@ -111,7 +149,14 @@ pub fn inline_directed(
     reversed: bool,
 ) -> (Response, timeline_input::Drag) {
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-    show_control(ui, response, progress, false, reversed, None)
+    show_control(
+        ui,
+        response,
+        Progress::Continuous(progress),
+        false,
+        reversed,
+        None,
+    )
 }
 
 /// Folder refreshes invalidate gestures, while hover animation belongs to the tab card.
@@ -119,7 +164,7 @@ pub fn folder_position(
     ui: &egui::Ui,
     rect: Rect,
     id: egui::Id,
-    progress: f32,
+    progress: Progress,
     reversed: bool,
 ) -> (Response, timeline_input::Drag) {
     let response = ui.interact(rect, id, egui::Sense::click_and_drag());
@@ -136,7 +181,7 @@ pub fn folder_position(
 fn show_control(
     ui: &egui::Ui,
     response: Response,
-    progress: f32,
+    progress: Progress,
     allow_timeline: bool,
     reversed: bool,
     visual_id: Option<egui::Id>,
@@ -144,13 +189,14 @@ fn show_control(
     let context = ui.ctx();
     let rect = response.rect;
     let enabled = response.enabled();
+    let value = progress.value();
     let drag = if allow_timeline {
         timeline_input::video_seek_drag(&response)
     } else {
         precision::adjust(
             &response,
             timeline_input::compact_seek_drag(&response),
-            if reversed { 1.0 - progress } else { progress },
+            if reversed { 1.0 - value } else { value },
         )
     };
     // The app applies the committed seek after painting. Keep its position
@@ -177,7 +223,9 @@ fn show_control(
             || response.has_focus()
             || preview.is_some()
             || visual_id.is_some() && ui.rect_contains_pointer(response.interact_rect));
-    let progress = preview.unwrap_or(if reversed { 1.0 - progress } else { progress });
+    let progress = preview
+        .map(|p| progress.snap(p, reversed))
+        .unwrap_or(if reversed { 1.0 - value } else { value });
     let animation = crate::media_preview::fade::transition(
         context,
         visual_id.unwrap_or(response.id).with("seek-expansion"),
@@ -447,7 +495,13 @@ mod tests {
                                         )
                                     } else {
                                         show_drag_with_direction(
-                                            &context, status, progress, None, true, false, reversed,
+                                            &context,
+                                            status,
+                                            Progress::Continuous(progress),
+                                            None,
+                                            true,
+                                            false,
+                                            reversed,
                                         )
                                     };
                                     center.set(response.rect.center().y);

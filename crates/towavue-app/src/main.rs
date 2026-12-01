@@ -3000,17 +3000,24 @@ where
                 .folder_snapshot
                 .as_ref()
                 .is_some_and(|previous| previous.items == snapshot.items);
-        if !same_items
-            && self.folder_snapshot.as_ref().is_some_and(|previous| {
-                !same_folder
-                    || !previous
+        let same_image_order = same_items
+            || same_folder
+                && self.folder_snapshot.as_ref().is_some_and(|previous| {
+                    previous
                         .items_of_kind(MediaKind::Image)
                         .map(|item| &item.path)
                         .eq(snapshot
                             .items_of_kind(MediaKind::Image)
                             .map(|item| &item.path))
-            })
-        {
+                });
+        let previous = self.folder_snapshot.as_ref();
+        self.image_tab_preparation.observe_order(
+            previous
+                .filter(|_| same_image_order)
+                .map(|old| old.generation),
+            snapshot.generation,
+        );
+        if previous.is_some() && !same_image_order {
             self.image_sequence = image_navigation::ImageSequence::default();
         }
         #[cfg(feature = "presentation-verification")]
@@ -4508,7 +4515,7 @@ where
         );
         if modal_blocked
             || self.palette_open
-            || self.filmstrip_open
+            || self.filmstrip_open && !media_preview::tab_owns_seek(&context)
             || egui::Popup::is_any_open(&context)
         {
             self.cancel_hold_speed();
@@ -5333,7 +5340,9 @@ where
 
     fn view_drag_allowed(&mut self, context: &egui::Context) -> bool {
         if !context.input(|input| input.focused) || !self.view_input_allowed(context) {
-            self.cancel_view_drag();
+            if !self.filmstrip_open || !media_preview::tab_owns_seek(context) {
+                self.cancel_view_drag();
+            }
             return false;
         }
         true
@@ -6866,7 +6875,7 @@ where
             };
             let reversed = self.reading_mode && self.reading_settings.reversed;
             let reading = self.reading_mode.then_some(self.reading_settings);
-            let progress = image_navigation::image_seek_progress(reading, index, images.len());
+            let progress = seekbar::Progress::folder(reading, index, images.len());
             let (response, drag) =
                 seekbar::show_directed_drag(context, status, progress, parent, enabled, reversed);
             let commit = drag.released.then_some(drag.position).flatten();

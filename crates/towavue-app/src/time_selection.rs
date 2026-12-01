@@ -149,7 +149,7 @@ pub(super) fn show_in_view(
     let drag = if enabled {
         crate::timeline_input::selection_drag(response)
     } else {
-        crate::timeline_input::cancel(ui.ctx());
+        crate::timeline_input::cancel_control(response);
         Default::default()
     };
     let mode_id = response.id.with("time-selection-mode");

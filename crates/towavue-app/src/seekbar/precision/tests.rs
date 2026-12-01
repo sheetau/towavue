@@ -67,7 +67,7 @@ impl Trial {
                     super::super::show_directed_drag(
                         &self.context,
                         self.status,
-                        self.progress,
+                        super::super::Progress::Continuous(self.progress),
                         None,
                         self.enabled,
                         self.reversed,

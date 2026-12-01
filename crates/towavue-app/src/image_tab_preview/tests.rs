@@ -673,7 +673,7 @@ fn image_tab_card_clicks_keep_card_open_for_animation_reading_and_background() {
                             )),
                             ..Default::default()
                         },
-                        |ui| app.draw_top_bar(ui, &mut actions),
+                        |ui| app.draw_ui(ui, &mut actions),
                     );
                     let mut accepted = Vec::new();
                     for action in actions {
@@ -1395,4 +1395,93 @@ fn image_seek_handle_stays_expanded_across_navigation_and_folder_refresh() {
     assert!(full > 1.0);
     assert_eq!(frame(0.32, 2, 1), full);
     assert_eq!(frame(0.34, 2, 2), full);
+}
+
+#[test]
+fn large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "image_tab_preview::tests::large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks",
+    ) else {
+        return;
+    };
+    let (mut app, context, id, paths) = fixture(&root);
+    app.tabs.close_gallery(app.tabs.gallery().expect("Gallery"));
+    let items = &mut app.folder_snapshot.as_mut().expect("folder snapshot").items;
+    items.extend((0..30_000u32).map(|i| towavue_core::FolderMediaItem {
+        path: root.join(format!("image-{i}.bmp")),
+        kind: MediaKind::Image,
+        identity: towavue_core::ShellIdentity::new(i.to_le_bytes().to_vec()),
+    }));
+    let frame = |app: &mut App, events| {
+        let mut actions = vec![];
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960.0, 576.0),
+                )),
+                focused: true,
+                events,
+                ..Default::default()
+            },
+            |ui| app.draw_ui(ui, &mut actions),
+        );
+        (output, actions)
+    };
+    for _ in 0..4 {
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(egui::pos2(100.0, 15.0))],
+        );
+    }
+    for filmstrip in [false, true] {
+        app.filmstrip_open = filmstrip;
+        let (out, _) = frame(&mut app, vec![]);
+        let tree = out
+            .platform_output
+            .accesskit_update
+            .expect("accessibility tree");
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some("Preview image position"))
+            .expect("card seek control")
+            .1
+            .bounds()
+            .expect("seek bounds");
+        let rect = egui::Rect::from_min_max(
+            egui::pos2(bounds.x0 as f32, bounds.y0 as f32),
+            egui::pos2(bounds.x1 as f32, bounds.y1 as f32),
+        );
+        for (fraction, split) in [(0.22, false), (0.74, true)] {
+            let pos = egui::pos2(egui::lerp(rect.x_range(), fraction), rect.center().y);
+            frame(&mut app, vec![egui::Event::PointerMoved(pos)]);
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: Default::default(),
+            };
+            let events = if split {
+                frame(&mut app, vec![button(true)]);
+                let mut refresh = app.folder_snapshot.as_ref().expect("current order").clone();
+                refresh.generation += 1;
+                app.apply_folder_snapshot(refresh);
+                frame(&mut app, vec![]);
+                vec![button(false)]
+            } else {
+                vec![button(true), button(false)]
+            };
+            let (_, actions) = frame(&mut app, events);
+            let index = image_navigation::image_seek_target(
+                None,
+                seekbar::directed_ratio(rect, pos.x, false),
+                30_004,
+            );
+            let target = app
+                .preview_image_path(id, &paths[0], index)
+                .expect("indexed destination");
+            assert!(actions.iter().any(|a| matches!(a,UiAction::PreviewImageSeek(tab,_,source,path) if *tab==id && source==&paths[0] && path==&target)), "missing seek, filmstrip={filmstrip} split={split}");
+        }
+    }
 }

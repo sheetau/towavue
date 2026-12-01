@@ -87,6 +87,16 @@ pub fn is_dragging(response: &Response) -> bool {
     })
 }
 
+pub fn cancel_control(response: &Response) {
+    if response.ctx.data(|data| {
+        data.get_temp::<State>(state_id())
+            .and_then(|s| s.active)
+            .is_some_and(|active| active.id == response.id)
+    }) {
+        cancel(&response.ctx);
+    }
+}
+
 pub fn cancel(context: &Context) -> bool {
     let active = context.data_mut(|data| {
         data.get_temp_mut_or_default::<State>(state_id())
@@ -195,8 +205,12 @@ fn update(response: &Response, kind: Kind) -> Drag {
             interrupted,
         )
     });
-    if interrupted || !response.enabled() || egui::Popup::is_any_open(context) {
+    if interrupted || egui::Popup::is_any_open(context) {
         cancel(context);
+        return Drag::default();
+    }
+    if !response.enabled() {
+        cancel_control(response);
         return Drag::default();
     }
     let mut state = context

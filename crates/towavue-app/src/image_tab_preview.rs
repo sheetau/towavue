@@ -8,9 +8,22 @@ pub(super) struct Preparation {
     provider: Option<FolderOrderProvider>,
     pending: Option<(TabId, u64, PathBuf, u64)>,
     failed: bool,
+    // Provider generations can advance without changing any image position.
+    foreground_order: Option<(u64, u64)>,
 }
 
 impl Preparation {
+    pub(super) fn observe_order(&mut self, previous: Option<u64>, current: u64) {
+        let revision = previous.map_or(current, |previous| self.order_revision(previous));
+        self.foreground_order = Some((current, revision));
+    }
+
+    fn order_revision(&self, generation: u64) -> u64 {
+        self.foreground_order
+            .filter(|(current, _)| *current == generation)
+            .map_or(generation, |(_, revision)| revision)
+    }
+
     pub(super) fn cancel_for(&mut self, tab: TabId) {
         if self
             .pending
@@ -56,7 +69,7 @@ impl FolderPosition {
         );
         let count = self.count;
         let reversed = self.reading.is_some_and(|settings| settings.reversed);
-        let progress = image_navigation::image_seek_progress(self.reading, self.index, count);
+        let progress = seekbar::Progress::folder(self.reading, self.index, count);
         ui.add_enabled_ui(count > 1, |ui| {
             let (response, drag) = seekbar::folder_position(
                 ui,
@@ -319,7 +332,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             count,
             pages,
             index,
-            revision: snapshot.generation,
+            revision: if self.displayed_tab == Some(id) {
+                self.image_tab_preparation
+                    .order_revision(snapshot.generation)
+            } else {
+                snapshot.generation
+            },
             reading,
         })
     }

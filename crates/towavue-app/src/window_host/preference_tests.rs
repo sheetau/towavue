@@ -87,6 +87,7 @@ fn preference_restart_child() {
             CommandId::ToggleImageInterpolation,
             CommandId::ToggleImageMinification,
             CommandId::FolderNavigationStop,
+            CommandId::AudioAutoNextOff,
             CommandId::ToggleReuseFolderTab,
             CommandId::ReuseFolderTabSameKind,
             CommandId::ToggleTabIcons,
@@ -186,6 +187,7 @@ fn verify(app: &WindowApplication) {
     assert!(app.nearest_images);
     assert!(!app.high_quality_minification);
     assert!(!app.folder_navigation_loop);
+    assert!(!app.audio_auto_next);
     assert_eq!(app.folder_tab_reuse_mode(), 2);
     assert_eq!(
         app.reading_settings,

@@ -166,6 +166,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[VolumeDown, VolumeUp, ToggleMute, CycleVolumeStep],
             &[
                 CycleAudioRepeat,
+                AudioAutoNextOn,
                 ToggleVideoRepeat,
                 ToggleAudioShuffle,
                 CycleAudioTrack,

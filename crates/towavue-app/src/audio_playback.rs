@@ -412,6 +412,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let Some(next) = queue.order.next(&path, true) else {
                 continue;
             };
+            if !self.audio_auto_next && next != path {
+                continue;
+            }
             if next != path
                 && (self.edits.get(&id).is_some_and(EditHistory::is_dirty)
                     || self
@@ -1253,6 +1256,20 @@ mod tests {
                     PlaybackState::Ended,
                     "Repeat off stops at end"
                 );
+                app.dispatch(CommandId::AudioAutoNextOff);
+                assert!(!app.audio_auto_next);
+                let queue = app.audio_queues.get_mut(&audio).expect("queue");
+                queue.order.cycle_repeat();
+                queue.handled_eof = None;
+                advance(&mut app, &events);
+                assert_eq!(
+                    app.retained_playback[&audio].path, paths[2],
+                    "auto-next off does not wrap to the first track"
+                );
+                let queue = app.audio_queues.get_mut(&audio).expect("queue");
+                queue.order.cycle_repeat();
+                queue.order.cycle_repeat();
+                app.dispatch(CommandId::AudioAutoNextOn);
                 let queue = app.audio_queues.get_mut(&audio).expect("queue");
                 queue.order.cycle_repeat();
                 queue.handled_eof = None;

@@ -112,6 +112,10 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         AudioRepeatOff => "no repeat|stop looping audio|リピートなし",
         AudioRepeatAll => "loop playlist|repeat playlist|全曲リピート",
         AudioRepeatOne => "loop song|repeat track|一曲リピート",
+        AudioAutoNextOn => "auto next|play next track|next song|次の曲|自動再生",
+        AudioAutoNextOff => {
+            "no auto next|stop after track|next song off|自動再生オフ|曲の終わりで停止"
+        }
         FolderNavigationStop => "folder end stop|no wrap navigation|フォルダー末尾で停止",
         FolderNavigationLoop => "wrap navigation|loop folder|フォルダー内を循環",
         RateDown => "speed|slow|slower|slow down|playback speed|減速|ゆっくり|再生速度",

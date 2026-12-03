@@ -135,6 +135,8 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::AudioRepeatOff => Text::CommandAudioRepeatOff,
         CommandId::AudioRepeatAll => Text::CommandAudioRepeatAll,
         CommandId::AudioRepeatOne => Text::CommandAudioRepeatOne,
+        CommandId::AudioAutoNextOff => Text::CommandAudioAutoNextOff,
+        CommandId::AudioAutoNextOn => Text::CommandAudioAutoNextOn,
         CommandId::FolderNavigationStop => Text::CommandFolderNavigationStop,
         CommandId::FolderNavigationLoop => Text::CommandFolderNavigationLoop,
         CommandId::RateDown => Text::CommandRateDown,

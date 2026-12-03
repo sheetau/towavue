@@ -18,6 +18,7 @@ pub enum ViewPreference {
     Nearest,
     Minification,
     FolderLoop,
+    AudioAutoNext,
     ReuseFolderTab,
     TabIcons,
     FilmstripGrid,
@@ -31,12 +32,13 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
         Self::Minification,
         Self::FolderLoop,
+        Self::AudioAutoNext,
         Self::ReuseFolderTab,
         Self::TabIcons,
         Self::FilmstripGrid,
@@ -56,6 +58,7 @@ impl ViewPreference {
             Self::Nearest => "nearest",
             Self::Minification => "minification",
             Self::FolderLoop => "folder-loop",
+            Self::AudioAutoNext => "audio-auto-next",
             Self::TabIcons => "tab-icons",
             Self::FilmstripGrid => "filmstrip-grid",
             Self::ReuseFolderTab => "reuse-folder-tab",
@@ -73,7 +76,11 @@ impl ViewPreference {
         match self {
             Self::VolumeStep => 2,
             Self::TimelineHeight | Self::AnimationTimelineHeight => 96,
-            Self::Minification | Self::FolderLoop | Self::TabIcons | Self::FilmstripGrid => 1,
+            Self::Minification
+            | Self::FolderLoop
+            | Self::AudioAutoNext
+            | Self::TabIcons
+            | Self::FilmstripGrid => 1,
             Self::ReadingPages => 202,
             _ => 0,
         }

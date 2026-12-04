@@ -7,6 +7,7 @@ pub enum Language {
     #[default]
     English,
     Japanese,
+    Russian,
 }
 
 impl Language {
@@ -14,6 +15,7 @@ impl Language {
         match self {
             Self::English => "en",
             Self::Japanese => "ja",
+            Self::Russian => "ru",
         }
     }
 
@@ -21,6 +23,7 @@ impl Language {
         match code {
             "en" => Some(Self::English),
             "ja" => Some(Self::Japanese),
+            "ru" => Some(Self::Russian),
             _ => None,
         }
     }

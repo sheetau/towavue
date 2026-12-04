@@ -1,3 +1,4 @@
+use crate::chrome::MenuPopup as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::SystemTime;
@@ -471,10 +472,9 @@ impl Browser {
                 self.menu_open = Some(egui::Popup::default_response_id(&response));
             }
             chrome::menu_popup(&response, egui::Popup::default_response_id(&response))
-                .style(chrome::menu_style)
                 .align(egui::RectAlign::TOP_START)
                 .align_alternatives(&[])
-                .show(|ui| {
+                .show_menu(|ui| {
                     let entries: Vec<_> = paths[..first]
                         .iter()
                         .rev()
@@ -575,10 +575,9 @@ impl Browser {
                     arrow_response,
                     egui::Popup::default_response_id(arrow_response),
                 )
-                .style(chrome::menu_style)
                 .align(egui::RectAlign::TOP_START)
                 .align_alternatives(&[])
-                .show(|ui| {
+                .show_menu(|ui| {
                     self.directory_menu(ui, path, 0, target);
                 });
             }

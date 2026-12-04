@@ -1,3 +1,4 @@
+use crate::chrome::MenuPopup as _;
 use egui::{Event, PointerButton, Popup, PopupCloseBehavior, Response, SetOpenCommand};
 
 #[derive(Clone, Default)]
@@ -84,8 +85,7 @@ pub(crate) fn show(
         } else {
             PopupCloseBehavior::CloseOnClick
         })
-        .style(crate::chrome::menu_style)
-        .show(|ui| {
+        .show_menu(|ui| {
             content(ui, &mut |row: &Response| {
                 // The opener owns the held press, so egui suppresses ordinary
                 // hover on rows. Keep its normal menu visual under the pointer.

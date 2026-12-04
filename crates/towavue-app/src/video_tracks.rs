@@ -1,3 +1,5 @@
+use crate::chrome::MenuPopup as _;
+use crate::scroll_style::ScrollAreaStyle as _;
 use crate::*;
 use towavue_core::{VideoTrack, VideoTrackId};
 
@@ -232,8 +234,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 chrome::menu_popup(&response, popup)
                     .align(egui::RectAlign::TOP_START)
                     .gap(2.0)
-                    .style(chrome::menu_style)
-                    .show(|ui| {
+                    .show_menu(|ui| {
                         let choices: Vec<_> = catalog
                             .tracks
                             .iter()
@@ -260,15 +261,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .max_height(
                                 (rect.top() - ui.ctx().content_rect().top() - 12.0).max(22.0),
                             )
-                            .show(ui, |ui| {
-                                for (id, label) in choices {
-                                    let mut checked = Some(id) == selected;
-                                    if chrome::menu_checkbox(ui, &mut checked, label).clicked() {
-                                        actions.push(UiAction::VideoTrack(owner.0, owner.1, id));
-                                        ui.close();
+                            .show_popup_styled(
+                                ui,
+                                f32::from(ui.spacing().menu_margin.right),
+                                |ui| {
+                                    for (id, label) in choices {
+                                        let mut checked = Some(id) == selected;
+                                        if chrome::menu_checkbox(ui, &mut checked, label).clicked()
+                                        {
+                                            actions
+                                                .push(UiAction::VideoTrack(owner.0, owner.1, id));
+                                            ui.close();
+                                        }
                                     }
-                                }
-                            });
+                                },
+                            );
                     });
             });
     }

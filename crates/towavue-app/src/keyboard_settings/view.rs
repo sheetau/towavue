@@ -1,4 +1,5 @@
 use super::*;
+use crate::chrome::MenuPopup as _;
 
 impl KeyboardSettings {
     pub fn show(
@@ -235,8 +236,7 @@ impl KeyboardSettings {
                         {
                             self.begin_edit(row.command.id, row.slot, bindings);
                         }
-                        response.context_menu(|ui| {
-                            chrome::menu(ui);
+                        egui::Popup::context_menu(&response).show_menu(|ui| {
                             let mut rows = chrome::Dropdown::new(ui);
                             if rows
                                 .row(

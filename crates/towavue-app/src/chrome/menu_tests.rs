@@ -38,10 +38,9 @@ fn cascades_stay_above_their_parents_on_both_sides_after_parent_promotion() {
                     |ui| {
                         let opener = ui.button("Open");
                         let popup = egui::Popup::menu(&opener)
-                            .style(menu_style)
                             .at_position(egui::pos2(x, 80.0))
                             .open(true)
-                            .show(|ui| {
+                            .show_menu(|ui| {
                                 if pass >= 4 {
                                     ui.ctx().move_to_top(ui.layer_id());
                                 }
@@ -89,9 +88,8 @@ fn menu_rows_have_symmetric_padding_unclipped_corners_and_square_check_slots() {
                 output = context.run_ui(egui::RawInput::default(), |ui| {
                     let opener = ui.button("Open");
                     frame = egui::Popup::menu(&opener)
-                        .style(menu_style)
                         .open(true)
-                        .show(|ui| {
+                        .show_menu(|ui| {
                             let rows = MenuRows::new(ui);
                             let response = if checkbox {
                                 menu_checkbox(ui, &mut true, "English")
@@ -207,6 +205,85 @@ fn menu_backgrounds_preserve_antialiasing_and_clip_partial_rows_at_the_viewport(
 }
 
 #[test]
+fn scrolled_combo_highlight_meets_the_edge_and_follows_the_popup_corners() {
+    for density in [1.0, 1.25, 2.0] {
+        for (index_to_select, align) in [(0, egui::Align::Min), (8, egui::Align::Max)] {
+            let ctx = crate::fonts::test_context();
+            ctx.set_pixels_per_point(density);
+            ctx.global_style_mut(|s| {
+                style(s);
+                s.spacing.combo_height = 56.0;
+                s.animation_time = 0.0;
+            });
+            let mut selected = Rect::NOTHING;
+            let mut frame = Rect::NOTHING;
+            let mut output = egui::FullOutput::default();
+            for _ in 0..6 {
+                output = ctx.run_ui(Default::default(), |ui| {
+                    let popup = ui
+                        .make_persistent_id(egui::IdSalt::new("formats"))
+                        .with("popup");
+                    egui::Popup::open_id(&ctx, popup);
+                    ComboBox::from_id_salt("formats")
+                        .width(150.0)
+                        .show(ui, |ui| {
+                            let mut options = Dropdown::new(ui);
+                            for index in 0..12 {
+                                let row = options.row(ui, true, index == index_to_select, "Format");
+                                if index == index_to_select {
+                                    selected = row.rect;
+                                    ui.scroll_to_rect_animation(
+                                        Rect::from_min_size(row.rect.center(), egui::Vec2::ZERO),
+                                        Some(align),
+                                        egui::style::ScrollAnimation::none(),
+                                    );
+                                }
+                            }
+                            options.finish(ui);
+                        });
+                    frame = ctx.memory(|m| m.area_rect(popup)).expect("dropdown");
+                });
+            }
+            let edge = if align == egui::Align::Min {
+                frame.top()
+            } else {
+                frame.bottom()
+            };
+            assert!(
+                selected.top() < edge && edge < selected.bottom(),
+                "{selected:?} {frame:?}"
+            );
+            let (path, clip) = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Path(path) if path.fill == HOVER => Some((path, s.clip_rect)),
+                    _ => None,
+                })
+                .expect("highlight intersected with the rounded popup");
+            let radius = f32::from(RADIUS_SM);
+            let inner = frame.shrink(radius);
+            for &p in &path.points {
+                assert!(
+                    p.distance(inner.clamp(p)) <= radius + 0.05,
+                    "outside corner at {density}: {p:?}, {frame:?}"
+                );
+            }
+            let painted = path.visual_bounding_rect().intersect(clip);
+            let end = if align == egui::Align::Min {
+                painted.top()
+            } else {
+                painted.bottom()
+            };
+            assert!(
+                (end - edge).abs() <= 0.05,
+                "partial highlight reaches {align:?} at {density}: {clip:?}, {frame:?}"
+            );
+        }
+    }
+}
+
+#[test]
 #[ignore = "requires hidden hardware D3D11; optional menu readbacks"]
 fn menus_reach_gpu_at_supported_densities() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
@@ -246,13 +323,12 @@ fn menus_reach_gpu_at_supported_densities() {
                             |ui| {
                                 let opener = ui.button("Open");
                                 egui::Popup::menu(&opener)
-                                    .style(menu_style)
                                     .open(true)
                                     .at_position(egui::pos2(
                                         if mode == 1 { 340.0 } else { 16.0 },
                                         50.0,
                                     ))
-                                    .show(|ui| match mode {
+                                    .show_menu(|ui| match mode {
                                         0 | 1 => cascade(ui, 0, &mut Vec::new()),
                                         2 => {
                                             let rows = MenuRows::new(ui);

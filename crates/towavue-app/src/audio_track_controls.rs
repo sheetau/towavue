@@ -1,3 +1,5 @@
+use crate::chrome::MenuPopup as _;
+use crate::scroll_style::ScrollAreaStyle as _;
 use crate::*;
 
 mod icon;
@@ -232,8 +234,7 @@ impl Controls<'_> {
                         chrome::menu_popup(&response, popup_id)
                             .align(egui::RectAlign::TOP_START)
                             .gap(2.0)
-                            .style(chrome::menu_style)
-                            .show(|ui| {
+                            .show_menu(|ui| {
                                 let all_muted = catalog
                                     .tracks
                                     .iter()
@@ -284,17 +285,21 @@ impl Controls<'_> {
                                         (rect.top() - ui.ctx().content_rect().top() - 12.0)
                                             .max(22.0),
                                     )
-                                    .show(ui, |ui| {
-                                        for (value, label, mut checked) in choices {
-                                            if chrome::menu_checkbox(ui, &mut checked, label)
-                                                .clicked()
-                                            {
-                                                actions.push(UiAction::AudioTrack(
-                                                    owner.0, owner.1, value,
-                                                ));
+                                    .show_popup_styled(
+                                        ui,
+                                        f32::from(ui.spacing().menu_margin.right),
+                                        |ui| {
+                                            for (value, label, mut checked) in choices {
+                                                if chrome::menu_checkbox(ui, &mut checked, label)
+                                                    .clicked()
+                                                {
+                                                    actions.push(UiAction::AudioTrack(
+                                                        owner.0, owner.1, value,
+                                                    ));
+                                                }
                                             }
-                                        }
-                                    });
+                                        },
+                                    );
                             });
                     } else {
                         let response = ui.interact(

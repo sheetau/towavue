@@ -1,4 +1,5 @@
 use super::*;
+use crate::scroll_style::ScrollAreaStyle as _;
 
 /// A filled selector whose popup rows align with the button, outside frame padding.
 pub struct ComboBox {
@@ -89,8 +90,7 @@ impl ComboBox {
             .align_alternatives(&[egui::RectAlign::TOP_START])
             .gap(2.0)
             .width(width + 2.0 * margin)
-            .style(menu_style)
-            .show(|ui| {
+            .show_menu(|ui| {
                 // A foreground picker can be raised by the opening click. Keep
                 // its dropdown above the parent for both painting and hit testing.
                 if response.layer_id.order == ui.layer_id().order {
@@ -100,7 +100,7 @@ impl ComboBox {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 egui::ScrollArea::vertical()
                     .max_height(ui.spacing().combo_height)
-                    .show(ui, contents)
+                    .show_popup_styled(ui, f32::from(ui.spacing().menu_margin.right), contents)
                     .inner
             })
             .map(|result| result.inner);

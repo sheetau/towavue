@@ -1,3 +1,4 @@
+use crate::chrome::MenuPopup as _;
 use egui::containers::menu::{MenuConfig, MenuState, SubMenu};
 use egui::{Align, InnerResponse, Layout, Popup, PopupCloseBehavior, Response, Ui};
 
@@ -135,14 +136,13 @@ pub fn submenu<R>(
         .align_alternatives(&[])
         .gap(0.0)
         .layout(Layout::top_down_justified(Align::Min))
-        .style(super::menu_style)
         .frame(frame)
         .close_behavior(PopupCloseBehavior::IgnoreClicks)
         .info(
             egui::UiStackInfo::new(egui::UiKind::Menu)
                 .with_tag_value(MenuConfig::MENU_CONFIG_TAG, config.clone()),
         )
-        .show(|child| {
+        .show_menu(|child| {
             // egui only supports one sublayer level. Flatten the cascade under
             // its root; promoting every descendant preserves their creation
             // order when clicking a parent would otherwise raise it above them.

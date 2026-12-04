@@ -1,4 +1,6 @@
+use crate::chrome::MenuPopup as _;
 use crate::hover_help::HoverHelp;
+use crate::scroll_style::ScrollAreaStyle as _;
 use egui::{Color32, FontId, Id, Rect, Response, Ui};
 use std::path::PathBuf;
 use towavue_core::MediaKind;
@@ -546,8 +548,7 @@ pub(super) fn gallery_status(
             crate::chrome::menu_popup(&response, popup)
                 .align(egui::RectAlign::TOP_START)
                 .gap(2.0)
-                .style(crate::chrome::menu_style)
-                .show(|ui| {
+                .show_menu(|ui| {
                     let font = egui::TextStyle::Button.resolve(ui.style());
                     let width = folders
                         .iter()
@@ -566,7 +567,7 @@ pub(super) fn gallery_status(
                     ui.set_width(width.ceil().min(ui.available_width()));
                     egui::ScrollArea::vertical()
                         .max_height((button.top() - ui.ctx().content_rect().top() - 12.0).max(22.0))
-                        .show(ui, |ui| {
+                        .show_popup_styled(ui, f32::from(ui.spacing().menu_margin.right), |ui| {
                             for path in folders.iter().take(crate::menu::RECENT_MENU_LIMIT) {
                                 let mut checked = folder == Some(path.as_path());
                                 let row = ui

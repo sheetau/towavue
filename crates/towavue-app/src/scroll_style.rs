@@ -286,6 +286,7 @@ mod tests {
 
     #[test]
     fn menu_end_padding_scrolls_out_without_masking_partial_rows() {
+        use crate::chrome::MenuPopup as _;
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
             context.global_style_mut(crate::chrome::style);
@@ -298,9 +299,8 @@ mod tests {
                     let _ = context.run_ui(Default::default(), |ui| {
                         let opener = ui.button("Open");
                         frame = egui::Popup::menu(&opener)
-                            .style(crate::chrome::menu_style)
                             .open(true)
-                            .show(|ui| {
+                            .show_menu(|ui| {
                                 ui.set_width(160.0);
                                 ScrollArea::vertical()
                                     .max_height(80.0)

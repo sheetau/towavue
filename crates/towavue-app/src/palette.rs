@@ -424,6 +424,7 @@ impl CommandPalette {
             .shadow(context.global_style().visuals.popup_shadow);
         let top = (top + 6.0).clamp(viewport.top(), viewport.bottom());
         let left = viewport.center().x - (content_width + frame.total_margin().sum().x) * 0.5;
+        use crate::chrome::PopupWindow as _;
         egui::Window::new(Text::PaletteTitle.in_language(language))
             .id("command-palette".into())
             .order(egui::Order::Foreground)
@@ -433,8 +434,7 @@ impl CommandPalette {
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
-            .frame(frame)
-            .show(context, |ui| {
+            .show_framed(context, frame, |ui| {
                 if sources.disabled {
                     let opacity = ui.opacity();
                     ui.disable();

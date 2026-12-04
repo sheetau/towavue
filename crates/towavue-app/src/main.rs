@@ -16440,7 +16440,7 @@ mod tests {
                     .iter()
                     .any(|shape| fluent::painted(&context, &shape.shape, kind).is_some())
             };
-            assert!(contains_icon(&initial, fluent::Kind::Dismiss));
+            assert!(contains_icon(&initial, fluent::Kind::TabDismiss));
             app.image_view.selection = Some(UnitRect::FULL);
             assert!(!app.edits.get(&tab).is_some_and(EditHistory::is_dirty));
             app.edits
@@ -16464,7 +16464,7 @@ mod tests {
                 (rect.y0 + rect.y1) as f32 / 2.0,
             );
             let hover = frame(&mut app, vec![egui::Event::PointerMoved(point)]);
-            assert!(contains_icon(&hover, fluent::Kind::Dismiss));
+            assert!(contains_icon(&hover, fluent::Kind::TabDismiss));
             let focused = frame(
                 &mut app,
                 vec![
@@ -16477,7 +16477,7 @@ mod tests {
                     }),
                 ],
             );
-            assert!(contains_icon(&focused, fluent::Kind::Dismiss));
+            assert!(contains_icon(&focused, fluent::Kind::TabDismiss));
             app.handle_ui_action(UiAction::CloseTab(tab));
             assert!(app.pending_guard.is_some());
             app.pending_guard = None;
@@ -16689,14 +16689,14 @@ mod tests {
                         .shapes
                         .iter()
                         .filter_map(|shape| {
-                            fluent::painted(&context, &shape.shape, fluent::Kind::Dismiss)
+                            fluent::painted(&context, &shape.shape, fluent::Kind::TabDismiss)
                         })
                         .map(egui::Mesh::calc_bounds)
                         .find(|rect| close.contains(rect.center()))
                         .expect("close glyph");
                     assert_eq!(
                         (close_glyph.size() * density).round(),
-                        egui::Vec2::splat((10.0 * density).round())
+                        egui::Vec2::splat((8.0 * density).round())
                     );
                     let trailing = close.right() - close_glyph.right();
                     let expected = (close.width() - close_glyph.width()) * 0.5;
@@ -18482,7 +18482,7 @@ mod tests {
                 );
             }
             let has_tab = output.shapes.iter().any(|shape| {
-                fluent::painted(&context, &shape.shape, fluent::Kind::Dismiss).is_some()
+                fluent::painted(&context, &shape.shape, fluent::Kind::TabDismiss).is_some()
             });
             assert_eq!(has_tab, !fullscreen);
             assert_eq!(app.fullscreen_controls_visible, controls);

@@ -33,7 +33,8 @@
     "Speaker": "assets/Speaker 2/SVG/ic_fluent_speaker_2_16_regular.svg",
     "SpeakerMute": "assets/Speaker Mute/SVG/ic_fluent_speaker_mute_16_regular.svg",
     "Settings": "assets/Settings/SVG/ic_fluent_settings_16_regular.svg",
-    "Circle": "assets/Circle/SVG/ic_fluent_circle_16_filled.svg"
+    "Circle": "assets/Circle/SVG/ic_fluent_circle_16_filled.svg",
+    "TabDismiss": "assets/Dismiss/SVG/ic_fluent_dismiss_12_regular.svg"
   },
   "sha256": {
     "ic_fluent_play_16_filled.svg": "8e605c988e57d87d25d95bcd4653fa992d157ea43516c3726510c33c8790dfc9",
@@ -69,6 +70,7 @@
     "ic_fluent_speaker_2_16_regular.svg": "faa9b818ef3e58b75e22be248ff155c170a6162f7881f3cee159880dbe9d77f4",
     "ic_fluent_speaker_mute_16_regular.svg": "db80152b8265b0fa8647cd986a1cbcf14e8a85b83908f9646f799c9972d31698",
     "ic_fluent_settings_16_regular.svg": "40ff3be0796d839fcfa2876c9ee4c585260e884bc864aa523c9159a0134c06ba",
-    "ic_fluent_circle_16_filled.svg": "efc73a2aeae0e79df80a39b8827f5b1662432c7779c2131eaf2845898ea4f4bd"
+    "ic_fluent_circle_16_filled.svg": "efc73a2aeae0e79df80a39b8827f5b1662432c7779c2131eaf2845898ea4f4bd",
+    "ic_fluent_dismiss_12_regular.svg": "9cb867edadde0ef072b60c784e54c940a21d4f39c450a4ce8f3e5e6156c92d35"
   }
 }

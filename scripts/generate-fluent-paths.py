@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
 import subprocess
 import xml.etree.ElementTree as ET
 
@@ -13,7 +14,14 @@ OUTPUT = ROOT / "crates/towavue-app/src/fluent/paths.rs"
 
 
 def number(value):
-    result = f"{value:.8g}" if abs(value) >= 1e-8 else "0"
+    # Emit a short decimal when it represents the same tiny-skia f32 coordinate.
+    if abs(value) < 1e-8:
+        return "0.0"
+    value, = struct.unpack("f", struct.pack("f", value))
+    for precision in (7, 8, 9):
+        result = f"{value:.{precision}g}"
+        if struct.pack("f", float(result)) == struct.pack("f", value):
+            break
     return result + ".0" if "." not in result and "e" not in result else result
 
 
@@ -56,7 +64,7 @@ def generate():
              "pub(super) fn paths(kind: Kind) -> Vec<Path> {", "match kind {"]
     for kind, source in manifest["icons"].items():
         svg = ET.parse(ASSETS / source.rsplit("/", 1)[-1]).getroot()
-        assert svg.attrib["viewBox"] in ("0 0 16 16", "0 0 20 20")
+        assert svg.attrib["viewBox"] in ("0 0 12 12", "0 0 16 16", "0 0 20 20")
         scale = 16.0 / float(svg.attrib["viewBox"].split()[2])
         pattern = "Kind::ChevronUp | Kind::ChevronRight | Kind::ChevronDown | Kind::ChevronLeft" if kind == "ChevronUp" else f"Kind::{kind}"
         lines.append(f"{pattern} => vec![")

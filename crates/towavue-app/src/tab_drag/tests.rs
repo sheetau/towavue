@@ -115,7 +115,7 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
                         &context,
                         &shape.shape,
                         if hovered {
-                            crate::fluent::Kind::Dismiss
+                            crate::fluent::Kind::TabDismiss
                         } else {
                             crate::fluent::Kind::Circle
                         }
@@ -164,7 +164,8 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(fill) if fill.fill == chrome::FLOATING_BACKGROUND && fill.rect.height() < 30.0)));
         assert!(!output.shapes.iter().any(|shape| {
-            crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::Dismiss).is_some()
+            crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::TabDismiss)
+                .is_some()
         }));
         cancel(&context);
     }

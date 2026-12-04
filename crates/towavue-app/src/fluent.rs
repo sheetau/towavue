@@ -15,6 +15,7 @@ pub(crate) enum Kind {
     SpeakerMute,
     Settings,
     Dismiss,
+    TabDismiss,
     Keyboard,
     ArrowSortDownLines,
     Edit,
@@ -52,7 +53,15 @@ pub(crate) fn render(kind: Kind, size: u32, logical_size: f32) -> Option<Pixmap>
     let mut paint = Paint::default();
     paint.set_color_rgba8(255, 255, 255, 255);
     paint.anti_alias = true;
-    let transform = Transform::from_scale(size as f32 / 16.0, size as f32 / 16.0);
+    // Crop tab artwork to its ink bounds so the outer edges land on physical
+    // pixel boundaries. Paths are generated in a shared 16-unit coordinate space.
+    let (origin, extent) = match kind {
+        Kind::TabDismiss => (2.0 * 16.0 / 12.0, 8.0 * 16.0 / 12.0),
+        Kind::Circle => (1.0, 14.0),
+        _ => (0.0, 16.0),
+    };
+    let scale = size as f32 / extent;
+    let transform = Transform::from_scale(scale, scale).pre_translate(-origin, -origin);
     fill(&mut image, kind, &paint, transform);
     Some(image)
 }
@@ -86,15 +95,14 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
 }
 
 pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
-    paint_sized(ui, rect, kind, color, 16);
-}
-
-pub(crate) fn paint_sized(ui: &Ui, rect: Rect, kind: Kind, color: Color32, points: u8) {
+    let points = match kind {
+        Kind::TabDismiss | Kind::Circle => 8.0,
+        _ => 16.0,
+    };
     let density = ui.ctx().pixels_per_point();
-    let size = (f32::from(points) * density).round().clamp(1.0, 256.0) as u32;
-    // One slot per icon and logical size, replaced on DPI changes; tab/button count does not
-    // grow the cache. Hover/selection tint never creates another texture.
-    let id = egui::Id::new(("fluent-icon", kind, points));
+    let size = (points * density).round().clamp(1.0, 256.0) as u32;
+    // Reuse each glyph across controls and tints, replacing its texture on DPI changes.
+    let id = egui::Id::new(("fluent-icon", kind));
     let cached = ui
         .ctx()
         .data(|data| data.get_temp::<(u32, TextureHandle)>(id));
@@ -134,18 +142,50 @@ pub(crate) fn painted<'a>(
     let egui::Shape::Mesh(mesh) = shape else {
         return None;
     };
-    [10u8, 16].into_iter().find_map(|points| {
-        let id = egui::Id::new(("fluent-icon", kind, points));
-        context
-            .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
-            .filter(|(_, texture)| texture.id() == mesh.texture_id)
-            .map(|_| mesh.as_ref())
-    })
+    let id = egui::Id::new(("fluent-icon", kind));
+    context
+        .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
+        .filter(|(_, texture)| texture.id() == mesh.texture_id)
+        .map(|_| mesh.as_ref())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tab_artwork_reaches_pixel_edges_and_retains_the_regular_dismiss_stroke() {
+        for density in [1.0_f32, 1.25, 1.5, 2.0] {
+            let size = (8.0 * density).round() as u32;
+            let full_size = (16.0 * density).round() as u32;
+            let compact = render(Kind::TabDismiss, size, 8.0).expect("tab dismiss");
+            let full = render(Kind::Dismiss, full_size, 16.0).expect("regular dismiss");
+            let dot = render(Kind::Circle, size, 8.0).expect("unsaved circle");
+            for i in [0, size - 1] {
+                assert!(dot.pixel(i, size / 2).expect("pixel within glyph").alpha() >= 208);
+                assert!(dot.pixel(size / 2, i).expect("pixel within glyph").alpha() >= 208);
+                assert_eq!(dot.pixel(i, i).expect("pixel within glyph").alpha(), 0);
+                assert!(compact.pixel(i, i).expect("pixel within glyph").alpha() >= 128);
+            }
+            // Compare the interior of the diagonals, away from the different
+            // end caps, at the same positions relative to each glyph's center.
+            let offset = (full_size - size) / 2;
+            let inset = size / 4;
+            for y in inset..size - inset {
+                for x in inset..size - inset {
+                    let tab_alpha = compact.pixel(x, y).expect("pixel within glyph").alpha();
+                    let regular_alpha = full
+                        .pixel(x + offset, y + offset)
+                        .expect("pixel within glyph")
+                        .alpha();
+                    assert!(
+                        tab_alpha.abs_diff(regular_alpha) <= 32,
+                        "{density}x at ({x}, {y}): tab {tab_alpha}, regular {regular_alpha}"
+                    );
+                }
+            }
+        }
+    }
 
     #[test]
     fn play_silhouette_is_centered_at_ui_and_taskbar_densities() {

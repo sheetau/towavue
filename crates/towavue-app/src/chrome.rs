@@ -151,11 +151,11 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
         MUTED
     };
     let kind = if visible {
-        crate::fluent::Kind::Dismiss
+        crate::fluent::Kind::TabDismiss
     } else {
         crate::fluent::Kind::Circle
     };
-    crate::fluent::paint_sized(ui, response.rect, kind, color, 10);
+    crate::fluent::paint(ui, response.rect, kind, color);
     response
 }
 

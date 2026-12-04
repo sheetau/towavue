@@ -127,7 +127,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
                 self.file_search.pending().map(|(revision, scope)| {
                     let label = match scope {
-                        FileSearchScope::Everything => Text::SearchingEverything,
+                        FileSearchScope::Everything | FileSearchScope::EverythingSubtitles => {
+                            Text::SearchingEverything
+                        }
                         FileSearchScope::CurrentFiles | FileSearchScope::CurrentFolders => {
                             Text::SearchingCurrentFolder
                         }

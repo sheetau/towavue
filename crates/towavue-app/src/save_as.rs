@@ -14,8 +14,7 @@ pub(super) struct Pending {
 
 pub(super) struct Picker {
     serial: u64,
-    suggested: String,
-    request: towavue_runtime_windows::ExportDialogRequest,
+    kind: FileDialogKind,
     stage: PickerStage,
 }
 
@@ -23,32 +22,58 @@ enum PickerStage {
     Preparing,
     Editing,
     Checking,
-    Replace(SaveAsTarget),
+    Confirming(SaveAsTarget),
 }
 
 impl Picker {
+    pub(super) fn editing(&self) -> bool {
+        matches!(self.stage, PickerStage::Editing)
+    }
     pub(super) fn pending(&self) -> Option<u64> {
         matches!(self.stage, PickerStage::Preparing | PickerStage::Checking).then_some(self.serial)
     }
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
-    pub(super) fn begin_save_picker(
-        &mut self,
-        suggested: String,
-        request: towavue_runtime_windows::ExportDialogRequest,
-    ) -> Result<(), DialogError> {
+    pub(super) fn begin_file_picker(&mut self, kind: FileDialogKind) -> Result<(), DialogError> {
         self.source_save.serial = self.source_save.serial.wrapping_add(1);
         let serial = self.source_save.serial;
-        let notify = Arc::clone(&self.notify);
-        towavue_runtime_windows::prepare_save_picker(request.clone(), move |result| {
-            notify(AppEvent::SavePickerReady(serial, result))
-        })?;
+        let mut stage = PickerStage::Editing;
+        match &kind {
+            FileDialogKind::SaveExport { request, .. } => {
+                let notify = Arc::clone(&self.notify);
+                towavue_runtime_windows::prepare_save_picker((**request).clone(), move |result| {
+                    notify(AppEvent::SavePickerReady(serial, result))
+                })?;
+                stage = PickerStage::Preparing;
+            }
+            FileDialogKind::SaveFrame { suggested_name } => {
+                self.palette.open_save(
+                    suggested_name,
+                    self.path
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .unwrap_or(Path::new("")),
+                    towavue_runtime_windows::SavePickerFormats {
+                        extensions: vec!["png"],
+                        initial: "png".into(),
+                    },
+                );
+            }
+            FileDialogKind::RenameFile { source } => self.palette.open_rename(source),
+            FileDialogKind::MoveFile { source } => self
+                .palette
+                .open_destination(source.parent().unwrap_or(Path::new(""))),
+            FileDialogKind::OpenSubtitle => self.palette.open_subtitles(),
+            FileDialogKind::OpenFile | FileDialogKind::OpenFolder => {
+                unreachable!("ordinary open has no pending document operation")
+            }
+        }
+        self.palette_open = matches!(stage, PickerStage::Editing);
         self.save_picker = Some(Picker {
             serial,
-            suggested,
-            request,
-            stage: PickerStage::Preparing,
+            kind,
+            stage,
         });
         Ok(())
     }
@@ -59,22 +84,28 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         result: Result<towavue_runtime_windows::SavePickerFormats, DialogError>,
     ) {
         let untitled = self.current_document_untitled();
-        let Some(picker) = self.save_picker.as_mut().filter(|picker| {
-            picker.serial == serial && matches!(picker.stage, PickerStage::Preparing)
-        }) else {
+        let Some(picker) = self
+            .save_picker
+            .as_mut()
+            .filter(|p| p.serial == serial && matches!(p.stage, PickerStage::Preparing))
+        else {
+            return;
+        };
+        let FileDialogKind::SaveExport {
+            suggested_name,
+            request,
+        } = &picker.kind
+        else {
             return;
         };
         match result {
             Ok(formats) => {
-                let folder = if untitled {
-                    PathBuf::new()
-                } else {
-                    std::path::absolute(picker.request.input.logical_path())
-                        .ok()
-                        .and_then(|p| p.parent().map(Path::to_owned))
-                        .unwrap_or_default()
-                };
-                self.palette.open_save(&picker.suggested, &folder, formats);
+                let folder = (!untitled)
+                    .then(|| std::path::absolute(request.input.logical_path()).ok())
+                    .flatten()
+                    .and_then(|p| p.parent().map(Path::to_owned))
+                    .unwrap_or_default();
+                self.palette.open_save(suggested_name, &folder, formats);
                 self.palette_open = true;
                 picker.stage = PickerStage::Editing;
                 self.request_redraw();
@@ -92,62 +123,43 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(picker) = &self.save_picker else {
             return;
         };
-        match &picker.stage {
-            PickerStage::Editing => self.draw_command_palette(context, top, actions),
-            PickerStage::Preparing | PickerStage::Checking => {
-                if context
-                    .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-                {
-                    self.close_save_picker(Ok(None));
-                }
-            }
-            PickerStage::Replace(target) => {
-                use localization::Text;
-                let language = self.language();
-                let yes = Text::SavePickerReplaceAction.in_language(language);
-                let cancel = Text::Cancel.in_language(language);
-                let mut replace = false;
-                let mut back = false;
-                let modal = chrome::modal(context, "save-picker-replace".into(), false).show(
-                    context,
-                    |ui| {
-                        chrome::modal_body(
-                            ui,
-                            Text::SavePickerReplace.in_language(language),
-                            &[yes, cancel],
-                            |ui| {
-                                ui.label(target.path().display().to_string());
-                            },
-                        );
-                        let buttons = chrome::modal_actions(ui, &[(yes, true), (cancel, true)]);
-                        replace = buttons[0].clicked();
-                        back = buttons[1].clicked();
-                    },
-                );
-                if replace {
-                    let target = target.clone();
-                    self.close_save_picker(Ok(Some(target)));
-                } else if back || modal.should_close() {
-                    self.save_picker.as_mut().expect("open picker").stage = PickerStage::Editing;
-                    context.request_repaint();
-                }
-            }
+        if matches!(picker.stage, PickerStage::Preparing | PickerStage::Checking)
+            && context
+                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            self.close_save_picker(Ok(None));
+        } else if !matches!(picker.stage, PickerStage::Preparing) {
+            self.draw_command_palette(context, top, actions);
         }
     }
 
-    pub(super) fn submit_save_picker(&mut self, folder: PathBuf) {
+    pub(super) fn submit_save_picker(&mut self, mut path: PathBuf) {
         let language = self.language();
-        let (Some(picker), Some(form)) = (&mut self.save_picker, &self.palette.save) else {
+        let Some(picker) = &mut self.save_picker else {
             return;
         };
         if !matches!(picker.stage, PickerStage::Editing) {
             return;
         }
+        match &picker.kind {
+            FileDialogKind::RenameFile { source } => {
+                path = source.parent().unwrap_or(Path::new("")).to_owned()
+            }
+            FileDialogKind::OpenSubtitle | FileDialogKind::MoveFile { .. } => {
+                self.end_file_picker();
+                self.finish_dialog(Ok(Some(path)));
+                return;
+            }
+            _ => {}
+        }
+        let Some(form) = &self.palette.save else {
+            return;
+        };
         let serial = picker.serial;
         let notify = Arc::clone(&self.notify);
         match towavue_runtime_windows::check_save_picker_target(
             language,
-            folder,
+            path,
             form.name.clone(),
             form.extension.clone(),
             move |result| notify(AppEvent::SavePickerChecked(serial, result)),
@@ -163,47 +175,140 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         serial: u64,
         result: Result<SaveAsTarget, DialogError>,
     ) {
-        let Some(picker) = self.save_picker.as_mut().filter(|picker| {
-            picker.serial == serial && matches!(picker.stage, PickerStage::Checking)
-        }) else {
+        let language = self.language();
+        let Some(picker) = self
+            .save_picker
+            .as_mut()
+            .filter(|p| p.serial == serial && matches!(p.stage, PickerStage::Checking))
+        else {
             return;
         };
         match result {
-            Ok(target @ SaveAsTarget::Existing(_)) => picker.stage = PickerStage::Replace(target),
+            Ok(target) if matches!(picker.kind, FileDialogKind::RenameFile { .. }) => {
+                // MoveFileEx never replaces a collision and also handles case-only renames.
+                self.end_file_picker();
+                self.finish_dialog(Ok(Some(target.path().to_owned())));
+            }
+            Ok(target @ SaveAsTarget::Existing(_)) => {
+                let message = format!(
+                    "{}\n\n{}",
+                    target.path().display(),
+                    localization::Text::SavePickerReplace.in_language(language)
+                );
+                picker.stage = PickerStage::Confirming(target);
+                #[cfg(test)]
+                if self
+                    .window
+                    .as_ref()
+                    .is_none_or(|window| window.is_visible() == Some(false))
+                {
+                    return; // Hidden controls deliver the native response at the callback boundary.
+                }
+                let notify = Arc::clone(&self.notify);
+                let started = self
+                    .window
+                    .clone()
+                    .ok_or(DialogError::OwnerUnavailable)
+                    .and_then(|window| {
+                        show_prompt(
+                            language,
+                            window,
+                            message,
+                            PromptButtons::ReplaceFile,
+                            move |result| notify(AppEvent::SavePickerConfirmed(serial, result)),
+                        )
+                    });
+                if let Err(error) = started {
+                    self.save_picker_confirmed(serial, Err(error));
+                }
+            }
             Ok(target) => self.close_save_picker(Ok(Some(target))),
             Err(error) => {
                 picker.stage = PickerStage::Editing;
-                self.set_status(error.message(self.language()));
+                self.set_status(error.message(language));
             }
         }
         self.request_redraw();
     }
 
-    pub(super) fn close_save_picker(&mut self, result: Result<Option<SaveAsTarget>, DialogError>) {
+    pub(super) fn save_picker_confirmed(
+        &mut self,
+        serial: u64,
+        result: Result<PromptResponse, DialogError>,
+    ) {
+        let Some(picker) = self.save_picker.as_mut().filter(|p| p.serial == serial) else {
+            return;
+        };
+        let PickerStage::Confirming(target) = &picker.stage else {
+            return;
+        };
+        if matches!(result, Ok(PromptResponse::Yes)) {
+            let selected = target.clone();
+            self.close_save_picker(Ok(Some(selected)));
+        } else {
+            picker.stage = PickerStage::Editing;
+            if let Err(error) = result {
+                self.set_status(error.message(self.language()));
+            }
+            self.request_redraw();
+        }
+    }
+
+    fn end_file_picker(&mut self) {
         self.save_picker = None;
         self.palette.save = None;
         self.cancel_command_overlay();
+    }
+
+    pub(super) fn close_save_picker(&mut self, result: Result<Option<SaveAsTarget>, DialogError>) {
+        self.end_file_picker();
         self.finish_save_as_dialog(result);
     }
 
-    pub(super) fn native_save_picker(
+    pub(super) fn native_file_dialog(
         &self,
         window: Arc<winit::window::Window>,
-        suggested: String,
-        request: towavue_runtime_windows::ExportDialogRequest,
+        kind: FileDialogKind,
     ) -> Result<(), DialogError> {
         let notify = Arc::clone(&self.notify);
-        let (suggested, location) = self.palette.native_save_hint().unwrap_or((suggested, None));
-        let location = location.or_else(|| {
-            (!self.current_document_untitled()).then(|| request.input.logical_path().to_owned())
-        });
-        towavue_runtime_windows::pick_save_as(
+        let hint = self
+            .save_picker
+            .as_ref()
+            .and_then(|_| self.palette.native_save_hint());
+        if let FileDialogKind::SaveExport {
+            suggested_name,
+            request,
+        } = &kind
+            && request.options.output == ExportOutput::Media
+        {
+            let (suggested, location) = hint.unwrap_or_else(|| (suggested_name.clone(), None));
+            let location = location.or_else(|| {
+                (!self.current_document_untitled()).then(|| request.input.logical_path().to_owned())
+            });
+            return towavue_runtime_windows::pick_save_as(
+                self.language(),
+                window,
+                suggested,
+                location,
+                (**request).clone(),
+                move |result| notify(AppEvent::SaveAsDialogFinished(result)),
+            );
+        }
+        let mut kind = kind;
+        let mut location = None;
+        if let Some((name, path)) = hint
+            && let FileDialogKind::SaveExport { suggested_name, .. }
+            | FileDialogKind::SaveFrame { suggested_name } = &mut kind
+        {
+            *suggested_name = name;
+            location = path;
+        }
+        towavue_runtime_windows::pick_path_at(
             self.language(),
             window,
-            suggested,
+            kind,
             location,
-            request,
-            move |result| notify(AppEvent::SaveAsDialogFinished(result)),
+            move |result| notify(AppEvent::DialogFinished(result)),
         )
     }
 
@@ -211,12 +316,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let (Some(window), Some(picker)) = (self.window.clone(), self.save_picker.as_ref()) else {
             return;
         };
-        match self.native_save_picker(window, picker.suggested.clone(), picker.request.clone()) {
-            Ok(()) => {
-                self.save_picker = None;
-                self.palette.save = None;
-                self.cancel_command_overlay();
-            }
+        match self.native_file_dialog(window, picker.kind.clone()) {
+            Ok(()) => self.end_file_picker(),
             Err(error) => self.set_status(error.message(self.language())),
         }
     }

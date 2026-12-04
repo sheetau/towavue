@@ -70,12 +70,16 @@ pub(super) fn search(
 ) -> Result<(), FileSearchFailure> {
     let unavailable = || FileSearchFailure::Everything;
     let server = server().ok_or_else(unavailable)?;
-    let extensions = MediaKind::EXTENSIONS
-        .iter()
-        .flat_map(|(_, ext)| ext.iter().copied())
-        .collect::<Vec<_>>()
-        .join(";");
-    let mut query = format!("<folder:|ext:{extensions}>");
+    let mut query = if result.request.scope == FileSearchScope::EverythingSubtitles {
+        format!("file: ext:{}", towavue_core::SUBTITLE_EXTENSIONS.join(";"))
+    } else {
+        let extensions = MediaKind::EXTENSIONS
+            .iter()
+            .flat_map(|(_, ext)| ext.iter().copied())
+            .collect::<Vec<_>>()
+            .join(";");
+        format!("<folder:|ext:{extensions}>")
+    };
     if !result.request.query.trim().is_empty() {
         query.push_str(&format!(" <{}>", result.request.query.trim()));
     }
@@ -202,7 +206,11 @@ fn parse(bytes: &[u8], result: &mut FileSearchResult) -> Option<()> {
         if !path.is_absolute() {
             continue;
         }
-        if flags & 7 != 0 {
+        if result.request.scope == FileSearchScope::EverythingSubtitles {
+            if flags & 7 != 0 || !towavue_core::is_external_subtitle(&path) {
+                continue;
+            }
+        } else if flags & 7 != 0 {
             folders.insert(path.clone());
         } else if MediaKind::from_path(&path).is_none() {
             continue;
@@ -261,5 +269,36 @@ mod tests {
                     .all(|p| result.folders.contains(p) == folders)
             );
         }
+
+        // A media file and a supported subtitle share the same indexed stem.
+        let stem = format!("towavue-index-subtitle-{}", std::process::id());
+        let root = std::env::temp_dir().join(&stem);
+        std::fs::create_dir(&root).expect("owned index fixture");
+        let subtitle = root.join("captions.SRT");
+        let media = root.join("captions.png");
+        std::fs::write(&subtitle, b"").expect("subtitle fixture");
+        std::fs::write(&media, b"").expect("media fixture");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let result = loop {
+            let reply = scan(
+                FileSearchRequest {
+                    root: PathBuf::new(),
+                    query: stem.clone(),
+                    scope: FileSearchScope::EverythingSubtitles,
+                },
+                &Cancellation::default(),
+            )
+            .expect("subtitle index reply");
+            if !reply.paths.is_empty() || reply.error.is_some() || Instant::now() >= deadline {
+                break reply;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        };
+        std::fs::remove_file(&media).expect("remove fixture media");
+        std::fs::remove_file(&subtitle).expect("remove fixture subtitle");
+        std::fs::remove_dir(&root).expect("remove fixture folder");
+        assert!(result.error.is_none(), "{:?}", result.error);
+        assert_eq!(result.paths, [subtitle]);
+        assert!(result.folders.is_empty());
     }
 }

@@ -16,6 +16,7 @@ use towavue_runtime_windows::RecentKind;
 #[cfg(test)]
 mod files_tests;
 mod history;
+mod index_order;
 mod options;
 mod save;
 mod search;
@@ -47,6 +48,8 @@ pub struct CommandPalette {
     removed_selection: Option<usize>,
     folders: bool,
     pub(super) everything: bool,
+    picker: PickerMode,
+    index_order: index_order::IndexOrder,
     pub(super) save: Option<SaveForm>,
     index_preview: Option<preview::FilePreview>,
     fresh: bool,
@@ -69,6 +72,8 @@ impl Default for CommandPalette {
             removed_selection: None,
             folders: false,
             everything: false,
+            picker: PickerMode::General,
+            index_order: Default::default(),
             save: None,
             index_preview: None,
             fresh: true,
@@ -80,6 +85,14 @@ impl Default for CommandPalette {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PickerMode {
+    General,
+    Subtitle,
+    Destination,
+    Rename,
+}
+
 #[derive(Clone, Copy, Default)]
 pub(crate) struct OpenSources<'a> {
     pub commands: &'a [CommandId],
@@ -87,11 +100,14 @@ pub(crate) struct OpenSources<'a> {
     pub folders: &'a [PathBuf],
     pub folder: Option<&'a towavue_core::FolderSnapshot>,
     pub search: Option<&'a towavue_runtime_windows::FileSearchResult>,
+    pub search_revision: Option<u64>,
     pub can_search: bool,
+    pub disabled: bool,
 }
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Choice {
+    Rename,
     Command(CommandId),
     Browse(bool),
     RemoveCommand(CommandId),
@@ -124,6 +140,9 @@ impl CommandPalette {
 
     pub fn search_scope(&self) -> towavue_runtime_windows::FileSearchScope {
         use towavue_runtime_windows::FileSearchScope::*;
+        if self.picker == PickerMode::Subtitle {
+            return EverythingSubtitles;
+        }
         if self.everything {
             return Everything;
         }
@@ -135,13 +154,13 @@ impl CommandPalette {
     }
 
     fn folder_mode(&self) -> bool {
-        self.save.is_some()
+        self.picker == PickerMode::Destination
             || !self.everything
                 && (self.query.starts_with(':') || self.folders && !self.query.starts_with('@'))
     }
 
     fn search_query(&self) -> String {
-        if self.save.is_some() {
+        if self.picker == PickerMode::Destination {
             return format!("folder: {}", self.query.trim());
         }
         if self.everything {
@@ -156,6 +175,9 @@ impl CommandPalette {
     }
 
     pub fn file_query(&self) -> Option<String> {
+        if self.picker == PickerMode::Rename {
+            return None;
+        }
         if self.everything {
             return Some(self.search_query());
         }
@@ -175,6 +197,7 @@ impl CommandPalette {
     pub fn open_everything(&mut self, folders: bool) {
         self.open_files(false);
         self.everything = true;
+        self.folders = folders;
         if folders {
             self.query.push_str("folder: ");
         }
@@ -256,6 +279,7 @@ impl CommandPalette {
                 | Choice::Browse(_)
                 | Choice::RemoveCommand(_)
                 | Choice::Configure(_)
+                | Choice::Rename
                 | Choice::Option(..) => None,
             }),
             close,
@@ -356,7 +380,7 @@ impl CommandPalette {
                 });
                 return (Navigation::default(), None, false);
             }
-            if popup_open {
+            if popup_open || sources.disabled {
                 return (Navigation::default(), None, false);
             }
             let enter = input.events.iter().find_map(|event| match event {
@@ -409,6 +433,11 @@ impl CommandPalette {
             .resizable(false)
             .frame(frame)
             .show(context, |ui| {
+                if sources.disabled {
+                    let opacity = ui.opacity();
+                    ui.disable();
+                    ui.set_opacity(opacity);
+                }
                 ui.spacing_mut().scroll.fade.strength = 0.0;
                 ui.visuals_mut().disabled_alpha = 1.0;
                 ui.set_width(content_width);
@@ -419,6 +448,12 @@ impl CommandPalette {
                 let previous_query = self.query.clone();
                 if let Some(form) = &mut self.save {
                     form.show(ui, opened);
+                }
+                if self.picker == PickerMode::Rename {
+                    if enter.is_some() {
+                        chosen = Some(Choice::Rename);
+                    }
+                    return;
                 }
                 let focus_query = self.save.is_none();
                 ui.memory_mut(|memory| {
@@ -450,7 +485,7 @@ impl CommandPalette {
                         .clicked();
                     }
                     let height = crate::chrome::ROW_HEIGHT;
-                    let actions_width = if self.save.is_some() {
+                    let actions_width = if self.picker != PickerMode::General {
                         height
                     } else if self.everything {
                         2.0 * height
@@ -511,7 +546,9 @@ impl CommandPalette {
                                 Text::GalleryOpenFolder,
                             ),
                         ] {
-                            if self.save.is_some() && !folders {
+                            if (self.picker == PickerMode::Destination && !folders)
+                                || (self.picker == PickerMode::Subtitle && folders)
+                            {
                                 continue;
                             }
                             let label = if self.save.is_some() {
@@ -596,8 +633,18 @@ impl CommandPalette {
                             r.request.scope != self.search_scope() || r.request.query != query
                         })
                     });
+                if pending && self.picker == PickerMode::Destination && enter.is_some() {
+                    let typed = PathBuf::from(self.query.trim());
+                    if typed.is_absolute() && !index_order::explicit_expression(self.query.trim()) {
+                        chosen = Some(Choice::Open(RecentAction::Open(
+                            typed,
+                            RecentKind::Folder,
+                            open_target(enter.unwrap_or_default()),
+                        )));
+                        return;
+                    }
+                }
                 if pending
-                    && self.save.is_none()
                     && let Some(previous) = &self.presented
                     && previous.viewport == viewport
                     && previous.density == density
@@ -661,7 +708,7 @@ impl CommandPalette {
             });
         (
             chosen,
-            close || (!opened && !popup_open && self.outside_press(context)),
+            !sources.disabled && (close || (!opened && !popup_open && self.outside_press(context))),
         )
     }
 
@@ -699,26 +746,55 @@ impl CommandPalette {
                 score.is_some() && !self.hidden_paths.contains(&key) && seen.insert(key)
             })
             .collect();
-        let recent_count = paths.len();
-        // A typed absolute directory can be used even when it is outside the index.
-        // Validate it on submission, never during layout.
-        let typed = PathBuf::from(self.query.trim());
-        if self.save.is_some() && typed.is_absolute() {
+        let mut recent_count = paths.len();
+        let mut exact_count = 0;
+        // Typed destinations can be outside the index. Check the directory on acceptance.
+        let query_text = self.query.trim();
+        let typed = PathBuf::from(query_text);
+        if self.picker == PickerMode::Destination
+            && typed.is_absolute()
+            && !index_order::explicit_expression(query_text)
+        {
             seen.insert(normalized(&typed.to_string_lossy()));
             paths.push(&typed);
+            exact_count = 1;
         }
-        // Empty Go to File shows history immediately, as in the reference picker.
         let search = sources
             .search
             .filter(|result| result.request.query == query && result.request.scope == scope);
-        if (!folders || current)
+        if self.everything
+            && let Some(result) = search
+        {
+            let user_query = if self.folders {
+                query_text
+                    .strip_prefix("folder: ")
+                    .or_else(|| (query_text == "folder:").then_some(""))
+                    .unwrap_or(query_text)
+                    .trim()
+            } else {
+                query_text
+            };
+            self.index_order.update(result, sources, user_query);
+            let mut append = |indices: &[usize]| {
+                let start = paths.len();
+                paths.extend(indices.iter().map(|&i| &result.paths[i]).filter(|path| {
+                    let key = normalized(&path.to_string_lossy());
+                    (self.picker != PickerMode::Destination
+                        || result.folders.contains(path.as_path()))
+                        && !self.hidden_paths.contains(&key)
+                        && seen.insert(key)
+                }));
+                paths.len() - start
+            };
+            exact_count += append(&self.index_order.exact);
+            recent_count = append(&self.index_order.recent);
+            append(&self.index_order.other);
+        } else if (!folders || current)
             && let Some(result) = search
         {
             paths.extend(result.paths.iter().filter(|path| {
                 let key = normalized(&path.to_string_lossy());
-                (self.save.is_none() || result.folders.contains(path.as_path()))
-                    && !self.hidden_paths.contains(&key)
-                    && seen.insert(key)
+                !self.hidden_paths.contains(&key) && seen.insert(key)
             }));
         } else if !current
             && !folders
@@ -765,7 +841,8 @@ impl CommandPalette {
                 RecentKind::File
             }
         };
-        let preview_slot = (!folders
+        let preview_slot = (self.picker != PickerMode::Subtitle
+            && !folders
             && selected.is_some()
             && (!self.everything || paths.iter().any(|path| kind_for(path) == RecentKind::File)))
         .then(|| preview::reserve(ui))
@@ -819,10 +896,21 @@ impl CommandPalette {
         let category_height = 16.0;
         let groups: Vec<_> = (0..paths.len().max(1))
             .filter_map(|index| {
-                let label = if self.save.is_some() && index == 0 {
-                    Text::SavePickerFolder
-                } else if self.everything && index == 0 {
+                let label = if self.everything && exact_count > 0 && index == 0 {
+                    if self.picker == PickerMode::Destination {
+                        Text::SavePickerFolder
+                    } else {
+                        Text::ExactPath
+                    }
+                } else if self.everything && recent_count > 0 && index == exact_count {
+                    Text::RecentlyOpened
+                } else if self.everything && recent_count > 0 && index == exact_count + recent_count
+                {
+                    Text::OtherResults
+                } else if self.everything && index == exact_count {
                     Text::SearchEverything
+                } else if self.everything {
+                    return None;
                 } else if current && index == 0 {
                     if folders {
                         Text::CurrentFolderFolders
@@ -841,8 +929,13 @@ impl CommandPalette {
                 Some((index, label.in_language(language)))
             })
             .collect();
+        let separate_status = self.everything && recent_count > 0 && status.is_some();
         let row_top = |index: usize| {
-            index as f32 * (row_height + gap)
+            (if separate_status {
+                category_height + gap
+            } else {
+                0.0
+            }) + index as f32 * (row_height + gap)
                 + groups.iter().filter(|(start, _)| *start <= index).count() as f32
                     * (category_height + gap)
         };
@@ -912,6 +1005,16 @@ impl CommandPalette {
             |ui, viewport| {
                 let origin = ui.cursor().min;
                 ui.set_min_height(total_height);
+                if separate_status && let Some(status) = &status {
+                    let rect = egui::Rect::from_min_size(
+                        origin,
+                        egui::vec2(ui.available_width(), category_height),
+                    );
+                    row::heading(
+                        &mut ui.new_child(egui::UiBuilder::new().max_rect(rect)),
+                        status,
+                    );
+                }
                 for (index, label) in &groups {
                     let top = row_top(*index) - category_height - gap;
                     if top + category_height >= viewport.top() - 5.0
@@ -923,6 +1026,7 @@ impl CommandPalette {
                         );
                         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
                         if *index == 0
+                            && !separate_status
                             && let Some(status) = &status
                         {
                             row::heading(&mut child, status);
@@ -941,10 +1045,13 @@ impl CommandPalette {
                     }
                     let path = *path;
                     let kind = kind_for(path);
-                    let name = path
-                        .file_name()
-                        .unwrap_or(path.as_os_str())
-                        .to_string_lossy();
+                    let name = if self.picker == PickerMode::Destination {
+                        path.to_string_lossy()
+                    } else {
+                        path.file_name()
+                            .unwrap_or(path.as_os_str())
+                            .to_string_lossy()
+                    };
                     let parent = path.parent().unwrap_or(Path::new("")).to_string_lossy();
                     let row = egui::Rect::from_min_size(
                         origin + egui::vec2(0.0, top),
@@ -981,32 +1088,44 @@ impl CommandPalette {
                     } else {
                         0.0
                     };
-                    let (name_width, parent_width, _) =
-                        file_label_widths(ui, (body.width() - icon_width).max(0.0), &name, "");
-                    let mut atoms = egui::Atoms::new((
-                        highlight::label(
-                            &name,
-                            &query,
-                            crate::chrome::TEXT_MD,
-                            egui::Color32::PLACEHOLDER,
+                    let mut atoms = if self.picker == PickerMode::Destination {
+                        egui::Atoms::new(
+                            highlight::label(
+                                &name,
+                                self.query.trim(),
+                                crate::chrome::TEXT_MD,
+                                egui::Color32::PLACEHOLDER,
+                            )
+                            .atom_max_width((body.width() - icon_width).max(0.0)),
                         )
-                        .atom_max_width(name_width)
-                        .atom_shrink(false),
-                        label_gap(ui),
-                        highlight::label(
-                            &parent,
-                            &query,
-                            crate::chrome::TEXT_SM,
-                            if selected_row {
-                                crate::chrome::MUTED
-                            } else {
-                                crate::chrome::FAINT
-                            },
-                        )
-                        .atom_max_width(parent_width)
-                        .atom_shrink(true),
-                        egui::Atom::grow(),
-                    ));
+                    } else {
+                        let (name_width, parent_width, _) =
+                            file_label_widths(ui, (body.width() - icon_width).max(0.0), &name, "");
+                        egui::Atoms::new((
+                            highlight::label(
+                                &name,
+                                &query,
+                                crate::chrome::TEXT_MD,
+                                egui::Color32::PLACEHOLDER,
+                            )
+                            .atom_max_width(name_width)
+                            .atom_shrink(false),
+                            label_gap(ui),
+                            highlight::label(
+                                &parent,
+                                &query,
+                                crate::chrome::TEXT_SM,
+                                if selected_row {
+                                    crate::chrome::MUTED
+                                } else {
+                                    crate::chrome::FAINT
+                                },
+                            )
+                            .atom_max_width(parent_width)
+                            .atom_shrink(true),
+                            egui::Atom::grow(),
+                        ))
+                    };
                     if icon.is_some() {
                         atoms.push_left(
                             egui::Atom::default().atom_size(egui::vec2(icon_width, 0.0)),
@@ -1097,7 +1216,7 @@ impl CommandPalette {
             })
             .or(self.selected_path.as_deref())
             .filter(|path| kind_for(path) == RecentKind::File);
-        if folders {
+        if folders || self.picker == PickerMode::Subtitle {
             self.clear_preview();
         } else if let Some(preview) = if self.everything {
             &mut self.index_preview

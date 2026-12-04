@@ -126,15 +126,7 @@ impl State {
     }
 }
 
-pub(crate) fn supported(path: &Path) -> bool {
-    path.extension()
-        .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| {
-            ["srt", "vtt", "ass", "ssa", "sub", "idx", "sup"]
-                .iter()
-                .any(|candidate| extension.eq_ignore_ascii_case(candidate))
-        })
-}
+pub(crate) use towavue_core::is_external_subtitle as supported;
 
 pub(crate) fn track_label(
     language: localization::Language,

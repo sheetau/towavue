@@ -23,6 +23,7 @@ pub enum FileSearchScope {
     CurrentFiles,
     CurrentFolders,
     Everything,
+    EverythingSubtitles,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -122,7 +123,12 @@ impl FileSearch {
     }
 
     pub fn result(&self) -> Option<Arc<FileSearchResult>> {
-        self.state.lock().expect("file search state").result.clone()
+        self.completed().map(|(_, result)| result)
+    }
+
+    pub fn completed(&self) -> Option<(u64, Arc<FileSearchResult>)> {
+        let state = self.state.lock().expect("file search state");
+        Some((state.revision, state.result.clone()?))
     }
 }
 
@@ -145,7 +151,10 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
         return None;
     }
     let scope = result.request.scope;
-    if scope == FileSearchScope::Everything {
+    if matches!(
+        scope,
+        FileSearchScope::Everything | FileSearchScope::EverythingSubtitles
+    ) {
         if let Err(error) = everything::search(&mut result, cancellation) {
             result.error = Some(error);
         }

@@ -89,6 +89,11 @@ impl ComboBox {
             .width(width + 2.0 * margin)
             .style(menu_style)
             .show(|ui| {
+                // A foreground picker can be raised by the opening click. Keep
+                // its dropdown above the parent for both painting and hit testing.
+                if response.layer_id.order == ui.layer_id().order {
+                    ui.ctx().set_sublayer(response.layer_id, ui.layer_id());
+                }
                 ui.set_width(width);
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 egui::ScrollArea::vertical()

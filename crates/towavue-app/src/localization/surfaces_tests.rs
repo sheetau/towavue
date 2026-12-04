@@ -3,7 +3,6 @@ use crate::*;
 
 #[derive(Clone, Copy)]
 enum Surface {
-    Guard,
     Toolbar,
     Status,
 }
@@ -113,7 +112,6 @@ fn paint(
             ..Default::default()
         },
         |ui| match surface {
-            Surface::Guard => app.draw_unsaved_guard(&context, &mut actions),
             Surface::Toolbar => app.draw_top_bar(ui, &mut actions),
             Surface::Status => {
                 app.draw_status_bar(ui, &mut actions, &mut Vec::new());
@@ -247,79 +245,27 @@ fn japanese_export_notices_keep_destination_links_and_cancelled_continuations() 
 }
 
 #[test]
-fn japanese_fallback_guard_keeps_decisions_and_export_disable_state() {
+fn japanese_native_guard_identifies_the_document_and_discard_scope() {
     let Some(root) = crate::tests::isolated_test_root(
-        "localization::surfaces_tests::japanese_fallback_guard_keeps_decisions_and_export_disable_state",
+        "localization::surfaces_tests::japanese_native_guard_identifies_the_document_and_discard_scope",
     ) else {
         return;
     };
-    for density in [1.0, 1.25, 2.0] {
-        for width in [360.0, 800.0] {
-            let size = egui::vec2(width, 600.0);
-            let mut app = Application::new(None, |_| {}).expect("app");
-            app.ui_context = Some(test_ui::japanese_context(density));
-            let path = root.join("日本語{original}.png");
-            let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
-            app.path = Some(path.clone());
-            app.media_kind = Some(MediaKind::Image);
-            app.pending_guard = Some(GuardedAction::CloseTab(tab));
-            app.edits
-                .entry(tab)
-                .or_default()
-                .push(EditOperation::RotateClockwise, MediaKind::Image);
-            let history = app.edits.clone();
-            for (label, expected) in [
-                ("保存して続行", GuardDecision::Save),
-                ("編集を破棄", GuardDecision::Discard),
-                ("キャンセル", GuardDecision::Cancel),
-            ] {
-                let output = settle(&mut app, Surface::Guard, size);
-                assert_eq!(output.pixels_per_point, density);
-                test_ui::visible_button(&output, label, size, true);
-                painted(&output, "元のファイルに上書き保存しますか？");
-                painted(&output, "日本語{original}.png");
-                let event = test_ui::action(&output, label, None);
-                let (_, actions) = paint(&mut app, Surface::Guard, size, vec![event]);
-                assert!(
-                    matches!(actions.as_slice(), [UiAction::ResolveGuard(decision)] if *decision == expected)
-                );
-                assert_eq!(app.edits, history, "UI dispatch alone cannot discard edits");
-                assert!(
-                    matches!(app.pending_guard, Some(GuardedAction::CloseTab(id)) if id == tab)
-                );
-            }
-            let request = ExportRequest {
-                source: path.clone(),
-                target: path,
-                kind: MediaKind::Image,
-                operations: Vec::new(),
-                hardware_encode: false,
-                video_track: None,
-            };
-            let options = ExportOptions::default();
-            app.active_export = Some(ActiveExport {
-                progress: export_progress::ExportProgress::new(&request, &options, None),
-                // Same-source refusal produces no media reads or writes.
-                job: ExportJob::start(request.clone(), |_| {})
-                    .expect("fixture worker")
-                    .into(),
-                tab,
-                request,
-                options,
-                encoded: Duration::ZERO,
-                analyzing_audio: false,
-                cancelling: false,
-                continuation: None,
-            });
-            let output = settle(&mut app, Surface::Guard, size);
-            test_ui::visible_button(&output, "保存して続行", size, false);
-            test_ui::visible_button(&output, "実行中の書き出しをキャンセル", size, true);
-            let event = test_ui::action(&output, "実行中の書き出しをキャンセル", None);
-            let (_, actions) = paint(&mut app, Surface::Guard, size, vec![event]);
-            assert!(matches!(actions.as_slice(), [UiAction::CancelExport]));
-            assert_eq!(app.edits, history);
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.language_settings.display = Language::Japanese;
+    let path = root.join("日本語{original}.png");
+    let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+    app.path = Some(path);
+    app.pending_guard = Some(GuardedAction::CloseTab(tab));
+    let (message, buttons) = app.native_prompt_content(&FallbackPrompt::Guard);
+    assert!(message.contains("日本語{original}.png"));
+    assert!(matches!(
+        buttons,
+        PromptButtons::SaveDiscardCancel {
+            discard_all: false,
+            active_export_cancellable: None
         }
-    }
+    ));
 }
 
 #[test]

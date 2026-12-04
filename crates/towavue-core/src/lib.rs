@@ -51,7 +51,10 @@ pub use navigation::{
     ShellIdentity, SortColumn, SortDirection,
 };
 pub use rotation_sequence::compose_rotations;
-pub use subtitles::{SubtitleCue, SubtitleDelay, SubtitleTimeline, SubtitleTrack, SubtitleTrackId};
+pub use subtitles::{
+    SUBTITLE_EXTENSIONS, SubtitleCue, SubtitleDelay, SubtitleTimeline, SubtitleTrack,
+    SubtitleTrackId, is_external_subtitle,
+};
 pub use tabs::{Tab, TabId, TabSet, TabTarget};
 pub use timeline::{EditTimeline, TimeRange, TimelineEdit, TimelineSpan};
 pub use video_resize::VideoResize;

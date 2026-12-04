@@ -24,60 +24,30 @@ mod tests {
     use std::cell::RefCell;
 
     #[test]
-    fn exit_guards_show_complete_all_tab_discard_labels_at_supported_densities() {
-        use crate::{Application, GuardedAction, MediaKind, localization};
+    fn native_exit_guards_distinguish_tab_and_application_discard() {
+        use crate::{Application, GuardedAction, MediaKind};
         let Some(root) = crate::tests::isolated_test_root(
-            "restart::tests::exit_guards_show_complete_all_tab_discard_labels_at_supported_densities",
+            "restart::tests::native_exit_guards_distinguish_tab_and_application_discard",
         ) else {
             return;
         };
         for language in [Language::English, Language::Japanese] {
-            for density in [1.0, 1.25, 2.0] {
-                let context = crate::fonts::test_context();
-                localization::test_ui::configure_japanese(&context, density);
-                localization::set_language(&context, language);
-                let mut app = Application::new(None, |_| {}).expect("app");
-                app.language_settings.display = language;
-                let path = root.join("source.png");
-                let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
-                app.path = Some(path);
-                for action in [
-                    GuardedAction::Exit,
-                    GuardedAction::CoordinatedExit(1),
-                    GuardedAction::CloseTab(tab),
-                ] {
-                    let all = !matches!(action, GuardedAction::CloseTab(_));
-                    let expected = if all {
-                        localization::Text::NativeDiscardAll
-                    } else {
-                        localization::Text::NativeDiscard
-                    }
-                    .in_language(language);
-                    app.pending_guard = Some(action);
-                    let mut output = egui::FullOutput::default();
-                    let mut actions = Vec::new();
-                    for _ in 0..4 {
-                        output = context.run_ui(
-                            egui::RawInput {
-                                screen_rect: Some(egui::Rect::from_min_size(
-                                    egui::Pos2::ZERO,
-                                    egui::vec2(420.0, 300.0),
-                                )),
-                                ..Default::default()
-                            },
-                            |_| app.draw_unsaved_guard(&context, &mut actions),
-                        );
-                    }
-                    assert_eq!(output.pixels_per_point, density);
-                    assert!(output.shapes.iter().any(|shape| {
-                        matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == expected
-                            && !text.galley.elided
-                            && shape.clip_rect.contains_rect(egui::Rect::from_min_size(text.pos, text.galley.size())))
-                    }), "complete discard scope: {expected} at {density}");
-                    assert!(
-                        actions.is_empty() && app.pending_guard.is_some() && !app.exit_requested
-                    );
-                }
+            let mut app = Application::new(None, |_| {}).expect("app");
+            app.language_settings.display = language;
+            let path = root.join("source.png");
+            let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+            app.path = Some(path);
+            for (action, all) in [
+                (GuardedAction::CloseTab(tab), false),
+                (GuardedAction::Exit, true),
+                (GuardedAction::CoordinatedExit(1), true),
+            ] {
+                app.pending_guard = Some(action);
+                let (message, buttons) = app.native_prompt_content(&crate::FallbackPrompt::Guard);
+                assert!(
+                    message.contains("source.png")
+                        && matches!(buttons, crate::PromptButtons::SaveDiscardCancel {discard_all, ..} if discard_all == all)
+                );
             }
         }
     }

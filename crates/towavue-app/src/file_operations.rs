@@ -225,6 +225,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     .as_mut()
                     .expect("current request");
                 if let Some(source) = pending.source.take() {
+                    if pending.kind == Kind::Rename
+                        && !source
+                            .path()
+                            .extension()
+                            .unwrap_or_default()
+                            .eq_ignore_ascii_case(target.extension().unwrap_or_default())
+                    {
+                        self.file_operations.pending = None;
+                        self.set_status(
+                            localization::Text::RenameKeepExtension
+                                .in_language(self.language())
+                                .into(),
+                        );
+                        return;
+                    }
                     let action = match pending.kind {
                         Kind::Delete => unreachable!("delete has no destination dialog"),
                         Kind::Rename => FileOperationAction::RenameToPath(target),

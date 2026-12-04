@@ -122,15 +122,34 @@ pub(super) unsafe fn prepare_save_dialog(
     }
 }
 
+#[cfg(test)]
 pub(super) unsafe fn show_initialized_save_dialog(
     language: Language,
     suggested: &str,
     owner: HWND,
     filter: SaveFilter,
 ) -> Result<Option<PathBuf>, DialogError> {
+    unsafe { show_located_save_dialog(language, suggested, owner, filter, None) }
+}
+
+pub(super) unsafe fn show_located_save_dialog(
+    language: Language,
+    suggested: &str,
+    owner: HWND,
+    mut filter: SaveFilter,
+    location: Option<&std::path::Path>,
+) -> Result<Option<PathBuf>, DialogError> {
     // SAFETY: caller retains the owner and STA until the native dialog closes.
     unsafe {
+        if location.is_some()
+            && let SaveFilter::Media { choices, .. } = &mut filter
+        {
+            select_suggested_format(choices, suggested);
+        }
         let prepared = prepare_save_dialog(language, suggested, filter)?;
+        if let Some(folder) = location.and_then(std::path::Path::parent) {
+            let _ = set_dialog_folder(&prepared.dialog, folder);
+        }
         show_prepared(&prepared, owner)
     }
 }
@@ -160,6 +179,21 @@ unsafe fn prepare_save_as(
 ) -> Result<PreparedSave, DialogError> {
     // SAFETY: the native caller retains the dialog STA for the returned object's lifetime.
     let mut choices = choices;
+    select_suggested_format(&mut choices, suggested);
+    let prepared =
+        unsafe { prepare_save_dialog(language, suggested, SaveFilter::SaveAs { choices })? };
+    if let Some(source) = source
+        && let Ok(absolute) = std::path::absolute(source)
+        && let Some(parent) = absolute.parent()
+    {
+        // A source folder can disappear while a retained document stays open.
+        // Let the Shell choose its normal location if the folder is unavailable.
+        let _ = set_dialog_folder(&prepared.dialog, parent);
+    }
+    Ok(prepared)
+}
+
+fn select_suggested_format(choices: &mut Choices, suggested: &str) {
     let name = std::path::Path::new(suggested);
     if let Some(index) = choices
         .formats
@@ -173,17 +207,6 @@ unsafe fn prepare_save_as(
             .to_string_lossy()
             .into_owned();
     }
-    let prepared =
-        unsafe { prepare_save_dialog(language, suggested, SaveFilter::SaveAs { choices })? };
-    if let Some(source) = source
-        && let Ok(absolute) = std::path::absolute(source)
-        && let Some(parent) = absolute.parent()
-    {
-        // A source folder can disappear while a retained document stays open.
-        // Let the Shell choose its normal location if the folder is unavailable.
-        let _ = set_dialog_folder(&prepared.dialog, parent);
-    }
-    Ok(prepared)
 }
 
 impl PreparedSave {

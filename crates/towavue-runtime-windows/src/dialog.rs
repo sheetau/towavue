@@ -99,6 +99,17 @@ pub fn pick_path(
     kind: FileDialogKind,
     notify: impl FnOnce(Result<Option<PathBuf>, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
+    pick_path_at(language, owner, kind, None, notify)
+}
+
+/// Opens the Explorer fallback at the edited export destination when available.
+pub fn pick_path_at(
+    language: Language,
+    owner: Arc<impl HasWindowHandle + Send + Sync + 'static>,
+    kind: FileDialogKind,
+    location: Option<PathBuf>,
+    notify: impl FnOnce(Result<Option<PathBuf>, DialogError>) + Send + 'static,
+) -> Result<(), DialogError> {
     let handle = owner
         .window_handle()
         .map_err(|_| DialogError::OwnerUnavailable)?;
@@ -109,7 +120,7 @@ pub fn pick_path(
     start_dialog_worker(
         move || {
             let _owner = owner;
-            dialog_thread(language, native_owner, kind)
+            dialog_thread(language, native_owner, kind, location.as_deref())
         },
         notify,
     )
@@ -223,6 +234,7 @@ pub enum PromptButtons {
     Ok,
     RetryCancel,
     YesNoCancel,
+    ReplaceFile,
     SaveDiscardCancel {
         discard_all: bool,
         active_export_cancellable: Option<bool>,
@@ -416,6 +428,9 @@ pub fn show_prompt(
                 PromptButtons::Ok => MB_OK,
                 PromptButtons::RetryCancel => MB_RETRYCANCEL | MB_DEFBUTTON2,
                 PromptButtons::YesNoCancel => MB_YESNOCANCEL | MB_DEFBUTTON3,
+                PromptButtons::ReplaceFile => {
+                    windows::Win32::UI::WindowsAndMessaging::MB_YESNO | MB_DEFBUTTON2
+                }
                 PromptButtons::SaveDiscardCancel { .. }
                 | PromptButtons::InstallUpdate
                 | PromptButtons::RestartApplication => {
@@ -604,6 +619,7 @@ fn dialog_thread(
     language: Language,
     native_owner: isize,
     kind: FileDialogKind,
+    location: Option<&std::path::Path>,
 ) -> Result<Option<PathBuf>, DialogError> {
     let owner_handle = HWND(native_owner as *mut _);
     // SAFETY: the worker retains the owner for the entire Show call. All COM interfaces stay
@@ -629,7 +645,7 @@ fn dialog_thread(
             } => {
                 let audio_only = request.options.output == crate::ExportOutput::AudioOnly;
                 let choices = request.choices(&std::sync::atomic::AtomicBool::new(false))?;
-                show_initialized_save_dialog(
+                export_save::show_located_save_dialog(
                     language,
                     &suggested_name,
                     owner_handle,
@@ -637,13 +653,15 @@ fn dialog_thread(
                         choices,
                         audio_only,
                     },
+                    location,
                 )
             }
-            FileDialogKind::SaveFrame { suggested_name } => show_initialized_save_dialog(
+            FileDialogKind::SaveFrame { suggested_name } => export_save::show_located_save_dialog(
                 language,
                 &suggested_name,
                 owner_handle,
                 SaveFilter::Frame,
+                location,
             ),
         }
     }
@@ -749,7 +767,10 @@ unsafe fn show_initialized_open_dialog(
         dialog.SetOptions(options)?;
         if subtitles {
             let label = wide(Text::Subtitles.in_language(language));
-            let pattern = wide("*.srt;*.vtt;*.ass;*.ssa;*.sub;*.idx;*.sup");
+            let pattern = wide(&format!(
+                "*.{}",
+                towavue_core::SUBTITLE_EXTENSIONS.join(";*.")
+            ));
             dialog.SetFileTypes(&[COMDLG_FILTERSPEC {
                 pszName: PCWSTR(label.as_ptr()),
                 pszSpec: PCWSTR(pattern.as_ptr()),
@@ -793,9 +814,9 @@ unsafe fn show_initialized_open_dialog(
 
 #[path = "dialog_export.rs"]
 mod export_save;
+use export_save::SaveFilter;
 #[cfg(test)]
 use export_save::prepare_save_dialog;
-use export_save::{SaveFilter, show_initialized_save_dialog};
 
 #[cfg(test)]
 mod tests {

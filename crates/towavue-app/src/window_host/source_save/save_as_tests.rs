@@ -57,15 +57,15 @@ fn save_picker_workers_and_host_publish_the_selected_destination() {
     crate::tab_transfer::tests::bitmap(&source);
     let (mut host, owner, tab) = setup(&source);
     let app = host.windows.get_mut(&owner).expect("owner");
-    app.begin_save_picker(
-        export_name(&source),
-        towavue_runtime_windows::ExportDialogRequest {
+    app.begin_file_picker(FileDialogKind::SaveExport {
+        suggested_name: export_name(&source),
+        request: Box::new(towavue_runtime_windows::ExportDialogRequest {
             input: app.media_input_for(Some(tab), &source),
             kind: MediaKind::Image,
             operations: Vec::new(),
             options: ExportOptions::default(),
-        },
-    )
+        }),
+    })
     .expect("format worker");
     app.pending_dialog = Some(DialogIntent::Export {
         tab,
@@ -88,36 +88,25 @@ fn save_picker_workers_and_host_publish_the_selected_destination() {
     form.name = "sample".into();
     app.submit_save_picker(root.clone());
     let original = std::fs::read(&source).expect("source");
-    let context = fonts::test_context();
-    context.enable_accesskit();
-    context.global_style_mut(chrome::style);
-    app.ui_context = Some(context);
-    let size = egui::vec2(640.0, 480.0);
-    let cancel = loop {
+    let serial = app.source_save.serial;
+    while host.windows[&owner]
+        .save_picker
+        .as_ref()
+        .and_then(|picker| picker.pending())
+        .is_some()
+    {
         drain(&mut host);
-        let app = host.windows.get_mut(&owner).expect("owner");
-        assert!(
-            app.active_export.is_none(),
-            "existing destination needs confirmation"
-        );
-        let output = crate::audio_export::tests::frame(app, size, vec![]);
-        let tree = output
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .expect("tree");
-        if tree
-            .nodes
-            .iter()
-            .any(|(_, node)| node.label() == Some("Replace"))
-        {
-            break crate::localization::test_ui::action(&output, "Cancel", None);
-        }
-        assert!(Instant::now() < deadline, "replace confirmation");
+        assert!(Instant::now() < deadline, "native overwrite confirmation");
         std::thread::sleep(Duration::from_millis(2));
-    };
+    }
     let app = host.windows.get_mut(&owner).expect("owner");
-    crate::audio_export::tests::frame(app, size, vec![cancel]);
+    assert!(
+        app.active_export.is_none(),
+        "confirmation precedes publication"
+    );
+    app.save_picker_confirmed(serial.wrapping_sub(1), Ok(PromptResponse::Yes));
+    assert!(app.active_export.is_none(), "ignore a stale response");
+    app.save_picker_confirmed(serial, Ok(PromptResponse::No));
     assert_eq!(std::fs::read(&source).expect("untouched source"), original);
     let form = app.palette.save.as_mut().expect("return to save fields");
     form.name = "copy.v2".into();

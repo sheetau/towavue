@@ -133,8 +133,8 @@ pub use decode::{
 pub use dialog::{
     AboutEvent, AboutResponse, DeleteConfirmation, DialogError, FileDialogKind, PromptButtons,
     PromptResponse, SavePickerFormats, check_save_picker_target, confirm_file_delete,
-    cursor_position_in_window, pick_path, pick_save_as, prepare_save_picker, show_about,
-    show_prompt, show_restart_failure,
+    cursor_position_in_window, pick_path, pick_path_at, pick_save_as, prepare_save_picker,
+    show_about, show_prompt, show_restart_failure,
 };
 pub use export::{
     AudioChannels, AudioExportOptions, AudioNormalization, ExportDialogRequest, ExportError,

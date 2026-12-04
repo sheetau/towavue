@@ -173,7 +173,7 @@ use towavue_runtime_windows::{
     ExportEvent, ExportJob, ExportOptions, ExportOutput, ExportRequest, FileDialogKind,
     FolderOrderProvider, FolderWatcher, FrameRenderer, ImageLoader, LatestTask, NativeCaption,
     NativeTaskbar, PlaybackEvent, PlaybackSession, PreviewCache, PromptButtons, PromptResponse,
-    RenderError, canonical_shell_path, configure_mouse_input, cursor_position_in_window, pick_path,
+    RenderError, canonical_shell_path, configure_mouse_input, cursor_position_in_window,
     reveal_file, reveal_license_guide, show_prompt,
 };
 use towavue_runtime_windows::{MetadataExportOptions, MetadataSourceValue};
@@ -384,6 +384,7 @@ enum UiAction {
         Option<Option<towavue_core::TimeRange>>,
         MediaTime,
     ),
+    #[cfg(test)]
     ResolveGuard(GuardDecision),
     CancelExport,
     RevealExport(Instant),
@@ -478,6 +479,7 @@ enum AppEvent {
         Result<towavue_runtime_windows::PreviewImage, String>,
     ),
     DialogFinished(Result<Option<PathBuf>, DialogError>),
+    SavePickerConfirmed(u64, Result<PromptResponse, DialogError>),
     SavePickerReady(
         u64,
         Result<towavue_runtime_windows::SavePickerFormats, DialogError>,
@@ -3742,6 +3744,9 @@ where
             AppEvent::FileDeleteConfirmed(..) => {} // WindowHost owns the delete transaction.
             AppEvent::FileOperationFinished(..) => {} // WindowHost owns cross-window completion.
             AppEvent::DialogFinished(result) => self.finish_dialog(result),
+            AppEvent::SavePickerConfirmed(serial, result) => {
+                self.save_picker_confirmed(serial, result)
+            }
             AppEvent::SavePickerReady(serial, result) => self.save_picker_ready(serial, result),
             AppEvent::SavePickerChecked(serial, result) => self.save_picker_checked(serial, result),
             AppEvent::SaveAsDialogFinished(result) => self.finish_save_as_dialog(result),
@@ -4697,10 +4702,9 @@ where
             && self.pending_dialog.is_none()
             && self.native_prompt.is_none()
             && self.export_error.is_none()
+            && self.pending_guard.is_none()
         {
-            if self.pending_guard.is_some() {
-                self.draw_unsaved_guard(&context, actions);
-            } else if self.audio_export_dialog.is_some() {
+            if self.audio_export_dialog.is_some() {
                 self.show_audio_export_options(&context, actions);
             } else if self.metadata_dialog.is_some() {
                 self.show_metadata_options(&context, actions);
@@ -4754,76 +4758,6 @@ where
         if self.image_view.selection != previous_selection {
             // Windowed status is laid out before the media processes input.
             context.request_repaint();
-        }
-    }
-
-    fn draw_unsaved_guard(&self, context: &egui::Context, actions: &mut Vec<UiAction>) {
-        let language = self.language();
-        let discard = if matches!(
-            self.pending_guard,
-            Some(GuardedAction::Exit | GuardedAction::CoordinatedExit(_))
-        ) {
-            localization::Text::NativeDiscardAll
-        } else {
-            localization::Text::NativeDiscard
-        }
-        .in_language(language);
-        let name = self
-            .path
-            .as_deref()
-            .map_or_else(|| image_paste::DEFAULT_NAME.to_owned(), display_name);
-        let modal =
-            chrome::modal(context, "unsaved-edit-guard".into(), false).show(context, |ui| {
-                let mut labels = vec![
-                    localization::Text::NativeSaveContinue.in_language(language),
-                    discard,
-                    localization::Text::Cancel.in_language(language),
-                ];
-                if self.active_export.is_some() {
-                    labels.push(localization::Text::CancelCurrentExport.in_language(language));
-                }
-                chrome::modal_body(
-                    ui,
-                    localization::Text::UnsavedEdits.in_language(language),
-                    &labels,
-                    |ui| {
-                        ui.label(if self.current_document_untitled() {
-                            localization::Text::SavePastedQuestion.in_language(language)
-                        } else {
-                            localization::Text::SaveSourceQuestion.in_language(language)
-                        });
-                        ui.add(
-                            egui::Label::new(&name)
-                                .truncate()
-                                .show_tooltip_when_elided(false),
-                        )
-                        .help_text(&name);
-                        ui.label(localization::Text::UndoKeptInTabs.in_language(language));
-                    },
-                );
-                let buttons: Vec<_> = labels
-                    .iter()
-                    .enumerate()
-                    .map(|(index, label)| (*label, index != 0 || self.active_export.is_none()))
-                    .collect();
-                for (index, response) in chrome::modal_actions(ui, &buttons).into_iter().enumerate()
-                {
-                    if response.clicked() {
-                        actions.push(match index {
-                            0 => UiAction::ResolveGuard(GuardDecision::Save),
-                            1 => UiAction::ResolveGuard(GuardDecision::Discard),
-                            2 => UiAction::ResolveGuard(GuardDecision::Cancel),
-                            _ => UiAction::CancelExport,
-                        });
-                    }
-                }
-            });
-        if modal.is_top_modal
-            && !modal.any_popup_open
-            && context
-                .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-        {
-            actions.push(UiAction::ResolveGuard(GuardDecision::Cancel));
         }
     }
 
@@ -7442,7 +7376,7 @@ where
             return;
         }
         self.update_file_search();
-        let search = self.file_search.result();
+        let completed = self.file_search.completed();
         let commands = self.command_context();
         self.update_palette_states();
         let (chosen, close) = self.palette.show_with_sources(
@@ -7455,8 +7389,13 @@ where
                 files: &self.recent_paths,
                 folders: &self.recent_folders,
                 folder: self.folder_snapshot.as_ref(),
-                search: search.as_deref(),
+                search: completed.as_ref().map(|(_, result)| result.as_ref()),
+                search_revision: completed.as_ref().map(|(revision, _)| *revision),
                 can_search: self.file_search_root().is_some(),
+                disabled: self
+                    .save_picker
+                    .as_ref()
+                    .is_some_and(|picker| !picker.editing()),
             },
         );
         match chosen {
@@ -7500,6 +7439,10 @@ where
                         }
                     }
                 }
+            }
+            Some(palette::Choice::Rename) => {
+                self.submit_save_picker(PathBuf::new());
+                return;
             }
             Some(palette::Choice::Browse(_)) if self.save_picker.is_some() => {
                 self.browse_save_picker();
@@ -7626,6 +7569,7 @@ where
         }
         if self.modal_input_blocked()
             && !match action {
+                #[cfg(test)]
                 UiAction::ResolveGuard(_) => {
                     self.pending_guard.is_some() && self.export_error.is_none()
                 }
@@ -7963,6 +7907,7 @@ where
                 }
             }
             UiAction::ToggleTabMute(id) => self.toggle_tab_mute(id),
+            #[cfg(test)]
             UiAction::ResolveGuard(decision) => self.resolve_guard(decision),
             UiAction::CancelExport => {
                 if let Some(export) = self
@@ -9416,24 +9361,14 @@ where
             self.folder_order.request(None);
             self.pending_folder = None;
         }
-        let notify = Arc::clone(&self.notify);
-        let started = match kind {
-            FileDialogKind::SaveExport {
-                suggested_name,
-                request,
-            } if request.options.output == ExportOutput::Media => {
-                if self.renderer.is_some()
-                    && self.uses_everything_dialogs()
-                    && towavue_runtime_windows::everything_available()
-                {
-                    self.begin_save_picker(suggested_name, *request)
-                } else {
-                    self.native_save_picker(window, suggested_name, *request)
-                }
-            }
-            kind => pick_path(self.language(), window, kind, move |result| {
-                notify(AppEvent::DialogFinished(result))
-            }),
+        let started = if !matches!(kind, FileDialogKind::OpenFile | FileDialogKind::OpenFolder)
+            && self.renderer.is_some()
+            && self.uses_everything_dialogs()
+            && towavue_runtime_windows::everything_available()
+        {
+            self.begin_file_picker(kind)
+        } else {
+            self.native_file_dialog(window, kind)
         };
         match started {
             Ok(()) => {
@@ -11246,7 +11181,8 @@ where
         #[cfg(test)]
         if matches!(
             prompt,
-            FallbackPrompt::ExportError
+            FallbackPrompt::Guard
+                | FallbackPrompt::ExportError
                 | FallbackPrompt::UpdateNotice(_)
                 | FallbackPrompt::LanguageNotice(_)
                 | FallbackPrompt::LanguageRestart(..)
@@ -14391,33 +14327,18 @@ mod tests {
             }
         }
         let (tree, _) = frame(&mut app, vec![]);
-        let discard = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.label() == Some("Discard edits"))
-            .expect("discard button")
-            .0;
+        assert!(
+            tree.nodes
+                .iter()
+                .all(|(_, node)| node.label() != Some("Discard edits"))
+        );
         app.export_error = Some("Deliberate fixture error".into());
-        assert!(frame(&mut app, vec![click(discard)]).1.is_empty());
-        app.handle_ui_action(UiAction::ResolveGuard(GuardDecision::Discard));
+        app.show_pending_native_prompt();
+        app.finish_native_prompt(Ok(PromptResponse::Ok));
         assert_eq!(app.edits[&tab], history);
         assert!(app.pending_guard.is_some());
         app.show_pending_native_prompt();
-        app.finish_native_prompt(Ok(PromptResponse::Ok));
-        let (tree, _) = frame(&mut app, vec![]);
-        let cancel = tree
-            .nodes
-            .iter()
-            .find(|(_, node)| node.label() == Some("Cancel"))
-            .expect("cancel button")
-            .0;
-        let (_, actions) = frame(&mut app, vec![click(cancel)]);
-        assert_eq!(actions.len(), 1);
-        assert!(matches!(
-            actions[0],
-            UiAction::ResolveGuard(GuardDecision::Cancel)
-        ));
-        app.handle_ui_action(actions[0].clone());
+        app.finish_native_prompt(Ok(PromptResponse::Cancel));
         assert!(app.pending_guard.is_none());
         assert_eq!(app.edits[&tab], history);
         let (tree, _) = frame(&mut app, vec![]);
@@ -14440,26 +14361,27 @@ mod tests {
                 .any(|(_, node)| node.label() == Some("towavue menu") && !node.is_disabled())
         );
         for _ in 0..5 {
-            for label in ["Close tab: image.png", "Cancel"] {
-                let (tree, _) = frame(&mut app, vec![]);
-                let target = tree
-                    .nodes
-                    .iter()
-                    .find(|(_, node)| node.label() == Some(label))
-                    .expect("action remains available")
-                    .0;
-                let mut focus = click(target);
-                if let egui::Event::AccessKitActionRequest(request) = &mut focus {
-                    request.action = egui::accesskit::Action::Focus;
-                }
-                let (tree, actions) = frame(&mut app, vec![focus, click(target)]);
-                assert!(tree.nodes.iter().any(|(id, _)| *id == tree.focus));
-                assert_eq!(actions.len(), 1, "one {label} action per cycle");
-                app.handle_ui_action(actions[0].clone());
-                assert_eq!(app.pending_guard.is_some(), label == "Close tab: image.png");
-                assert!(!app.exit_requested);
-                assert_eq!(app.edits[&tab], history);
+            let (tree, _) = frame(&mut app, vec![]);
+            let target = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.label() == Some("Close tab: image.png"))
+                .expect("close action remains available")
+                .0;
+            let mut focus = click(target);
+            if let egui::Event::AccessKitActionRequest(request) = &mut focus {
+                request.action = egui::accesskit::Action::Focus;
             }
+            let (tree, actions) = frame(&mut app, vec![focus, click(target)]);
+            assert!(tree.nodes.iter().any(|(id, _)| *id == tree.focus));
+            assert_eq!(actions.len(), 1);
+            app.handle_ui_action(actions[0].clone());
+            app.show_pending_native_prompt();
+            assert!(matches!(app.native_prompt, Some(FallbackPrompt::Guard)));
+            app.finish_native_prompt(Ok(PromptResponse::Cancel));
+            assert!(app.pending_guard.is_none());
+            assert!(!app.exit_requested);
+            assert_eq!(app.edits[&tab], history);
         }
     }
 
@@ -14908,7 +14830,8 @@ mod tests {
                     // Disambiguate the command from Close tabs left/right and the tab-strip button.
                     invoke(&mut app, "Close tab Ctrl+W");
                     assert!(app.pending_guard.is_some());
-                    invoke(&mut app, "Cancel");
+                    app.show_pending_native_prompt();
+                    app.finish_native_prompt(Ok(PromptResponse::Cancel));
                     assert!(app.pending_guard.is_none());
                     assert!(app.edits[&tab].is_dirty());
                     assert_eq!(frame(&mut app, vec![]).focus, logo);
@@ -15344,7 +15267,8 @@ mod tests {
                 assert_eq!(app.guard_return_focus, return_focus);
             }
             if escape_event {
-                frame(&mut app, vec![key(egui::Key::Escape)]);
+                app.show_pending_native_prompt();
+                app.finish_native_prompt(Ok(PromptResponse::Cancel));
             } else {
                 app.handle_ui_action(UiAction::ResolveGuard(GuardDecision::Cancel));
             }
@@ -17304,73 +17228,6 @@ mod tests {
     }
 
     #[test]
-    fn unsaved_guard_keyboard_focus_selects_only_the_requested_decision() {
-        let Some(root) = isolated_test_root(
-            "tests::unsaved_guard_keyboard_focus_selects_only_the_requested_decision",
-        ) else {
-            return;
-        };
-        let mut app = Application::new(None, |_| {}).expect("headless application");
-        let path = root.join("image.png");
-        let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
-        app.path = Some(path);
-        app.media_kind = Some(MediaKind::Image);
-        app.edits
-            .entry(tab)
-            .or_default()
-            .push(EditOperation::RotateClockwise, MediaKind::Image);
-        app.pending_guard = Some(GuardedAction::CloseTab(tab));
-        let history = app.edits[&tab].clone();
-        for (tabs, reverse, activation, expected) in [
-            (1, false, egui::Key::Enter, GuardDecision::Save),
-            (2, false, egui::Key::Enter, GuardDecision::Discard),
-            (3, false, egui::Key::Enter, GuardDecision::Cancel),
-            (1, true, egui::Key::Space, GuardDecision::Cancel),
-        ] {
-            let context = fonts::test_context();
-            let run = |events| {
-                let mut actions = Vec::new();
-                let _ = context.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(egui::Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            egui::vec2(480.0, 300.0),
-                        )),
-                        events,
-                        ..Default::default()
-                    },
-                    |_| app.draw_unsaved_guard(&context, &mut actions),
-                );
-                actions
-            };
-            let key = |key, shift| egui::Event::Key {
-                key,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers {
-                    shift,
-                    ..Default::default()
-                },
-            };
-            for _ in 0..3 {
-                assert!(run(vec![]).is_empty());
-            }
-            assert!(run(vec![key(egui::Key::Enter, false)]).is_empty());
-            for _ in 0..tabs {
-                assert!(run(vec![key(egui::Key::Tab, reverse)]).is_empty());
-            }
-            assert!(matches!(
-                run(vec![key(activation, false)]).as_slice(),
-                [UiAction::ResolveGuard(decision)] if *decision == expected
-            ));
-            assert_eq!(app.edits[&tab], history);
-            assert_eq!(app.tabs.active().map(|tab| tab.id), Some(tab));
-            assert!(app.active_export.is_none());
-        }
-    }
-
-    #[test]
     fn confirmation_layout_keeps_actions_visible_after_resizing_with_long_text() {
         let Some(_root) = isolated_test_root(
             "tests::confirmation_layout_keeps_actions_visible_after_resizing_with_long_text",
@@ -17486,22 +17343,6 @@ mod tests {
                         |ui| app.draw_ui(ui, &mut Vec::new()),
                     );
                 }
-                let expected: &[&str] = match mode {
-                    1..=3 | 5..=8 => &[],
-                    4 => &[
-                        "Unsaved edits",
-                        "Save and continue",
-                        "Discard all edits and exit",
-                        "Cancel",
-                        "Cancel current export",
-                    ],
-                    _ => &[
-                        "Unsaved edits",
-                        "Save and continue",
-                        "Discard all edits and exit",
-                        "Cancel",
-                    ],
-                };
                 let tree = output
                     .platform_output
                     .accesskit_update
@@ -17512,46 +17353,15 @@ mod tests {
                     .iter()
                     .filter(|(_, node)| node.role() == egui::accesskit::Role::Dialog)
                     .collect();
-                let progress = matches!(mode, 2 | 3 | 5..=8);
-                if mode == 1 {
-                    assert!(
-                        dialogs.is_empty(),
-                        "export failures belong to the native owner"
-                    );
+                assert!(
+                    dialogs.is_empty(),
+                    "confirmations belong to the native owner"
+                );
+                if matches!(mode, 0 | 1 | 4) {
                     continue;
                 }
-                if progress {
-                    assert!(dialogs.is_empty(), "export progress never opens a modal");
-                } else {
-                    assert_eq!(dialogs.len(), 1, "one named active modal");
-                    let (_, dialog) = dialogs[0];
-                    assert_eq!(dialog.label(), Some(expected[0]));
-                    assert!(dialog.is_modal());
-                    let mut descendants = dialog.children().to_vec();
-                    let mut index = 0;
-                    while index < descendants.len() {
-                        let id = descendants[index];
-                        let (_, node) = tree
-                            .nodes
-                            .iter()
-                            .find(|(node_id, _)| *node_id == id)
-                            .expect("modal descendant");
-                        descendants.extend_from_slice(node.children());
-                        index += 1;
-                    }
-                    for label in &expected[1..] {
-                        assert!(
-                            tree.nodes.iter().any(|(id, node)| {
-                                node.role() == egui::accesskit::Role::Button
-                                    && node.label() == Some(*label)
-                                    && descendants.contains(id)
-                            }),
-                            "{label} must belong to the dialog"
-                        );
-                    }
-                }
-                let mut target = egui::Pos2::ZERO;
-                if progress {
+                let target;
+                {
                     let cancel = tree
                         .nodes
                         .iter()
@@ -17616,25 +17426,6 @@ mod tests {
                         assert!(hint.galley.text().contains("Metadata changes"));
                     }
                 }
-                for label in expected {
-                    let shape = output
-                        .shapes
-                        .iter()
-                        .find_map(|shape| match &shape.shape {
-                            egui::Shape::Text(text) if text.galley.text() == *label => {
-                                Some((shape, text))
-                            }
-                            _ => None,
-                        })
-                        .unwrap_or_else(|| panic!("missing {label}"));
-                    let bounds = shape.1.galley.rect.translate(shape.1.pos.to_vec2());
-                    assert!(
-                        screen.contains_rect(bounds),
-                        "{label} outside {screen:?}: {bounds:?}"
-                    );
-                    assert!(shape.0.clip_rect.contains_rect(bounds), "{label} clipped");
-                    target = bounds.center();
-                }
                 let mut actions = Vec::new();
                 for pressed in [true, false] {
                     let _ = context.run_ui(
@@ -17654,15 +17445,11 @@ mod tests {
                         |ui| app.draw_ui(ui, &mut actions),
                     );
                 }
-                let action = match mode {
-                    0 => UiAction::ResolveGuard(GuardDecision::Cancel),
-                    _ => UiAction::CancelExport,
-                };
                 assert!(
                     if mode >= 7 {
                         actions.is_empty()
                     } else {
-                        actions == [action]
+                        actions == [UiAction::CancelExport]
                     },
                     "one confirmation action for mode {mode}, size {size:?}, fullscreen {fullscreen}; got {} actions",
                     actions.len()
@@ -17736,19 +17523,13 @@ mod tests {
                 );
             }
             let actions = render(&mut app, escape());
-            if error_visible {
-                assert!(actions.is_empty());
-                app.show_pending_native_prompt();
-                app.finish_native_prompt(Ok(PromptResponse::Ok));
+            assert!(actions.is_empty());
+            app.show_pending_native_prompt();
+            app.finish_native_prompt(Ok(if error_visible {
+                PromptResponse::Ok
             } else {
-                assert!(matches!(
-                    actions.as_slice(),
-                    [UiAction::ResolveGuard(GuardDecision::Cancel)]
-                ));
-            }
-            for action in actions {
-                app.handle_ui_action(action);
-            }
+                PromptResponse::Cancel
+            }));
             assert!(app.export_error.is_none());
             assert_eq!(app.pending_guard.is_some(), error_visible);
             assert!(app.pending_dialog.is_none() && app.active_export.is_none());

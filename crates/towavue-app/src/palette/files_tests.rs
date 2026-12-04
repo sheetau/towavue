@@ -464,7 +464,15 @@ fn button_rect(output: &egui::FullOutput, label: &str) -> egui::Rect {
         .nodes
         .iter()
         .find(|(_, node)| node.label() == Some(label))
-        .expect("remove button")
+        .unwrap_or_else(|| {
+            panic!(
+                "missing button {label}: {:?}",
+                tree.nodes
+                    .iter()
+                    .filter_map(|(_, n)| n.label())
+                    .collect::<Vec<_>>()
+            )
+        })
         .1
         .bounds()
         .expect("bounds");
@@ -1490,4 +1498,254 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     );
     palette.open_everything(false);
     assert!(palette.save.is_none());
+}
+
+#[test]
+fn save_extension_popup_accepts_a_pointer_choice_above_the_palette() {
+    for density in [1.0, 1.25, 2.0] {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(crate::chrome::style);
+        context.enable_accesskit();
+        let mut palette = CommandPalette::default();
+        palette.open_save(
+            "sample.jpg",
+            Path::new(r"C:\Media"),
+            towavue_runtime_windows::SavePickerFormats {
+                extensions: vec!["jpg", "png"],
+                initial: "jpg".into(),
+            },
+        );
+        let layout = (egui::vec2(430.0, 300.0), 28.0, density);
+        let mut frame = |events| {
+            open_frame_at(
+                &context,
+                &mut palette,
+                OpenSources::default(),
+                events,
+                layout,
+            )
+            .0
+        };
+        let button = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(vec![]);
+        frame(vec![]);
+        let pos = button_position(
+            &frame(vec![]),
+            Text::SavePickerExtension.in_language(localization::language(&context)),
+        );
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        frame(vec![button(pos, true)]);
+        frame(vec![button(pos, false)]);
+        frame(vec![]);
+        let row = button_position(&frame(vec![]), ".png");
+        let layer = context.layer_id_at(row).expect("popup hit layer");
+        assert_ne!(layer.id, egui::Id::new("command-palette"));
+        frame(vec![egui::Event::PointerMoved(row)]);
+        frame(vec![button(row, true)]);
+        frame(vec![button(row, false)]);
+        assert_eq!(palette.save.as_ref().expect("open form").extension, "png");
+    }
+}
+
+#[test]
+fn destination_search_retains_settled_rows_and_rename_only_edits_the_leaf() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult};
+    let context = crate::fonts::test_context();
+    context.global_style_mut(crate::chrome::style);
+    context.enable_accesskit();
+    let mut palette = CommandPalette::default();
+    let layout = (egui::vec2(620.0, 420.0), 28.0, 1.0);
+    let path = Path::new(r"C:\Media\staged");
+    for save in [false, true] {
+        if save {
+            palette.open_save(
+                "frame.png",
+                Path::new(""),
+                towavue_runtime_windows::SavePickerFormats {
+                    extensions: vec!["png"],
+                    initial: "png".into(),
+                },
+            );
+        } else {
+            palette.open_destination(Path::new(""));
+        }
+        let result = FileSearchResult {
+            request: FileSearchRequest {
+                root: PathBuf::new(),
+                scope: palette.search_scope(),
+                query: palette.search_query(),
+            },
+            paths: vec![path.into()],
+            folders: [path.to_owned()].into(),
+            matches: 1,
+            skipped: 0,
+            error: None,
+        };
+        for _ in 0..3 {
+            open_frame_at(
+                &context,
+                &mut palette,
+                OpenSources {
+                    search: Some(&result),
+                    can_search: true,
+                    ..Default::default()
+                },
+                vec![],
+                layout,
+            );
+        }
+        let height = |context: &egui::Context| {
+            context
+                .memory(|memory| memory.area_rect("command-palette"))
+                .expect("panel")
+                .height()
+        };
+        let before = height(&context);
+        palette.query = "another".into();
+        let (pending, choices) = open_frame_at(
+            &context,
+            &mut palette,
+            OpenSources {
+                can_search: true,
+                ..Default::default()
+            },
+            vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+            layout,
+        );
+        assert_eq!(before, height(&context));
+        assert!(choices.is_empty());
+        assert!(pending.shapes.iter().any(
+            |s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text().contains("staged"))
+        ));
+    }
+    palette.open_rename(Path::new(r"C:\Media\sample.v2.PNG"));
+    for _ in 0..3 {
+        open_frame_at(&context, &mut palette, Default::default(), vec![], layout);
+    }
+    assert!(palette.file_query().is_none());
+    let (output, choices) = open_frame_at(
+        &context,
+        &mut palette,
+        Default::default(),
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        layout,
+    );
+    assert_eq!(choices, [Choice::Rename]);
+    let form = palette.save.as_ref().expect("name and extension only");
+    assert_eq!((&*form.name, &*form.extension), ("sample.v2", "PNG"));
+    let nodes = &output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("tree")
+        .nodes;
+    assert!(
+        nodes
+            .iter()
+            .any(|(_, node)| node.role() == egui::accesskit::Role::ComboBox && node.is_disabled())
+    );
+    assert!(
+        !nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Destination folder"))
+    );
+    palette.open_subtitles();
+    assert_eq!(
+        palette.search_scope(),
+        towavue_runtime_windows::FileSearchScope::EverythingSubtitles
+    );
+}
+
+#[test]
+fn everything_partitions_only_matching_history_preserves_groups_and_prioritizes_exact_paths() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult};
+    let path = |name: &str| PathBuf::from("C:/Media").join(name);
+    let album = path("album");
+    let a = path("a.png");
+    let b = path("b.png");
+    let c = path("c.png");
+    let d = path("d.png");
+    let mut history = vec![d.clone(), a.clone(), album.clone()];
+    history.extend((0..7).map(|i| path(&format!("missing-{i}.png"))));
+    history.push(b.clone());
+    let folders = vec![album.clone(), c.clone()];
+    for (query, expected) in [
+        (
+            "",
+            vec![a.clone(), album.clone(), d.clone(), b.clone(), c.clone()],
+        ),
+        (
+            "photo",
+            vec![a.clone(), album.clone(), d.clone(), b.clone(), c.clone()],
+        ),
+        (
+            "sort:name",
+            vec![b.clone(), a.clone(), c.clone(), album.clone(), d.clone()],
+        ),
+        (
+            "*.png",
+            vec![b.clone(), a.clone(), c.clone(), album.clone(), d.clone()],
+        ),
+        (
+            "C:/MEDIA/b.PNG",
+            vec![b.clone(), a.clone(), album.clone(), d.clone(), c.clone()],
+        ),
+    ] {
+        let mut palette = CommandPalette::default();
+        palette.open_everything(false);
+        palette.query = query.into();
+        let result = FileSearchResult {
+            request: FileSearchRequest {
+                root: PathBuf::new(),
+                scope: palette.search_scope(),
+                query: palette.search_query(),
+            },
+            paths: vec![b.clone(), a.clone(), c.clone(), album.clone(), d.clone()],
+            folders: [album.clone()].into(),
+            matches: 5,
+            skipped: 0,
+            error: None,
+        };
+        let context = crate::fonts::test_context();
+        context.global_style_mut(crate::chrome::style);
+        context.enable_accesskit();
+        let mut frame = |events| {
+            open_frame_at(
+                &context,
+                &mut palette,
+                OpenSources {
+                    files: &history,
+                    folders: &folders,
+                    search: Some(&result),
+                    search_revision: Some(3),
+                    can_search: true,
+                    ..Default::default()
+                },
+                events,
+                (egui::vec2(560.0, 430.0), 0.0, 1.0),
+            )
+        };
+        frame(vec![]);
+        frame(vec![]);
+        let (out, _) = frame(vec![]);
+        assert_eq!(
+            picker_text(&out, "RECENTLY OPENED").is_some(),
+            !super::index_order::explicit_expression(query)
+        );
+        for (i, selected) in expected.iter().enumerate() {
+            if i != 0 {
+                frame(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+            }
+            let (_, chosen) = frame(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+            assert!(
+                matches!(&chosen[..], [Choice::Open(RecentAction::Open(p, _, _))] if p == selected),
+                "{query} {i}: {chosen:?}"
+            );
+        }
+    }
 }

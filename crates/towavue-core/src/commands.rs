@@ -100,6 +100,8 @@ pub enum CommandId {
     AudioRepeatOne,
     FolderNavigationStop,
     FolderNavigationLoop,
+    AudioAutoNextOff,
+    AudioAutoNextOn,
     RateDown,
     RateUp,
     ResetRate,
@@ -304,6 +306,8 @@ impl CommandId {
             Self::AudioRepeatOne => "audio_repeat_one",
             Self::FolderNavigationStop => "folder_navigation_stop",
             Self::FolderNavigationLoop => "folder_navigation_loop",
+            Self::AudioAutoNextOff => "audio_auto_next_off",
+            Self::AudioAutoNextOn => "audio_auto_next_on",
             Self::RateDown => "rate_down",
             Self::RateUp => "rate_up",
             Self::ResetRate => "reset_rate",
@@ -952,6 +956,8 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::AudioRepeatOff, &[MediaKind::Audio]),
     command(CommandId::AudioRepeatAll, &[MediaKind::Audio]),
     command(CommandId::AudioRepeatOne, &[MediaKind::Audio]),
+    command(CommandId::AudioAutoNextOff, &[]),
+    command(CommandId::AudioAutoNextOn, &[]),
     command(CommandId::FolderNavigationStop, VISUAL_MEDIA),
     command(CommandId::FolderNavigationLoop, VISUAL_MEDIA),
     command(CommandId::RateDown, PLAYABLE_MEDIA),
@@ -1207,6 +1213,8 @@ mod tests {
             AudioRepeatOff,
             AudioRepeatAll,
             AudioRepeatOne,
+            AudioAutoNextOff,
+            AudioAutoNextOn,
             FolderNavigationStop,
             FolderNavigationLoop,
         ] {
@@ -1227,6 +1235,7 @@ mod tests {
                         AudioRepeatOff | AudioRepeatAll | AudioRepeatOne => {
                             media_kind == Some(MediaKind::Audio)
                         }
+                        AudioAutoNextOff | AudioAutoNextOn => true,
                         _ => {
                             media_kind == Some(MediaKind::Video)
                                 || (media_kind == Some(MediaKind::Image) && !reading_mode)

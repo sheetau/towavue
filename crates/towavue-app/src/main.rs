@@ -1154,6 +1154,7 @@ struct Application<N> {
     view_preferences: Option<Arc<towavue_runtime_windows::ViewPreferences>>,
     volume_step_percent: u8,
     folder_navigation_loop: bool,
+    audio_auto_next: bool,
     reuse_folder_tab: u16,
     tab_icons: bool,
     filmstrip_grid: bool,
@@ -1472,6 +1473,7 @@ where
             view_preferences: None,
             volume_step_percent: 2,
             folder_navigation_loop: true,
+            audio_auto_next: true,
             reuse_folder_tab: 0,
             tab_icons: true,
             filmstrip_grid: true,
@@ -5856,6 +5858,7 @@ where
                             video_quality: self.video_export_quality(),
                             volume_step: self.volume_step_percent,
                             audio_repeat: self.audio_mode().0,
+                            audio_auto_next: self.audio_auto_next,
                             folder_loop: self.folder_navigation_loop && !self.reading_mode,
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             tab_icons: show_tab_icons,
@@ -8114,6 +8117,10 @@ where
             CommandId::AudioRepeatOff => self.set_audio_repeat(towavue_core::RepeatMode::Off),
             CommandId::AudioRepeatAll => self.set_audio_repeat(towavue_core::RepeatMode::All),
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
+            CommandId::AudioAutoNextOff | CommandId::AudioAutoNextOn => {
+                self.audio_auto_next = command == CommandId::AudioAutoNextOn;
+                self.request_redraw();
+            }
             CommandId::FilmstripGrid | CommandId::FilmstripRow => {
                 self.filmstrip_grid = command == CommandId::FilmstripGrid;
                 self.request_redraw();

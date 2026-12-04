@@ -7,6 +7,7 @@ pub(crate) struct Choices {
     pub volume_step: u8,
     pub video_quality: VideoExportQuality,
     pub audio_repeat: RepeatMode,
+    pub audio_auto_next: bool,
     pub folder_loop: bool,
     pub tab_icons: bool,
     pub filmstrip_grid: bool,
@@ -22,6 +23,7 @@ impl Default for Choices {
             volume_step: 2,
             video_quality: VideoExportQuality::High,
             audio_repeat: RepeatMode::Off,
+            audio_auto_next: true,
             folder_loop: true,
             tab_icons: true,
             filmstrip_grid: true,
@@ -111,6 +113,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (FolderNavigationStop, Text::FolderStop),
                 (FolderNavigationLoop, Text::FolderLoop),
+            ],
+        ),
+        AudioAutoNextOn => (
+            Text::AudioAutoNext,
+            &[
+                (AudioAutoNextOn, Text::AudioAutoNextOn),
+                (AudioAutoNextOff, Text::AudioAutoNextOff),
             ],
         ),
         _ => return None,
@@ -208,6 +217,13 @@ pub(super) fn submenu(
                 FolderNavigationLoop
             } else {
                 FolderNavigationStop
+            }
+        }
+        AudioAutoNextOn => {
+            if choices.audio_auto_next {
+                AudioAutoNextOn
+            } else {
+                AudioAutoNextOff
             }
         }
         ToggleReuseFolderTab => match choices.reuse_folder_tab {

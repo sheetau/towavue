@@ -67,6 +67,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.nearest_images = store.value(Key::Nearest) != 0;
         self.high_quality_minification = store.value(Key::Minification) != 0;
         self.folder_navigation_loop = store.value(Key::FolderLoop) != 0;
+        self.audio_auto_next = store.value(Key::AudioAutoNext) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
@@ -179,6 +180,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             FolderNavigationStop | FolderNavigationLoop => {
                 (Key::FolderLoop, u16::from(self.folder_navigation_loop))
+            }
+            AudioAutoNextOff | AudioAutoNextOn => {
+                (Key::AudioAutoNext, u16::from(self.audio_auto_next))
             }
             IncreaseReadingPages
             | DecreaseReadingPages

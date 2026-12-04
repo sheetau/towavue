@@ -25,14 +25,17 @@ pub fn reading_status(
 }
 
 macro_rules! templates {
-    ($($name:ident($($arg:ident: $ty:ty),*) => ($english:literal, $japanese:literal),)*) => {
+    ($($name:ident($($arg:ident: $ty:ty),*) => ($english:literal, $japanese:literal $(, $russian:literal)?),)*) => {
         $(pub fn $name(language: Language, $($arg: $ty),*) -> String {
             match language {
                 Language::English => format!($english, $($arg = $arg),*),
                 Language::Japanese => format!($japanese, $($arg = $arg),*),
+                Language::Russian => format!(templates!(@ru $english $(, $russian)?), $($arg = $arg),*),
             }
         })*
     };
+    (@ru $english:literal, $russian:literal) => { $russian };
+    (@ru $english:literal) => { $english };
 }
 
 templates! {
@@ -111,8 +114,8 @@ templates! {
     frame_step_failed(error: &str) => ("Frame step: {error}", "コマ送り: {error}"),
     hold_speed_progress(progress: u8, target: &str, hint: &str) => ("2× · {progress}% to lock {target}{hint}", "2× · {target}への固定まで{progress}%{hint}"),
     image_paste_failed(error: &str) => ("Could not paste image: {error}", "画像を貼り付けられませんでした: {error}"),
-    view_preference_failed(error: &str) => ("Could not restore or save settings: {error}", "設定を復元または保存できませんでした: {error}"),
-    playback_volume_save_failed(error: &str) => ("Could not save playback volume: {error}", "再生音量を保存できませんでした: {error}"),
+    view_preference_failed(error: &str) => ("Could not restore or save settings: {error}", "設定を復元または保存できませんでした: {error}", "Не удалось сохранить настройку отображения: {error}"),
+    playback_volume_save_failed(error: &str) => ("Could not save playback volume: {error}", "再生音量を保存できませんでした: {error}", "Не удалось сохранить громкость воспроизведения: {error}"),
     video_resume_failed(error: &str) => ("Video resume unavailable: {error}", "動画の再生位置を復元できません: {error}"),
     video_position_save_failed(error: &str) => ("Could not save video position: {error}", "動画の再生位置を保存できませんでした: {error}"),
     video_positions_clear_failed(error: &str) => ("Could not clear video positions: {error}", "動画の再生位置を消去できませんでした: {error}"),
@@ -122,7 +125,7 @@ templates! {
     video_export_quality(label: &str) => ("Video export quality: {label}", "動画の書き出し品質: {label}"),
     tab_move_failed(error: &str) => ("Could not move tab: {error}", "タブを移動できませんでした: {error}"),
     tab_drag_feedback_failed(error: &str) => ("Could not show tab drag feedback: {error}", "タブのドラッグ中の表示を更新できませんでした: {error}"),
-    dragged_media_open_failed(error: &str) => ("Could not open dragged media: {error}", "ドラッグしたメディアを開けませんでした: {error}"),
+    dragged_media_open_failed(error: &str) => ("Could not open dragged media: {error}", "ドラッグしたメディアを開けませんでした: {error}", "Не удалось открыть перетащенный файл: {error}"),
     moved_file(path: &str) => ("File moved: {path}", "ファイルを移動しました: {path}"),
     copied_source_retained(path: &str) => ("A copy was created at {path}; the original could not be removed and remains open.", "コピーを作成しました: {path}。元ファイルを削除できなかったため、元ファイルを開いたままにしています。"),
     delete_preference_failed(message: &str, error: &str) => ("{message} The confirmation preference could not be saved: {error}", "{message} 削除確認の設定を保存できませんでした: {error}"),
@@ -162,7 +165,7 @@ templates! {
     exported_file(prefix: &str, path: &str, encoder: &str) => ("{prefix} {path} ({encoder} encode)", "{prefix} {path}（{encoder}エンコード）"),
     selection_rectangle(x: u32, y: u32, width: u32, height: u32) => ("Selection(XY:{x},{y} · {width}×{height}px)", "選択範囲(XY:{x},{y} · {width}×{height}px)"),
     detach_failed(error: &str) => ("Could not detach tab: {error}", "タブを別のウィンドウに移動できませんでした: {error}"),
-    new_window_failed(error: &str) => ("Could not open new window: {error}", "新しいウィンドウを開けませんでした: {error}"),
+    new_window_failed(error: &str) => ("Could not open new window: {error}", "新しいウィンドウを開けませんでした: {error}", "Не удалось открыть новое окно: {error}"),
     reading_drag_failed(error: &str) => ("Could not start reading drag: {error}", "読書モードのドラッグ操作を開始できませんでした: {error}"),
     image_resample_notice(error: &str) => ("Could not resample image: {error} · Undo to restore the previous edit.", "画像を再サンプリングできませんでした: {error} · 「元に戻す」で前の編集状態に戻せます。"),
     image_load_failed(error: &str) => ("Could not load image: {error}", "画像を読み込めませんでした: {error}"),
@@ -211,7 +214,7 @@ templates! {
     link_failed(error: &str) => ("Could not open link: {error}", "リンクを開けませんでした: {error}"),
     update_notice_failed(error: &str) => ("Could not show the update notification: {error}", "更新通知を表示できませんでした: {error}"),
     confirmation_failed(error: &str) => ("Could not show the confirmation; edits kept: {error}", "確認を表示できませんでした。編集内容は保持されています: {error}"),
-    language_save_failed(error: &str) => ("Could not save the language: {error}", "表示言語を保存できませんでした: {error}"),
+    language_save_failed(error: &str) => ("Could not save the language: {error}", "表示言語を保存できませんでした: {error}", "Не удалось сохранить настройку языка: {error}"),
     rotation_drag(angle: f32, help: &str) => ("Rotation: {angle:.1} degrees · {help}", "回転: {angle:.1}度 · {help}"),
     rotation_drag_invalid(error: &str) => ("{error} · Preview unchanged; release cancels", "{error} · プレビューは変更しません。離すとキャンセル"),
     rotation_cancelled(error: &str) => ("Rotation cancelled: {error}", "回転をキャンセルしました: {error}"),

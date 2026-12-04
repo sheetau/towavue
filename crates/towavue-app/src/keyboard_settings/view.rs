@@ -107,11 +107,6 @@ impl KeyboardSettings {
                     text,
                 );
             }
-            ui.painter().hline(
-                header.x_range(),
-                header.bottom(),
-                egui::Stroke::new(1.0, chrome::BORDER),
-            );
             ui.add_space(1.0);
             if rows.is_empty() {
                 ui.label(Text::NoMatchingShortcuts.in_language(display_language));
@@ -147,8 +142,9 @@ impl KeyboardSettings {
                     ui.make_persistent_id(egui::IdSalt::new("keyboard-rows")),
                 )
                 .map_or(0.0, |state| state.offset.y);
-                let top = index as f32 * row_pitch;
-                let bottom = top + height + if index + 1 == count { 8.0 } else { 0.0 };
+                let row_top = chrome::ITEM_GAP + index as f32 * row_pitch;
+                let top = if index == 0 { 0.0 } else { row_top };
+                let bottom = row_top + height + if index + 1 == count { 8.0 } else { 0.0 };
                 // The scroll viewport and virtual rows round independently at fractional DPI.
                 let minimum = (bottom - ui.available_height() + 0.5 / ui.ctx().pixels_per_point())
                     .clamp(0.0, top);
@@ -307,21 +303,23 @@ impl KeyboardSettings {
                     });
                 }
             };
-            let list = scroll.show_rows_padded_styled(ui, height, count, [0.0, 8.0], draw_rows);
-            let rows_bottom = list.inner_rect.top() - list.state.offset.y
-                + row_pitch * count as f32
-                - chrome::ITEM_GAP;
-            let bottom = if rows.is_empty() {
-                header.bottom()
-            } else {
-                rows_bottom.min(list.inner_rect.bottom())
-            };
-            for x in [34.0, command_width, command_width + keys_width] {
-                ui.painter().vline(
-                    header.left() + x,
-                    header.top()..=bottom,
-                    egui::Stroke::new(1.0, chrome::BORDER),
-                );
+            let list = scroll.show_rows_padded_styled(
+                ui,
+                height,
+                count,
+                [chrome::ITEM_GAP, 8.0],
+                draw_rows,
+            );
+            let rule = egui::Stroke::new(1.0, chrome::TRACK);
+            ui.painter()
+                .hline(header.x_range(), header.bottom() + 0.5, rule);
+            if count > 0 {
+                let top = list.inner_rect.top();
+                let bottom = (top - list.state.offset.y + row_pitch * count as f32)
+                    .min(list.inner_rect.bottom());
+                for x in [34.0, command_width, command_width + keys_width] {
+                    ui.painter().vline(header.left() + x, top..=bottom, rule);
+                }
             }
         });
         self.edit_dialog(ui.ctx(), bindings).or(change)

@@ -624,20 +624,52 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                 assert_eq!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if
                     r.rect.contains(center) && r.fill == chrome::FLOATING_BACKGROUND && r.corner_radius == egui::CornerRadius::same(chrome::RADIUS_XS))), index % 2 == 1);
             }
-            let dividers = output.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::LineSegment { points, stroke }
-                if points[0].x == points[1].x && points[1].y - points[0].y > 300.0 && stroke.color == chrome::BORDER)).count();
-            assert_eq!(dividers, 3);
+            let dividers: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::LineSegment { points, stroke }
+                        if points[0].x == points[1].x
+                            && points[1].y - points[0].y > 300.0
+                            && stroke.color == chrome::TRACK =>
+                    {
+                        Some(points[0].y)
+                    }
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(dividers.len(), 3);
+            // ScrollArea snaps the row origin to physical pixels independently of its viewport.
+            for &top in &dividers {
+                let leading = rows[0].y0 as f32 - top;
+                assert!(
+                    (leading - chrome::ITEM_GAP).abs() <= 0.5 / density + 1.0 / 64.0,
+                    "first row at {}, divider starts at {top} at {density}x",
+                    rows[0].y0
+                );
+            }
             assert!(rows[0].x0 >= 8.0);
             let point = egui::pos2(rows[0].x0 as f32 + 70.0, rows[0].y0 as f32 + 12.0);
             let hovered = frame(&mut settings, true, vec![egui::Event::PointerMoved(point)]);
-            assert!(
-                hovered.shapes.iter().any(|shape| matches!(&shape.shape,
-                    egui::Shape::Rect(rect) if rect.rect.contains(point)
-                        && rect.rect.width() > width * 0.8
-                        && rect.fill == chrome::SURFACE
-                        && rect.corner_radius == egui::CornerRadius::same(3)
-                )),
-                "rounded dark content-row hover"
+            let hover_paint = hovered
+                .shapes
+                .iter()
+                .position(|shape| {
+                    matches!(&shape.shape,
+                        egui::Shape::Rect(rect) if rect.rect.contains(point)
+                            && rect.rect.width() > width * 0.8
+                            && rect.fill == chrome::SURFACE
+                            && rect.corner_radius == egui::CornerRadius::same(3)
+                    )
+                })
+                .expect("rounded dark content-row hover");
+            let rules_above_hover = hovered.shapes[hover_paint + 1..].iter().filter(|shape|
+                matches!(&shape.shape, egui::Shape::LineSegment {points, stroke} if
+                    stroke.color == chrome::TRACK && points[0].distance(points[1]) > width.min(300.0) * 0.8)
+            ).count();
+            assert_eq!(
+                rules_above_hover, 4,
+                "header underline and three list dividers"
             );
             assert_ne!(hovered.platform_output.cursor_icon, egui::CursorIcon::Text);
             let colors = |output: &egui::FullOutput| {
@@ -679,7 +711,8 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     _ => None,
                 })
                 .expect("first row text");
-            assert!((clip.top() - border - 1.0).abs() <= 1.0 / density);
+            assert!(dividers.iter().all(|top| (*top - clip.top()).abs() <= 0.01));
+            assert!((clip.top() - border - 0.5).abs() <= 1.0 / density);
             assert!(
                 (clip.bottom() - 440.0).abs() <= 1.0 / density,
                 "rows paint through the former fixed bottom inset"

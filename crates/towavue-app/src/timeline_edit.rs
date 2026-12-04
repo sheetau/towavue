@@ -203,9 +203,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 let target = self.playback_selection.map_or(position, |range| {
                     let repeat = match self.media_kind {
                         Some(MediaKind::Video) => self.video_repeat,
-                        Some(MediaKind::Audio) => {
-                            self.audio_mode().0 != towavue_core::RepeatMode::Off
-                        }
+                        Some(MediaKind::Audio) => self.audio_mode().0.repeats_selection(),
                         _ => false,
                     };
                     if self.state == PlaybackState::Playing && repeat && position >= range.end() {

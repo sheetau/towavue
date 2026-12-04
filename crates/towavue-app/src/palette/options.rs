@@ -52,6 +52,7 @@ pub(super) fn child(command: CommandId) -> bool {
             | CommandId::AudioRepeatOff
             | CommandId::AudioRepeatAll
             | CommandId::AudioRepeatOne
+            | CommandId::AudioStopAfterTrack
             | CommandId::ResizeViewKeepArea
             | CommandId::ResizeViewKeepScale
             | CommandId::ExportQualityBalanced
@@ -245,6 +246,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                     towavue_core::RepeatMode::Off => AudioRepeatOff,
                     towavue_core::RepeatMode::All => AudioRepeatAll,
                     towavue_core::RepeatMode::One => AudioRepeatOne,
+                    towavue_core::RepeatMode::StopAfterTrack => AudioStopAfterTrack,
                 },
                 ToggleReuseFolderTab => match self.folder_tab_reuse_mode() {
                     1 => ReuseFolderTabAll,

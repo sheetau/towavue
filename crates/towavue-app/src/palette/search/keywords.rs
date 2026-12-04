@@ -120,6 +120,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         VolumeStepTwo | VolumeStepFive | VolumeStepTen => "volume increment percent|音量刻み",
         AudioRepeatOff => "no repeat|stop looping audio|リピートなし",
         AudioRepeatAll => "loop playlist|repeat playlist|全曲リピート",
+        AudioStopAfterTrack => "stop after current track|stop at end|自動送りを停止|曲末で停止",
         AudioRepeatOne => "loop song|repeat track|一曲リピート",
         FolderNavigationStop => "folder end stop|no wrap navigation|フォルダー末尾で停止",
         FolderNavigationLoop => "wrap navigation|loop folder|フォルダー内を循環",

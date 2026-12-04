@@ -101,6 +101,7 @@ pub(crate) struct WindowHost {
     window_placement: Option<towavue_runtime_windows::WindowPlacementPreferences>,
     pending_launches: Vec<towavue_runtime_windows::LaunchRequest>,
     preview_cache: PreviewCache,
+    audio_mode_defaults: Arc<std::sync::Mutex<audio_playback::Modes>>,
     last_playback_volume: Arc<std::sync::Mutex<playback_volume::PlaybackVolume>>,
     playback_volume_preferences: Option<Arc<towavue_runtime_windows::PlaybackVolumePreferences>>,
     view_preferences: Option<Arc<towavue_runtime_windows::ViewPreferences>>,
@@ -151,6 +152,7 @@ impl WindowHost {
             next_key: 1,
             pending_launches: Vec::new(),
             preview_cache: PreviewCache::local()?,
+            audio_mode_defaults: Arc::default(),
             last_playback_volume: Arc::new(std::sync::Mutex::new(volume)),
             playback_volume_preferences,
             view_preferences,
@@ -210,6 +212,7 @@ impl WindowHost {
         let mut app =
             Application::new_with_preview_cache(initial_path, notify, self.preview_cache.clone())?;
         app.language_settings = self.language.settings;
+        app.audio_modes.defaults = Arc::clone(&self.audio_mode_defaults);
         app.last_playback_volume = Arc::clone(&self.last_playback_volume);
         app.playback_volume_preferences = self.playback_volume_preferences.clone();
         app.video_export_quality = Arc::clone(&self.video_export_quality);

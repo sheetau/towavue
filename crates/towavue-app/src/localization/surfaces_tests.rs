@@ -41,7 +41,13 @@ fn japanese_audio_mode_controls_keep_commands_and_compact_bounds() {
                     false,
                 ),
                 (
-                    "リピート：オフ",
+                    "この曲で停止",
+                    CommandId::CycleAudioRepeat,
+                    towavue_core::RepeatMode::StopAfterTrack,
+                    false,
+                ),
+                (
+                    "この曲で停止 · 通常の順送りに切り替え",
                     CommandId::CycleAudioRepeat,
                     towavue_core::RepeatMode::Off,
                     false,

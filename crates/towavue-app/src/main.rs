@@ -1157,6 +1157,7 @@ struct Application<N> {
     displayed_tab: Option<TabId>,
     retained_images: BTreeMap<TabId, RetainedImageTab>,
     retained_playback: BTreeMap<TabId, playback_tab::RetainedPlaybackTab>,
+    audio_modes: audio_playback::ModePreferences,
     audio_queues: BTreeMap<TabId, audio_playback::AudioTab>,
     playback_volumes: BTreeMap<TabId, playback_volume::PlaybackVolume>,
     preview_rates: BTreeMap<TabId, f32>,
@@ -1483,6 +1484,7 @@ where
             displayed_tab: None,
             retained_images: BTreeMap::new(),
             retained_playback: BTreeMap::new(),
+            audio_modes: Default::default(),
             audio_queues: BTreeMap::new(),
             playback_volumes: BTreeMap::new(),
             preview_rates: BTreeMap::new(),
@@ -2647,6 +2649,7 @@ where
         ) {
             Ok(session) => {
                 if let Some(id) = self.displayed_tab {
+                    self.audio_track_opened(id, &path);
                     self.source_versions
                         .entry(id)
                         .or_insert_with(|| session.source().cloned());
@@ -8263,6 +8266,9 @@ where
                 .apply_subtitle_action(subtitles::Action::Show(!self.subtitle_settings().visible)),
             CommandId::AudioRepeatOff => self.set_audio_repeat(towavue_core::RepeatMode::Off),
             CommandId::AudioRepeatAll => self.set_audio_repeat(towavue_core::RepeatMode::All),
+            CommandId::AudioStopAfterTrack => {
+                self.set_audio_repeat(towavue_core::RepeatMode::StopAfterTrack)
+            }
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
             CommandId::FilmstripGrid | CommandId::FilmstripRow => {
                 self.filmstrip_grid = command == CommandId::FilmstripGrid;
@@ -10494,6 +10500,7 @@ where
         if !remember && self.tabs.is_empty() {
             self.exit_requested = true;
         }
+        self.audio_modes.tabs.remove(&id);
         self.audio_queues.remove(&id);
         self.playback_volumes.remove(&id);
         self.timeline_heights.tabs.remove(&id);

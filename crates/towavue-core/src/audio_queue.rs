@@ -6,6 +6,13 @@ pub enum RepeatMode {
     Off,
     All,
     One,
+    StopAfterTrack,
+}
+
+impl RepeatMode {
+    pub fn repeats_selection(self) -> bool {
+        matches!(self, Self::All | Self::One)
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -43,7 +50,8 @@ impl AudioQueue {
         self.repeat = match self.repeat {
             RepeatMode::Off => RepeatMode::All,
             RepeatMode::All => RepeatMode::One,
-            RepeatMode::One => RepeatMode::Off,
+            RepeatMode::One => RepeatMode::StopAfterTrack,
+            RepeatMode::StopAfterTrack => RepeatMode::Off,
         };
     }
 
@@ -101,6 +109,9 @@ impl AudioQueue {
 
     /// Choosing a candidate does not consume it, so cancelling a dirty guard changes no order.
     pub fn next(&self, current: &Path, automatic: bool) -> Option<PathBuf> {
+        if automatic && self.repeat == RepeatMode::StopAfterTrack {
+            return None;
+        }
         if automatic && self.repeat == RepeatMode::One {
             return Some(current.to_owned());
         }
@@ -169,6 +180,11 @@ mod tests {
         assert_eq!(queue.next(&paths[1], true), Some(paths[1].clone()));
         assert_eq!(queue.next(&paths[1], false), Some(paths[2].clone()));
         queue.cycle_repeat();
+        assert_eq!(queue.repeat(), RepeatMode::StopAfterTrack);
+        assert_eq!(queue.next(&paths[1], true), None);
+        assert_eq!(queue.next(&paths[1], false), Some(paths[2].clone()));
+        assert_eq!(queue.previous(&paths[1]), Some(paths[0].clone()));
+        queue.cycle_repeat();
         assert_eq!(queue.repeat(), RepeatMode::Off);
     }
 
@@ -213,6 +229,8 @@ mod tests {
         queue.cycle_repeat();
         assert_eq!(queue.next(path, true), Some(path.to_owned()));
         assert_eq!(queue.next(Path::new("missing.wav"), true), None);
+        queue.set_repeat(RepeatMode::StopAfterTrack);
+        assert_eq!(queue.next(path, true), None);
     }
 
     #[test]

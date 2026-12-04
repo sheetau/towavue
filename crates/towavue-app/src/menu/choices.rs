@@ -122,6 +122,7 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
                 (AudioRepeatOff, Text::RepeatOff),
                 (AudioRepeatAll, Text::RepeatAll),
                 (AudioRepeatOne, Text::RepeatOne),
+                (AudioStopAfterTrack, Text::StopAfterTrack),
             ],
         ),
         FolderNavigationStop => (
@@ -213,6 +214,7 @@ pub(super) fn submenu(
             RepeatMode::Off => AudioRepeatOff,
             RepeatMode::All => AudioRepeatAll,
             RepeatMode::One => AudioRepeatOne,
+            RepeatMode::StopAfterTrack => AudioStopAfterTrack,
         },
         FilmstripGrid => {
             if choices.filmstrip_grid {

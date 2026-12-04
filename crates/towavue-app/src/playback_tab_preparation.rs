@@ -196,6 +196,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             edit.audio_output,
             move |event| notify(AppEvent::Playback(instance, event)),
         );
+        if result.is_ok() {
+            self.audio_track_opened(id, &path);
+        }
         let saved = self
             .retained_playback
             .get_mut(&id)

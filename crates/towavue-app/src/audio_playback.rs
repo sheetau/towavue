@@ -2,7 +2,44 @@ use super::*;
 use std::hash::BuildHasher;
 use towavue_core::{AudioQueue, RepeatMode};
 
+/// Per-tab defaults survive folder changes and temporary visits to visual media.
+/// Repeat One is a temporary override held by the queue for its current track.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Modes {
+    pub repeat: RepeatMode,
+    pub shuffled: bool,
+}
+
+#[derive(Default)]
+pub(super) struct ModePreferences {
+    pub defaults: Arc<std::sync::Mutex<Modes>>,
+    pub tabs: BTreeMap<TabId, Modes>,
+}
+
+impl ModePreferences {
+    pub fn seed(&mut self, id: TabId) -> Modes {
+        *self
+            .tabs
+            .entry(id)
+            .or_insert_with(|| *self.defaults.lock().expect("audio mode defaults"))
+    }
+}
+
+fn folder_queue(path: &Path, repeat: RepeatMode, shuffled: bool) -> AudioQueue {
+    let mut order = AudioQueue::default();
+    order.set_repeat(repeat);
+    if shuffled {
+        order.toggle_shuffle(path, shuffle_seed());
+    }
+    order
+}
+
+fn shuffle_seed() -> u64 {
+    std::collections::hash_map::RandomState::new().hash_one(Instant::now())
+}
+
 pub(super) struct AudioTab {
+    track: PathBuf,
     pub order: AudioQueue,
     folder: PathBuf,
     provider: Option<FolderOrderProvider>,
@@ -43,9 +80,12 @@ impl AudioTab {
 
     pub(super) fn relocate(&mut self, source: &Path, target: &Path) {
         self.order.relocate_file(source, target);
+        if self.track == source {
+            self.track = target.to_owned();
+        }
         if let Some(folder) = target.parent() {
             if self.folder != folder {
-                self.order.set_items(vec![target.to_owned()]);
+                self.order = folder_queue(target, self.order.repeat(), self.order.shuffled());
             }
             self.folder = folder.to_owned();
             self.snapshot = None;
@@ -122,7 +162,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             ),
             RepeatMode::One => (
                 chrome::AudioIcon::RepeatOne,
-                localization::Text::PlaybackRepeatOff.in_language(display_language),
+                localization::Text::StopAfterTrack.in_language(display_language),
+            ),
+            RepeatMode::StopAfterTrack => (
+                chrome::AudioIcon::StopAfterTrack,
+                localization::Text::StopAfterTrackToOff.in_language(display_language),
             ),
         };
         if chrome::audio_button(
@@ -195,8 +239,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 None
             }
         };
+        let modes = self.audio_modes.seed(id);
+        let previous = self.audio_queues.get(&id);
+        let repeat = previous.map_or(modes.repeat, |queue| queue.order.repeat());
+        let order = folder_queue(path, repeat, modes.shuffled);
         let mut queue = AudioTab {
-            order: AudioQueue::default(),
+            track: previous.map_or_else(|| path.to_owned(), |queue| queue.track.clone()),
+            order,
             folder,
             provider,
             snapshot: None,
@@ -209,6 +258,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             queue.accept_snapshot(snapshot.clone());
         }
         self.audio_queues.insert(id, queue);
+    }
+
+    pub(super) fn audio_track_opened(&mut self, id: TabId, path: &Path) {
+        if let Some(queue) = self.audio_queues.get_mut(&id)
+            && queue.track != path
+        {
+            if queue.order.repeat() == RepeatMode::One {
+                queue.order.set_repeat(self.audio_modes.tabs[&id].repeat);
+            }
+            queue.track = path.to_owned();
+        }
     }
 
     pub(super) fn finish_audio_folder_loads(&mut self) {
@@ -278,9 +338,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .and_then(|tab| self.audio_queues.get_mut(&tab.id))
         {
             if shuffle {
-                let seed = std::collections::hash_map::RandomState::new().hash_one(Instant::now());
                 if let Some(path) = &self.path {
-                    queue.order.toggle_shuffle(path, seed);
+                    queue.order.toggle_shuffle(path, shuffle_seed());
                 }
             } else {
                 queue.order.cycle_repeat();
@@ -382,9 +441,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             if queue.handled_eof == Some(instance) {
                 continue;
             }
+            if queue.order.repeat() == RepeatMode::StopAfterTrack {
+                // Keep the ended session for Play, including when the folder refresh is pending.
+                queue.handled_eof = Some(instance);
+                continue;
+            }
             if selected {
                 queue.handled_eof = Some(instance);
-                if queue.order.repeat() != RepeatMode::Off {
+                if queue.order.repeat().repeats_selection() {
                     if active == Some(id) {
                         self.toggle_pause();
                     } else {
@@ -503,6 +567,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 move |event| notify(AppEvent::Playback(instance, event)),
             ) {
                 Ok(session) => {
+                    self.audio_track_opened(id, &path);
                     self.source_versions.insert(id, session.source().cloned());
                     saved.audio_drained = !session.has_audio();
                     saved.session = Some(session);
@@ -626,8 +691,30 @@ mod tests {
         let second = app.tabs.open_new(root.join("second.wav"), MediaKind::Audio);
         app.path = Some(root.join("second.wav"));
         app.ensure_audio_queue();
-        assert_eq!(app.audio_mode(), (RepeatMode::Off, false));
+        assert_eq!(app.audio_mode(), (RepeatMode::All, true));
+        app.dispatch(CommandId::AudioStopAfterTrack);
+        app.dispatch(CommandId::ToggleAudioShuffle);
+        app.dispatch(CommandId::AudioRepeatOne);
+        let source = root.join("second.wav");
+        let moved = root.join("renamed.wav");
+        let next = root.join("another").join("next.wav");
+        app.audio_track_opened(second, &source);
+        app.audio_queues
+            .get_mut(&second)
+            .expect("second audio queue")
+            .relocate(&source, &moved);
+        app.audio_track_opened(second, &moved);
+        assert_eq!(app.audio_mode(), (RepeatMode::One, false));
+        app.ensure_audio_queue_for(second, &next);
+        assert_eq!(
+            app.audio_mode(),
+            (RepeatMode::One, false),
+            "a pending open keeps One"
+        );
+        app.audio_track_opened(second, &next);
+        assert_eq!(app.audio_mode(), (RepeatMode::StopAfterTrack, false));
         app.tabs.activate(first);
+        app.path = Some(root.join("first.wav"));
         assert_eq!(app.audio_mode(), (RepeatMode::All, true));
         for kind in [MediaKind::Image, MediaKind::Video] {
             app.media_kind = Some(kind);
@@ -956,6 +1043,22 @@ mod tests {
                     .collect();
                 assert_eq!(paths.len(), 3);
                 wait(&mut app, &events, |app| app.media_duration.is_some());
+                app.dispatch(CommandId::AudioStopAfterTrack);
+                let first_path = app.path.clone();
+                let first_instance = app.media_generation;
+                app.advance_audio_queues();
+                assert_eq!(app.state, PlaybackState::Ended);
+                assert_eq!(app.audio_queues[&audio].requested_eof, None);
+                app.dispatch(CommandId::TogglePause);
+                assert_eq!(app.state, PlaybackState::Playing);
+                assert_eq!(app.path, first_path);
+                assert_eq!(app.media_generation, first_instance);
+                assert_eq!(
+                    app.session.as_ref().expect("same track").target(),
+                    MediaTime::ZERO
+                );
+                wait(&mut app, &events, |app| app.state == PlaybackState::Ended);
+                app.dispatch(CommandId::AudioRepeatOff);
                 let audition_path = app.path.clone();
                 let audition_instance = app.media_generation;
                 let selected = towavue_core::TimeRange::new(
@@ -985,8 +1088,16 @@ mod tests {
                     );
                     app.toggle_pause();
                 }
+                if !app.timeline_is_visible() {
+                    app.dispatch(CommandId::ToggleTimeline);
+                }
                 app.set_time_selection(Some(selected));
-                for repeat in [RepeatMode::Off, RepeatMode::All, RepeatMode::One] {
+                for repeat in [
+                    RepeatMode::Off,
+                    RepeatMode::All,
+                    RepeatMode::One,
+                    RepeatMode::StopAfterTrack,
+                ] {
                     assert_eq!(app.audio_mode().0, repeat);
                     app.set_time_selection(Some(selected));
                     app.process_shortcut("Shift+Space".parse().expect("play selected time"));
@@ -1009,7 +1120,7 @@ mod tests {
                         "selection EOF must not advance to another file"
                     );
                     assert_eq!(app.media_generation, audition_instance);
-                    if repeat == RepeatMode::Off {
+                    if !repeat.repeats_selection() {
                         assert_eq!(app.state, PlaybackState::Ended);
                         assert_eq!(app.current_position(), changed.end());
                         assert_eq!(app.generation, generation);
@@ -1060,8 +1171,7 @@ mod tests {
                     });
                 }
                 app.activate_tab(audio);
-                app.dispatch(CommandId::CycleAudioRepeat);
-                app.dispatch(CommandId::CycleAudioRepeat);
+                app.dispatch(CommandId::AudioRepeatOff);
                 app.process_shortcut("Escape".parse().expect("leave audition"));
                 assert!(app.playback_selection.is_none());
                 assert!(!app.command_context().has_unsaved_edits);
@@ -1117,7 +1227,7 @@ mod tests {
                     app.generation, generation,
                     "paused EOF is not automatic playback"
                 );
-                app.dispatch(CommandId::CycleAudioRepeat);
+                app.dispatch(CommandId::AudioRepeatOff);
                 app.navigate_to_unchecked(paths[0].clone());
                 wait(&mut app, &events, |app| app.state == PlaybackState::Ended);
                 app.edits
@@ -1171,12 +1281,11 @@ mod tests {
                 ] {
                     let instance = app.retained_playback[&audio].instance;
                     let source = app.retained_playback[&audio].path.clone();
-                    for blocked in (0..4).filter(|&blocked| blocked != 1) {
-                        app.palette_open = blocked == 0;
-                        app.filmstrip_open = blocked == 2;
+                    for stale in [false, true] {
+                        app.palette_open = !stale;
                         app.handle_ui_action(UiAction::PreviewTransport(
                             audio,
-                            if blocked == 3 {
+                            if stale {
                                 instance.wrapping_add(1)
                             } else {
                                 instance
@@ -1186,9 +1295,12 @@ mod tests {
                         ));
                         assert_eq!(app.retained_playback[&audio].path, source);
                     }
+                    // The filmstrip keeps tab hover-card controls available.
+                    app.filmstrip_open = true;
                     app.handle_ui_action(UiAction::PreviewTransport(
                         audio, instance, source, command,
                     ));
+                    app.filmstrip_open = false;
                     assert_eq!(&app.retained_playback[&audio].path, expected);
                     assert_eq!(app.tabs.active_id(), Some(image));
                     assert_eq!(app.media_generation, image_instance);
@@ -1241,7 +1353,16 @@ mod tests {
                 assert!(app.edits[&audio].is_dirty());
                 app.activate_tab(image);
                 app.edits.insert(audio, EditHistory::default());
-                app.audio_queues.get_mut(&audio).expect("queue").handled_eof = None;
+                let queue = app.audio_queues.get_mut(&audio).expect("queue");
+                queue.order.set_repeat(RepeatMode::StopAfterTrack);
+                queue.handled_eof = None;
+                app.advance_audio_queues();
+                assert_eq!(app.retained_playback[&audio].state, PlaybackState::Ended);
+                assert_eq!(app.retained_playback[&audio].path, preview_source);
+                assert_eq!(app.tabs.active_id(), Some(image));
+                let queue = app.audio_queues.get_mut(&audio).expect("queue");
+                queue.order.set_repeat(RepeatMode::Off);
+                queue.handled_eof = None;
                 advance(&mut app, &events);
                 assert_eq!(app.retained_playback[&audio].path, paths[2]);
                 wait(&mut app, &events, |app| {
@@ -1289,7 +1410,7 @@ mod tests {
                     app.retained_playback[&audio].state == PlaybackState::Ended
                 });
                 let queue = app.audio_queues.get_mut(&audio).expect("queue");
-                queue.order.cycle_repeat();
+                queue.order.set_repeat(RepeatMode::Off);
                 queue
                     .order
                     .set_items(vec![paths[0].clone(), self.0.join("missing.wav")]);

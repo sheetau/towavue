@@ -103,6 +103,7 @@ pub enum CommandId {
     AudioRepeatOff,
     AudioRepeatAll,
     AudioRepeatOne,
+    AudioStopAfterTrack,
     FolderNavigationStop,
     FolderNavigationLoop,
     RateDown,
@@ -313,6 +314,7 @@ impl CommandId {
             Self::AudioRepeatOff => "audio_repeat_off",
             Self::AudioRepeatAll => "audio_repeat_all",
             Self::AudioRepeatOne => "audio_repeat_one",
+            Self::AudioStopAfterTrack => "audio_stop_after_track",
             Self::FolderNavigationStop => "folder_navigation_stop",
             Self::FolderNavigationLoop => "folder_navigation_loop",
             Self::RateDown => "rate_down",
@@ -988,6 +990,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::AudioRepeatOff, &[MediaKind::Audio]),
     command(CommandId::AudioRepeatAll, &[MediaKind::Audio]),
     command(CommandId::AudioRepeatOne, &[MediaKind::Audio]),
+    command(CommandId::AudioStopAfterTrack, &[MediaKind::Audio]),
     command(CommandId::FolderNavigationStop, VISUAL_MEDIA),
     command(CommandId::FolderNavigationLoop, VISUAL_MEDIA),
     command(CommandId::RateDown, PLAYABLE_MEDIA),
@@ -1244,6 +1247,7 @@ mod tests {
             AudioRepeatOff,
             AudioRepeatAll,
             AudioRepeatOne,
+            AudioStopAfterTrack,
             FolderNavigationStop,
             FolderNavigationLoop,
         ] {
@@ -1261,7 +1265,7 @@ mod tests {
                 for reading_mode in [false, true] {
                     let expected = match id {
                         VolumeStepTwo | VolumeStepFive | VolumeStepTen => true,
-                        AudioRepeatOff | AudioRepeatAll | AudioRepeatOne => {
+                        AudioRepeatOff | AudioRepeatAll | AudioRepeatOne | AudioStopAfterTrack => {
                             media_kind == Some(MediaKind::Audio)
                         }
                         _ => {

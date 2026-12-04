@@ -82,6 +82,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         self.folder_navigation_loop = store.value(Key::FolderLoop) != 0;
         self.group_dropped_images = store.value(Key::GroupDroppedImages) != 0;
+        *self
+            .audio_modes
+            .defaults
+            .lock()
+            .expect("audio mode defaults") = audio_playback::Modes {
+            repeat: match store.value(Key::AudioRepeat) {
+                1 => towavue_core::RepeatMode::All,
+                2 => towavue_core::RepeatMode::StopAfterTrack,
+                _ => towavue_core::RepeatMode::Off,
+            },
+            shuffled: store.value(Key::AudioShuffle) != 0,
+        };
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
@@ -127,6 +139,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn seed_tab_preferences(&mut self, id: TabId) {
+        if self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|tab| tab.id == id && tab.target.media_kind() == MediaKind::Audio)
+        {
+            self.audio_modes.seed(id);
+        }
         self.seed_playback_volume(id);
         self.timeline_heights.seed(id);
     }
@@ -196,6 +216,47 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Key::GroupDroppedImages,
                 u16::from(self.group_dropped_images),
             ),
+            CycleAudioRepeat | AudioRepeatOff | AudioRepeatAll | AudioRepeatOne
+            | AudioStopAfterTrack => {
+                let repeat = self.audio_mode().0;
+                let value = match repeat {
+                    towavue_core::RepeatMode::Off => 0,
+                    towavue_core::RepeatMode::All => 1,
+                    towavue_core::RepeatMode::StopAfterTrack => 2,
+                    towavue_core::RepeatMode::One => return,
+                };
+                let Some(tab) = self
+                    .tabs
+                    .active_id()
+                    .and_then(|id| self.audio_modes.tabs.get_mut(&id))
+                else {
+                    return;
+                };
+                tab.repeat = repeat;
+                self.audio_modes
+                    .defaults
+                    .lock()
+                    .expect("audio mode defaults")
+                    .repeat = repeat;
+                (Key::AudioRepeat, value)
+            }
+            ToggleAudioShuffle => {
+                let shuffled = self.audio_mode().1;
+                let Some(tab) = self
+                    .tabs
+                    .active_id()
+                    .and_then(|id| self.audio_modes.tabs.get_mut(&id))
+                else {
+                    return;
+                };
+                tab.shuffled = shuffled;
+                self.audio_modes
+                    .defaults
+                    .lock()
+                    .expect("audio mode defaults")
+                    .shuffled = shuffled;
+                (Key::AudioShuffle, u16::from(shuffled))
+            }
             ToggleEverythingDialogs => (Key::EverythingDialogs, u16::from(self.everything_dialogs)),
             ToggleTabIcons => (Key::TabIcons, u16::from(self.tab_icons)),
             FilmstripGrid | FilmstripRow => (Key::FilmstripGrid, u16::from(self.filmstrip_grid)),

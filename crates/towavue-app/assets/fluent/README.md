@@ -7,7 +7,7 @@ are bundled with the upstream [MIT license](LICENSE) and [NOTICE](NOTICE).
 
 The 16-unit filled Play/Pause/Previous/Next artwork serves both UI transport
 and taskbar buttons. Regular Arrow Repeat All/Arrow Repeat 1/Arrow Shuffle,
-Arrow Repeat All Off and Arrow Shuffle Off serve playback modes.
+Arrow Repeat All Off, Arrow Shuffle Off and Clock Pause serve playback modes.
 Image/Filmstrip Play/Music Note 2 serve Gallery filters and media-tab/recent-file decorations;
 Image Multiple serves Gallery tabs; Keyboard serves keyboard-shortcut settings tabs.
 Link and Link Off, rotated 90 degrees at rasterization, serve the Resize

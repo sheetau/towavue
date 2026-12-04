@@ -28,6 +28,7 @@ pub(super) struct MediaTabTransfer {
     audio_options: Option<AudioExportOptions>,
     audio_tracks: Option<audio_export::TrackChoice>,
     metadata_options: Option<MetadataExportOptions>,
+    audio_modes: Option<audio_playback::Modes>,
     audio_queue: Option<audio_playback::AudioTab>,
     playback_volume: Option<playback_volume::PlaybackVolume>,
     timeline_heights: Option<[f32; 2]>,
@@ -337,6 +338,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             audio_options: self.audio_export_settings.remove(&id),
             audio_tracks: self.audio_export_tracks.remove(&id),
             metadata_options: self.metadata_export_settings.remove(&id),
+            audio_modes: self.audio_modes.tabs.remove(&id),
             audio_queue: self.audio_queues.remove(&id),
             playback_volume: self.playback_volumes.remove(&id),
             timeline_heights: self.timeline_heights.tabs.remove(&id),
@@ -446,6 +448,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         if let Some(volume) = transfer.playback_volume {
             self.playback_volumes.insert(id, volume);
+        }
+        if let Some(modes) = transfer.audio_modes {
+            self.audio_modes.tabs.insert(id, modes);
         }
         if let Some(mut queue) = transfer.audio_queue {
             let notify = Arc::clone(&self.notify);

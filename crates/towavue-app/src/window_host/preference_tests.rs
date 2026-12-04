@@ -120,10 +120,27 @@ fn preference_restart_child() {
             );
         }
         app.dispatch(CommandId::ReverseReadingOrder);
+        let track = root.join("audio.wav");
+        app.tabs.open_new(track.clone(), MediaKind::Audio);
+        app.path = Some(track.clone());
+        app.media_kind = Some(MediaKind::Audio);
+        app.ensure_audio_queue();
+        app.dispatch(CommandId::AudioStopAfterTrack);
+        app.dispatch(CommandId::ToggleAudioShuffle);
+        app.dispatch(CommandId::AudioRepeatOne);
+        assert_eq!(app.audio_mode(), (towavue_core::RepeatMode::One, true));
         let app = host
             .windows
             .get_mut(&second)
             .expect("owned preference fixture");
+        app.tabs.open_new(track.clone(), MediaKind::Audio);
+        app.path = Some(track);
+        app.media_kind = Some(MediaKind::Audio);
+        app.ensure_audio_queue();
+        assert_eq!(
+            app.audio_mode(),
+            (towavue_core::RepeatMode::StopAfterTrack, true)
+        );
         assert_eq!(app.view_resize_mode, view_resize::Mode::Fit);
         assert!(
             !app.shows_tab_icons(),
@@ -156,6 +173,15 @@ fn preference_restart_child() {
             .windows
             .get_mut(&first)
             .expect("owned preference fixture");
+        let track = root.join("fresh.wav");
+        app.tabs.open_new(track.clone(), MediaKind::Audio);
+        app.path = Some(track);
+        app.media_kind = Some(MediaKind::Audio);
+        app.ensure_audio_queue();
+        assert_eq!(
+            app.audio_mode(),
+            (towavue_core::RepeatMode::StopAfterTrack, true)
+        );
         // Reading controls are disabled without an image/reading owner.
         app.dispatch(CommandId::IncreaseReadingPages);
         app.dispatch(CommandId::ToggleReadingAxis);

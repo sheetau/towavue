@@ -501,6 +501,7 @@ fn button_with_sense(
 pub enum AudioIcon {
     Repeat,
     RepeatOne,
+    StopAfterTrack,
     Shuffle,
 }
 
@@ -524,6 +525,7 @@ pub fn audio_button(ui: &mut Ui, icon: AudioIcon, selected: bool, label: &str) -
         AudioIcon::Repeat if !selected => crate::fluent::Kind::RepeatOff,
         AudioIcon::Repeat => crate::fluent::Kind::Repeat,
         AudioIcon::RepeatOne => crate::fluent::Kind::RepeatOne,
+        AudioIcon::StopAfterTrack => crate::fluent::Kind::ClockPause,
         AudioIcon::Shuffle if !selected => crate::fluent::Kind::ShuffleOff,
         AudioIcon::Shuffle => crate::fluent::Kind::Shuffle,
     };

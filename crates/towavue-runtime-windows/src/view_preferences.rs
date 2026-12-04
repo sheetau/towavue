@@ -20,6 +20,8 @@ pub enum ViewPreference {
     FolderLoop,
     ReuseFolderTab,
     GroupDroppedImages,
+    AudioRepeat,
+    AudioShuffle,
     EverythingDialogs,
     TabIcons,
     FilmstripGrid,
@@ -33,7 +35,7 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 19] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
@@ -41,6 +43,8 @@ impl ViewPreference {
         Self::FolderLoop,
         Self::ReuseFolderTab,
         Self::GroupDroppedImages,
+        Self::AudioRepeat,
+        Self::AudioShuffle,
         Self::EverythingDialogs,
         Self::TabIcons,
         Self::FilmstripGrid,
@@ -61,6 +65,8 @@ impl ViewPreference {
             Self::Minification => "minification",
             Self::FolderLoop => "folder-loop",
             Self::GroupDroppedImages => "group-dropped-images",
+            Self::AudioRepeat => "audio-repeat",
+            Self::AudioShuffle => "audio-shuffle",
             Self::EverythingDialogs => "everything-dialogs",
             Self::TabIcons => "tab-icons",
             Self::FilmstripGrid => "filmstrip-grid",
@@ -92,7 +98,9 @@ impl ViewPreference {
 
     fn valid(self, value: u16) -> bool {
         match self {
-            Self::Resize | Self::VideoQuality | Self::ReuseFolderTab => value <= 2,
+            Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
+                value <= 2
+            }
             Self::VolumeStep => matches!(value, 2 | 5 | 10),
             Self::TimelineHeight | Self::AnimationTimelineHeight => (64..=16384).contains(&value),
             Self::ReadingPages => {

@@ -199,20 +199,8 @@ pub fn title_layout(top_inset: f32, top: f32, density: f32) -> TitleLayout {
 }
 
 pub fn icon_button_at(ui: &mut Ui, rect: egui::Rect, button: egui::Button<'_>) -> egui::Response {
-    styled_icon_button_at(ui, rect, button, false)
-}
-
-fn styled_icon_button_at(
-    ui: &mut Ui,
-    rect: Rect,
-    button: egui::Button<'_>,
-    surface: bool,
-) -> egui::Response {
     ui.scope(|ui| {
         flat_buttons(ui);
-        if surface {
-            surface_hover(ui);
-        }
         ui.spacing_mut().button_padding = egui::Vec2::ZERO;
         ui.spacing_mut().interact_size = rect.size();
         ui.put(rect, button)
@@ -307,10 +295,6 @@ pub fn filled_button_border(ui: &Ui, response: &egui::Response, radius: u8) {
             egui::StrokeKind::Inside,
         );
     }
-}
-
-pub fn surface_icon_button_at(ui: &mut Ui, rect: Rect, button: egui::Button<'_>) -> egui::Response {
-    styled_icon_button_at(ui, rect, button, true)
 }
 
 /// Separators share egui's noninteractive stroke with disabled buttons.

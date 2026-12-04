@@ -84,7 +84,7 @@ fn focus_search_routes_to_the_active_view_and_opens_closed_filmstrip() {
 }
 
 #[test]
-fn recording_button_keeps_its_hover_fill_while_selected() {
+fn recording_button_only_paints_a_background_on_hover() {
     for density in [1.0, 1.25, 2.0] {
         let context = fonts::test_context();
         context.global_style_mut(chrome::style);
@@ -98,10 +98,17 @@ fn recording_button_keeps_its_hover_fill_while_selected() {
                         ..Default::default()
                     },
                     |ui| {
-                        super::view::icon(ui, rect, '\u{ea65}', "Record keys", true, None);
+                        super::view::icon(
+                            ui,
+                            rect,
+                            fluent::Kind::Keyboard,
+                            "Record keys",
+                            true,
+                            None,
+                        );
                     },
                 );
-                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::SURFACE)));
+                assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::SURFACE)), rect.contains(pointer));
             }
         }
     }

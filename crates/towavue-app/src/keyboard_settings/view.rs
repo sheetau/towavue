@@ -178,12 +178,12 @@ impl KeyboardSettings {
                         let edit = hovered.then(|| {
                             let (glyph, label) = if row.slot.is_some() {
                                 (
-                                    '\u{ea73}',
+                                    fluent::Kind::Edit,
                                     Text::EditKeybinding.in_language(display_language),
                                 )
                             } else {
                                 (
-                                    '\u{ea60}',
+                                    fluent::Kind::Add,
                                     Text::AddKeybinding.in_language(display_language),
                                 )
                             };
@@ -303,7 +303,10 @@ impl KeyboardSettings {
     fn search(&mut self, ui: &mut egui::Ui) {
         let display_language = language(ui.ctx());
         let (outer, _) = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), chrome::INPUT_HEIGHT),
+            egui::vec2(
+                ui.available_width(),
+                chrome::SEARCH_BUTTON_SIZE + 2.0 * chrome::ITEM_GAP,
+            ),
             egui::Sense::hover(),
         );
         let background = ui.painter().add(egui::Shape::Noop);
@@ -334,7 +337,7 @@ impl KeyboardSettings {
         if icon(
             ui,
             buttons[2],
-            '\u{ea65}',
+            fluent::Kind::Keyboard,
             Text::RecordKeys.in_language(display_language),
             self.record_search,
             Some("Alt+K"),
@@ -348,7 +351,7 @@ impl KeyboardSettings {
         if icon(
             ui,
             buttons[1],
-            '\u{eb55}',
+            fluent::Kind::ArrowSort,
             Text::SortByPrecedence.in_language(display_language),
             self.precedence,
             Some("Alt+P"),
@@ -363,7 +366,7 @@ impl KeyboardSettings {
                 icon(
                     ui,
                     buttons[0],
-                    '\u{eabf}',
+                    fluent::Kind::Dismiss,
                     Text::ClearKeybindingSearch.in_language(display_language),
                     false,
                     Some("Escape"),
@@ -394,14 +397,14 @@ impl KeyboardSettings {
         let stroke = if search.has_focus() {
             ui.visuals().selection.stroke
         } else {
-            egui::Stroke::NONE
+            ui.style().interact(&search).bg_stroke
         };
         ui.painter().set(
             background,
             egui::epaint::RectShape::new(
                 outer,
                 chrome::INPUT_RADIUS,
-                chrome::FLOATING_BACKGROUND,
+                ui.visuals().text_edit_bg_color(),
                 stroke,
                 egui::StrokeKind::Inside,
             ),
@@ -483,25 +486,33 @@ impl KeyboardSettings {
 pub(super) fn icon(
     ui: &mut egui::Ui,
     rect: egui::Rect,
-    glyph: char,
+    glyph: fluent::Kind,
     label: &str,
     selected: bool,
     shortcut: Option<&str>,
 ) -> egui::Response {
     let help = shortcut.map_or_else(|| label.to_owned(), |key| format!("{label} ({key})"));
-    // Codicon record-keys / sort-precedence / clear-all / edit in the bundled font.
-    let mut button = egui::Button::selectable(
-        selected,
-        RichText::new(glyph.to_string()).font(fonts::icon_font()),
-    )
-    .stroke(egui::Stroke::NONE)
-    .frame_when_inactive(selected);
-    if selected {
-        button = button.fill(chrome::SURFACE_HOVER);
-    }
-    let response = chrome::surface_icon_button_at(ui, rect, button)
+    let response = ui
+        .interact(
+            rect,
+            ui.make_persistent_id((label, glyph)),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
         .help_text(help.clone())
         .disabled_help_text(help);
+    let toggle = matches!(glyph, fluent::Kind::Keyboard | fluent::Kind::ArrowSort);
+    let hovered = response.hovered() || response.has_focus();
+    if glyph != fluent::Kind::Dismiss && hovered {
+        ui.painter()
+            .rect_filled(rect, chrome::INPUT_RADIUS, chrome::SURFACE_HOVER);
+    }
+    let color = if selected || (!toggle && hovered) {
+        chrome::FOREGROUND
+    } else {
+        chrome::MUTED
+    };
+    fluent::paint(ui, rect, glyph, color);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
     });

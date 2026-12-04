@@ -1063,5 +1063,93 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        Kind::ArrowSort => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(4.85355, 2.14645);
+            path.cubic_to(4.65829, 1.95118, 4.34171, 1.95118, 4.14645, 2.14645);
+            path.line_to(1.14645, 5.14645);
+            path.cubic_to(0.951184, 5.34171, 0.951184, 5.65829, 1.14645, 5.85355);
+            path.cubic_to(1.34171, 6.04882, 1.65829, 6.04882, 1.85355, 5.85355);
+            path.line_to(4.0, 3.70711);
+            path.line_to(4.0, 13.5);
+            path.cubic_to(4.0, 13.7761, 4.22386, 14.0, 4.5, 14.0);
+            path.cubic_to(4.77614, 14.0, 5.0, 13.7761, 5.0, 13.5);
+            path.line_to(5.0, 3.70711);
+            path.line_to(7.14645, 5.85355);
+            path.cubic_to(7.34171, 6.04882, 7.65829, 6.04882, 7.85355, 5.85355);
+            path.cubic_to(8.04882, 5.65829, 8.04882, 5.34171, 7.85355, 5.14645);
+            path.line_to(4.85355, 2.14645);
+            path.close();
+            path.move_to(11.1525, 13.8595);
+            path.cubic_to(11.3463, 14.0468, 11.6537, 14.0468, 11.8475, 13.8595);
+            path.line_to(14.8475, 10.9594);
+            path.cubic_to(15.0461, 10.7675, 15.0514, 10.4509, 14.8595, 10.2524);
+            path.cubic_to(14.6676, 10.0538, 14.351, 10.0485, 14.1525, 10.2404);
+            path.line_to(12.0, 12.3212);
+            path.line_to(12.0, 2.5001);
+            path.cubic_to(12.0, 2.22395, 11.7761, 2.0001, 11.5, 2.0001);
+            path.cubic_to(11.2239, 2.0001, 11.0, 2.22395, 11.0, 2.5001);
+            path.line_to(11.0, 12.3212);
+            path.line_to(8.84752, 10.2404);
+            path.cubic_to(8.64898, 10.0485, 8.33244, 10.0538, 8.14051, 10.2524);
+            path.cubic_to(7.94858, 10.4509, 7.95394, 10.7675, 8.15248, 10.9594);
+            path.line_to(11.1525, 13.8595);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
+        Kind::Edit => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(14.236, 1.76406);
+            path.cubic_to(13.2123, 0.74037, 11.5525, 0.740369, 10.5289, 1.76406);
+            path.line_to(2.65722, 9.63568);
+            path.cubic_to(2.28304, 10.0099, 2.01623, 10.4777, 1.88467, 10.9902);
+            path.line_to(1.01571, 14.3757);
+            path.cubic_to(0.971767, 14.5469, 1.02148, 14.7286, 1.14646, 14.8536);
+            path.cubic_to(1.27144, 14.9785, 1.45312, 15.0282, 1.62432, 14.9843);
+            path.line_to(5.00978, 14.1153);
+            path.cubic_to(5.52234, 13.9838, 5.99015, 13.717, 6.36433, 13.3428);
+            path.line_to(14.236, 5.47117);
+            path.cubic_to(15.2596, 4.44748, 15.2596, 2.78775, 14.236, 1.76406);
+            path.close();
+            path.move_to(11.236, 2.47117);
+            path.cubic_to(11.8691, 1.838, 12.8957, 1.838, 13.5288, 2.47117);
+            path.cubic_to(14.162, 3.10433, 14.162, 4.13089, 13.5288, 4.76406);
+            path.line_to(12.75, 5.54288);
+            path.line_to(10.4571, 3.24999);
+            path.line_to(11.236, 2.47117);
+            path.close();
+            path.move_to(9.75002, 3.9571);
+            path.line_to(12.0429, 6.24999);
+            path.line_to(5.65722, 12.6357);
+            path.cubic_to(5.40969, 12.8832, 5.10023, 13.0597, 4.76117, 13.1467);
+            path.line_to(2.19447, 13.8055);
+            path.line_to(2.85327, 11.2388);
+            path.cubic_to(2.9403, 10.8998, 3.1168, 10.5903, 3.36433, 10.3428);
+            path.line_to(9.75002, 3.9571);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
+        Kind::Add => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(8.0, 2.0);
+            path.cubic_to(8.27614, 2.0, 8.5, 2.22386, 8.5, 2.5);
+            path.line_to(8.5, 7.5);
+            path.line_to(13.5, 7.5);
+            path.cubic_to(13.7761, 7.5, 14.0, 7.72386, 14.0, 8.0);
+            path.cubic_to(14.0, 8.27614, 13.7761, 8.5, 13.5, 8.5);
+            path.line_to(8.5, 8.5);
+            path.line_to(8.5, 13.5);
+            path.cubic_to(8.5, 13.7761, 8.27614, 14.0, 8.0, 14.0);
+            path.cubic_to(7.72386, 14.0, 7.5, 13.7761, 7.5, 13.5);
+            path.line_to(7.5, 8.5);
+            path.line_to(2.5, 8.5);
+            path.cubic_to(2.22386, 8.5, 2.0, 8.27614, 2.0, 8.0);
+            path.cubic_to(2.0, 7.72386, 2.22386, 7.5, 2.5, 7.5);
+            path.line_to(7.5, 7.5);
+            path.line_to(7.5, 2.5);
+            path.cubic_to(7.5, 2.22386, 7.72386, 2.0, 8.0, 2.0);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
     }
 }

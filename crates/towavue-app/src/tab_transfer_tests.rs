@@ -1078,7 +1078,7 @@ fn restored_image_commands_clear_every_dirty_indicator_without_discarding_histor
                 .any(|shape| crate::fluent::painted(
                     &context,
                     &shape.shape,
-                    crate::fluent::Kind::CircleSmall
+                    crate::fluent::Kind::Circle
                 )
                 .is_some()),
             dirty,

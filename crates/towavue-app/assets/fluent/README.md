@@ -21,8 +21,9 @@ Play's upstream optical alignment is translated 1.5 source units left at rasteri
 to center its silhouette in our compact buttons, consistently across UI and taskbar
 sizes. Source SVGs and generated paths remain unchanged (upstream discussion:
 [Play alignment](https://github.com/microsoft/fluentui-system-icons/issues/137)).
-Dismiss and Circle Small mark close and unsaved tabs. Speaker 2 and Speaker Mute
-show volume state, Settings opens shortcut settings, and Chevron Up rotates for
+Tab close and unsaved controls center eight-point Dismiss and filled Circle artwork
+in the existing icon slot. Speaker 2 and Speaker Mute show volume state, Settings
+opens shortcut settings, and Chevron Up rotates for
 directional menu, browser, and palette controls. The custom logo, reading
 artwork and Chromium cursors retain their own assets.
 

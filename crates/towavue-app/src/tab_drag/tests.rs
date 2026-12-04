@@ -117,7 +117,7 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
                         if hovered {
                             crate::fluent::Kind::Dismiss
                         } else {
-                            crate::fluent::Kind::CircleSmall
+                            crate::fluent::Kind::Circle
                         }
                     ))
                     .find(|mesh| rect.contains(mesh.calc_bounds().center()))

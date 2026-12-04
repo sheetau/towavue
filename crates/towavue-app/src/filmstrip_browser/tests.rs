@@ -983,6 +983,7 @@ fn browser_chevrons_center_the_visible_glyph_inside_the_unchanged_hitbox() {
                         } else {
                             crate::fluent::Kind::ChevronRight
                         },
+                        16u8,
                     )))
                 })
                 .expect("chevron texture")

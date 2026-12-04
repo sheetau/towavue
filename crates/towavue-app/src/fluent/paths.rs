@@ -1401,13 +1401,13 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
-        Kind::CircleSmall => vec![{
+        Kind::Circle => vec![{
             let mut path = PathBuilder::new();
-            path.move_to(10.4, 8.0);
-            path.cubic_to(10.4, 9.32552, 9.32552, 10.4, 8.0, 10.4);
-            path.cubic_to(6.67452, 10.4, 5.6, 9.32552, 5.6, 8.0);
-            path.cubic_to(5.6, 6.67452, 6.67452, 5.6, 8.0, 5.6);
-            path.cubic_to(9.32552, 5.6, 10.4, 6.67452, 10.4, 8.0);
+            path.move_to(8.0, 1.0);
+            path.cubic_to(11.866, 1.0, 15.0, 4.13401, 15.0, 8.0);
+            path.cubic_to(15.0, 11.866, 11.866, 15.0, 8.0, 15.0);
+            path.cubic_to(4.13401, 15.0, 1.0, 11.866, 1.0, 8.0);
+            path.cubic_to(1.0, 4.13401, 4.13401, 1.0, 8.0, 1.0);
             path.close();
             path.finish().expect("pinned Fluent path")
         }],

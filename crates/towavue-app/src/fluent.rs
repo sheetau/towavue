@@ -10,7 +10,7 @@ pub(crate) enum Kind {
     ChevronRight,
     ChevronDown,
     ChevronLeft,
-    CircleSmall,
+    Circle,
     Speaker,
     SpeakerMute,
     Settings,
@@ -86,11 +86,15 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
 }
 
 pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
+    paint_sized(ui, rect, kind, color, 16);
+}
+
+pub(crate) fn paint_sized(ui: &Ui, rect: Rect, kind: Kind, color: Color32, points: u8) {
     let density = ui.ctx().pixels_per_point();
-    let size = (16.0 * density).round().clamp(1.0, 256.0) as u32;
-    // One bounded slot per icon per context, replaced on DPI changes; tab/button count does not
+    let size = (f32::from(points) * density).round().clamp(1.0, 256.0) as u32;
+    // One slot per icon and logical size, replaced on DPI changes; tab/button count does not
     // grow the cache. Hover/selection tint never creates another texture.
-    let id = egui::Id::new(("fluent-icon", kind));
+    let id = egui::Id::new(("fluent-icon", kind, points));
     let cached = ui
         .ctx()
         .data(|data| data.get_temp::<(u32, TextureHandle)>(id));
@@ -130,11 +134,13 @@ pub(crate) fn painted<'a>(
     let egui::Shape::Mesh(mesh) = shape else {
         return None;
     };
-    let id = egui::Id::new(("fluent-icon", kind));
-    context
-        .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
-        .filter(|(_, texture)| texture.id() == mesh.texture_id)
-        .map(|_| mesh.as_ref())
+    [8u8, 16].into_iter().find_map(|points| {
+        let id = egui::Id::new(("fluent-icon", kind, points));
+        context
+            .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
+            .filter(|(_, texture)| texture.id() == mesh.texture_id)
+            .map(|_| mesh.as_ref())
+    })
 }
 
 #[cfg(test)]
@@ -191,7 +197,7 @@ mod tests {
             Kind::ChevronDown,
             Kind::Speaker,
             Kind::SpeakerMute,
-            Kind::CircleSmall,
+            Kind::Circle,
             Kind::Settings,
             Kind::Dismiss,
         ];

@@ -149,15 +149,16 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
     } else {
         MUTED
     };
-    if visible {
-        paint_close(ui, response.rect, color);
+    let kind = if visible {
+        crate::fluent::Kind::Dismiss
     } else {
-        crate::fluent::paint(ui, response.rect, crate::fluent::Kind::CircleSmall, color);
-    }
+        crate::fluent::Kind::Circle
+    };
+    crate::fluent::paint_sized(ui, response.rect, kind, color, 8);
     response
 }
 
-/// The same close glyph and optical size in tabs and browser search.
+/// Full-size close artwork for browser search.
 pub(super) fn paint_close(ui: &Ui, rect: Rect, color: Color32) {
     crate::fluent::paint(ui, rect, crate::fluent::Kind::Dismiss, color);
 }

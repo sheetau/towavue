@@ -16456,7 +16456,7 @@ mod tests {
                     .expect("description")
                     .contains("Unsaved changes")
             );
-            assert!(contains_icon(&dirty, fluent::Kind::CircleSmall));
+            assert!(contains_icon(&dirty, fluent::Kind::Circle));
             assert!(!dirty.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "a.png *")));
             let point = egui::pos2(
                 (rect.x0 + rect.x1) as f32 / 2.0,
@@ -16693,6 +16693,10 @@ mod tests {
                         .map(egui::Mesh::calc_bounds)
                         .find(|rect| close.contains(rect.center()))
                         .expect("close glyph");
+                    assert_eq!(
+                        close_glyph.size(),
+                        egui::Vec2::splat((8.0 * density).round() / density)
+                    );
                     let trailing = close.right() - close_glyph.right();
                     let expected = (close.width() - close_glyph.width()) * 0.5;
                     assert!(

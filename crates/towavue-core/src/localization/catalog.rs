@@ -961,6 +961,8 @@ messages! {
     NoMatchingFiles => ("No matching files", "該当するファイルはありません"),
     FolderResults => ("folders", "フォルダー"),
     RecentlyOpened => ("recently opened", "最近開いた項目"),
+    SourceFolder => ("source folder", "元のフォルダー"),
+    SearchResults => ("search results", "検索結果"),
     ExactPath => ("exact path", "完全一致のパス"),
     OtherResults => ("other results", "その他の検索結果"),
     FileResults => ("file results", "検索結果"),

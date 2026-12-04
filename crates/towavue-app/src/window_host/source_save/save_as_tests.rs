@@ -108,10 +108,69 @@ fn save_picker_workers_and_host_publish_the_selected_destination() {
     assert!(app.active_export.is_none(), "ignore a stale response");
     app.save_picker_confirmed(serial, Ok(PromptResponse::No));
     assert_eq!(std::fs::read(&source).expect("untouched source"), original);
-    let form = app.palette.save.as_mut().expect("return to save fields");
-    form.name = "copy.v2".into();
-    form.extension = "png".into();
-    app.submit_save_picker(root.clone());
+    app.palette
+        .save
+        .as_mut()
+        .expect("return to save fields")
+        .name = "copy.v2".into();
+    // Drive the complete UI: the pending native-dialog intent blocks background
+    // controls throughout these frames but must leave the picker's popup interactive.
+    let context = fonts::test_context();
+    context.global_style_mut(chrome::style);
+    context.enable_accesskit();
+    app.ui_context = Some(context.clone());
+    let mut frame = |events| {
+        let mut actions = Vec::new();
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.draw_ui(ui, &mut actions),
+        );
+        for action in actions {
+            app.handle_ui_action(action);
+        }
+        output.platform_output.accesskit_update.expect("UI tree")
+    };
+    let center = |tree: egui::accesskit::TreeUpdate, label: &str| {
+        let bounds = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label) && !node.is_disabled())
+            .and_then(|(_, node)| node.bounds())
+            .unwrap_or_else(|| panic!("enabled {label}"));
+        egui::pos2(
+            (bounds.x0 + bounds.x1) as f32 * 0.5,
+            (bounds.y0 + bounds.y1) as f32 * 0.5,
+        )
+    };
+    frame(vec![]);
+    frame(vec![]);
+    for label in ["Extension", ".png", "File name"] {
+        let point = center(frame(vec![]), label);
+        frame(vec![egui::Event::PointerMoved(point)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos: point,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        frame(vec![]);
+    }
+    frame(vec![egui::Event::Key {
+        key: egui::Key::Enter,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }]);
     while host.windows[&owner].active_export.is_none() {
         drain(&mut host);
         assert!(Instant::now() < deadline, "accepted target");

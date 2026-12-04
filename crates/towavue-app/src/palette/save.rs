@@ -34,6 +34,7 @@ impl CommandPalette {
     pub(crate) fn open_destination(&mut self, folder: &Path) {
         self.open_everything(false);
         self.picker = PickerMode::Destination;
+        self.source_folder = folder.to_owned();
         self.query = folder.to_string_lossy().into_owned();
     }
 
@@ -94,7 +95,8 @@ impl SaveForm {
                     state.store(ui.ctx(), name.id);
                 }
             }
-            let enabled = !self.extensions.is_empty();
+            let enabled = self.extensions.len() > 1;
+            ui.visuals_mut().disabled_alpha = ui.ctx().global_style().visuals.disabled_alpha;
             let response = ui
                 .add_enabled_ui(enabled, |ui| {
                     chrome::combo_box(

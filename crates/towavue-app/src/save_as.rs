@@ -69,6 +69,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 unreachable!("ordinary open has no pending document operation")
             }
         }
+        if let Some(context) = &self.ui_context {
+            egui::Popup::close_all(context);
+        }
         self.palette_open = matches!(stage, PickerStage::Editing);
         self.save_picker = Some(Picker {
             serial,

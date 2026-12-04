@@ -49,6 +49,7 @@ pub struct CommandPalette {
     folders: bool,
     pub(super) everything: bool,
     picker: PickerMode,
+    source_folder: PathBuf,
     index_order: index_order::IndexOrder,
     pub(super) save: Option<SaveForm>,
     index_preview: Option<preview::FilePreview>,
@@ -73,6 +74,7 @@ impl Default for CommandPalette {
             folders: false,
             everything: false,
             picker: PickerMode::General,
+            source_folder: PathBuf::new(),
             index_order: Default::default(),
             save: None,
             index_preview: None,
@@ -748,6 +750,7 @@ impl CommandPalette {
             .collect();
         let mut recent_count = paths.len();
         let mut exact_count = 0;
+        let mut exact_label = Text::ExactPath;
         // Typed destinations can be outside the index. Check the directory on acceptance.
         let query_text = self.query.trim();
         let typed = PathBuf::from(query_text);
@@ -755,9 +758,22 @@ impl CommandPalette {
             && typed.is_absolute()
             && !index_order::explicit_expression(query_text)
         {
-            seen.insert(normalized(&typed.to_string_lossy()));
+            let key = normalized(&typed.to_string_lossy());
+            if key == normalized(&self.source_folder.to_string_lossy()) {
+                exact_label = Text::SourceFolder;
+                exact_count = 1;
+            } else if sources
+                .folders
+                .iter()
+                .take(crate::menu::RECENT_MENU_LIMIT)
+                .any(|path| normalized(&path.to_string_lossy()) == key)
+            {
+                recent_count = 1;
+            } else {
+                exact_count = 1;
+            }
+            seen.insert(key);
             paths.push(&typed);
-            exact_count = 1;
         }
         let search = sources
             .search
@@ -787,7 +803,7 @@ impl CommandPalette {
                 paths.len() - start
             };
             exact_count += append(&self.index_order.exact);
-            recent_count = append(&self.index_order.recent);
+            recent_count += append(&self.index_order.recent);
             append(&self.index_order.other);
         } else if (!folders || current)
             && let Some(result) = search
@@ -897,18 +913,20 @@ impl CommandPalette {
         let groups: Vec<_> = (0..paths.len().max(1))
             .filter_map(|index| {
                 let label = if self.everything && exact_count > 0 && index == 0 {
-                    if self.picker == PickerMode::Destination {
-                        Text::SavePickerFolder
-                    } else {
-                        Text::ExactPath
-                    }
+                    exact_label
                 } else if self.everything && recent_count > 0 && index == exact_count {
                     Text::RecentlyOpened
                 } else if self.everything && recent_count > 0 && index == exact_count + recent_count
                 {
                     Text::OtherResults
                 } else if self.everything && index == exact_count {
-                    Text::SearchEverything
+                    if exact_count > 0 {
+                        Text::OtherResults
+                    } else if folders {
+                        Text::FolderResults
+                    } else {
+                        Text::SearchResults
+                    }
                 } else if self.everything {
                     return None;
                 } else if current && index == 0 {
@@ -929,7 +947,8 @@ impl CommandPalette {
                 Some((index, label.in_language(language)))
             })
             .collect();
-        let separate_status = self.everything && recent_count > 0 && status.is_some();
+        let separate_status =
+            self.everything && (recent_count > 0 || exact_count > 0) && status.is_some();
         let row_top = |index: usize| {
             (if separate_status {
                 category_height + gap
@@ -1045,14 +1064,16 @@ impl CommandPalette {
                     }
                     let path = *path;
                     let kind = kind_for(path);
-                    let name = if self.picker == PickerMode::Destination {
-                        path.to_string_lossy()
+                    let name = path
+                        .file_name()
+                        .unwrap_or(path.as_os_str())
+                        .to_string_lossy();
+                    let location = if self.everything {
+                        path.as_path()
                     } else {
-                        path.file_name()
-                            .unwrap_or(path.as_os_str())
-                            .to_string_lossy()
-                    };
-                    let parent = path.parent().unwrap_or(Path::new("")).to_string_lossy();
+                        path.parent().unwrap_or(Path::new(""))
+                    }
+                    .to_string_lossy();
                     let row = egui::Rect::from_min_size(
                         origin + egui::vec2(0.0, top),
                         egui::vec2(ui.available_width(), row_height),
@@ -1088,44 +1109,32 @@ impl CommandPalette {
                     } else {
                         0.0
                     };
-                    let mut atoms = if self.picker == PickerMode::Destination {
-                        egui::Atoms::new(
-                            highlight::label(
-                                &name,
-                                self.query.trim(),
-                                crate::chrome::TEXT_MD,
-                                egui::Color32::PLACEHOLDER,
-                            )
-                            .atom_max_width((body.width() - icon_width).max(0.0)),
+                    let (name_width, parent_width, _) =
+                        file_label_widths(ui, (body.width() - icon_width).max(0.0), &name, "");
+                    let mut atoms = egui::Atoms::new((
+                        highlight::label(
+                            &name,
+                            &query,
+                            crate::chrome::TEXT_MD,
+                            egui::Color32::PLACEHOLDER,
                         )
-                    } else {
-                        let (name_width, parent_width, _) =
-                            file_label_widths(ui, (body.width() - icon_width).max(0.0), &name, "");
-                        egui::Atoms::new((
-                            highlight::label(
-                                &name,
-                                &query,
-                                crate::chrome::TEXT_MD,
-                                egui::Color32::PLACEHOLDER,
-                            )
-                            .atom_max_width(name_width)
-                            .atom_shrink(false),
-                            label_gap(ui),
-                            highlight::label(
-                                &parent,
-                                &query,
-                                crate::chrome::TEXT_SM,
-                                if selected_row {
-                                    crate::chrome::MUTED
-                                } else {
-                                    crate::chrome::FAINT
-                                },
-                            )
-                            .atom_max_width(parent_width)
-                            .atom_shrink(true),
-                            egui::Atom::grow(),
-                        ))
-                    };
+                        .atom_max_width(name_width)
+                        .atom_shrink(false),
+                        label_gap(ui),
+                        highlight::label(
+                            &location,
+                            &query,
+                            crate::chrome::TEXT_SM,
+                            if selected_row {
+                                crate::chrome::MUTED
+                            } else {
+                                crate::chrome::FAINT
+                            },
+                        )
+                        .atom_max_width(parent_width)
+                        .atom_shrink(true),
+                        egui::Atom::grow(),
+                    ));
                     if icon.is_some() {
                         atoms.push_left(
                             egui::Atom::default().atom_size(egui::vec2(icon_width, 0.0)),

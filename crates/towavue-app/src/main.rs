@@ -4566,6 +4566,10 @@ where
                 && self.resize_dialog.is_none()
                 && self.video_resize_dialog.is_none()
                 && self.audio_export_dialog.is_none()
+                && self
+                    .save_picker
+                    .as_ref()
+                    .is_none_or(|picker| !picker.editing())
             {
                 egui::Popup::close_all(&context);
             }

@@ -1445,6 +1445,12 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
         )
         .0;
     }
+    assert!(picker_text(&output, "SOURCE FOLDER").is_some());
+    let row = button_rect(&output, folder.to_str().expect("path"));
+    let label = picker_text(&output, "Media Files").expect("folder name").0;
+    assert!(label.pos.x - row.left() < 40.0 && (label.pos.y - row.center().y).abs() < 12.0);
+    assert!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Text(t)
+        if t.galley.text() == folder.to_string_lossy() && t.pos.x > label.pos.x && row.contains(t.pos))));
     let nodes = &output
         .platform_output
         .accesskit_update
@@ -1605,6 +1611,37 @@ fn destination_search_retains_settled_rows_and_rename_only_edits_the_leaf() {
                 .expect("panel")
                 .height()
         };
+        if save {
+            let (out, _) = open_frame_at(
+                &context,
+                &mut palette,
+                OpenSources {
+                    search: Some(&result),
+                    can_search: true,
+                    ..Default::default()
+                },
+                vec![],
+                layout,
+            );
+            let tree = out.platform_output.accesskit_update.as_ref().expect("tree");
+            assert!(
+                tree.nodes
+                    .iter()
+                    .any(|(_, n)| n.role() == egui::accesskit::Role::ComboBox && n.is_disabled())
+            );
+            let fixed = picker_text(&out, ".png").expect("fixed extension").0;
+            assert_ne!(
+                fixed.fallback_color,
+                context
+                    .global_style()
+                    .visuals
+                    .widgets
+                    .inactive
+                    .fg_stroke
+                    .color,
+                "fixed format has muted paint"
+            );
+        }
         let before = height(&context);
         palette.query = "another".into();
         let (pending, choices) = open_frame_at(

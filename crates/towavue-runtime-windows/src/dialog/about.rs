@@ -28,13 +28,7 @@ pub fn show_about(
     license: &'static str,
     notify: impl Fn(AboutEvent) + Send + Sync + 'static,
 ) -> Result<(), DialogError> {
-    let handle = owner
-        .window_handle()
-        .map_err(|_| DialogError::OwnerUnavailable)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(DialogError::OwnerUnavailable);
-    };
-    let native_owner = handle.hwnd.get();
+    let native_owner = dialog_owner(owner.as_ref())?;
     let notify = Arc::new(notify);
     let completed = Arc::clone(&notify);
     start_dialog_worker(

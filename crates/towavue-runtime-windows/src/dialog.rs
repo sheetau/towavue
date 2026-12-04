@@ -20,8 +20,9 @@ use windows::Win32::UI::Shell::{
     IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetCursorPos, IDCANCEL, IDNO, IDOK, IDRETRY, IDYES, MB_DEFBUTTON2,
-    MB_DEFBUTTON3, MB_ICONWARNING, MB_OK, MB_RETRYCANCEL, MB_YESNOCANCEL, MessageBoxW,
+    GetClientRect, GetCursorPos, IDCANCEL, IDNO, IDOK, IDRETRY, IDYES, IsIconic, IsWindowVisible,
+    MB_DEFBUTTON2, MB_DEFBUTTON3, MB_ICONWARNING, MB_OK, MB_RETRYCANCEL, MB_YESNOCANCEL,
+    MessageBoxW, SW_RESTORE, ShowWindow,
 };
 use windows::core::PCWSTR;
 #[cfg(test)]
@@ -92,6 +93,24 @@ pub enum FileDialogKind {
     },
 }
 
+// Resolve and restore on the UI thread, before any modal worker positions its
+// window. Each worker retains the owning Arc until the native dialog returns.
+fn dialog_owner(owner: &impl HasWindowHandle) -> Result<isize, DialogError> {
+    let handle = owner
+        .window_handle()
+        .map_err(|_| DialogError::OwnerUnavailable)?;
+    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
+        return Err(DialogError::OwnerUnavailable);
+    };
+    let hwnd = HWND(handle.hwnd.get() as *mut _);
+    unsafe {
+        if IsIconic(hwnd).as_bool() && IsWindowVisible(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+    }
+    Ok(handle.hwnd.get())
+}
+
 /// Keeps the owner alive until its modal dialog closes, without blocking the caller.
 pub fn pick_path(
     language: Language,
@@ -110,13 +129,7 @@ pub fn pick_path_at(
     location: Option<PathBuf>,
     notify: impl FnOnce(Result<Option<PathBuf>, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
-    let handle = owner
-        .window_handle()
-        .map_err(|_| DialogError::OwnerUnavailable)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(DialogError::OwnerUnavailable);
-    };
-    let native_owner = handle.hwnd.get();
+    let native_owner = dialog_owner(owner.as_ref())?;
     start_dialog_worker(
         move || {
             let _owner = owner;
@@ -192,13 +205,7 @@ pub fn pick_save_as(
     request: crate::ExportDialogRequest,
     notify: impl FnOnce(Result<Option<crate::SaveAsTarget>, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
-    let handle = owner
-        .window_handle()
-        .map_err(|_| DialogError::OwnerUnavailable)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(DialogError::OwnerUnavailable);
-    };
-    let native_owner = handle.hwnd.get();
+    let native_owner = dialog_owner(owner.as_ref())?;
     start_dialog_worker(
         move || {
             let _owner = owner;
@@ -277,13 +284,7 @@ pub fn confirm_file_delete(
     unsaved_edits: bool,
     notify: impl FnOnce(Result<DeleteConfirmation, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
-    let handle = owner
-        .window_handle()
-        .map_err(|_| DialogError::OwnerUnavailable)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(DialogError::OwnerUnavailable);
-    };
-    let native_owner = handle.hwnd.get();
+    let native_owner = dialog_owner(owner.as_ref())?;
     start_dialog_worker(
         move || {
             let _owner = owner;
@@ -351,13 +352,7 @@ pub fn show_prompt(
     buttons: PromptButtons,
     notify: impl FnOnce(Result<PromptResponse, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
-    let handle = owner
-        .window_handle()
-        .map_err(|_| DialogError::OwnerUnavailable)?;
-    let RawWindowHandle::Win32(handle) = handle.as_raw() else {
-        return Err(DialogError::OwnerUnavailable);
-    };
-    let native_owner = handle.hwnd.get();
+    let native_owner = dialog_owner(owner.as_ref())?;
     start_dialog_worker(
         move || {
             let _owner = owner;

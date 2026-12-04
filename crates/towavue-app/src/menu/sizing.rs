@@ -38,11 +38,7 @@ pub(super) fn items(
                 text_width(ui, shortcut) + 2.0 * gap
             }
             + if submenu {
-                egui::WidgetText::from(crate::chrome::chevron())
-                    .into_galley(ui, None, f32::INFINITY, egui::TextStyle::Button)
-                    .size()
-                    .x
-                    + 2.0 * gap
+                crate::chrome::ICON_SIZE + 2.0 * gap
             } else {
                 0.0
             }

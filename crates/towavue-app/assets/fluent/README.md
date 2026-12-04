@@ -9,7 +9,7 @@ The 16-unit filled Play/Pause/Previous/Next artwork serves both UI transport
 and taskbar buttons. Regular Arrow Repeat All/Arrow Repeat 1/Arrow Shuffle,
 Arrow Repeat All Off, Arrow Shuffle Off and Clock Pause serve playback modes.
 Image/Filmstrip Play/Music Note 2 serve Gallery filters and media-tab/recent-file decorations;
-Image Multiple serves Gallery tabs. Keyboard serves the shortcut settings tab and key recorder. Arrow Sort, Dismiss, Edit and Add serve its precedence, clear and binding controls.
+Image Multiple serves Gallery tabs. Keyboard serves the shortcut settings tab and key recorder. Arrow Sort Down Lines, Dismiss, Edit and Add serve its precedence, clear and binding controls.
 Link and Link Off, rotated 90 degrees at rasterization, serve the Resize
 aspect-ratio toggle. Link Off's smallest upstream artwork is 20 units; the
 generator normalizes its coordinates to the shared 16-unit drawing space.
@@ -21,7 +21,10 @@ Play's upstream optical alignment is translated 1.5 source units left at rasteri
 to center its silhouette in our compact buttons, consistently across UI and taskbar
 sizes. Source SVGs and generated paths remain unchanged (upstream discussion:
 [Play alignment](https://github.com/microsoft/fluentui-system-icons/issues/137)).
-Custom logo and reading artwork, font-based Codicons and Chromium cursors remain.
+Dismiss and Circle Small mark close and unsaved tabs. Speaker 2 and Speaker Mute
+show volume state, Settings opens shortcut settings, and Chevron Up rotates for
+directional menu, browser, and palette controls. The custom logo, reading
+artwork and Chromium cursors retain their own assets.
 
 Run `python scripts/generate-fluent-paths.py` to regenerate the Rust paths, or
 add `--check` to verify all source hashes and generated output. This offline

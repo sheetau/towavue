@@ -188,21 +188,22 @@ pub(super) fn row_button(
     response
 }
 
-pub(super) fn row_icon(ui: &mut egui::Ui, rect: egui::Rect, glyph: char) -> egui::Response {
+pub(super) fn row_icon(
+    ui: &mut egui::Ui,
+    rect: egui::Rect,
+    kind: crate::fluent::Kind,
+) -> egui::Response {
     ui.scope(|ui| {
         ui.visuals_mut().widgets.inactive.fg_stroke.color = crate::chrome::MUTED;
         ui.visuals_mut().widgets.hovered.fg_stroke.color = crate::chrome::FOREGROUND;
-        crate::chrome::icon_button_at(
+        let response = crate::chrome::icon_button_at(ui, rect, egui::Button::new("").frame(false));
+        crate::fluent::paint(
             ui,
             rect,
-            egui::Button::new(
-                egui::RichText::new(glyph.to_string())
-                    .font(crate::fonts::icon_font())
-                    .atom_size(egui::Vec2::splat(crate::chrome::ICON_SIZE))
-                    .atom_align(egui::Align2::CENTER_CENTER),
-            )
-            .frame(false),
-        )
+            kind,
+            ui.style().interact(&response).fg_stroke.color,
+        );
+        response
     })
     .inner
 }

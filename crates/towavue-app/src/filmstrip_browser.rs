@@ -815,9 +815,15 @@ impl Browser {
                             );
                             let arrow = ui.put(
                                 arrow_rect,
-                                egui::Button::new(chrome::chevron())
+                                egui::Button::new("")
                                     .frame(false)
                                     .min_size(arrow_rect.size()),
+                            );
+                            crate::fluent::paint(
+                                ui,
+                                arrow.rect,
+                                crate::fluent::Kind::ChevronRight,
+                                ui.style().interact(&arrow).fg_stroke.color,
                             );
                             arrow.widget_info(|| {
                                 egui::WidgetInfo::labeled(

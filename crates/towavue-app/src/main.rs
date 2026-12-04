@@ -16433,10 +16433,13 @@ mod tests {
             };
             let (id, clean) = close_node(&initial);
             let rect = clean.bounds().expect("close bounds");
-            let contains_glyph = |output: &egui::FullOutput, glyph: &str| {
-                output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == glyph))
+            let contains_icon = |output: &egui::FullOutput, kind| {
+                output
+                    .shapes
+                    .iter()
+                    .any(|shape| fluent::painted(&context, &shape.shape, kind).is_some())
             };
-            assert!(contains_glyph(&initial, "\u{ea76}"));
+            assert!(contains_icon(&initial, fluent::Kind::Dismiss));
             app.image_view.selection = Some(UnitRect::FULL);
             assert!(!app.edits.get(&tab).is_some_and(EditHistory::is_dirty));
             app.edits
@@ -16453,14 +16456,14 @@ mod tests {
                     .expect("description")
                     .contains("Unsaved changes")
             );
-            assert!(contains_glyph(&dirty, "\u{ea71}"));
-            assert!(!contains_glyph(&dirty, "a.png *"));
+            assert!(contains_icon(&dirty, fluent::Kind::CircleSmall));
+            assert!(!dirty.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "a.png *")));
             let point = egui::pos2(
                 (rect.x0 + rect.x1) as f32 / 2.0,
                 (rect.y0 + rect.y1) as f32 / 2.0,
             );
             let hover = frame(&mut app, vec![egui::Event::PointerMoved(point)]);
-            assert!(contains_glyph(&hover, "\u{ea76}"));
+            assert!(contains_icon(&hover, fluent::Kind::Dismiss));
             let focused = frame(
                 &mut app,
                 vec![
@@ -16473,7 +16476,7 @@ mod tests {
                     }),
                 ],
             );
-            assert!(contains_glyph(&focused, "\u{ea76}"));
+            assert!(contains_icon(&focused, fluent::Kind::Dismiss));
             app.handle_ui_action(UiAction::CloseTab(tab));
             assert!(app.pending_guard.is_some());
             app.pending_guard = None;
@@ -16684,19 +16687,14 @@ mod tests {
                     let close_glyph = output
                         .shapes
                         .iter()
-                        .find_map(|shape| match &shape.shape {
-                            egui::Shape::Text(glyph)
-                                if glyph.galley.text() == "\u{ea76}"
-                                    && close.contains(glyph.visual_bounding_rect().center()) =>
-                            {
-                                Some(glyph)
-                            }
-                            _ => None,
+                        .filter_map(|shape| {
+                            fluent::painted(&context, &shape.shape, fluent::Kind::Dismiss)
                         })
+                        .map(egui::Mesh::calc_bounds)
+                        .find(|rect| close.contains(rect.center()))
                         .expect("close glyph");
-                    let trailing = close.right() - close_glyph.visual_bounding_rect().right();
-                    let expected =
-                        (close.width() - close_glyph.visual_bounding_rect().width()) * 0.5;
+                    let trailing = close.right() - close_glyph.right();
+                    let expected = (close.width() - close_glyph.width()) * 0.5;
                     assert!(
                         (expected - trailing).abs() <= 1.5 / density,
                         "centered close glyph: expected={expected}, actual={trailing}"
@@ -18478,7 +18476,9 @@ mod tests {
                     |ui| app.draw_ui(ui, &mut Vec::new()),
                 );
             }
-            let has_tab = output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "\u{ea76}"));
+            let has_tab = output.shapes.iter().any(|shape| {
+                fluent::painted(&context, &shape.shape, fluent::Kind::Dismiss).is_some()
+            });
             assert_eq!(has_tab, !fullscreen);
             assert_eq!(app.fullscreen_controls_visible, controls);
             let image_rect = output

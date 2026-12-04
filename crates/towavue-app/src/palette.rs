@@ -481,7 +481,7 @@ impl CommandPalette {
                                 rect.center(),
                                 egui::Vec2::splat(crate::chrome::ICON_SIZE),
                             ),
-                            '\u{eab5}',
+                            crate::fluent::Kind::ChevronLeft,
                         )
                         .on_hover_text(Text::CommandHistoryBack.in_language(language))
                         .clicked();
@@ -1170,7 +1170,7 @@ impl CommandPalette {
                         };
                         let remove = ui
                             .push_id(("remove-path", path), |ui| {
-                                row_icon(ui, close_rect, '\u{ea76}')
+                                row_icon(ui, close_rect, crate::fluent::Kind::Dismiss)
                             })
                             .inner
                             .help_text(label);

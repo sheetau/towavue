@@ -152,26 +152,14 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
     if visible {
         paint_close(ui, response.rect, color);
     } else {
-        ui.painter().text(
-            response.rect.center(),
-            egui::Align2::CENTER_CENTER,
-            '\u{ea71}',
-            crate::fonts::icon_font(),
-            color,
-        );
+        crate::fluent::paint(ui, response.rect, crate::fluent::Kind::CircleSmall, color);
     }
     response
 }
 
 /// The same close glyph and optical size in tabs and browser search.
 pub(super) fn paint_close(ui: &Ui, rect: Rect, color: Color32) {
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        '\u{ea76}',
-        crate::fonts::icon_font(),
-        color,
-    );
+    crate::fluent::paint(ui, rect, crate::fluent::Kind::Dismiss, color);
 }
 
 pub struct TitleLayout {
@@ -362,15 +350,16 @@ pub enum Icon {
 }
 
 impl Icon {
-    pub fn text(self) -> egui::RichText {
-        let glyph = match self {
-            Self::Pause | Self::Play | Self::PreviousTrack | Self::NextTrack => {
-                return egui::RichText::new("");
-            }
-            Self::Speaker => '\u{eb75}',
-            Self::Muted => '\u{eb24}',
-        };
-        egui::RichText::new(glyph).font(crate::fonts::icon_font())
+    fn artwork(self) -> crate::fluent::Kind {
+        use crate::fluent::Kind;
+        match self {
+            Self::Pause => Kind::Pause,
+            Self::Play => Kind::Play,
+            Self::PreviousTrack => Kind::Previous,
+            Self::NextTrack => Kind::Next,
+            Self::Speaker => Kind::Speaker,
+            Self::Muted => Kind::SpeakerMute,
+        }
     }
 }
 
@@ -401,12 +390,11 @@ pub fn tab_audio_button(
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, ui.is_enabled(), &label)
     });
-    let icon = if muted { Icon::Muted } else { Icon::Speaker }.text();
-    ui.painter().text(
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        icon.text(),
-        crate::fonts::icon_font(),
+    let icon = if muted { Icon::Muted } else { Icon::Speaker };
+    crate::fluent::paint(
+        ui,
+        rect,
+        icon.artwork(),
         (if response.hovered() {
             FOREGROUND
         } else {
@@ -456,7 +444,7 @@ fn button_with_sense(
     let response = ui
         .scope(|ui| {
             ui.spacing_mut().button_padding = egui::Vec2::ZERO;
-            let button = egui::Button::new(icon.text()).frame(false).sense(sense);
+            let button = egui::Button::new("").frame(false).sense(sense);
             if size == STATUS_BUTTON_SIZE {
                 status_button(ui, egui::Vec2::splat(size), button)
             } else {
@@ -465,21 +453,12 @@ fn button_with_sense(
         })
         .inner
         .help_text(label);
-    let artwork = match icon {
-        Icon::Play => Some(crate::fluent::Kind::Play),
-        Icon::Pause => Some(crate::fluent::Kind::Pause),
-        Icon::PreviousTrack => Some(crate::fluent::Kind::Previous),
-        Icon::NextTrack => Some(crate::fluent::Kind::Next),
-        _ => None,
-    };
-    if let Some(kind) = artwork {
-        crate::fluent::paint(
-            ui,
-            response.rect,
-            kind,
-            ui.style().interact(&response).fg_stroke.color,
-        );
-    }
+    crate::fluent::paint(
+        ui,
+        response.rect,
+        icon.artwork(),
+        ui.style().interact(&response).fg_stroke.color,
+    );
     let role = if matches!(icon, Icon::Pause | Icon::PreviousTrack | Icon::NextTrack) {
         Icon::Play
     } else {
@@ -892,9 +871,6 @@ mod tests {
                 let row =
                     egui::Rect::from_min_size(egui::pos2(10.0, 10.0), egui::vec2(150.0, height));
                 let output = context.run_ui(Default::default(), |ui| {
-                    ui.fonts_mut(|fonts| {
-                        assert!(fonts.has_glyphs(&crate::fonts::icon_font(), "\u{eb24}\u{eb75}"))
-                    });
                     ui.spacing_mut().button_padding = egui::vec2(
                         if audio.is_some() {
                             0.0
@@ -933,26 +909,35 @@ mod tests {
                         response.rect
                     );
                 });
-                let icon = output.shapes.iter().find_map(|shape| match &shape.shape {
-                    egui::Shape::Text(text)
-                        if text.galley.text() == "\u{eb75}" || text.galley.text() == "\u{eb24}" =>
-                    {
-                        Some(text)
-                    }
-                    _ => None,
-                });
+                let painted = |kind| {
+                    output
+                        .shapes
+                        .iter()
+                        .find_map(|shape| crate::fluent::painted(&context, &shape.shape, kind))
+                };
                 if let Some(muted) = audio {
-                    let icon = icon.expect("audio icon");
-                    assert_eq!(
-                        icon.galley.text(),
-                        if muted { "\u{eb24}" } else { "\u{eb75}" }
-                    );
-                    assert_eq!(
-                        icon.galley.job.sections[0].format.font_id,
-                        crate::fonts::icon_font()
-                    );
-                    let bounds = icon.galley.mesh_bounds.translate(icon.pos.to_vec2());
-                    assert!(row.contains_rect(bounds));
+                    let kind = if muted {
+                        crate::fluent::Kind::SpeakerMute
+                    } else {
+                        crate::fluent::Kind::Speaker
+                    };
+                    let bounds = painted(kind).expect("audio icon").calc_bounds();
+                    // The transparent 16-point canvas snaps to the device grid. At fractional
+                    // density its edge can straddle the row while all painted texels remain inside.
+                    let size = (bounds.height() * density).round() as u32;
+                    let raster =
+                        crate::fluent::render(kind, size, super::ICON_SIZE).expect("audio artwork");
+                    for (y, scanline) in raster.data().chunks_exact(size as usize * 4).enumerate() {
+                        if scanline
+                            .as_chunks::<4>()
+                            .0
+                            .iter()
+                            .any(|pixel| pixel[3] != 0)
+                        {
+                            let top = bounds.top() + y as f32 / density;
+                            assert!(row.top() <= top && top + 1.0 / density <= row.bottom());
+                        }
+                    }
                     let title = output
                         .shapes
                         .iter()
@@ -974,7 +959,10 @@ mod tests {
                         "audio icon spacing must balance: {leading} vs {trailing}"
                     );
                 } else {
-                    assert!(icon.is_none());
+                    assert!(
+                        painted(crate::fluent::Kind::Speaker).is_none()
+                            && painted(crate::fluent::Kind::SpeakerMute).is_none()
+                    );
                 }
             }
         }

@@ -74,11 +74,13 @@ impl ComboBox {
             galley,
             visuals.text_color(),
         );
-        ui.painter().text(
-            egui::pos2(rect.right() - padding.x - ICON_SIZE * 0.5, rect.center().y),
-            egui::Align2::CENTER_CENTER,
-            "\u{eab4}",
-            crate::fonts::icon_font(),
+        crate::fluent::paint(
+            ui,
+            egui::Rect::from_center_size(
+                egui::pos2(rect.right() - padding.x - ICON_SIZE * 0.5, rect.center().y),
+                egui::Vec2::splat(crate::chrome::ICON_SIZE),
+            ),
+            crate::fluent::Kind::ChevronDown,
             visuals.fg_stroke.color,
         );
         let margin = f32::from(MENU_PADDING);

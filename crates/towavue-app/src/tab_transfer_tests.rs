@@ -1075,8 +1075,12 @@ fn restored_image_commands_clear_every_dirty_indicator_without_discarding_histor
                 .expect("painted")
                 .shapes
                 .iter()
-                .any(|shape| matches!(&shape.shape,
-            egui::Shape::Text(text) if text.galley.text() == "\u{ea71}")),
+                .any(|shape| crate::fluent::painted(
+                    &context,
+                    &shape.shape,
+                    crate::fluent::Kind::CircleSmall
+                )
+                .is_some()),
             dirty,
             "the painted tab dot must follow the same saved state"
         );

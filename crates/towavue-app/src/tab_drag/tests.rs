@@ -108,7 +108,20 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
                 })
             );
             assert_eq!(
-                color(&output, if hovered { "\u{ea76}" } else { "\u{ea71}" }),
+                output
+                    .shapes
+                    .iter()
+                    .filter_map(|shape| crate::fluent::painted(
+                        &context,
+                        &shape.shape,
+                        if hovered {
+                            crate::fluent::Kind::Dismiss
+                        } else {
+                            crate::fluent::Kind::CircleSmall
+                        }
+                    ))
+                    .find(|mesh| rect.contains(mesh.calc_bounds().center()))
+                    .map(|mesh| mesh.vertices[0].color),
                 Some(if point == rect.right_center() - egui::vec2(12.0, 0.0) {
                     chrome::FOREGROUND
                 } else {
@@ -150,8 +163,9 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
         assert!(hover_suppressed(&context));
         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Rect(fill) if fill.fill == chrome::FLOATING_BACKGROUND && fill.rect.height() < 30.0)));
-        assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Text(text) if text.galley.text() == "\u{ea76}")));
+        assert!(!output.shapes.iter().any(|shape| {
+            crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::Dismiss).is_some()
+        }));
         cancel(&context);
     }
 }

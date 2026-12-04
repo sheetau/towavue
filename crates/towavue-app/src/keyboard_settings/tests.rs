@@ -599,8 +599,8 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
             let sort = rect("Sort by precedence");
             let clear = rect("Clear keybindings search input");
             assert_eq!(record.size(), egui::Vec2::splat(22.0));
-            assert_eq!(sort.left() - record.right(), 2.0);
-            assert_eq!(clear.left() - sort.right(), 2.0);
+            assert_eq!(sort.left() - record.right(), 1.0);
+            assert_eq!(clear.left() - sort.right(), 1.0);
             assert!(clear.right() <= width - 10.0);
             let mut rows: Vec<_> = nodes
                 .iter()
@@ -613,9 +613,20 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
             rows.sort_by(|a, b| a.y0.total_cmp(&b.y0));
             assert!(rows.len() > 4);
             assert!(
-                (rows[1].y0 - rows[0].y0 - 24.0).abs() < 0.1,
+                (rows[1].y0 - rows[0].y0 - 26.0).abs() < 0.1,
                 "row bounds at {density}: {rows:?}"
             );
+            for (index, row) in rows.iter().take(4).enumerate() {
+                let center = egui::pos2(
+                    (row.x0 + row.x1) as f32 * 0.5,
+                    (row.y0 + row.y1) as f32 * 0.5,
+                );
+                assert_eq!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if
+                    r.rect.contains(center) && r.fill == chrome::FLOATING_BACKGROUND && r.corner_radius == egui::CornerRadius::same(chrome::RADIUS_XS))), index % 2 == 1);
+            }
+            let dividers = output.shapes.iter().filter(|s| matches!(&s.shape, egui::Shape::LineSegment { points, stroke }
+                if points[0].x == points[1].x && points[1].y - points[0].y > 300.0 && stroke.color == chrome::BORDER)).count();
+            assert_eq!(dividers, 3);
             assert!(rows[0].x0 >= 8.0);
             let point = egui::pos2(rows[0].x0 as f32 + 70.0, rows[0].y0 as f32 + 12.0);
             let hovered = frame(&mut settings, true, vec![egui::Event::PointerMoved(point)]);
@@ -899,10 +910,10 @@ fn list_navigation_reveals_virtual_rows_without_editing_and_preserves_search_inp
                 },
             )],
         );
-        // The bottom eight points now scroll, leaving 295 points: twelve rows.
+        // The viewport fits eleven full row pitches.
         for (key, index) in [
-            (egui::Key::PageDown, 12),
-            (egui::Key::ArrowDown, 13),
+            (egui::Key::PageDown, 11),
+            (egui::Key::ArrowDown, 12),
             (egui::Key::PageUp, 1),
             (egui::Key::ArrowUp, 0),
         ] {
@@ -918,7 +929,7 @@ fn list_navigation_reveals_virtual_rows_without_editing_and_preserves_search_inp
             assert!(bounds.y0 >= 64.0 && bounds.y1 <= 360.0, "{bounds:?}");
             assert!(settings.edit.is_none());
         }
-        for _ in 0..rows.len().div_ceil(12) {
+        for _ in 0..rows.len().div_ceil(11) {
             frame(
                 &mut settings,
                 vec![key_event(egui::Key::PageDown, egui::Modifiers::NONE)],

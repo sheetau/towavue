@@ -8,9 +8,15 @@ pub(crate) enum Kind {
     Search,
     ChevronUp,
     ChevronRight,
+    ChevronDown,
+    ChevronLeft,
+    CircleSmall,
+    Speaker,
+    SpeakerMute,
+    Settings,
     Dismiss,
     Keyboard,
-    ArrowSort,
+    ArrowSortDownLines,
     Edit,
     Add,
     Play,
@@ -58,11 +64,18 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
     // applying the translation before scaling also fixes native taskbar icons.
     let transform = if kind == Kind::Play {
         transform.pre_translate(-1.5, 0.0)
-    } else if matches!(kind, Kind::Link | Kind::LinkOff | Kind::ChevronRight) {
-        // Rotate the pinned Up geometry for Right and the links for vertical fields.
+    } else if matches!(
+        kind,
+        Kind::Link | Kind::LinkOff | Kind::ChevronRight | Kind::ChevronDown | Kind::ChevronLeft
+    ) {
+        let angle = match kind {
+            Kind::ChevronDown => 180.0,
+            Kind::ChevronLeft => -90.0,
+            _ => 90.0,
+        };
         transform
             .pre_translate(8.0, 8.0)
-            .pre_rotate(90.0)
+            .pre_rotate(angle)
             .pre_translate(-8.0, -8.0)
     } else {
         transform
@@ -106,6 +119,22 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
         color,
     );
+}
+
+#[cfg(test)]
+pub(crate) fn painted<'a>(
+    context: &egui::Context,
+    shape: &'a egui::Shape,
+    kind: Kind,
+) -> Option<&'a egui::Mesh> {
+    let egui::Shape::Mesh(mesh) = shape else {
+        return None;
+    };
+    let id = egui::Id::new(("fluent-icon", kind));
+    context
+        .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
+        .filter(|(_, texture)| texture.id() == mesh.texture_id)
+        .map(|_| mesh.as_ref())
 }
 
 #[cfg(test)]
@@ -157,6 +186,13 @@ mod tests {
             Kind::Move,
             Kind::Search,
             Kind::ChevronUp,
+            Kind::ChevronRight,
+            Kind::ChevronLeft,
+            Kind::ChevronDown,
+            Kind::Speaker,
+            Kind::SpeakerMute,
+            Kind::CircleSmall,
+            Kind::Settings,
             Kind::Dismiss,
         ];
         for logical in [16.0, 32.0] {
@@ -172,7 +208,14 @@ mod tests {
                     );
                     // One-point diagonal strokes can cover less than a full texel
                     // at small sizes; retain the stronger bound for filled artwork.
-                    let minimum = if matches!(kinds[index], Kind::ChevronUp | Kind::Dismiss) {
+                    let minimum = if matches!(
+                        kinds[index],
+                        Kind::ChevronUp
+                            | Kind::ChevronRight
+                            | Kind::ChevronLeft
+                            | Kind::ChevronDown
+                            | Kind::Dismiss
+                    ) {
                         128
                     } else {
                         200

@@ -129,8 +129,11 @@ impl KeyboardSettings {
             } else {
                 Default::default()
             };
+            let count = rows.len();
+            let height = chrome::ROW_HEIGHT;
+            let row_pitch = height + chrome::ITEM_GAP;
             let reveal = focused_row.filter(|_| navigation.moved()).map(|index| {
-                navigation.destination(index, rows.len(), ui.available_height(), 24.0)
+                navigation.destination(index, count, ui.available_height(), row_pitch)
             });
             let mut bar = ui.available_rect_before_wrap();
             crate::scroll_style::control_style(ui.style_mut());
@@ -144,16 +147,19 @@ impl KeyboardSettings {
                     ui.make_persistent_id(egui::IdSalt::new("keyboard-rows")),
                 )
                 .map_or(0.0, |state| state.offset.y);
-                let top = index as f32 * 24.0;
-                let bottom = top + 24.0 + if index + 1 == rows.len() { 8.0 } else { 0.0 };
-                let minimum = (bottom - ui.available_height()).max(0.0).min(top);
+                let top = index as f32 * row_pitch;
+                let bottom = top + height + if index + 1 == count { 8.0 } else { 0.0 };
+                // The scroll viewport and virtual rows round independently at fractional DPI.
+                let minimum = (bottom - ui.available_height() + 0.5 / ui.ctx().pixels_per_point())
+                    .clamp(0.0, top);
                 scroll = scroll.vertical_scroll_offset(offset.clamp(minimum, top));
             } else if let Some(offset) =
-                crate::list_navigation::unfocused_scroll(ui, "keyboard-rows", 24.0)
+                crate::list_navigation::unfocused_scroll(ui, "keyboard-rows", row_pitch)
             {
                 scroll = scroll.vertical_scroll_offset(offset);
             }
-            scroll.show_rows_padded_styled(ui, 24.0, rows.len(), [0.0, 8.0], |ui, range| {
+            ui.spacing_mut().item_spacing.y = chrome::ITEM_GAP;
+            let draw_rows = |ui: &mut egui::Ui, range: std::ops::Range<usize>| {
                 for index in range {
                     let row = &rows[index];
                     ui.push_id((row.command.id, row.slot), |ui| {
@@ -168,8 +174,13 @@ impl KeyboardSettings {
                         // The edit button is a child hit target: keep the row hovered
                         // while the pointer crosses onto it, so it cannot disappear.
                         let hovered = response.contains_pointer() || response.has_focus();
-                        if hovered {
-                            ui.painter().rect_filled(rect, 3.0, chrome::SURFACE_HOVER);
+                        if hovered || index % 2 == 1 {
+                            let fill = if hovered {
+                                chrome::SURFACE_HOVER
+                            } else {
+                                chrome::FLOATING_BACKGROUND
+                            };
+                            ui.painter().rect_filled(rect, chrome::RADIUS_XS, fill);
                         }
                         let edit_rect = egui::Rect::from_min_size(
                             rect.min + egui::vec2(4.0, 2.0),
@@ -295,7 +306,23 @@ impl KeyboardSettings {
                         });
                     });
                 }
-            });
+            };
+            let list = scroll.show_rows_padded_styled(ui, height, count, [0.0, 8.0], draw_rows);
+            let rows_bottom = list.inner_rect.top() - list.state.offset.y
+                + row_pitch * count as f32
+                - chrome::ITEM_GAP;
+            let bottom = if rows.is_empty() {
+                header.bottom()
+            } else {
+                rows_bottom.min(list.inner_rect.bottom())
+            };
+            for x in [34.0, command_width, command_width + keys_width] {
+                ui.painter().vline(
+                    header.left() + x,
+                    header.top()..=bottom,
+                    egui::Stroke::new(1.0, chrome::BORDER),
+                );
+            }
         });
         self.edit_dialog(ui.ctx(), bindings).or(change)
     }
@@ -310,10 +337,14 @@ impl KeyboardSettings {
             egui::Sense::hover(),
         );
         let background = ui.painter().add(egui::Shape::Noop);
-        let button_step = chrome::SEARCH_BUTTON_SIZE + 2.0;
+        let button_step = chrome::SEARCH_BUTTON_SIZE + 1.0;
         let buttons = [0.0, button_step, 2.0 * button_step].map(|offset| {
             egui::Rect::from_min_size(
-                outer.right_top() + egui::vec2(-button_step - offset, 2.0),
+                outer.right_top()
+                    + egui::vec2(
+                        -chrome::SEARCH_BUTTON_SIZE - chrome::ITEM_GAP - offset,
+                        chrome::ITEM_GAP,
+                    ),
                 egui::Vec2::splat(chrome::SEARCH_BUTTON_SIZE),
             )
         });
@@ -351,7 +382,7 @@ impl KeyboardSettings {
         if icon(
             ui,
             buttons[1],
-            fluent::Kind::ArrowSort,
+            fluent::Kind::ArrowSortDownLines,
             Text::SortByPrecedence.in_language(display_language),
             self.precedence,
             Some("Alt+P"),
@@ -501,7 +532,10 @@ pub(super) fn icon(
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .help_text(help.clone())
         .disabled_help_text(help);
-    let toggle = matches!(glyph, fluent::Kind::Keyboard | fluent::Kind::ArrowSort);
+    let toggle = matches!(
+        glyph,
+        fluent::Kind::Keyboard | fluent::Kind::ArrowSortDownLines
+    );
     let hovered = response.hovered() || response.has_focus();
     if glyph != fluent::Kind::Dismiss && hovered {
         ui.painter()

@@ -148,7 +148,7 @@ impl CommandPalette {
                     if let Some(rect) = row_actions.configure {
                         let configure = ui
                             .push_id(("configure-command", definition.id), |ui| {
-                                row_icon(ui, rect, '\u{eb51}')
+                                row_icon(ui, rect, crate::fluent::Kind::Settings)
                             })
                             .inner
                             .help_text(text(ui.ctx(), Text::ConfigureKeybinding));
@@ -166,7 +166,7 @@ impl CommandPalette {
                     if let Some(close_rect) = row_actions.remove {
                         let remove = ui
                             .push_id(("remove-command", definition.id), |ui| {
-                                row_icon(ui, close_rect, '\u{ea76}')
+                                row_icon(ui, close_rect, crate::fluent::Kind::Dismiss)
                             })
                             .inner
                             .help_text(text(ui.ctx(), Text::RemoveRecentlyUsed));

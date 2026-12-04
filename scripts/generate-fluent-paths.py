@@ -58,7 +58,7 @@ def generate():
         svg = ET.parse(ASSETS / source.rsplit("/", 1)[-1]).getroot()
         assert svg.attrib["viewBox"] in ("0 0 16 16", "0 0 20 20")
         scale = 16.0 / float(svg.attrib["viewBox"].split()[2])
-        pattern = "Kind::ChevronUp | Kind::ChevronRight" if kind == "ChevronUp" else f"Kind::{kind}"
+        pattern = "Kind::ChevronUp | Kind::ChevronRight | Kind::ChevronDown | Kind::ChevronLeft" if kind == "ChevronUp" else f"Kind::{kind}"
         lines.append(f"{pattern} => vec![")
         for element in svg:
             assert element.tag.split("}")[-1] == "path"

@@ -222,29 +222,12 @@ impl Controls<'_> {
                     );
                     if multiple {
                         let popup_id = ui.id().with(("audio-track-popup", owner));
-                        let open = egui::Popup::is_id_open(ui.ctx(), popup_id);
-                        let response = crate::browser_controls::text_button_color(
+                        let response = crate::browser_controls::selector_button(
                             ui,
                             rect,
                             ui.id().with(("audio-track", owner)),
+                            popup_id,
                             &label,
-                            false,
-                            if open {
-                                chrome::FOREGROUND
-                            } else {
-                                chrome::MUTED
-                            },
-                        );
-                        ui.painter().text(
-                            egui::pos2(rect.right() - 8.0, rect.center().y),
-                            egui::Align2::CENTER_CENTER,
-                            if open { "\u{eab7}" } else { "\u{eab4}" },
-                            crate::fonts::icon_font(),
-                            if open || response.hovered() || response.has_focus() {
-                                chrome::FOREGROUND
-                            } else {
-                                chrome::MUTED
-                            },
                         );
                         chrome::menu_popup(&response, popup_id)
                             .align(egui::RectAlign::TOP_START)
@@ -519,12 +502,12 @@ mod tests {
                     .all(|(_, node)| node.bounds().expect("row").width() < 210.0),
                 "menu hugs its short labels"
             );
-            for label in ["A1", "\u{eab7}"] {
+            {
                 let text = result
                     .shapes
                     .iter()
                     .find_map(|shape| match &shape.shape {
-                        egui::Shape::Text(text) if text.galley.text() == label => Some(text),
+                        egui::Shape::Text(text) if text.galley.text() == "A1" => Some(text),
                         _ => None,
                     })
                     .expect("open selector");
@@ -537,6 +520,14 @@ mod tests {
                         || text.fallback_color == chrome::FOREGROUND
                 );
             }
+            let chevron = result
+                .shapes
+                .iter()
+                .find_map(|shape| {
+                    crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::ChevronUp)
+                })
+                .expect("open selector chevron");
+            assert_eq!(chevron.vertices[0].color, chrome::FOREGROUND);
             draw(vec![egui::Event::PointerMoved(point), button(true)]);
             assert!(
                 !egui::Popup::is_any_open(&context),

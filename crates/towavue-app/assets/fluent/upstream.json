@@ -27,9 +27,13 @@
     "FolderOpen": "assets/Folder Open/SVG/ic_fluent_folder_open_16_regular.svg",
     "DocumentArrowRight": "assets/Document Arrow Right/SVG/ic_fluent_document_arrow_right_16_regular.svg",
     "ClockPause": "assets/Clock Pause/SVG/ic_fluent_clock_pause_16_regular.svg",
-    "ArrowSort": "assets/Arrow Sort/SVG/ic_fluent_arrow_sort_16_regular.svg",
+    "ArrowSortDownLines": "assets/Arrow Sort Down Lines/SVG/ic_fluent_arrow_sort_down_lines_16_regular.svg",
     "Edit": "assets/Edit/SVG/ic_fluent_edit_16_regular.svg",
-    "Add": "assets/Add/SVG/ic_fluent_add_16_regular.svg"
+    "Add": "assets/Add/SVG/ic_fluent_add_16_regular.svg",
+    "Speaker": "assets/Speaker 2/SVG/ic_fluent_speaker_2_16_regular.svg",
+    "SpeakerMute": "assets/Speaker Mute/SVG/ic_fluent_speaker_mute_16_regular.svg",
+    "Settings": "assets/Settings/SVG/ic_fluent_settings_16_regular.svg",
+    "CircleSmall": "assets/Circle Small/SVG/ic_fluent_circle_small_20_filled.svg"
   },
   "sha256": {
     "ic_fluent_play_16_filled.svg": "8e605c988e57d87d25d95bcd4653fa992d157ea43516c3726510c33c8790dfc9",
@@ -59,8 +63,12 @@
     "ic_fluent_folder_open_16_regular.svg": "484d0a09af2d1beac370a342a7df91629f96c38ab547ee9e7b66675d3376b74f",
     "ic_fluent_document_arrow_right_16_regular.svg": "118a35756d7b8e4a737eb8312190872ce18f9b61acc99a98f1a6d184e1c5ac84",
     "ic_fluent_clock_pause_16_regular.svg": "0f266fde79ddf54cd30697994284225e4b2147c1eedc11281d1be06dd8667f61",
-    "ic_fluent_arrow_sort_16_regular.svg": "e5ed92c9c2d36fc69e40b07bcb59027cb2fa6865de083e1abc537cccfd9b5a59",
+    "ic_fluent_arrow_sort_down_lines_16_regular.svg": "ec89bf395f9fa9ebc8f57ae1b47e8e0538b886fe02be6a9f1703c96f3baa6436",
     "ic_fluent_edit_16_regular.svg": "3ffdb0cd6c612e23cd30b91e2d7c148f6b3703725006b876b7c6b1a6e2c8d98a",
-    "ic_fluent_add_16_regular.svg": "838584fda66d156ccd0421641c52a6c98ac106b6027d50916d7e489792055ce1"
+    "ic_fluent_add_16_regular.svg": "838584fda66d156ccd0421641c52a6c98ac106b6027d50916d7e489792055ce1",
+    "ic_fluent_speaker_2_16_regular.svg": "faa9b818ef3e58b75e22be248ff155c170a6162f7881f3cee159880dbe9d77f4",
+    "ic_fluent_speaker_mute_16_regular.svg": "db80152b8265b0fa8647cd986a1cbcf14e8a85b83908f9646f799c9972d31698",
+    "ic_fluent_settings_16_regular.svg": "40ff3be0796d839fcfa2876c9ee4c585260e884bc864aa523c9159a0134c06ba",
+    "ic_fluent_circle_small_20_filled.svg": "423020e7243b1cd2e24d27a5b62a5b64e9d234224562dba56dbfed609646a4d4"
   }
 }

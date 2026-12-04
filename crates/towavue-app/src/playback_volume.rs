@@ -815,16 +815,21 @@ mod tests {
                         let icon = output
                             .shapes
                             .iter()
-                            .find_map(|shape| match &shape.shape {
-                                egui::Shape::Text(text)
-                                    if matches!(text.galley.text(), "\u{eb75}" | "\u{eb24}") =>
-                                {
-                                    let rect = text.galley.rect.translate(text.pos.to_vec2());
-                                    (rect.center().x >= bounds.x0 as f32
-                                        && rect.center().x <= bounds.x1 as f32)
-                                        .then_some(rect)
-                                }
-                                _ => None,
+                            .filter_map(|shape| {
+                                crate::fluent::painted(
+                                    &context,
+                                    &shape.shape,
+                                    if expected == 0.0 {
+                                        crate::fluent::Kind::Speaker
+                                    } else {
+                                        crate::fluent::Kind::SpeakerMute
+                                    },
+                                )
+                            })
+                            .map(egui::Mesh::calc_bounds)
+                            .find(|rect| {
+                                rect.center().x >= bounds.x0 as f32
+                                    && rect.center().x < bounds.x1 as f32
                             })
                             .expect("audio icon in its own hit region");
                         let title_left = output

@@ -252,9 +252,23 @@ fn image_choices_keep_custom_shortcuts_before_arrows_and_current_state_is_a_no_o
                                 .iter()
                                 .find(|(text, ..)| *text == shortcut)
                                 .expect("visible custom shortcut");
-                            let (_, arrow_rect, _, _) = texts
+                            let arrow_rect = output
+                                .shapes
                                 .iter()
-                                .find(|(text, ..)| *text == "\u{eab6}")
+                                .filter_map(|shape| {
+                                    crate::fluent::painted(
+                                        &context,
+                                        &shape.shape,
+                                        crate::fluent::Kind::ChevronRight,
+                                    )
+                                })
+                                .map(egui::Mesh::calc_bounds)
+                                .find(|rect| {
+                                    bounds.contains(egui::accesskit::Point::new(
+                                        f64::from(rect.center().x),
+                                        f64::from(rect.center().y),
+                                    ))
+                                })
                                 .expect("submenu arrow");
                             assert!(
                                 !elided && clip.contains_rect(*shortcut_rect),

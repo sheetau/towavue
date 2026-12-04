@@ -410,15 +410,47 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         {
                             actions.push(UiAction::Command(CommandId::ToggleTimeline));
                         }
-                        let volume_label = if self.playback_volume() == 0.0 {
-                            chrome::Icon::Muted.text()
+                        let volume = if self.playback_volume() == 0.0 {
+                            let (rect, _) = ui.allocate_exact_size(
+                                egui::vec2(
+                                    (chrome::ICON_SIZE + chrome::TAB_PADDING * 2.0)
+                                        .min(ui.available_width()),
+                                    chrome::ROW_HEIGHT,
+                                ),
+                                egui::Sense::hover(),
+                            );
+                            let response = item_at(ui, rect, "", true);
+                            let hot = response.enabled()
+                                && (response.hovered()
+                                    || response.has_focus()
+                                    || response.is_pointer_button_down_on());
+                            crate::fluent::paint(
+                                ui,
+                                rect,
+                                crate::fluent::Kind::SpeakerMute,
+                                if hot {
+                                    chrome::FOREGROUND
+                                } else {
+                                    chrome::MUTED
+                                },
+                            );
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(
+                                    egui::WidgetType::Button,
+                                    response.enabled(),
+                                    localization::Text::PlaybackVolumeHelp.in_language(language),
+                                )
+                            });
+                            response
                         } else {
-                            RichText::new(format!("{:.0}%", self.playback_volume() * 100.0))
-                                .size(chrome::TEXT_LG)
-                        };
-                        let volume = item(ui, volume_label, true).help_text(
-                            localization::Text::PlaybackVolumeHelp.in_language(language),
-                        );
+                            item(
+                                ui,
+                                RichText::new(format!("{:.0}%", self.playback_volume() * 100.0))
+                                    .size(chrome::TEXT_LG),
+                                true,
+                            )
+                        }
+                        .help_text(localization::Text::PlaybackVolumeHelp.in_language(language));
                         if volume.clicked() {
                             actions.push(UiAction::Command(CommandId::ToggleMute));
                         }

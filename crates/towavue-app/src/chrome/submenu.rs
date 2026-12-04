@@ -8,8 +8,11 @@ pub fn remember_menu_bounds(ui: &Ui) {
     ui.data_mut(|data| data.insert_temp(id.with("cascade-bounds"), bounds));
 }
 
-pub fn chevron() -> egui::RichText {
-    egui::RichText::new("\u{eab6}").font(crate::fonts::icon_font())
+pub fn chevron() -> egui::Atom<'static> {
+    egui::Atom::custom(
+        egui::Id::new("submenu-chevron"),
+        egui::Vec2::splat(super::ICON_SIZE),
+    )
 }
 
 pub fn menu_button<R>(
@@ -34,14 +37,18 @@ pub fn submenu_button<R>(
     if open {
         ui.visuals_mut().widgets.inactive = ui.visuals().widgets.open;
     }
-    let response = ui.add(button);
+    let layout = button.atom_ui(ui);
+    let chevron = layout.rect(egui::Id::new("submenu-chevron"));
+    let response = layout.response;
+    if let Some(rect) = chevron {
+        crate::fluent::paint(
+            ui,
+            rect,
+            crate::fluent::Kind::ChevronRight,
+            ui.style().interact(&response).fg_stroke.color,
+        );
+    }
     ui.visuals_mut().widgets.inactive = inactive;
-    ui.ctx().accesskit_node_builder(response.id, |node| {
-        if let Some(label) = node.label() {
-            let label = label.trim_end_matches('\u{eab6}').trim_end().to_owned();
-            node.set_label(label);
-        }
-    });
     let inner = submenu(ui, &response, None, None, content);
     (response, inner)
 }

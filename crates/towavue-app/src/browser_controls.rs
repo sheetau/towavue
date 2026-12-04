@@ -176,11 +176,17 @@ pub(super) fn selector_button(ui: &Ui, rect: Rect, id: Id, popup: Id, label: &st
         },
         18.0,
     );
-    ui.painter().text(
-        egui::pos2(rect.right() - 8.0, rect.center().y),
-        egui::Align2::CENTER_CENTER,
-        if open { "\u{eab7}" } else { "\u{eab4}" },
-        crate::fonts::icon_font(),
+    crate::fluent::paint(
+        ui,
+        egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 8.0, rect.center().y),
+            egui::Vec2::splat(crate::chrome::ICON_SIZE),
+        ),
+        if open {
+            crate::fluent::Kind::ChevronUp
+        } else {
+            crate::fluent::Kind::ChevronDown
+        },
         if open || response.hovered() || response.has_focus() {
             chrome::FOREGROUND
         } else {

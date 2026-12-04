@@ -92,10 +92,11 @@ fn recent_file_icons_follow_the_setting_without_changing_folder_or_command_rows(
             let text = picker_text(&output, "first.png").expect("file label").0;
             let icon = output.shapes.iter().find_map(|shape| match &shape.shape {
                 egui::Shape::Mesh(mesh)
-                    if (mesh.calc_bounds().center().y
-                        - (text.pos.y + text.galley.size().y * 0.5))
-                        .abs()
-                        < 2.0 =>
+                    if mesh.calc_bounds().right() < text.pos.x
+                        && (mesh.calc_bounds().center().y
+                            - (text.pos.y + text.galley.size().y * 0.5))
+                            .abs()
+                            < 2.0 =>
                 {
                     Some(mesh)
                 }

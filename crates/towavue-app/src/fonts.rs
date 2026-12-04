@@ -99,14 +99,6 @@ fn definitions_from_data(
             })
             .into(),
     );
-    fonts.font_data.insert(
-        "codicon".into(),
-        egui::FontData::from_static(include_bytes!("../assets/fonts/codicon.ttf")).into(),
-    );
-    fonts.families.insert(
-        egui::FontFamily::Name("codicon".into()),
-        vec!["codicon".into()],
-    );
     if let Some(data) = japanese {
         fonts
             .font_data
@@ -176,13 +168,6 @@ pub fn append_reading_hint(
             );
         }
     }
-}
-
-pub fn icon_font() -> egui::FontId {
-    egui::FontId::new(
-        crate::chrome::ICON_SIZE,
-        egui::FontFamily::Name("codicon".into()),
-    )
 }
 
 #[cfg(test)]
@@ -256,17 +241,12 @@ mod tests {
     }
 
     #[test]
-    fn bundled_ui_font_has_tabular_digits_and_isolated_icons_without_os_fonts() {
+    fn bundled_ui_font_has_tabular_digits_and_reading_arrows_without_os_fonts() {
         let context = egui::Context::default();
         let fonts = definitions(None, None);
         assert_eq!(
             fonts.families[&egui::FontFamily::Proportional][0],
             "figtree"
-        );
-        assert!(
-            !fonts.families[&egui::FontFamily::Proportional]
-                .iter()
-                .any(|name| name == "codicon")
         );
         context.set_fonts(fonts);
         let _ = context.run_ui(Default::default(), |ui| {
@@ -278,27 +258,41 @@ mod tests {
                     for digit in '1'..='9' {
                         assert_eq!(fonts.glyph_width(&font, digit), width);
                     }
-                    let narrow = fonts.layout_no_wrap("11:11 / 1111".into(), font.clone(), egui::Color32::WHITE);
-                    let wide = fonts.layout_no_wrap("88:88 / 8888".into(), font, egui::Color32::WHITE);
+                    let narrow = fonts.layout_no_wrap(
+                        "11:11 / 1111".into(),
+                        font.clone(),
+                        egui::Color32::WHITE,
+                    );
+                    let wide =
+                        fonts.layout_no_wrap("88:88 / 8888".into(), font, egui::Color32::WHITE);
                     assert!((narrow.size().x - wide.size().x).abs() < 0.01);
                 }
                 let text = "(\u{2195}) Reading 3 · (\u{2194}) first 3";
                 let job = reading_hint(text, 12.0, egui::Color32::WHITE);
                 assert_eq!(job.text, text);
-                let arrows = egui::FontId::new(12.0, egui::FontFamily::Name("reading-arrows".into()));
+                let arrows =
+                    egui::FontId::new(12.0, egui::FontFamily::Name("reading-arrows".into()));
                 // Compare atlas glyphs, as in the Japanese fallback control above:
                 // has_glyphs rejects a face that also supplies the replacement glyph.
-                let missing = fonts.layout_no_wrap("\u{10ffff}".into(), arrows.clone(), egui::Color32::WHITE);
+                let missing =
+                    fonts.layout_no_wrap("\u{10ffff}".into(), arrows.clone(), egui::Color32::WHITE);
                 for chr in ['\u{2194}', '\u{2195}'] {
-                    let glyph = fonts.layout_no_wrap(chr.to_string(), arrows.clone(), egui::Color32::WHITE);
-                    assert_ne!(glyph.rows[0].glyphs[0].uv_rect, missing.rows[0].glyphs[0].uv_rect);
+                    let glyph =
+                        fonts.layout_no_wrap(chr.to_string(), arrows.clone(), egui::Color32::WHITE);
+                    assert_ne!(
+                        glyph.rows[0].glyphs[0].uv_rect,
+                        missing.rows[0].glyphs[0].uv_rect
+                    );
                 }
                 for section in &job.sections {
                     let run = &job.text[section.byte_range.start.0..section.byte_range.end.0];
-                    let expected = if run == "\u{2194}" || run == "\u{2195}" { arrows.clone() } else { egui::FontId::proportional(12.0) };
+                    let expected = if run == "\u{2194}" || run == "\u{2195}" {
+                        arrows.clone()
+                    } else {
+                        egui::FontId::proportional(12.0)
+                    };
                     assert_eq!(section.format.font_id, expected);
                 }
-                assert!(fonts.has_glyphs(&icon_font(), "\u{eabf}\u{eaf1}\u{ea71}\u{ea76}\u{eaa4}\u{eab8}\u{eab9}\u{eaba}\u{eabb}\u{ead1}\u{eb2c}\u{eb31}\u{eb4d}\u{eaee}\u{eaf7}"));
             });
         });
     }
@@ -366,7 +360,7 @@ mod fallback_tests {
         let samples = [
             catalog.as_str(),
             "龙鸟龜體龍鳥國點कকਕકକகకಕകකกขກកᨀကခဂሀߊⴰꔀᎠᐁཀཁꡀꡁ↔↕",
-            "0123456789 Aa ffi \u{eabf}\u{eaf1}\u{ea71}\u{10ffff}",
+            "0123456789 Aa ffi \u{10ffff}",
         ];
         for density in [1.0, 1.25, 1.5, 2.0, 1.0] {
             let mut snapshots = Vec::new();
@@ -379,7 +373,6 @@ mod fallback_tests {
                             for family in [
                                 egui::FontFamily::Proportional,
                                 egui::FontFamily::Monospace,
-                                egui::FontFamily::Name("codicon".into()),
                                 egui::FontFamily::Name("reading-arrows".into()),
                             ] {
                                 for sample in samples {
@@ -488,10 +481,6 @@ mod fallback_tests {
                             }
                         }
                     }
-                    assert_eq!(
-                        fonts.definitions().families[&egui::FontFamily::Name("codicon".into())],
-                        ["codicon"]
-                    );
                 });
             });
         }

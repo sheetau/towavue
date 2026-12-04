@@ -134,7 +134,7 @@ pub(crate) fn painted<'a>(
     let egui::Shape::Mesh(mesh) = shape else {
         return None;
     };
-    [8u8, 16].into_iter().find_map(|points| {
+    [10u8, 16].into_iter().find_map(|points| {
         let id = egui::Id::new(("fluent-icon", kind, points));
         context
             .data(|data| data.get_temp::<(u32, TextureHandle)>(id))

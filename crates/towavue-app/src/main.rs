@@ -16695,8 +16695,8 @@ mod tests {
                         .find(|rect| close.contains(rect.center()))
                         .expect("close glyph");
                     assert_eq!(
-                        close_glyph.size(),
-                        egui::Vec2::splat((8.0 * density).round() / density)
+                        (close_glyph.size() * density).round(),
+                        egui::Vec2::splat((10.0 * density).round())
                     );
                     let trailing = close.right() - close_glyph.right();
                     let expected = (close.width() - close_glyph.width()) * 0.5;

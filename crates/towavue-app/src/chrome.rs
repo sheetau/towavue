@@ -155,7 +155,7 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
     } else {
         crate::fluent::Kind::Circle
     };
-    crate::fluent::paint_sized(ui, response.rect, kind, color, 8);
+    crate::fluent::paint_sized(ui, response.rect, kind, color, 10);
     response
 }
 

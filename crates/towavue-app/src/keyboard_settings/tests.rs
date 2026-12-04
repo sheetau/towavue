@@ -334,6 +334,13 @@ fn settings_tab_keeps_media_history_records_without_dispatch_and_saves_through_i
             .to_string(),
         "Ctrl+K F2"
     );
+    assert_eq!(
+        app.status_notice().as_deref(),
+        Some(Text::ShortcutsSaved.in_language(app.language()))
+    );
+    app.status_message.as_mut().expect("timed feedback").1 =
+        Instant::now() - STATUS_MESSAGE_DURATION;
+    assert!(app.status_notice().is_none());
     app.keyboard_settings.query = "reading".into();
     app.keyboard_settings.precedence = true;
     app.dispatch(CommandId::CloseTab);

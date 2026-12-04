@@ -74,9 +74,6 @@ impl KeyboardSettings {
             if self.record_search {
                 ui.label(Text::RecordingKeysHelp.in_language(display_language));
             }
-            if let Some(message) = &self.message {
-                ui.colored_label(chrome::MUTED, message);
-            }
             ui.add_space(8.0);
             let rows = self.rows_in(bindings, display_language);
             let row_width = ui.available_width();
@@ -471,9 +468,6 @@ impl KeyboardSettings {
                                 replacement,
                             });
                         }
-                    }
-                    if let Some(message) = &self.message {
-                        ui.colored_label(chrome::MUTED, message);
                     }
                 },
             );

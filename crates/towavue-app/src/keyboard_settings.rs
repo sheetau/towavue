@@ -12,7 +12,6 @@ pub(super) struct KeyboardSettings {
     precedence: bool,
     record_search: bool,
     pub edit: Option<Edit>,
-    message: Option<String>,
     recorded: Vec<KeyStroke>,
     last_capture_frame: Option<u64>,
     focus_search: bool,
@@ -122,7 +121,6 @@ impl KeyboardSettings {
 
     fn begin_edit(&mut self, command: CommandId, slot: Option<usize>, bindings: &ShortcutBindings) {
         self.cancel_capture();
-        self.message = None;
         self.edit = Some(Edit {
             command,
             slot,
@@ -137,7 +135,6 @@ impl KeyboardSettings {
 
     pub(super) fn focus_command(&mut self, command: CommandId) {
         self.query = format!("@command:{}", command.as_str());
-        self.message = None;
         self.request_search_focus();
     }
 
@@ -322,14 +319,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.cancel_shortcut_prefix();
                 self.keyboard_settings.edit = None;
                 self.keyboard_settings.cancel_capture();
-                self.keyboard_settings.message = Some(
-                    Text::ShortcutsSaved
-                        .in_language(self.ui_context.as_ref().map_or(Language::English, language))
-                        .into(),
-                );
+                self.set_status(Text::ShortcutsSaved.in_language(self.language()).into());
                 (self.notify)(AppEvent::ShortcutsChanged(bindings));
             }
-            Err(error) => self.keyboard_settings.message = Some(error.message(self.language())),
+            Err(error) => self.set_status(error.message(self.language())),
         }
         self.request_redraw();
     }

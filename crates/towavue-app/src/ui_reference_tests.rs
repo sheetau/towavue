@@ -487,6 +487,8 @@ fn media_reference_layouts_reach_the_gpu() {
                             * 4;
                         &pixels[offset..offset + 4]
                     };
+                    // Sample the center of the last physical pixel before the 30-point status row.
+                    let seek_y = ((678.0 * density).round() - 0.5) / density;
                     if scene.starts_with("image-modal") {
                         for y in [35.0, 674.0] {
                             let expected = if scene == "image-modal-color" {
@@ -581,7 +583,7 @@ fn media_reference_layouts_reach_the_gpu() {
                         );
                         if scene == "video" {
                             assert_eq!(
-                                at(50.0, 678.0),
+                                at(50.0, seek_y),
                                 chrome::FOREGROUND.to_array(),
                                 "video seek progress"
                             );
@@ -606,12 +608,12 @@ fn media_reference_layouts_reach_the_gpu() {
                         assert_eq!(app.timeline_open, scene.starts_with("audio-timeline"));
                         if scene == "audio" {
                             assert_eq!(
-                                at(50.0, 678.0),
+                                at(50.0, seek_y),
                                 chrome::FOREGROUND.to_array(),
                                 "paused audio position reaches the compact seek bar"
                             );
                             assert_ne!(
-                                at(700.0, 678.0),
+                                at(700.0, seek_y),
                                 chrome::FOREGROUND.to_array(),
                                 "remaining audio is not painted as played"
                             );
@@ -733,6 +735,66 @@ fn pending_palette_pixels(renderer: &mut FrameRenderer, density: f32) {
                 first_difference, None,
                 "pending body, shadow and surrounding pixels at {density}"
             );
+        }
+    }
+}
+
+#[test]
+fn fitted_image_meets_the_inside_edges_of_both_chrome_borders() {
+    let Some(root) = tests::isolated_test_root(
+        "ui_reference_tests::fitted_image_meets_the_inside_edges_of_both_chrome_borders",
+    ) else {
+        return;
+    };
+    for density in [1.0, 1.25, 2.0] {
+        let context = fonts::test_context();
+        context.global_style_mut(chrome::style);
+        let mut app = fixture(&root, &context, "image");
+        let texture = app.image.as_ref().expect("image").texture.id();
+        let mut output = egui::FullOutput::default();
+        for _ in 0..3 {
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(880.0, 320.0),
+                )),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .native_pixels_per_point = Some(density);
+            output = context.run_ui(input, |ui| app.draw_ui(ui, &mut Vec::new()));
+        }
+        let image = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id == texture => Some(mesh.calc_bounds()),
+                _ => None,
+            })
+            .expect("fitted image");
+        let panel = |name| {
+            egui::containers::panel::PanelState::load(&context, egui::Id::new(name))
+                .expect("chrome panel")
+                .outer_rect
+        };
+        let toolbar_end = (panel("tabs").bottom() * density).round();
+        let lower_start = (panel("status").top() * density).round() - 1.0;
+        assert!(
+            (image.top() * density - toolbar_end).abs() < 0.02,
+            "{density}: {image:?}, toolbar end {toolbar_end}"
+        );
+        assert!(
+            (image.bottom() * density - lower_start).abs() < 0.02,
+            "{density}: {image:?}, lower border {lower_start}"
+        );
+        for center in [toolbar_end - 0.5, lower_start + 0.5] {
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { points, stroke }
+                if stroke.color == chrome::BORDER && (stroke.width * density - 1.0).abs() < 0.01
+                    && (points[0].y * density - center).abs() < 0.02 && points[1].x - points[0].x > 870.0
+            )), "missing border at {center} with density {density}");
         }
     }
 }

@@ -100,10 +100,9 @@ pub(super) fn show_panel<R>(
         cancel_panel_resize(root.ctx(), panel);
     }
     let resizable = enabled && panel_resize_enabled(root, panel);
-    // The idle separator retains the panel border. Only the resize feedback
-    // uses the same opaque, two-point stroke on hover and while dragging.
-    root.visuals_mut().widgets.active.fg_stroke = egui::Stroke::new(2.0, chrome::FOREGROUND);
-    root.visuals_mut().widgets.hovered.fg_stroke = egui::Stroke::new(2.0, chrome::FOREGROUND);
+    // Keep Panel's resize handle. Paint its feedback in the reserved border band.
+    root.visuals_mut().widgets.active.fg_stroke = egui::Stroke::NONE;
+    root.visuals_mut().widgets.hovered.fg_stroke = egui::Stroke::NONE;
     let anchor_id = panel.with("resize-anchor");
     let response = root.ctx().read_response(panel.with("__resize"));
     let live = resizable
@@ -111,6 +110,7 @@ pub(super) fn show_panel<R>(
             .as_ref()
             .is_some_and(|r| r.dragged() || r.drag_stopped());
     let mut builder = egui::Panel::bottom(panel)
+        .show_separator_line(false)
         .exact_size(preferred_height.clamp(64.0_f32.min(maximum), maximum))
         .resizable(resizable);
     if live {
@@ -149,12 +149,12 @@ pub(super) fn show_panel<R>(
         });
     root.set_style(original);
     // The fixed live size is an implementation detail, not a one-way resize limit.
-    if resizable
+    let resize_feedback = resizable
         && root
             .ctx()
             .read_response(panel.with("__resize"))
-            .is_some_and(|response| response.hovered() || response.dragged())
-    {
+            .is_some_and(|response| response.hovered() || response.dragged());
+    if resize_feedback {
         let height = result.response.rect.height();
         root.ctx()
             .set_cursor_icon(if height <= 64.0_f32.min(maximum) {
@@ -171,12 +171,13 @@ pub(super) fn show_panel<R>(
     if !enabled {
         root.painter()
             .rect_filled(result.response.rect, 0.0, Color32::from_black_alpha(128));
-        root.painter().hline(
-            result.response.rect.x_range(),
-            result.response.rect.top() + 0.5,
-            (1.0, chrome::BORDER),
-        );
     }
+    let stroke = if resize_feedback {
+        egui::Stroke::new(2.0, chrome::FOREGROUND)
+    } else {
+        egui::Stroke::new(1.0 / root.ctx().pixels_per_point(), chrome::BORDER)
+    };
+    chrome::paint_lower_border(root, result.response.rect, stroke);
     result
 }
 

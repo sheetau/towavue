@@ -218,9 +218,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let info_right = ((root.max_rect().right() * density).round()
             - (f32::from(frame.inner_margin.right) * density).round())
             / density;
-        egui::Panel::bottom("status")
+        let content = egui::Panel::bottom("status")
             .exact_size(chrome::STATUS_HEIGHT)
-            .show_separator_line(self.status_separator_visible())
+            .show_separator_line(false)
             .frame(frame)
             .show(root, |ui| {
                 // Give padding its own non-focusable target before the controls,
@@ -779,6 +779,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 });
             })
             .response
-            .rect
+            .rect;
+        if self.status_separator_visible() {
+            chrome::paint_lower_border(
+                root,
+                content,
+                egui::Stroke::new(1.0 / density, chrome::BORDER),
+            );
+        }
+        content
     }
 }

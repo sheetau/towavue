@@ -98,8 +98,10 @@ fn show_drag_with_direction(
     reversed: bool,
 ) -> (Response, timeline_input::Drag) {
     let enabled = enabled && !crate::selection::edges_claimed(context);
+    let density = context.pixels_per_point();
+    let center = crate::chrome::lower_border_top(status.top(), density) + 0.5 / density;
     let paint = Rect::from_min_size(
-        status.left_top() - egui::vec2(0.0, HIT_HEIGHT * 0.5),
+        egui::pos2(status.left(), center - HIT_HEIGHT * 0.5),
         egui::vec2(status.width(), HIT_HEIGHT),
     );
     let mut hit_top = paint.top() - HOVER_ABOVE;
@@ -109,6 +111,9 @@ fn show_drag_with_direction(
     {
         hit_top = hit_top.max(bottom).min(paint.bottom());
     }
+    let hit = Rect::from_min_max(egui::pos2(status.left(), hit_top), paint.max);
+    // Area rounds its origin. Keep the exact track center and hover extension at fractional DPI.
+    let area_top = (hit_top * density).floor() / density;
     let area = egui::Area::new("compact-seek-bar".into());
     if let Some(parent) = parent {
         context.set_sublayer(parent, area.layer());
@@ -117,15 +122,14 @@ fn show_drag_with_direction(
         .interactable(enabled)
         .enabled(enabled)
         .movable(false)
-        .fixed_pos(egui::pos2(status.left(), hit_top))
+        .fixed_pos(egui::pos2(status.left(), area_top))
         .constrain(false)
         .show(context, |ui| {
-            let (_, mut response) = ui.allocate_exact_size(
-                egui::vec2(status.width(), paint.bottom() - hit_top),
-                egui::Sense::click_and_drag(),
-            );
+            let (id, _) = ui.allocate_space(egui::vec2(status.width(), hit.bottom() - area_top));
+            let mut response = ui.interact(hit, id, egui::Sense::click_and_drag());
             // Expand only the upper hit area; keep the track and precision origin fixed.
-            response.rect.min.y = response.rect.bottom() - HIT_HEIGHT;
+            response.rect.min.y = paint.top();
+            response.rect.max.y = paint.bottom();
             show_control(ui, response, progress, allow_timeline, reversed, None)
         })
         .inner
@@ -1069,12 +1073,12 @@ fn compact_seek_hit_area_yields_to_current_media_scrollbars() {
                 let (response, _) = show_drag(&context, status, 0.5, None, true, false);
                 assert_eq!(
                     response.rect.center().y,
-                    status.top(),
-                    "track remains fixed"
+                    status.top() - 0.5,
+                    "track stays centered on the border pixel"
                 );
                 assert_eq!(
                     response.interact_rect.top(),
-                    if present { 92.0 } else { 89.0 }
+                    if present { 92.0 } else { 88.5 }
                 );
             });
         }

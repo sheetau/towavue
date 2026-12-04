@@ -4615,54 +4615,65 @@ where
             None
         };
         self.draw_timeline(root, actions);
-        chrome::set_modal_bounds(&context, root.available_rect_before_wrap());
-        let media_panel = egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show(root, |ui| {
-                if self.keyboard_settings_active() {
-                    if let Some(change) = self.keyboard_settings.show(
-                        ui,
-                        &self.shortcuts,
-                        !modal_blocked && !self.palette_open && !egui::Popup::is_any_open(&context),
-                    ) {
-                        let action = UiAction::KeybindingChange(
-                            self.tabs.active_id().expect("keyboard settings"),
-                            change,
-                        );
-                        if !actions.contains(&action) {
-                            actions.push(action);
+        let mut media_bounds = root.available_rect_before_wrap();
+        if !self.fullscreen {
+            media_bounds.max.y =
+                chrome::lower_border_top(media_bounds.bottom(), context.pixels_per_point())
+                    .max(media_bounds.top());
+        }
+        chrome::set_modal_bounds(&context, media_bounds);
+        let mut media_ui = root.new_child(egui::UiBuilder::new().max_rect(media_bounds));
+        media_ui.shrink_clip_rect(media_bounds);
+        let media_panel =
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(&mut media_ui, |ui| {
+                    if self.keyboard_settings_active() {
+                        if let Some(change) = self.keyboard_settings.show(
+                            ui,
+                            &self.shortcuts,
+                            !modal_blocked
+                                && !self.palette_open
+                                && !egui::Popup::is_any_open(&context),
+                        ) {
+                            let action = UiAction::KeybindingChange(
+                                self.tabs.active_id().expect("keyboard settings"),
+                                change,
+                            );
+                            if !actions.contains(&action) {
+                                actions.push(action);
+                            }
+                        }
+                    } else if self.media_kind.is_none() {
+                        let enabled = !modal_blocked;
+                        self.draw_gallery(ui, enabled, actions);
+                    } else if self.media_kind == Some(MediaKind::Audio) {
+                        self.draw_audio_playlist(ui, actions);
+                    } else if self.media_kind == Some(MediaKind::Image) {
+                        self.draw_image(ui);
+                    } else if self.media_kind == Some(MediaKind::Video) {
+                        self.draw_video_edit_overlay(ui, &mut volume_targets, actions);
+                        self.draw_subtitles(ui);
+                    }
+                    if !modal_blocked
+                        && !self.palette_open
+                        && !self.filmstrip_open
+                        && !egui::Popup::is_any_open(&context)
+                    {
+                        let owner = self
+                            .tabs
+                            .active()
+                            .map(|tab| (tab.id, self.media_generation));
+                        let volume = self.playback_volume();
+                        if let Some(level) =
+                            self.volume_hud
+                                .show(ui, owner, self.video_rect, volume, Instant::now())
+                            && let Some((tab, _)) = owner
+                        {
+                            actions.push(UiAction::Volume(tab, level));
                         }
                     }
-                } else if self.media_kind.is_none() {
-                    let enabled = !modal_blocked;
-                    self.draw_gallery(ui, enabled, actions);
-                } else if self.media_kind == Some(MediaKind::Audio) {
-                    self.draw_audio_playlist(ui, actions);
-                } else if self.media_kind == Some(MediaKind::Image) {
-                    self.draw_image(ui);
-                } else if self.media_kind == Some(MediaKind::Video) {
-                    self.draw_video_edit_overlay(ui, &mut volume_targets, actions);
-                    self.draw_subtitles(ui);
-                }
-                if !modal_blocked
-                    && !self.palette_open
-                    && !self.filmstrip_open
-                    && !egui::Popup::is_any_open(&context)
-                {
-                    let owner = self
-                        .tabs
-                        .active()
-                        .map(|tab| (tab.id, self.media_generation));
-                    let volume = self.playback_volume();
-                    if let Some(level) =
-                        self.volume_hud
-                            .show(ui, owner, self.video_rect, volume, Instant::now())
-                        && let Some((tab, _)) = owner
-                    {
-                        actions.push(UiAction::Volume(tab, level));
-                    }
-                }
-            });
+                });
         if let Some(rect) = status_rect {
             self.draw_seek_bar(&context, rect, None, actions);
         }
@@ -15174,7 +15185,7 @@ mod tests {
         }
         assert_eq!(
             app.image_view.pan,
-            (-320.0, 143.0),
+            (-320.0, (800.0 - app.image_viewport.y) * 0.5),
             "manual pan is clamped to the image bounds"
         );
         frame(
@@ -15195,7 +15206,7 @@ mod tests {
         assert_eq!(frame(&mut app, vec![]).focus, ids[0]);
         assert_eq!(
             app.image_view.pan,
-            (-320.0, 143.0),
+            (-320.0, (800.0 - app.image_viewport.y) * 0.5),
             "selection creation only retains ordinary image-bound clamping"
         );
         frame(&mut app, vec![request(0, 350.0)]);
@@ -17715,7 +17726,11 @@ mod tests {
                                     egui::pos2(0.0, if fullscreen { 0.0 } else { 32.0 }),
                                     egui::pos2(
                                         size.x / density,
-                                        size.y / density - if fullscreen { 0.0 } else { 30.0 },
+                                        if fullscreen {
+                                            size.y / density
+                                        } else {
+                                            ((size.y - 30.0 * density).round() - 1.0) / density
+                                        },
                                     ),
                                 );
                                 assert!(
@@ -17725,7 +17740,13 @@ mod tests {
                                 );
                                 assert!((bounds.center() - viewport.center()).length() < 0.01);
                                 let transform = app.visual_transform((400, 200));
-                                let ratios = viewport.size()
+                                // Panel layout rounds logical coordinates to the egui layout grid.
+                                assert!(
+                                    (app.image_viewport - viewport.size()).length() < 0.01,
+                                    "allocated {:?} versus {viewport:?}",
+                                    app.image_viewport
+                                );
+                                let ratios = app.image_viewport
                                     / egui::vec2(transform.size.0, transform.size.1);
                                 let scale = if command == CommandId::CoverWindow {
                                     ratios.max_elem()
@@ -17736,7 +17757,8 @@ mod tests {
                                     (bounds.size()
                                         - egui::vec2(transform.size.0, transform.size.1) * scale)
                                         .length()
-                                        < 0.01
+                                        < 0.01,
+                                    "{command:?} at {density}: {bounds:?}, {viewport:?}, fitted scale {scale}"
                                 );
                                 assert_eq!(app.edits[&tab].operations(), history);
                                 assert_eq!(app.image_view.selection, selection);

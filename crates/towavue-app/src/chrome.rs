@@ -334,6 +334,17 @@ pub fn separator(ui: &mut Ui) -> egui::Response {
     response
 }
 
+/// The first physical pixel above the lower controls belongs to their separator.
+pub(super) fn lower_border_top(content_top: f32, density: f32) -> f32 {
+    ((content_top * density).round() - 1.0) / density
+}
+
+pub(super) fn paint_lower_border(ui: &Ui, content: egui::Rect, stroke: Stroke) {
+    let top = lower_border_top(content.top(), ui.ctx().pixels_per_point());
+    ui.painter()
+        .hline(content.x_range(), top + 0.5 * stroke.width, stroke);
+}
+
 pub fn bar() -> egui::Frame {
     egui::Frame::NONE
         .fill(BACKGROUND)

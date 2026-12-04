@@ -34,7 +34,7 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
             .iter()
             .find_map(|shape| match &shape.shape {
                 egui::Shape::LineSegment { points, stroke }
-                    if (points[1].x - points[0].x).abs() > 390.0 =>
+                    if stroke.width > 0.0 && (points[1].x - points[0].x).abs() > 390.0 =>
                 {
                     Some(*stroke)
                 }
@@ -549,6 +549,12 @@ fn timeline_resize_feedback_reaches_gpu_without_opacity_changes() {
                     let pixels = renderer.verification_surface_rgba().expect("readback");
                     let x = (top.x * density).round() as usize;
                     let y = (top.y * density).round() as usize;
+                    if state == 0 || state == 4 {
+                        let red = |row| pixels[(row * width as usize + x) * 4];
+                        assert_eq!(red(y - 1), chrome::BORDER.r(), "density={density}");
+                        assert_ne!(red(y - 2), chrome::BORDER.r());
+                        assert_ne!(red(y), chrome::BORDER.r());
+                    }
                     let peak = (y - 5..=y + 5)
                         .map(|y| pixels[(y * width as usize + x) * 4])
                         .max()
@@ -631,7 +637,8 @@ fn filmstrip_preserves_the_combined_timeline_status_boundary() {
                             matches!(&shape.shape, egui::Shape::LineSegment { points, stroke }
                                 if stroke.color == chrome::BORDER
                                     && (points[1].x - points[0].x).abs() > 630.0
-                                    && (points[0].y - status.top()).abs() < 1.0)
+                                    && (stroke.width * density - 1.0).abs() < 0.01
+                                    && (points[0].y * density - (status.top() * density).round() + 0.5).abs() < 0.02)
                         });
                         assert_eq!(
                             has_status_border, !timeline,

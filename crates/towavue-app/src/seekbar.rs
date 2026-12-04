@@ -239,7 +239,7 @@ fn show_control(
     if !enabled {
         crate::media_preview::fade::cancel(context, response.id.with("media-preview"));
     }
-    let height = egui::lerp((1.0 / context.pixels_per_point())..=4.0, animation);
+    let height = egui::lerp((1.0 / context.pixels_per_point())..=5.0, animation);
     // Grow the inset with the handle so its center and the progress endpoint
     // stay joined throughout entry and exit. Input keeps the fully expanded
     // travel, independent of animation timing.
@@ -247,9 +247,14 @@ fn show_control(
     let travel = rect.shrink2(egui::vec2(radius, 0.0));
     let track = Rect::from_center_size(rect.center(), egui::vec2(rect.width(), height));
     let x = egui::lerp(travel.x_range(), progress.clamp(0.0, 1.0));
-    ui.painter().rect_filled(
+    // Rounding rectangle edges separately can move an even-pixel track off the
+    // half-pixel border axis while the circle stays centered on it.
+    let fill = |rect, color| {
+        ui.painter()
+            .add(egui::epaint::RectShape::filled(rect, 0, color).with_round_to_pixels(false));
+    };
+    fill(
         track,
-        0.0,
         if active {
             crate::chrome::TRACK
         } else {
@@ -261,21 +266,16 @@ fn show_control(
         && !drag.released
         && let Some(pointer) = response.hover_pos()
     {
-        ui.painter().rect_filled(
+        fill(
             progress_rect(
                 track,
                 pointer.x.clamp(track.left(), track.right()),
                 reversed,
             ),
-            0.0,
             crate::chrome::FOREGROUND.gamma_multiply(0.25),
         );
     }
-    ui.painter().rect_filled(
-        progress_rect(track, x, reversed),
-        0.0,
-        crate::chrome::FOREGROUND,
-    );
+    fill(progress_rect(track, x, reversed), crate::chrome::FOREGROUND);
     if active || animation > 0.0 {
         ui.painter().circle_filled(
             egui::pos2(x, rect.center().y),
@@ -434,7 +434,7 @@ pub fn ratio(rect: Rect, x: f32) -> f32 {
 }
 
 fn compact_radius(rect: Rect) -> f32 {
-    (rect.width() * 0.5).clamp(0.0, 6.0)
+    (rect.width() * 0.5).clamp(0.0, 6.5)
 }
 
 fn compact_travel(rect: Rect) -> Rect {
@@ -539,7 +539,7 @@ mod tests {
                                     _ => None,
                                 })
                                 .expect("animated handle");
-                            let radius = (width * 0.5_f32).min(6.0) * expansion;
+                            let radius = (width * 0.5_f32).min(6.5) * expansion;
                             assert!((circle.radius - radius).abs() < 0.001);
                             let value = if reversed { 1.0 - progress } else { progress };
                             assert!(
@@ -575,7 +575,7 @@ mod tests {
                             assert_eq!(played.center().y, center.get());
                             assert!(
                                 (played.height()
-                                    - ((1.0 / density) * (1.0 - expansion) + 4.0 * expansion))
+                                    - ((1.0 / density) * (1.0 - expansion) + 5.0 * expansion))
                                     .abs()
                                     < 0.001
                             );
@@ -681,7 +681,7 @@ mod tests {
                             pointer.x.clamp(track.rect.left(), track.rect.right())
                         );
                         assert_eq!(preview.rect.y_range(), track.rect.y_range());
-                        assert_eq!(played.rect.right(), 6.0 + 488.0 * value);
+                        assert_eq!(played.rect.right(), 6.5 + 487.0 * value);
                         assert_eq!(played.rect.y_range(), preview.rect.y_range());
                     }
                 }
@@ -873,7 +873,7 @@ mod tests {
                                 .expect("played track");
                             assert!((played.rect.right() - circle.center.x).abs() < 0.001);
                         };
-                        let committed = (end.x - 6.0) / 488.0;
+                        let committed = (end.x - 6.5) / 487.0;
                         assert_position(&output, committed);
                         let (commits, output) = frame(vec![], committed, false);
                         assert!(commits.is_empty());
@@ -966,7 +966,7 @@ mod tests {
                     if active {
                         let circle = circle.expect("hover handle");
                         assert_eq!(played.right(), circle.center.x);
-                        assert_eq!(circle.center.x, 6.0 + 488.0 * value);
+                        assert_eq!(circle.center.x, 6.5 + 487.0 * value);
                         assert!(circle.center.x - circle.radius >= 0.0);
                         assert!(circle.center.x + circle.radius <= 500.0);
                         let hit =

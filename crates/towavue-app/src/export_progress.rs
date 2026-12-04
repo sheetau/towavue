@@ -23,6 +23,7 @@ enum LoadingOwner {
     Media(Option<TabId>, u64),
     Folder(u64),
     Search(u64),
+    SavePicker(u64),
 }
 
 #[derive(Default)]
@@ -110,6 +111,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         )),
                         FolderIntent::Refresh(_) => None,
                     })
+            })
+            .or_else(|| {
+                self.save_picker.as_ref()?.pending().map(|serial| {
+                    (
+                        LoadingOwner::SavePicker(serial),
+                        Text::NativeSaveAsTitle.in_language(language),
+                    )
+                })
             })
             .or_else(|| {
                 use towavue_runtime_windows::FileSearchScope;

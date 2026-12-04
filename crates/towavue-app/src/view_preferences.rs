@@ -48,6 +48,14 @@ pub(super) fn open(
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn uses_everything_dialogs(&self) -> bool {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.everything_dialogs, |store| {
+                store.value(Key::EverythingDialogs) != 0
+            })
+    }
+
     pub(super) fn restore_view_preferences(&mut self, store: Option<Arc<ViewPreferences>>) {
         let Some(store) = store else { return };
         self.view_resize_mode = match store.value(Key::Resize) {
@@ -74,6 +82,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         self.folder_navigation_loop = store.value(Key::FolderLoop) != 0;
         self.group_dropped_images = store.value(Key::GroupDroppedImages) != 0;
+        self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
@@ -187,6 +196,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Key::GroupDroppedImages,
                 u16::from(self.group_dropped_images),
             ),
+            ToggleEverythingDialogs => (Key::EverythingDialogs, u16::from(self.everything_dialogs)),
             ToggleTabIcons => (Key::TabIcons, u16::from(self.tab_icons)),
             FilmstripGrid | FilmstripRow => (Key::FilmstripGrid, u16::from(self.filmstrip_grid)),
             ToggleReuseFolderTab

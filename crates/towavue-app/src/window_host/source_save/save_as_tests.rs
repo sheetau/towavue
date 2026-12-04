@@ -46,6 +46,96 @@ fn untitled_first_save_uses_host_publication_and_adopts_only_the_pasted_document
     assert!(app.edits[&existing].is_dirty());
 }
 
+#[test]
+fn save_picker_workers_and_host_publish_the_selected_destination() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::source_save::tests::save_as::save_picker_workers_and_host_publish_the_selected_destination",
+    ) else {
+        return;
+    };
+    let source = root.join("sample.bmp");
+    crate::tab_transfer::tests::bitmap(&source);
+    let (mut host, owner, tab) = setup(&source);
+    let app = host.windows.get_mut(&owner).expect("owner");
+    app.begin_save_picker(
+        export_name(&source),
+        towavue_runtime_windows::ExportDialogRequest {
+            input: app.media_input_for(Some(tab), &source),
+            kind: MediaKind::Image,
+            operations: Vec::new(),
+            options: ExportOptions::default(),
+        },
+    )
+    .expect("format worker");
+    app.pending_dialog = Some(DialogIntent::Export {
+        tab,
+        source: source.clone(),
+        kind: MediaKind::Image,
+        generation: app.media_generation,
+        output: ExportOutput::Media,
+        continuation: None,
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while host.windows[&owner].palette.save.is_none() {
+        drain(&mut host);
+        assert!(Instant::now() < deadline, "save fields");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let app = host.windows.get_mut(&owner).expect("owner");
+    let form = app.palette.save.as_mut().expect("fields");
+    assert_eq!(form.extension, "bmp");
+    assert_eq!(form.name, "sample-export");
+    form.name = "sample".into();
+    app.submit_save_picker(root.clone());
+    let original = std::fs::read(&source).expect("source");
+    let context = fonts::test_context();
+    context.enable_accesskit();
+    context.global_style_mut(chrome::style);
+    app.ui_context = Some(context);
+    let size = egui::vec2(640.0, 480.0);
+    let cancel = loop {
+        drain(&mut host);
+        let app = host.windows.get_mut(&owner).expect("owner");
+        assert!(
+            app.active_export.is_none(),
+            "existing destination needs confirmation"
+        );
+        let output = crate::audio_export::tests::frame(app, size, vec![]);
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("tree");
+        if tree
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Replace"))
+        {
+            break crate::localization::test_ui::action(&output, "Cancel", None);
+        }
+        assert!(Instant::now() < deadline, "replace confirmation");
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    let app = host.windows.get_mut(&owner).expect("owner");
+    crate::audio_export::tests::frame(app, size, vec![cancel]);
+    assert_eq!(std::fs::read(&source).expect("untouched source"), original);
+    let form = app.palette.save.as_mut().expect("return to save fields");
+    form.name = "copy.v2".into();
+    form.extension = "png".into();
+    app.submit_save_picker(root.clone());
+    while host.windows[&owner].active_export.is_none() {
+        drain(&mut host);
+        assert!(Instant::now() < deadline, "accepted target");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    finish(&mut host, owner);
+    let app = &host.windows[&owner];
+    assert!(app.export_error.is_none(), "{:?}", app.export_error);
+    assert_eq!(app.path, Some(root.join("copy.v2.png")));
+    assert!(source.is_file());
+    assert!(app.save_picker.is_none() && app.pending_dialog.is_none());
+}
+
 fn chosen(host: &mut WindowHost, owner: WindowKey, id: TabId, source: &Path, target: &Path) {
     let selected = SaveAsTarget::capture(target).expect("simulated native acceptance");
     assert!(host.windows.get_mut(&owner).expect("owner").start_save_as(

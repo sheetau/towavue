@@ -418,7 +418,7 @@ fn move_outcome(
     }
 }
 
-fn validate_name(name: &std::ffi::OsStr) -> Result<(), FileOperationError> {
+pub(crate) fn validate_name(name: &std::ffi::OsStr) -> Result<(), FileOperationError> {
     let text = name.to_str().ok_or(FileOperationError::InvalidName)?;
     let stem = text
         .split('.')

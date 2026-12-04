@@ -9,6 +9,7 @@ pub(crate) struct Choices {
     pub audio_repeat: RepeatMode,
     pub folder_loop: bool,
     pub tab_icons: bool,
+    pub everything_dialogs: bool,
     pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
     pub reuse_folder_tab: u16,
@@ -25,6 +26,7 @@ impl Default for Choices {
             audio_repeat: RepeatMode::Off,
             folder_loop: true,
             tab_icons: true,
+            everything_dialogs: true,
             group_dropped_images: true,
             filmstrip_grid: true,
             reuse_folder_tab: 0,
@@ -74,6 +76,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ToggleGroupDroppedImages, Text::ReuseFolderTabOff),
                 (ToggleGroupDroppedImages, Text::ReuseFolderTabOn),
+            ],
+        ),
+        ToggleEverythingDialogs => (
+            Text::CommandToggleEverythingDialogs,
+            &[
+                (ToggleEverythingDialogs, Text::ReuseFolderTabOff),
+                (ToggleEverythingDialogs, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleTabIcons => (
@@ -226,6 +235,7 @@ pub(super) fn submenu(
         },
         ToggleImageInterpolation
         | ToggleImageMinification
+        | ToggleEverythingDialogs
         | ToggleTabIcons
         | ToggleGroupDroppedImages => command,
         _ => return None,
@@ -234,6 +244,7 @@ pub(super) fn submenu(
         command,
         ToggleImageInterpolation
             | ToggleImageMinification
+            | ToggleEverythingDialogs
             | ToggleTabIcons
             | ToggleGroupDroppedImages
     );
@@ -244,6 +255,8 @@ pub(super) fn submenu(
         ToggleImageMinification => Text::MinificationFast,
         ToggleGroupDroppedImages if choices.group_dropped_images => Text::ReuseFolderTabOn,
         ToggleGroupDroppedImages => Text::ReuseFolderTabOff,
+        ToggleEverythingDialogs if choices.everything_dialogs => Text::ReuseFolderTabOn,
+        ToggleEverythingDialogs => Text::ReuseFolderTabOff,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,
         ToggleTabIcons => Text::ReuseFolderTabOff,
         _ => {

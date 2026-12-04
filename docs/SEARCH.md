@@ -7,7 +7,7 @@ change the filesystem. Gallery searches recorded visits or the selected folder. 
 current folder or the images grouped in the current tab. Ctrl+G searches immediate
 files and Ctrl+P searches recent files and the current folder hierarchy.
 
-The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File and Open Folder also enter it when Everything is available. The file and folder icons beside the search field open the corresponding Windows dialogs. Search Everything can also be assigned a shortcut in Keyboard Settings.
+The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File, Open Folder and Save As use the index when available. Turn off **File > Use Everything for file dialogs** to open Windows dialogs by default. The icons beside the search field also open the corresponding Windows dialogs. In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
 
 | Expression | Meaning |
 |---|---|

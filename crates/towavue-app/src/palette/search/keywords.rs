@@ -16,6 +16,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ToggleGroupDroppedImages => {
             "group dropped images selection|combine|merge|bundle images|複数画像|ドロップ|統合|結合|グループ化"
         }
+        ToggleEverythingDialogs => {
+            "open save as picker native dialog|開く 保存 ネイティブ ダイアログ"
+        }
         ToggleTabIcons => "tab file type icons|タブアイコン|種類表示",
         SearchEverything => "global index|all drives|everything search|全ドライブ",
         GoToFile => "open file by name|jump to file|番号で移動|ファイル名で移動",

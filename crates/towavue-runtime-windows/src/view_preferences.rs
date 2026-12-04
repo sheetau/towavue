@@ -20,6 +20,7 @@ pub enum ViewPreference {
     FolderLoop,
     ReuseFolderTab,
     GroupDroppedImages,
+    EverythingDialogs,
     TabIcons,
     FilmstripGrid,
     ReadingPages,
@@ -32,7 +33,7 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
@@ -40,6 +41,7 @@ impl ViewPreference {
         Self::FolderLoop,
         Self::ReuseFolderTab,
         Self::GroupDroppedImages,
+        Self::EverythingDialogs,
         Self::TabIcons,
         Self::FilmstripGrid,
         Self::ReadingPages,
@@ -59,6 +61,7 @@ impl ViewPreference {
             Self::Minification => "minification",
             Self::FolderLoop => "folder-loop",
             Self::GroupDroppedImages => "group-dropped-images",
+            Self::EverythingDialogs => "everything-dialogs",
             Self::TabIcons => "tab-icons",
             Self::FilmstripGrid => "filmstrip-grid",
             Self::ReuseFolderTab => "reuse-folder-tab",
@@ -79,6 +82,7 @@ impl ViewPreference {
             Self::Minification
             | Self::FolderLoop
             | Self::GroupDroppedImages
+            | Self::EverythingDialogs
             | Self::TabIcons
             | Self::FilmstripGrid => 1,
             Self::ReadingPages => 202,

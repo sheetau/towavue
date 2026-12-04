@@ -159,6 +159,20 @@ unsafe fn prepare_save_as(
     source: Option<&std::path::Path>,
 ) -> Result<PreparedSave, DialogError> {
     // SAFETY: the native caller retains the dialog STA for the returned object's lifetime.
+    let mut choices = choices;
+    let name = std::path::Path::new(suggested);
+    if let Some(index) = choices
+        .formats
+        .iter()
+        .position(|format| format.accepts(name))
+    {
+        choices.initial = index;
+        choices.default_extension = name
+            .extension()
+            .expect("accepted extension")
+            .to_string_lossy()
+            .into_owned();
+    }
     let prepared =
         unsafe { prepare_save_dialog(language, suggested, SaveFilter::SaveAs { choices })? };
     if let Some(source) = source

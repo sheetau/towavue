@@ -14,6 +14,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
         let mut values = std::collections::BTreeMap::new();
         for (command, enabled) in [
             (ToggleGroupDroppedImages, self.groups_dropped_images()),
+            (ToggleEverythingDialogs, self.uses_everything_dialogs()),
             (ToggleTabIcons, self.shows_tab_icons()),
             (ToggleFilmstrip, self.filmstrip_open),
             (ToggleReadingMode, self.reading_mode),

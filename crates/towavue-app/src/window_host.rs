@@ -195,6 +195,8 @@ impl WindowHost {
                     | AppEvent::SourceSavePublished(..)
                     | AppEvent::SaveAs(..)
                     | AppEvent::SaveAsPublished(..)
+                    | AppEvent::SavePickerReady(..)
+                    | AppEvent::SavePickerChecked(..)
                     | AppEvent::FileDeleteConfirmed(..)
             ) && let Some(queue) = captured_events.lock().expect("test events").as_mut()
             {

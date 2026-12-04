@@ -115,6 +115,61 @@ pub fn pick_path(
     )
 }
 
+/// The same document inspection supplies both the Shell filters and the in-app picker.
+pub struct SavePickerFormats {
+    pub extensions: Vec<&'static str>,
+    pub initial: String,
+}
+
+pub fn prepare_save_picker(
+    request: crate::ExportDialogRequest,
+    notify: impl FnOnce(Result<SavePickerFormats, DialogError>) + Send + 'static,
+) -> Result<(), DialogError> {
+    start_dialog_worker(
+        move || {
+            let choices = request.choices(&std::sync::atomic::AtomicBool::new(false))?;
+            Ok(SavePickerFormats {
+                extensions: choices
+                    .formats
+                    .iter()
+                    .flat_map(|format| format.extensions().iter().copied())
+                    .collect(),
+                initial: choices.default_extension,
+            })
+        },
+        notify,
+    )
+}
+
+pub fn check_save_picker_target(
+    language: Language,
+    folder: PathBuf,
+    stem: String,
+    extension: String,
+    notify: impl FnOnce(Result<crate::SaveAsTarget, DialogError>) + Send + 'static,
+) -> Result<(), DialogError> {
+    start_dialog_worker(
+        move || {
+            let name = format!("{stem}.{extension}");
+            if stem.trim().is_empty()
+                || crate::file_operation::validate_name(name.as_ref()).is_err()
+            {
+                return Err(DialogError::InvalidExportChoice(
+                    Text::FileInvalidName.in_language(language).into(),
+                ));
+            }
+            if !folder.is_absolute() || !folder.is_dir() {
+                return Err(DialogError::InvalidExportChoice(
+                    Text::FileDestinationFolder.in_language(language).into(),
+                ));
+            }
+            crate::SaveAsTarget::capture(&folder.join(name))
+                .map_err(|error| DialogError::InvalidExportChoice(error.message(language)))
+        },
+        notify,
+    )
+}
+
 /// Selects a Save as destination and retains its identity at native acceptance.
 /// Only detached values cross the worker boundary; queued encoding must use this
 /// snapshot rather than recapturing whatever later occupies the chosen path.

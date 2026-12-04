@@ -478,6 +478,14 @@ enum AppEvent {
         Result<towavue_runtime_windows::PreviewImage, String>,
     ),
     DialogFinished(Result<Option<PathBuf>, DialogError>),
+    SavePickerReady(
+        u64,
+        Result<towavue_runtime_windows::SavePickerFormats, DialogError>,
+    ),
+    SavePickerChecked(
+        u64,
+        Result<towavue_runtime_windows::SaveAsTarget, DialogError>,
+    ),
     SaveAsDialogFinished(Result<Option<towavue_runtime_windows::SaveAsTarget>, DialogError>),
     PromptFinished(Result<PromptResponse, DialogError>),
     About(towavue_runtime_windows::AboutEvent),
@@ -1128,6 +1136,7 @@ struct Application<N> {
     platform_cursor: egui::CursorIcon,
     media_cursors: Option<cursor::MediaCursors>,
     file_operations: file_operations::State,
+    save_picker: Option<save_as::Picker>,
     pending_dialog: Option<DialogIntent>,
     file_dialog_return_focus: Option<(u64, Option<TabId>, egui::Id)>,
     renderer: Option<FrameRenderer>,
@@ -1162,6 +1171,7 @@ struct Application<N> {
     volume_step_percent: u8,
     folder_navigation_loop: bool,
     reuse_folder_tab: u16,
+    everything_dialogs: bool,
     tab_icons: bool,
     group_dropped_images: bool,
     filmstrip_grid: bool,
@@ -1452,6 +1462,7 @@ where
             platform_cursor: egui::CursorIcon::Default,
             media_cursors: None,
             file_operations: file_operations::State::default(),
+            save_picker: None,
             pending_dialog: None,
             file_dialog_return_focus: None,
             renderer: None,
@@ -1486,6 +1497,7 @@ where
             volume_step_percent: 2,
             folder_navigation_loop: true,
             reuse_folder_tab: 0,
+            everything_dialogs: true,
             tab_icons: true,
             group_dropped_images: true,
             filmstrip_grid: true,
@@ -3727,6 +3739,8 @@ where
             AppEvent::FileDeleteConfirmed(..) => {} // WindowHost owns the delete transaction.
             AppEvent::FileOperationFinished(..) => {} // WindowHost owns cross-window completion.
             AppEvent::DialogFinished(result) => self.finish_dialog(result),
+            AppEvent::SavePickerReady(serial, result) => self.save_picker_ready(serial, result),
+            AppEvent::SavePickerChecked(serial, result) => self.save_picker_checked(serial, result),
             AppEvent::SaveAsDialogFinished(result) => self.finish_save_as_dialog(result),
             AppEvent::PromptFinished(result) => self.finish_native_prompt(result),
             AppEvent::About(event) => self.handle_about(event),
@@ -4669,7 +4683,9 @@ where
         } else if !self.image_seek_preview_active && self.path.is_some() {
             self.prepare_filmstrip(&context);
         }
-        if self.palette_open && !modal_blocked {
+        if self.save_picker.is_some() {
+            self.draw_save_picker(&context, media_panel.response.rect.top(), actions);
+        } else if self.palette_open && !modal_blocked {
             self.draw_command_palette(&context, media_panel.response.rect.top(), actions);
         } else {
             self.palette.clear_presented_results();
@@ -5948,6 +5964,7 @@ where
                             audio_repeat: self.audio_mode().0,
                             folder_loop: self.folder_navigation_loop && !self.reading_mode,
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
+                            everything_dialogs: self.uses_everything_dialogs(),
                             tab_icons: show_tab_icons,
                             group_dropped_images,
                             filmstrip_grid: self.filmstrip_is_grid(),
@@ -7481,6 +7498,16 @@ where
                     }
                 }
             }
+            Some(palette::Choice::Browse(_)) if self.save_picker.is_some() => {
+                self.browse_save_picker();
+                return;
+            }
+            Some(palette::Choice::Open(menu::RecentAction::Open(folder, _, _)))
+                if self.save_picker.is_some() =>
+            {
+                self.submit_save_picker(folder);
+                return;
+            }
             Some(palette::Choice::Browse(folders)) => {
                 self.cancel_command_overlay();
                 if folders {
@@ -7506,6 +7533,10 @@ where
                 actions.push(UiAction::Recent(action));
             }
             None => {}
+        }
+        if close && self.save_picker.is_some() {
+            self.close_save_picker(Ok(None));
+            return;
         }
         if close {
             self.cancel_command_overlay();
@@ -8112,7 +8143,8 @@ where
                 self.request_redraw();
             }
             CommandId::OpenFile | CommandId::OpenFolder
-                if towavue_runtime_windows::everything_available() =>
+                if self.uses_everything_dialogs()
+                    && towavue_runtime_windows::everything_available() =>
             {
                 self.palette
                     .open_everything(command == CommandId::OpenFolder);
@@ -8238,6 +8270,10 @@ where
             }
             CommandId::ToggleGroupDroppedImages => {
                 self.group_dropped_images = !self.groups_dropped_images();
+            }
+            CommandId::ToggleEverythingDialogs => {
+                self.everything_dialogs = !self.uses_everything_dialogs();
+                self.request_redraw();
             }
             CommandId::ToggleTabIcons => {
                 self.tab_icons = !self.shows_tab_icons();
@@ -9380,15 +9416,14 @@ where
                 suggested_name,
                 request,
             } if request.options.output == ExportOutput::Media => {
-                towavue_runtime_windows::pick_save_as(
-                    self.language(),
-                    window,
-                    suggested_name,
-                    (!self.current_document_untitled())
-                        .then(|| request.input.logical_path().to_owned()),
-                    *request,
-                    move |result| notify(AppEvent::SaveAsDialogFinished(result)),
-                )
+                if self.renderer.is_some()
+                    && self.uses_everything_dialogs()
+                    && towavue_runtime_windows::everything_available()
+                {
+                    self.begin_save_picker(suggested_name, *request)
+                } else {
+                    self.native_save_picker(window, suggested_name, *request)
+                }
             }
             kind => pick_path(self.language(), window, kind, move |result| {
                 notify(AppEvent::DialogFinished(result))
@@ -11165,6 +11200,10 @@ where
         error: localization::GraphicsRecoveryError,
     ) {
         let message = error.message(self.language());
+        if self.save_picker.is_some() {
+            // An invisible picker cannot release the pending dialog for the recovery prompt.
+            self.close_save_picker(Ok(None));
+        }
         self.cancel_frame_steps();
         let mut clock = PlaybackClock::new(position, self.playback_rate());
         clock.paused_at = Some(clock.wall_anchor);

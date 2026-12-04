@@ -90,6 +90,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 OpenRecentFolder,
                 SearchCurrentFiles,
                 SearchCurrentFolders,
+                SearchEverything,
             ],
             &[
                 Save,
@@ -112,6 +113,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ReopenClosedTab,
             ],
             &[
+                ToggleEverythingDialogs,
                 ToggleTabIcons,
                 ToggleGroupDroppedImages,
                 ToggleReuseFolderTab,
@@ -1404,8 +1406,14 @@ mod tests {
         navigate(egui::Key::ArrowDown, false, "Open Recent");
         navigate(egui::Key::ArrowDown, false, "Go to File");
         navigate(egui::Key::ArrowDown, false, "Open Recent Folder");
+        navigate(egui::Key::ArrowDown, false, "Search Everything");
         navigate(egui::Key::ArrowDown, false, "Close tab");
         navigate(egui::Key::ArrowDown, false, "Reopen closed tab");
+        navigate(
+            egui::Key::ArrowDown,
+            false,
+            "Use Everything for file dialogs",
+        );
         navigate(egui::Key::ArrowDown, false, "Tab icons");
         navigate(egui::Key::ArrowDown, false, "Group dropped images");
         navigate(
@@ -1479,7 +1487,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(480.0, 300.0),
+                        egui::vec2(480.0, 350.0),
                     )),
                     time: Some(time),
                     events,
@@ -1819,7 +1827,7 @@ mod tests {
                 frame(vec![key(egui::Key::ArrowRight)]);
             }
             for _ in
-                0..leading + usize::from(category == "Edit") + 6 * usize::from(category == "File")
+                0..leading + usize::from(category == "Edit") + 7 * usize::from(category == "File")
             {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }
@@ -1886,6 +1894,7 @@ mod tests {
                             command,
                             ToggleImageInterpolation
                                 | ToggleImageMinification
+                                | ToggleEverythingDialogs
                                 | ToggleTabIcons
                                 | ToggleGroupDroppedImages
                         ) {
@@ -1917,8 +1926,7 @@ mod tests {
                 .map(|definition| definition.id)
                 .filter(|id| !matches!(
                     id,
-                    // Open File and Open Folder already expose the Everything picker.
-                    SearchEverything | CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab
+                    CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab
                 ))
                 .collect()
         );

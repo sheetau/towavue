@@ -17,7 +17,9 @@ use towavue_runtime_windows::RecentKind;
 mod files_tests;
 mod history;
 mod options;
+mod save;
 mod search;
+pub(super) use save::SaveForm;
 mod state;
 pub(crate) use options::Value;
 mod highlight;
@@ -45,6 +47,7 @@ pub struct CommandPalette {
     removed_selection: Option<usize>,
     folders: bool,
     pub(super) everything: bool,
+    pub(super) save: Option<SaveForm>,
     index_preview: Option<preview::FilePreview>,
     fresh: bool,
     ime_composing: bool,
@@ -66,6 +69,7 @@ impl Default for CommandPalette {
             removed_selection: None,
             folders: false,
             everything: false,
+            save: None,
             index_preview: None,
             fresh: true,
             ime_composing: false,
@@ -131,11 +135,15 @@ impl CommandPalette {
     }
 
     fn folder_mode(&self) -> bool {
-        !self.everything
-            && (self.query.starts_with(':') || self.folders && !self.query.starts_with('@'))
+        self.save.is_some()
+            || !self.everything
+                && (self.query.starts_with(':') || self.folders && !self.query.starts_with('@'))
     }
 
     fn search_query(&self) -> String {
+        if self.save.is_some() {
+            return format!("folder: {}", self.query.trim());
+        }
         if self.everything {
             return self.query.trim().to_owned();
         }
@@ -276,6 +284,15 @@ impl CommandPalette {
             state.store(context, query_id);
             self.fresh = false;
         }
+        if self.save.is_some()
+            && context.input(|input| {
+                input.has_accesskit_action_request(query_id, egui::accesskit::Action::SetValue)
+            })
+        {
+            context.memory_mut(|memory| memory.request_focus(query_id));
+        }
+        let popup_open = self.save.is_some() && egui::Popup::is_any_open(context);
+        let editing = self.save.is_none() || context.text_edit_focused();
         let (navigation, enter, mut close) = context.input_mut(|input| {
             // The pinned TextEdit exposes UIA ValuePattern but does not handle SetValue.
             if input.has_accesskit_action_request(query_id, egui::accesskit::Action::SetValue) {
@@ -339,13 +356,16 @@ impl CommandPalette {
                 });
                 return (Navigation::default(), None, false);
             }
+            if popup_open {
+                return (Navigation::default(), None, false);
+            }
             let enter = input.events.iter().find_map(|event| match event {
                 egui::Event::Key {
                     key: egui::Key::Enter,
                     pressed: true,
                     modifiers,
                     ..
-                } if !modifiers.shift && !modifiers.mac_cmd => Some(*modifiers),
+                } if editing && !modifiers.shift && !modifiers.mac_cmd => Some(*modifiers),
                 _ => None,
             });
             if let Some(modifiers) = enter {
@@ -397,8 +417,12 @@ impl CommandPalette {
                 ui.style_mut().override_font_id =
                     Some(egui::FontId::proportional(crate::chrome::TEXT_MD));
                 let previous_query = self.query.clone();
+                if let Some(form) = &mut self.save {
+                    form.show(ui, opened);
+                }
+                let focus_query = self.save.is_none();
                 ui.memory_mut(|memory| {
-                    if !memory.has_focus(query_id) {
+                    if focus_query && !memory.has_focus(query_id) {
                         memory.request_focus(query_id);
                     }
                 });
@@ -426,7 +450,13 @@ impl CommandPalette {
                         .clicked();
                     }
                     let height = crate::chrome::ROW_HEIGHT;
-                    let actions_width = if self.everything { 2.0 * height } else { 0.0 };
+                    let actions_width = if self.save.is_some() {
+                        height
+                    } else if self.everything {
+                        2.0 * height
+                    } else {
+                        0.0
+                    };
                     ui.add_sized(
                         [(ui.available_width() - actions_width).max(1.0), height],
                         egui::TextEdit::singleline(&mut self.query)
@@ -440,7 +470,9 @@ impl CommandPalette {
                             .id(query_id)
                             .text_color(crate::chrome::FOREGROUND)
                             .desired_width(f32::INFINITY)
-                            .hint_text(if self.everything {
+                            .hint_text(if self.save.is_some() {
+                                Text::SavePickerFolder.in_language(language)
+                            } else if self.everything {
                                 Text::EverythingHint.in_language(language)
                             } else if self.step.is_some() {
                                 Text::PaletteOptionHint.in_language(language)
@@ -479,7 +511,15 @@ impl CommandPalette {
                                 Text::GalleryOpenFolder,
                             ),
                         ] {
-                            let label = label.in_language(language);
+                            if self.save.is_some() && !folders {
+                                continue;
+                            }
+                            let label = if self.save.is_some() {
+                                Text::NativeSaveAsTitle
+                            } else {
+                                label
+                            }
+                            .in_language(language);
                             let (rect, response) = ui.allocate_exact_size(
                                 egui::Vec2::splat(height),
                                 egui::Sense::click(),
@@ -525,7 +565,9 @@ impl CommandPalette {
                     self.folders = false;
                 }
                 context.accesskit_node_builder(query_id, |node| {
-                    node.set_label(if self.everything {
+                    node.set_label(if self.save.is_some() {
+                        Text::SavePickerFolder.in_language(language)
+                    } else if self.everything {
                         Text::SearchEverything.in_language(language)
                     } else if command_mode {
                         Text::SearchCommands.in_language(language)
@@ -555,6 +597,7 @@ impl CommandPalette {
                         })
                     });
                 if pending
+                    && self.save.is_none()
                     && let Some(previous) = &self.presented
                     && previous.viewport == viewport
                     && previous.density == density
@@ -616,7 +659,10 @@ impl CommandPalette {
                     });
                 }
             });
-        (chosen, close || (!opened && self.outside_press(context)))
+        (
+            chosen,
+            close || (!opened && !popup_open && self.outside_press(context)),
+        )
     }
 
     fn show_files(
@@ -654,6 +700,13 @@ impl CommandPalette {
             })
             .collect();
         let recent_count = paths.len();
+        // A typed absolute directory can be used even when it is outside the index.
+        // Validate it on submission, never during layout.
+        let typed = PathBuf::from(self.query.trim());
+        if self.save.is_some() && typed.is_absolute() {
+            seen.insert(normalized(&typed.to_string_lossy()));
+            paths.push(&typed);
+        }
         // Empty Go to File shows history immediately, as in the reference picker.
         let search = sources
             .search
@@ -663,7 +716,9 @@ impl CommandPalette {
         {
             paths.extend(result.paths.iter().filter(|path| {
                 let key = normalized(&path.to_string_lossy());
-                !self.hidden_paths.contains(&key) && seen.insert(key)
+                (self.save.is_none() || result.folders.contains(path.as_path()))
+                    && !self.hidden_paths.contains(&key)
+                    && seen.insert(key)
             }));
         } else if !current
             && !folders
@@ -764,7 +819,9 @@ impl CommandPalette {
         let category_height = 16.0;
         let groups: Vec<_> = (0..paths.len().max(1))
             .filter_map(|index| {
-                let label = if self.everything && index == 0 {
+                let label = if self.save.is_some() && index == 0 {
+                    Text::SavePickerFolder
+                } else if self.everything && index == 0 {
                     Text::SearchEverything
                 } else if current && index == 0 {
                     if folders {

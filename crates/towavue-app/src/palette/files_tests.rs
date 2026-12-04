@@ -1402,3 +1402,92 @@ fn switches_keep_the_painted_body_and_top_edge_until_current_results_arrive() {
         }
     }
 }
+
+#[test]
+fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
+    let context = crate::fonts::test_context();
+    context.global_style_mut(crate::chrome::style);
+    context.enable_accesskit();
+    let folder = PathBuf::from(r"C:\Media Files");
+    let mut palette = CommandPalette::default();
+    palette.open_save(
+        "sample.v2-export.JPEG",
+        &folder,
+        towavue_runtime_windows::SavePickerFormats {
+            extensions: vec!["jpg", "jpeg", "png"],
+            initial: "JPEG".into(),
+        },
+    );
+    let layout = (egui::vec2(640.0, 480.0), 28.0, 1.0);
+    let mut output = open_frame_at(
+        &context,
+        &mut palette,
+        OpenSources::default(),
+        vec![],
+        layout,
+    )
+    .0;
+    for _ in 0..2 {
+        output = open_frame_at(
+            &context,
+            &mut palette,
+            OpenSources::default(),
+            vec![],
+            layout,
+        )
+        .0;
+    }
+    let nodes = &output
+        .platform_output
+        .accesskit_update
+        .as_ref()
+        .expect("tree")
+        .nodes;
+    let bounds = |label: &str| {
+        nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some(label))
+            .and_then(|(_, node)| node.bounds())
+            .expect(label)
+    };
+    let language = localization::language(&context);
+    let name = bounds(Text::SavePickerName.in_language(language));
+    let extension = bounds(Text::SavePickerExtension.in_language(language));
+    assert_eq!((name.height(), extension.height()), (22.0, 22.0));
+    assert_eq!(extension.x0 - name.x1, 2.0);
+    assert!(
+        nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(Text::NativeSaveAsTitle.in_language(language)))
+    );
+    assert!(
+        !nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some(Text::GalleryOpenFile.in_language(language)))
+    );
+    assert_eq!(
+        palette.save.as_ref().expect("save fields").name,
+        "sample.v2-export"
+    );
+    open_frame_at(
+        &context,
+        &mut palette,
+        OpenSources::default(),
+        vec![egui::Event::Text("copy.v2".into())],
+        layout,
+    );
+    assert_eq!(palette.save.as_ref().expect("edited name").name, "copy.v2");
+    assert_eq!(palette.selected_path.as_ref(), Some(&folder));
+    let (_, choices) = open_frame_at(
+        &context,
+        &mut palette,
+        OpenSources::default(),
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        layout,
+    );
+    assert!(
+        matches!(choices.as_slice(), [Choice::Open(RecentAction::Open(path, RecentKind::Folder, _))] if *path == folder)
+    );
+    palette.open_everything(false);
+    assert!(palette.save.is_none());
+}

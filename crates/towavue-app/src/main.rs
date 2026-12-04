@@ -9376,10 +9376,11 @@ where
             self.folder_order.request(None);
             self.pending_folder = None;
         }
-        let started = if !matches!(kind, FileDialogKind::OpenFile | FileDialogKind::OpenFolder)
-            && self.renderer.is_some()
-            && self.uses_everything_dialogs()
-            && towavue_runtime_windows::everything_available()
+        let started = if matches!(kind, FileDialogKind::RenameFile { .. })
+            || (!matches!(kind, FileDialogKind::OpenFile | FileDialogKind::OpenFolder)
+                && self.renderer.is_some()
+                && self.uses_everything_dialogs()
+                && towavue_runtime_windows::everything_available())
         {
             self.begin_file_picker(kind)
         } else {

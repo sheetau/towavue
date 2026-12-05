@@ -1,5 +1,7 @@
 # Third-party license material
 
+The application source includes the original notices for the UI font, icons, cursors and the Monapad tab-drag mask. See [Figtree](../crates/towavue-app/assets/fonts/README.md), [Fluent System Icons](../crates/towavue-app/assets/fluent/README.md), [Chromium cursors](../crates/towavue-app/assets/cursors/README.md) and the [Monapad license](monapad/LICENSE-MIT).
+
 `licenses/WTFPL.txt` is the unmodified SPDX standard license text from
 `spdx/license-list-data@3ac5a9c241d97f95b22a5e366c9c841404a35639/text/WTFPL.txt`.
 Its SHA256 and Git blob identity are recorded in `docs/rust-license-inputs.json`.

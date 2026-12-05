@@ -22,7 +22,7 @@ Browse images, watch videos, and listen to music in a single, fluid workspace. B
 - **Built for maximum viewing speed.** GPU rendering powers the interface and media display. Supported hardware-decoded video stays on the GPU through presentation, avoiding frame copies back to the CPU.
 - **Browse in the order you expect.** Follow Explorer's folder order, jump through thumbnail filmstrips, and switch the gallery between recent files and a recently opened folder. Drop multiple images to browse just those images in order.
 - **A comfortable reading view.** Connect images into pages, choose the layout and reading direction, and settle into fullscreen.
-- **Edit without leaving the viewer.** Crop, rotate, and resize images; trim video and audio, adjust speed and gain, or save a video frame. Work non-destructively, with undo available even after saving.
+- **Edit without leaving the viewer.** Crop, rotate, and resize images, or adjust tone curves and saturation in SDR still images. Trim video and audio, adjust speed and gain, or save a video frame. Work non-destructively, with undo available even after saving.
 
 ## The fastest media viewer in our 11-workload benchmark
 

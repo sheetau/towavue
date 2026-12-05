@@ -18,6 +18,7 @@ path = "src/main.rs"
 [dependencies]
 tiny-skia = { version = "=0.11.4", default-features = false, features = ["std", "simd"] }
 egui = "=0.35.0"
+skrifa = { version = "=0.42.1", default-features = false, features = ["std"] }
 egui-winit = { version = "=0.35.0", default-features = false, features = ["accesskit", "clipboard"] }
 towavue-core = { path = "../towavue-core" }
 towavue-runtime-windows = { path = "../towavue-runtime-windows" }

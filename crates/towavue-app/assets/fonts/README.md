@@ -1,6 +1,6 @@
 # Bundled UI fonts
 
-The app embeds Figtree for interface text. Japanese UI fonts are read from Windows and are not copied here.
+The app embeds Figtree for interface text and reads Japanese and other installed text faces from Windows. Figtree's capital letters sit at the center of a UI row, with the baseline 0.35 em below its center. Text fallbacks use their own ascent, descent and line gap to share that baseline in mixed-script labels. This adjustment preserves glyph sizes, widths and row heights.
 
 ## Figtree
 

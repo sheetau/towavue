@@ -2638,11 +2638,12 @@ dependencies = [
 
 [[package]]
 name = "towavue-app"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "egui",
  "egui-winit",
  "find-msvc-tools",
+ "skrifa",
  "tiny-skia",
  "towavue-core",
  "towavue-runtime-windows",
@@ -2651,11 +2652,11 @@ dependencies = [
 
 [[package]]
 name = "towavue-core"
-version = "1.0.6"
+version = "1.0.7"
 
 [[package]]
 name = "towavue-runtime-windows"
-version = "1.0.6"
+version = "1.0.7"
 dependencies = [
  "arboard",
  "crc32fast",

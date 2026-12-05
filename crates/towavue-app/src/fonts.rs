@@ -51,6 +51,7 @@ pub fn install_prepared(
         for fallback in fallbacks {
             let mut data = egui::FontData::from_static(&fallback.data);
             data.index = fallback.index;
+            align_text_baseline(&mut data);
             fonts.font_data.insert(fallback.name.into(), data.into());
             for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
                 fonts.families.entry(family).or_default().push(fallback.name.into());
@@ -83,11 +84,36 @@ fn definitions(
     )
 }
 
+/// Align the alphabetic baseline in epaint's vertically centered face box
+/// to Figtree's existing baseline, half its 0.70 em cap height below center.
+fn align_text_baseline(data: &mut egui::FontData) {
+    use skrifa::{
+        FontRef, MetadataProvider,
+        instance::{LocationRef, Size},
+    };
+
+    let Ok(face) = FontRef::from_index(&data.font, data.index) else {
+        return;
+    };
+    let metrics = face.metrics(Size::unscaled(), LocationRef::default());
+    if metrics.units_per_em > 0 {
+        let row_height = metrics.ascent - metrics.descent + metrics.leading;
+        let baseline_from_center =
+            (metrics.ascent - 0.5 * row_height) / f32::from(metrics.units_per_em);
+        data.tweak.y_offset_factor = 0.35 - baseline_from_center;
+    }
+}
+
 fn definitions_from_data(
     japanese: Option<egui::FontData>,
     symbols: Option<egui::FontData>,
 ) -> egui::FontDefinitions {
     let mut fonts = egui::FontDefinitions::default();
+    for name in ["Ubuntu-Light", "Hack"] {
+        if let Some(data) = fonts.font_data.get_mut(name) {
+            align_text_baseline(std::sync::Arc::make_mut(data));
+        }
+    }
     fonts.font_data.insert(
         "figtree".into(),
         egui::FontData::from_static(include_bytes!("../assets/fonts/Figtree-Tabular.ttf"))
@@ -99,7 +125,8 @@ fn definitions_from_data(
             })
             .into(),
     );
-    if let Some(data) = japanese {
+    if let Some(mut data) = japanese {
+        align_text_baseline(&mut data);
         fonts
             .font_data
             .insert("japanese-fallback".into(), data.into());
@@ -180,6 +207,67 @@ pub fn test_context() -> egui::Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_fallbacks_share_the_figtree_baseline_in_mixed_labels() {
+        let context = egui::Context::default();
+        install(&context);
+        let installed = &INSTALLED.get().expect("installed fonts").0;
+        for density in [1.0, 1.25, 1.5, 2.0] {
+            context.set_pixels_per_point(density);
+            let _ = context.run_ui(Default::default(), |ui| {
+                ui.fonts_mut(|fonts| {
+                    for size in [12.0, 16.0, 32.0] {
+                        let id = egui::FontId::proportional(size);
+                        // The actual painted meshes include each face's raster offset.
+                        // These ideographs have an ink midpoint close to a Latin capital's.
+                        if installed.font_data.contains_key("japanese-fallback") {
+                            let galley = fonts.layout_no_wrap(
+                                "H国H".into(),
+                                id.clone(),
+                                egui::Color32::WHITE,
+                            );
+                            let row = &galley.rows[0];
+                            let ink_center = |index: usize| {
+                                let vertex = row.glyphs[index].first_vertex as usize;
+                                let quad = &row.visuals.mesh.vertices[vertex..vertex + 4];
+                                (quad[0].pos.y + quad[2].pos.y) * 0.5
+                            };
+                            assert!(
+                                (ink_center(1) - ink_center(0)).abs() * density <= 1.5,
+                                "Japanese ink center at {size}pt / {density}x"
+                            );
+                            assert_eq!(ink_center(0), ink_center(2));
+                        }
+                        // Test alphabetic baselines for installed writing systems regardless
+                        // of their natural ink height or descenders.
+                        for (name, sample) in [
+                            ("japanese-fallback", '国'),
+                            ("windows-malgun", '한'),
+                            ("windows-myanmar", 'ဂ'),
+                        ] {
+                            let Some(face) = installed.font_data.get(name) else {
+                                continue;
+                            };
+                            let galley = fonts.layout_no_wrap(
+                                format!("H{sample}"),
+                                id.clone(),
+                                egui::Color32::WHITE,
+                            );
+                            let glyphs = &galley.rows[0].glyphs;
+                            let reference = glyphs[0].pos.y
+                                + size * installed.font_data["figtree"].tweak.y_offset_factor;
+                            let baseline = glyphs[1].pos.y + size * face.tweak.y_offset_factor;
+                            assert!(
+                                (baseline - reference).abs() * density <= 1.05,
+                                "{name} at {size}pt / {density}x: {baseline} vs {reference}"
+                            );
+                        }
+                    }
+                });
+            });
+        }
+    }
 
     #[test]
     fn installed_font_covers_japanese_without_replacing_bundled_latin_metrics() {

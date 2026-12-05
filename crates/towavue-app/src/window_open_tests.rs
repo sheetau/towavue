@@ -809,13 +809,13 @@ fn exercise_gallery_scroll_without_transfer(
     let source_bytes = std::fs::read(path).expect("owned bitmap");
     let count = host.windows.len();
     let app = host.windows.get_mut(&source).expect("source");
-    let old_paths = app.recent_paths.clone();
+    let old_paths = app.gallery_paths.clone();
     let old_missing = app.gallery_missing_files.clone();
     let old_query = app.gallery_search.clone();
     let old_filter = app.gallery_filter;
     app.dispatch(CommandId::OpenGallery);
     let gallery = app.tabs.gallery().expect("Gallery");
-    app.recent_paths = vec![path.to_owned()];
+    app.gallery_paths = vec![path.to_owned()];
     app.gallery_missing_files.clear();
     app.gallery_search.clear();
     app.gallery_filter = None;
@@ -890,7 +890,7 @@ fn exercise_gallery_scroll_without_transfer(
     if before.gallery().is_none() {
         app.close_tab_unchecked(gallery);
     }
-    app.recent_paths = old_paths;
+    app.gallery_paths = old_paths;
     app.gallery_missing_files = old_missing;
     app.gallery_search = old_query;
     app.gallery_filter = old_filter;

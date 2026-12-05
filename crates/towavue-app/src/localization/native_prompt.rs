@@ -9,6 +9,12 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
         let language = self.language();
         let text = |key: Text| key.in_language(language);
         match prompt {
+            FallbackPrompt::ClearRecent => (
+                text(Text::NativeClearRecentScope).into(),
+                PromptButtons::ClearRecent {
+                    picker: self.shortcut_path.with_file_name("recent-files.txt"),
+                },
+            ),
             FallbackPrompt::LanguageNotice(message) => {
                 (message.clone(), PromptButtons::Information)
             }

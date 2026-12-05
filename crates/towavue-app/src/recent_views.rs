@@ -15,7 +15,7 @@ struct Visit {
 #[derive(Default)]
 pub(super) struct Views {
     visits: HashMap<TabId, Visit>,
-    pending: Vec<(TabId, PathBuf)>,
+    pending: Vec<(TabId, PathBuf, bool)>,
 }
 
 impl Views {
@@ -53,13 +53,28 @@ impl Views {
             visit.since = None;
         }
         self.pending
-            .retain(|(_, pending)| path.is_some_and(|path| pending != path));
+            .retain(|(_, pending, _)| path.is_some_and(|path| pending != path));
     }
 
-    pub fn take_pending(&mut self) -> Vec<PathBuf> {
+    pub fn forget_picker(&mut self, path: Option<&Path>) {
+        for visit in self
+            .visits
+            .values_mut()
+            .filter(|visit| path.is_none_or(|p| visit.path == p))
+        {
+            visit.forgotten = true;
+        }
+        for (_, queued, picker) in &mut self.pending {
+            if path.is_none_or(|p| queued == p) {
+                *picker = false;
+            }
+        }
+    }
+
+    pub fn take_pending(&mut self) -> Vec<(PathBuf, bool)> {
         std::mem::take(&mut self.pending)
             .into_iter()
-            .map(|(_, path)| path)
+            .map(|(_, path, picker)| (path, picker))
             .collect()
     }
 
@@ -73,7 +88,7 @@ impl Views {
             visit.recorded = true;
             visit.forgotten = false;
             visit.since = None;
-            self.pending.push((id, path.to_owned()));
+            self.pending.push((id, path.to_owned(), true));
         }
     }
 
@@ -89,7 +104,10 @@ impl Views {
         }
         let since = *visit.since.get_or_insert(now);
         if now.saturating_duration_since(since) >= DWELL {
-            self.qualify(id, path);
+            visit.recorded = true;
+            visit.since = None;
+            let picker = !visit.forgotten;
+            self.pending.push((id, path.to_owned(), picker));
         }
     }
 
@@ -118,10 +136,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn flush_viewed_history(&mut self) {
-        for (id, path) in self.viewed_media.pending.drain(..) {
+        for (id, path, picker) in self.viewed_media.pending.drain(..) {
             self.path_history.entry(id).or_default().qualify(&path);
             if let Some(recent) = &self.recent_files {
-                recent.record(path);
+                recent.record_visit(path, picker);
             }
         }
     }
@@ -223,7 +241,7 @@ mod tests {
         views.observe(id, last, true, false, now + DWELL * 2);
         assert_eq!(views.deadline(), Some(now + DWELL * 3));
         views.observe(id, last, true, false, now + DWELL * 3);
-        assert_eq!(views.pending, [(id, last.to_owned())]);
+        assert_eq!(views.pending, [(id, last.to_owned(), true)]);
         views.observe(id, last, true, false, now + DWELL * 4);
         assert_eq!(views.pending.len(), 1, "one record per qualified visit");
         assert!(views.deadline().is_none());
@@ -231,7 +249,7 @@ mod tests {
         views.observe(id, background, false, true, now);
         views.observe(id, background, false, true, now + DWELL);
         assert_eq!(
-            views.pending.last().map(|(_, path)| path.as_path()),
+            views.pending.last().map(|(_, path, _)| path.as_path()),
             Some(background)
         );
     }
@@ -392,7 +410,7 @@ mod tests {
         app.observe_viewed_history(viewed);
         app.observe_viewed_history(viewed + DWELL);
         assert!(app.viewed_media.visits[&id].recorded);
-        app.handle_recent_action(menu::RecentAction::Clear);
+        app.clear_confirmed_history();
         let now = Instant::now();
         app.history_presented(false);
         app.observe_viewed_history(now);
@@ -541,7 +559,7 @@ mod tests {
             app.tabs.open_gallery();
             let path = root.join(format!("gallery-{background}.bmp"));
             tab_transfer::tests::bitmap(&path);
-            app.recent_paths.push(path.clone());
+            app.gallery_paths.push(path.clone());
             app.handle_ui_action(if background {
                 UiAction::OpenGalleryBackground(path.clone())
             } else {

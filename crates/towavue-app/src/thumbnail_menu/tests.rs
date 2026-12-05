@@ -520,7 +520,7 @@ fn thumbnail_menu_dispatch_preserves_gallery_and_rejects_stale_or_hidden_targets
     std::fs::write(&path, b"owned menu dispatch fixture").expect("owned file");
     let gallery = app.tabs.gallery().expect("gallery");
     app.tabs.activate(gallery);
-    app.recent_paths = vec![path.clone()];
+    app.gallery_paths = vec![path.clone()];
     let owner = Owner {
         tab: gallery,
         instance: app.media_generation,
@@ -580,14 +580,14 @@ fn thumbnail_menu_dispatch_preserves_gallery_and_rejects_stale_or_hidden_targets
         action: Action::RemoveHistory,
         ..intent.clone()
     });
-    assert!(!app.recent_paths.contains(&path));
+    assert!(!app.gallery_paths.contains(&path));
     assert_eq!(
         app.tabs.tabs().len(),
         count,
         "history removal does not close registered media"
     );
     assert!(path.is_file(), "removing history never deletes the file");
-    app.recent_paths.push(path.clone());
+    app.gallery_paths.push(path.clone());
     let background = app.tabs.tabs()[0].id;
     app.handle_thumbnail_menu(Intent {
         action: Action::Open,

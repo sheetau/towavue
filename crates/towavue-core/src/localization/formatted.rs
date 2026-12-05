@@ -198,6 +198,8 @@ templates! {
     dialog_windows_failed(error: &str) => ("Windows file dialog failed: {error}", "Windowsのファイルダイアログでエラーが発生しました: {error}"),
     dialog_invalid_path(error: &str) => ("Windows returned an invalid UTF-16 path: {error}", "Windowsが返したパスの文字情報が不正です（UTF-16）: {error}"),
     dialog_export_failed(error: &str) => ("Could not prepare export formats: {error}", "書き出し形式を準備できませんでした: {error}"),
+    native_recent_files(images: usize, videos: usize, audio: usize, other: usize) => ("Images: {images}   Videos: {videos}   Audio: {audio}   Other files: {other}", "画像 {images} 件、動画 {videos} 件、音声 {audio} 件、その他のファイル {other} 件"),
+    native_recent_counts(files: &str, folders: usize, resumes: usize, positions: usize) => ("{files}\nRecent folders: {folders}\nVideo resume records: {resumes} ({positions} with a saved position)", "{files}\n最近開いたフォルダー {folders} 件\n動画の再開履歴 {resumes} 件（再生位置の記録あり {positions} 件）"),
     native_delete(path: &str, retained: &str) => ("{path}\n\nThe file will be moved to the Recycle Bin.{retained}", "{path}\n\nこのファイルをごみ箱へ移動します。{retained}"),
     native_about_title(version: &str) => ("towavue / Version {version}", "towavue / バージョン {version}"),
     native_about_content(license: &str) => ("Windows media viewer created by <a href=\"author\">sheeta</a>\n\n<a href=\"repository\">GitHub</a> · <a href=\"website\">Website</a>\n\n{license}. Provided without warranty.", "<a href=\"author\">sheeta</a>が制作したWindows用メディアビューアー\n\n<a href=\"repository\">GitHub</a> · <a href=\"website\">ウェブサイト</a>\n\n{license}。無保証で提供されます。"),

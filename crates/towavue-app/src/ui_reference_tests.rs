@@ -151,7 +151,7 @@ fn media_reference_layouts_reach_the_gpu() {
                         app.filmstrip_open = true;
                         app.filmstrip_grid = scene != "image-filmstrip-row";
                     } else if scene.starts_with("image-gallery") {
-                        app.recent_paths = app
+                        app.gallery_paths = app
                             .folder_snapshot
                             .as_ref()
                             .expect("listing")

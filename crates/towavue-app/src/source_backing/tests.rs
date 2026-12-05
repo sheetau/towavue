@@ -326,7 +326,13 @@ fn deleted_image_keeps_reading_pixels_edits_export_and_transfer_until_closed() {
         original
     );
     target.qualify_current_history();
-    assert!(!target.viewed_media.take_pending().contains(&source));
+    assert!(
+        !target
+            .viewed_media
+            .take_pending()
+            .iter()
+            .any(|(p, _)| p == &source)
+    );
     target.close_tab_unchecked(moved);
     assert!(target.deleted_sources.is_empty());
     assert!(

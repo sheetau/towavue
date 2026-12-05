@@ -14,7 +14,7 @@ fn gallery_date_expression_filters_tiles_counts_and_background_open_guard_togeth
     context.global_style_mut(chrome::style);
     app.ui_context = Some(context);
     let paths = ["today.png", "earlier.mp4", "unknown.wav"].map(|name| root.join(name));
-    app.recent_paths = paths.to_vec();
+    app.gallery_paths = paths.to_vec();
     app.recent_dates.insert(paths[0].clone(), (2026, 10, 23));
     app.recent_dates.insert(paths[1].clone(), (2026, 9, 1));
     app.gallery_search = "dg:2026/10/23 image:|video:".into();
@@ -77,7 +77,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
                 let path = root.join(format!("tile-{index:03}.png"));
                 app.recent_dates
                     .insert(path.clone(), (2026, 9, 24 - (index / 10) as u16));
-                app.recent_paths.push(path);
+                app.gallery_paths.push(path);
             }
             let cards = |output: &egui::FullOutput| {
                 output
@@ -256,7 +256,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.text().starts_with(&expected))));
             app.gallery_search = "tile-119".into();
-            app.recent_dates.remove(&app.recent_paths[119]);
+            app.recent_dates.remove(&app.gallery_paths[119]);
             app.gallery_listing.invalidate();
             for _ in 0..3 {
                 frame(&mut app, size, vec![]);
@@ -301,7 +301,7 @@ fn large_gallery_keeps_widgets_bounded_and_searches_the_oldest_history() {
                 1,
             ),
         );
-        app.recent_paths.push(path);
+        app.gallery_paths.push(path);
     }
     let size = egui::vec2(660.0, 500.0);
     for _ in 0..3 {
@@ -353,8 +353,8 @@ fn large_gallery_keeps_widgets_bounded_and_searches_the_oldest_history() {
             .any(|(_, node)| node.label() == Some("September 2018")),
         "oldest filtered month remains navigable"
     );
-    app.handle_recent_action(menu::RecentAction::Clear);
-    assert!(app.recent_paths.is_empty() && app.recent_dates.is_empty());
+    app.clear_confirmed_history();
+    assert!(!app.gallery_paths.is_empty() && !app.recent_dates.is_empty());
 }
 
 #[test]
@@ -446,7 +446,7 @@ fn gallery_activation_refreshes_missing_cards_but_preserves_history_and_loaded_t
     let cards = visible_cards(&mut app);
     assert!(!cards.iter().any(|label| label == "source.bmp"));
     assert!(cards.iter().any(|label| label == "restored.bmp"));
-    assert!(app.recent_paths.contains(&source) && app.recent_paths.contains(&restored));
+    assert!(app.gallery_paths.contains(&source) && app.gallery_paths.contains(&restored));
     assert_eq!(std::fs::read(&history).expect("history retained"), original);
     app.handle_recent_action(menu::RecentAction::Open(
         source.clone(),
@@ -469,8 +469,9 @@ fn gallery_activation_refreshes_missing_cards_but_preserves_history_and_loaded_t
             .iter()
             .all(|label| label != "restored.bmp")
     );
-    app.handle_recent_action(menu::RecentAction::Clear);
-    assert!(app.gallery_missing_files.is_empty());
+    let missing = app.gallery_missing_files.clone();
+    app.clear_confirmed_history();
+    assert_eq!(app.gallery_missing_files, missing);
 }
 
 #[test]
@@ -490,7 +491,7 @@ fn gallery_type_filter_combines_search_disables_absent_kinds_and_preserves_tab_s
         app.ui_context = Some(context.clone());
         let image = root.join("image.png");
         let video = root.join("video.mp4");
-        app.recent_paths = vec![image.clone(), video.clone()];
+        app.gallery_paths = vec![image.clone(), video.clone()];
         app.recent_dates.insert(image.clone(), (2026, 9, 1));
         app.recent_dates.insert(video.clone(), (2026, 7, 1));
         let size = egui::vec2(480.0, 400.0);
@@ -576,14 +577,14 @@ fn gallery_type_filter_combines_search_disables_absent_kinds_and_preserves_tab_s
         app.dispatch(CommandId::OpenGallery);
         assert!(app.gallery_filter.is_none() && app.gallery_search.is_empty());
         app.gallery_filter = Some(MediaKind::Video);
-        app.recent_paths = vec![image];
+        app.gallery_paths = vec![image];
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![]);
         assert_eq!(
             app.gallery_filter, None,
             "a hidden absent kind must not leave an inaccessible active filter"
         );
-        app.recent_paths.push(root.join("audio.wav"));
+        app.gallery_paths.push(root.join("audio.wav"));
         app.gallery_listing.invalidate();
         for (label, kind, name) in [
             ("Image", MediaKind::Image, "image.png"),
@@ -633,7 +634,7 @@ fn gallery_middle_click_adds_unloaded_background_tabs_and_rejects_stale_actions(
         app.activate_tab(gallery);
         app.gallery_search = "item".into();
         let paths = ["item.png", "item.mp4", "item.wav"].map(|name| root.join(name));
-        app.recent_paths = paths.to_vec();
+        app.gallery_paths = paths.to_vec();
         let size = egui::vec2(960.0, 576.0);
         let generation = app.media_generation;
         let image_generation = app.image_generation;
@@ -715,7 +716,7 @@ fn gallery_middle_click_adds_unloaded_background_tabs_and_rejects_stale_actions(
             app.gallery_search = "item".into();
         }
         app.activate_tab(gallery);
-        app.recent_paths.clear();
+        app.gallery_paths.clear();
         app.gallery_listing.invalidate();
         app.handle_ui_action(UiAction::OpenGalleryBackground(paths[0].clone()));
         assert_eq!(
@@ -754,7 +755,7 @@ fn gallery_month_rail_tracks_filtered_cards_and_navigates_without_opening_media(
             if let Some(date) = date {
                 app.recent_dates.insert(path.clone(), (date.0, date.1, 1));
             }
-            app.recent_paths.push(path);
+            app.gallery_paths.push(path);
         }
         let size = egui::vec2(480.0, 300.0);
         for _ in 0..3 {
@@ -930,8 +931,8 @@ fn gallery_month_rail_tracks_filtered_cards_and_navigates_without_opening_media(
         );
         // Reflow can put several populated months in the same row; every month
         // remains separately addressable, without duplicate IDs or invented dates.
-        app.recent_paths = [0, 10, 20, 30]
-            .map(|index| app.recent_paths[index].clone())
+        app.gallery_paths = [0, 10, 20, 30]
+            .map(|index| app.gallery_paths[index].clone())
             .into();
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![set("")]);
@@ -1050,7 +1051,7 @@ fn gallery_search_filters_immediately_rejects_hidden_cards_and_respects_modal_in
             let context = localization::test_ui::japanese_context(density);
             localization::set_language(&context, language);
             app.ui_context = Some(context);
-            app.recent_paths = ["alpha.png", "日本 Japan.png", "video.mp4"]
+            app.gallery_paths = ["alpha.png", "日本 Japan.png", "video.mp4"]
                 .map(|name| root.join(name))
                 .into();
             let size = egui::vec2(960.0, 576.0);
@@ -1140,7 +1141,7 @@ fn gallery_search_filters_immediately_rejects_hidden_cards_and_respects_modal_in
             frame(&mut app, size, vec![set("must not replace")]);
             assert_eq!(app.gallery_search, "missing-result");
             app.pending_guard = None;
-            app.recent_paths.clear();
+            app.gallery_paths.clear();
             app.gallery_listing.invalidate();
             let empty = frame(&mut app, size, vec![]);
             assert!(text(

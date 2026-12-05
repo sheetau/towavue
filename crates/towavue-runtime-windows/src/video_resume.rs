@@ -133,6 +133,15 @@ fn remember_video_resume(
     write(history, &data)
 }
 
+/// Snapshot the stored rows and the subset with a nonzero playback position.
+pub(crate) fn resume_counts(path: &Path) -> Result<(usize, usize), VideoResumeError> {
+    let entries = read(path)?.entries;
+    Ok((
+        entries.len(),
+        entries.iter().filter(|entry| entry.position != 0).count(),
+    ))
+}
+
 fn lock_history(history: &Path) -> io::Result<File> {
     let parent = history
         .parent()

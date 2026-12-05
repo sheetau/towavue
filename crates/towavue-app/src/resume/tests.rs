@@ -98,7 +98,7 @@ fn unavailable_resume_history_reports_clear_failure_without_opening_pending_medi
     app.media_kind = Some(MediaKind::Video);
     app.state = PlaybackState::Loading;
     let generation = app.media_generation;
-    app.handle_recent_action(menu::RecentAction::Clear);
+    app.clear_confirmed_history();
     assert_eq!(app.state, PlaybackState::Loading);
     assert_eq!(app.media_generation, generation);
     assert!(app.session.is_none());
@@ -397,7 +397,7 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
             app.seek_to(media_time(Duration::from_secs(2)));
             let generation = app.session.as_ref().expect("second session").generation();
             let target = app.session.as_ref().expect("second session").target();
-            app.handle_recent_action(menu::RecentAction::Clear);
+            app.clear_confirmed_history();
             assert_eq!(app.state, PlaybackState::Paused);
             assert_eq!(
                 app.session
@@ -457,7 +457,7 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
                 app.handle_app_event(event);
             };
             assert!(app.session.is_none());
-            app.handle_recent_action(menu::RecentAction::Clear);
+            app.clear_confirmed_history();
             app.handle_app_event(stale);
             assert!(
                 app.session.is_none(),

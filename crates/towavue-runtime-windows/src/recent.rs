@@ -62,6 +62,8 @@ pub struct RecentUpdate {
     pub entries: Vec<RecentEntry>,
     /// Explicitly removed derived folders, until a later serialized open restores them.
     pub hidden_folders: Vec<PathBuf>,
+    pub gallery_entries: Vec<RecentEntry>,
+    pub gallery_hidden_folders: Vec<PathBuf>,
     /// Gallery-only omissions. Persisted history and resume positions are untouched.
     pub missing_files: Vec<PathBuf>,
     pub error: Option<RecentFailure>,
@@ -70,12 +72,19 @@ pub struct RecentUpdate {
 #[derive(Default)]
 struct Mailbox {
     pending: Pending,
+    gallery: Pending,
     commands: Vec<(towavue_core::CommandId, bool)>,
     clear: bool,
     refresh_gallery: bool,
     refresh_history: bool,
     completed: Option<RecentUpdate>,
     closed: bool,
+}
+
+impl Mailbox {
+    fn history_pending_is_empty(&self) -> bool {
+        self.pending.is_empty() && self.gallery.is_empty()
+    }
 }
 
 pub struct RecentFiles {
@@ -141,19 +150,25 @@ impl RecentFiles {
                 let mut paths = Vec::new();
                 let mut hidden_folders = Vec::new();
                 let mut pending = Pending::default();
+                let mut gallery = Pending::default();
+                let mut archive = StoredHistory::default();
                 let mut clear = false;
                 let mut refresh_gallery = true;
                 let mut missing_files = Vec::new();
                 loop {
                     // A successfully opened source must not retain an older missing mark.
-                    let opened: HashSet<_> = pending
+                    let opened: HashSet<_> = gallery
                         .opens
                         .iter()
                         .map(|entry: &RecentEntry| &entry.path)
                         .collect();
-                    missing_files.retain(|path| !clear && !opened.contains(path));
-                    let file_error = if load_files || clear || !pending.is_empty() {
-                        match update_pending(&path, &pending, clear) {
+                    missing_files.retain(|path| !opened.contains(path));
+                    let file_error = if load_files
+                        || clear
+                        || !pending.is_empty()
+                        || !gallery.is_empty()
+                    {
+                        match update_histories(&path, &pending, &mut gallery, clear, &mut archive) {
                             Ok(loaded) => {
                                 paths = loaded.entries;
                                 hidden_folders = loaded.hidden_folders;
@@ -168,6 +183,11 @@ impl RecentFiles {
                                     hidden_folders.clear();
                                 }
                                 apply_pending(&mut paths, &mut hidden_folders, &pending);
+                                apply_pending(
+                                    &mut archive.entries,
+                                    &mut archive.hidden_folders,
+                                    &gallery,
+                                );
                                 Some(error)
                             }
                         }
@@ -190,16 +210,19 @@ impl RecentFiles {
                         }
                     }
                     let error = RecentFailure::new(file_error, command_failure);
-                    let retained: HashSet<_> = paths.iter().map(|entry| &entry.path).collect();
+                    let retained: HashSet<_> =
+                        archive.entries.iter().map(|entry| &entry.path).collect();
                     missing_files.retain(|path| retained.contains(path));
                     let publish = |missing_files: &[PathBuf]| {
                         let mut mailbox = mutex.lock().expect("recent mailbox");
-                        if !mailbox.closed && !mailbox.clear && mailbox.pending.is_empty() {
+                        if !mailbox.closed && !mailbox.clear && mailbox.history_pending_is_empty() {
                             mailbox.completed = Some(RecentUpdate {
                                 commands: (commands_available && mailbox.commands.is_empty())
                                     .then(|| command_history.clone()),
                                 entries: paths.clone(),
                                 hidden_folders: hidden_folders.clone(),
+                                gallery_entries: archive.entries.clone(),
+                                gallery_hidden_folders: archive.hidden_folders.clone(),
                                 missing_files: missing_files.to_vec(),
                                 error: error.clone(),
                             });
@@ -213,12 +236,12 @@ impl RecentFiles {
                     publish(&missing_files);
                     if refresh_gallery
                         && let Some(missing) = missing_paths(
-                            &paths,
+                            &archive.entries,
                             || {
                                 let mailbox = mutex.lock().expect("recent mailbox");
                                 mailbox.closed
                                     || mailbox.clear
-                                    || !mailbox.pending.is_empty()
+                                    || !mailbox.history_pending_is_empty()
                                     || !mailbox.commands.is_empty()
                             },
                             &mut exists,
@@ -233,14 +256,14 @@ impl RecentFiles {
                     let mut mailbox = ready
                         .wait_while(mutex.lock().expect("recent mailbox"), |mailbox| {
                             !mailbox.closed
-                                && mailbox.pending.is_empty()
+                                && mailbox.history_pending_is_empty()
                                 && !mailbox.clear
                                 && mailbox.commands.is_empty()
                                 && !mailbox.refresh_gallery
                                 && !mailbox.refresh_history
                         })
                         .expect("recent mailbox");
-                    if mailbox.pending.is_empty()
+                    if mailbox.history_pending_is_empty()
                         && mailbox.commands.is_empty()
                         && !mailbox.clear
                         && mailbox.closed
@@ -262,14 +285,21 @@ impl RecentFiles {
                         clear = true;
                     }
                     let mut incoming = std::mem::take(&mut mailbox.pending);
+                    let mut gallery_incoming = std::mem::take(&mut mailbox.gallery);
                     drop(mailbox);
                     // No source IO or decoding holds the mailbox lock. Later clears/removals
                     // suppress publication and remain ordered after this batch. Validate only
                     // new opens, not retries of a failed history write or loaded archives.
-                    incoming.opens.retain(|entry| {
-                        entry.kind == RecentKind::Folder
-                            || previewable(&entry.path, &worker_cancellation)
-                    });
+                    let mut checked = std::collections::HashMap::new();
+                    for batch in [&mut incoming, &mut gallery_incoming] {
+                        batch.opens.retain(|entry| {
+                            entry.kind == RecentKind::Folder
+                                || *checked.entry(entry.path.clone()).or_insert_with(|| {
+                                    previewable(&entry.path, &worker_cancellation)
+                                })
+                        });
+                    }
+                    gallery.merge(gallery_incoming);
                     pending.merge(incoming);
                 }
             })?;
@@ -305,17 +335,31 @@ impl RecentFiles {
     pub fn remove(&self, path: PathBuf, kind: RecentKind) {
         let (mutex, ready) = &*self.shared;
         let mut mailbox = mutex.lock().expect("recent mailbox");
+        mailbox.gallery.remove(path.clone(), kind);
         mailbox.pending.remove(path, kind);
         mailbox.completed = None;
         ready.notify_one();
     }
 
+    pub fn remove_from_picker(&self, path: PathBuf, kind: RecentKind) {
+        let (mutex, ready) = &*self.shared;
+        let mut mailbox = mutex.lock().expect("recent mailbox");
+        mailbox.pending.remove(path, kind);
+        mailbox.completed = None;
+        ready.notify_one();
+    }
+
+    /// A passive visit spanning a picker clear still belongs in Gallery.
+    pub fn record_visit(&self, path: PathBuf, include_picker: bool) {
+        self.record_kind(path, RecentKind::File, include_picker);
+    }
+
     pub fn record(&self, path: PathBuf) {
-        self.record_kind(path, RecentKind::File);
+        self.record_kind(path, RecentKind::File, true);
     }
 
     pub fn record_folder(&self, path: PathBuf) {
-        self.record_kind(path, RecentKind::Folder);
+        self.record_kind(path, RecentKind::Folder, true);
     }
 
     /// Reload both histories on picker entry; no source stat scan or polling timer.
@@ -334,8 +378,7 @@ impl RecentFiles {
         ready.notify_one();
     }
 
-    /// Clear both history groups at the next serialized write, not the source media.
-    /// Opens queued after this request are retained; earlier pending opens are discarded.
+    /// Clear the two picker lists. Gallery visits, including queued visits, survive.
     pub fn clear(&self) {
         let (mutex, ready) = &*self.shared;
         let mut mailbox = mutex.lock().expect("recent mailbox");
@@ -345,7 +388,7 @@ impl RecentFiles {
         ready.notify_one();
     }
 
-    fn record_kind(&self, path: PathBuf, kind: RecentKind) {
+    fn record_kind(&self, path: PathBuf, kind: RecentKind, include_picker: bool) {
         let entry = RecentEntry {
             path,
             kind,
@@ -356,7 +399,10 @@ impl RecentFiles {
         };
         let (mutex, ready) = &*self.shared;
         let mut mailbox = mutex.lock().expect("recent mailbox");
-        mailbox.pending.record(entry);
+        if include_picker {
+            mailbox.pending.record(entry.clone());
+        }
+        mailbox.gallery.record(entry);
         mailbox.completed = None;
         ready.notify_one();
     }
@@ -442,10 +488,51 @@ fn missing_paths(
     Some(missing)
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct StoredHistory {
     entries: Vec<RecentEntry>,
     hidden_folders: Vec<PathBuf>,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct PickerCounts {
+    pub images: usize,
+    pub videos: usize,
+    pub audio: usize,
+    pub other: usize,
+    pub folders: usize,
+}
+
+/// Count the persisted picker snapshot on the native dialog worker. The file
+/// is replaced atomically, and a missing store represents an empty history.
+pub(crate) fn picker_counts(path: &Path) -> Result<PickerCounts, RecentFailure> {
+    use towavue_core::MediaKind;
+    let history = read_history(path).map_err(RecentFailure::from)?;
+    let mut counts = PickerCounts::default();
+    let mut folders = HashSet::new();
+    for entry in &history.entries {
+        match entry.kind {
+            RecentKind::File => {
+                match MediaKind::from_path(&entry.path) {
+                    Some(MediaKind::Image) => counts.images += 1,
+                    Some(MediaKind::Video) => counts.videos += 1,
+                    Some(MediaKind::Audio) => counts.audio += 1,
+                    None => counts.other += 1,
+                }
+                if let Some(parent) = entry.path.parent() {
+                    folders.insert(parent);
+                }
+            }
+            RecentKind::Folder => {
+                folders.insert(entry.path.as_path());
+            }
+        }
+    }
+    for folder in &history.hidden_folders {
+        folders.remove(folder.as_path());
+    }
+    counts.folders = folders.len();
+    Ok(counts)
 }
 
 #[cfg(test)]
@@ -568,6 +655,9 @@ fn apply_pending(
     hidden_folders: &mut Vec<PathBuf>,
     pending: &Pending,
 ) {
+    if pending.is_empty() {
+        return;
+    }
     let removals: HashSet<_> = pending
         .removals
         .iter()
@@ -595,7 +685,7 @@ fn apply_pending(
     hidden_folders.sort();
 }
 
-fn update_pending(path: &Path, pending: &Pending, clear: bool) -> std::io::Result<StoredHistory> {
+fn lock_history(path: &Path) -> std::io::Result<File> {
     let parent = path
         .parent()
         .ok_or_else(|| invalid_reason(Text::RecentHistoryParent))?;
@@ -607,6 +697,53 @@ fn update_pending(path: &Path, pending: &Pending, clear: bool) -> std::io::Resul
         .truncate(false)
         .open(path.with_extension("lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+fn update_histories(
+    path: &Path,
+    picker: &Pending,
+    gallery: &mut Pending,
+    clear_picker: bool,
+    archive: &mut StoredHistory,
+) -> std::io::Result<StoredHistory> {
+    // Serialize migration and both stores with the original cross-window lock.
+    // Preserve the legacy data before a picker mutation can discard it.
+    let _lock = lock_history(path)?;
+    let archive_path = path.with_extension("gallery.txt");
+    let migrated = archive_path.try_exists()?;
+    let legacy = if migrated {
+        None
+    } else {
+        Some(read_history(path)?)
+    };
+    let mut loaded = match &legacy {
+        Some(history) => history.clone(),
+        None => read_history(&archive_path)?,
+    };
+    if !gallery.is_empty() || (!migrated && (clear_picker || !picker.is_empty())) {
+        apply_pending(&mut loaded.entries, &mut loaded.hidden_folders, gallery);
+        write_history(&archive_path, &loaded)?;
+    }
+    // A failed picker write may be retried after another window edits Gallery.
+    // Never replay an archive edit that has already reached disk.
+    *archive = loaded;
+    *gallery = Pending::default();
+    let mut recent = match (clear_picker, legacy) {
+        (true, _) => StoredHistory::default(),
+        (false, Some(history)) => history,
+        (false, None) => read_history(path)?,
+    };
+    if clear_picker || !picker.is_empty() {
+        apply_pending(&mut recent.entries, &mut recent.hidden_folders, picker);
+        write_history(path, &recent)?;
+    }
+    Ok(recent)
+}
+
+#[cfg(test)]
+fn update_pending(path: &Path, pending: &Pending, clear: bool) -> std::io::Result<StoredHistory> {
+    let _lock = lock_history(path)?;
     let mut history = if clear {
         StoredHistory::default()
     } else {
@@ -616,6 +753,11 @@ fn update_pending(path: &Path, pending: &Pending, clear: bool) -> std::io::Resul
         return Ok(history);
     }
     apply_pending(&mut history.entries, &mut history.hidden_folders, pending);
+    write_history(path, &history)?;
+    Ok(history)
+}
+
+fn write_history(path: &Path, history: &StoredHistory) -> std::io::Result<()> {
     let paths = &history.entries;
     let mut text = format!("{HEADER}\n");
     for item in paths {
@@ -675,8 +817,7 @@ fn update_pending(path: &Path, pending: &Pending, clear: bool) -> std::io::Resul
     if result.is_err() {
         let _ = fs::remove_file(&temporary);
     }
-    result?;
-    Ok(history)
+    result
 }
 
 #[cfg(test)]
@@ -847,6 +988,10 @@ mod tests {
         if path.exists() {
             fs::remove_file(path).expect("remove owned history");
         }
+        let archive = path.with_extension("gallery.txt");
+        if archive.exists() {
+            fs::remove_file(archive).expect("remove owned Gallery history");
+        }
         fs::remove_file(path.with_extension("lock")).expect("remove owned lock");
         let command_lock = path.with_file_name("command-history.lock");
         if command_lock.exists() {
@@ -922,7 +1067,8 @@ mod tests {
                 .expect("final notification");
             let final_update = recent.take_completed().expect("final snapshot");
             if clear {
-                assert!(final_update.entries.is_empty() && final_update.missing_files.is_empty());
+                assert!(final_update.entries.is_empty());
+                assert_eq!(final_update.gallery_entries, expected);
             } else {
                 assert_eq!(final_update.entries, expected);
                 assert_eq!(
@@ -1005,11 +1151,12 @@ mod tests {
         recent.refresh_gallery();
         assert_eq!(
             delivered(std::slice::from_ref(&present)).missing_files,
-            [present]
+            std::slice::from_ref(&present)
         );
         recent.clear();
-        let cleared = delivered(&[]);
-        assert!(cleared.entries.is_empty() && cleared.missing_files.is_empty());
+        let cleared = delivered(std::slice::from_ref(&present));
+        assert!(cleared.entries.is_empty());
+        assert_eq!(cleared.gallery_entries.len(), 4);
         drop(recent);
         assert_eq!(
             fs::read(&missing).expect("source retained"),
@@ -1094,6 +1241,9 @@ mod tests {
         recent.record_folder(folder.clone());
         drop(lock);
         drop(recent);
+        let archive = read(&path.with_extension("gallery.txt")).expect("Gallery");
+        assert_eq!(archive.len(), 4);
+        assert!(archive.iter().any(|entry| entry.path == source));
         let stored = read(&path).expect("flushed");
         assert_eq!(stored.len(), 2);
         assert!(

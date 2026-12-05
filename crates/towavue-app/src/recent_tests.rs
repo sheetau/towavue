@@ -453,8 +453,16 @@ fn recent_delivery_projects_parent_folders_without_persisting_them_and_clear_per
     assert!(app.recent_dates.contains_key(&file));
     assert!(!app.recent_dates.contains_key(&folder));
     app.handle_recent_action(RecentAction::Clear);
+    assert!(app.modal_input_blocked());
+    assert!(app.recent_paths.contains(&file));
+    app.finish_native_prompt(Ok(PromptResponse::No));
+    assert!(app.recent_paths.contains(&file));
+    app.handle_recent_action(RecentAction::Clear);
+    app.finish_native_prompt(Ok(PromptResponse::Yes));
     assert!(
-        app.recent_paths.is_empty() && app.recent_folders.is_empty() && app.recent_dates.is_empty()
+        app.recent_paths.is_empty()
+            && app.recent_folders.is_empty()
+            && app.recent_dates.contains_key(&file)
     );
     drop(app.recent_files.take());
     app.recent_files = Some(RecentFiles::new(history, || {}).expect("reopened worker"));
@@ -462,6 +470,12 @@ fn recent_delivery_projects_parent_folders_without_persisting_them_and_clear_per
     loop {
         if let Some(update) = app.recent_files.as_ref().expect("worker").take_completed() {
             assert!(update.entries.is_empty() && update.error.is_none());
+            assert!(
+                update
+                    .gallery_entries
+                    .iter()
+                    .any(|entry| entry.path == file)
+            );
             break;
         }
         assert!(Instant::now() < deadline, "cleared delivery");
@@ -673,7 +687,7 @@ fn gallery_replacement_does_not_reuse_an_unopened_audio_playlist() {
     std::fs::write(&path, wav).expect("silent PCM");
     let mut app = Application::new(None, |_| {}).expect("app");
     app.ui_context = Some(fonts::test_context());
-    app.recent_paths = vec![path.clone()];
+    app.gallery_paths = vec![path.clone()];
     app.handle_ui_action(UiAction::OpenGalleryBackground(path.clone()));
     let background = app.tabs.tabs()[0].id;
     let target = app.tabs.tabs()[0].target.clone();

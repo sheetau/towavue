@@ -67,7 +67,7 @@ fn gallery_pointer_holds_keep_visible_loading_but_overlays_pause_it() {
     context.enable_accesskit();
     context.global_style_mut(chrome::style);
     app.ui_context = Some(context.clone());
-    app.recent_paths = (0..120)
+    app.gallery_paths = (0..120)
         .map(|index| root.join(format!("item-{index:03}.png")))
         .collect();
     for _ in 0..3 {
@@ -128,7 +128,7 @@ fn gallery_thumbnail_gap_and_gutter_drags_scroll_without_opening_media() {
             context.global_style_mut(chrome::style);
             app.ui_context = Some(context.clone());
             app.hosted_graphics = true;
-            app.recent_paths = (0..120)
+            app.gallery_paths = (0..120)
                 .map(|index| root.join(format!("item-{index:03}.png")))
                 .collect();
             for _ in 0..3 {
@@ -206,7 +206,7 @@ fn gallery_thumbnail_gap_and_gutter_drags_scroll_without_opening_media() {
             );
             let (_, actions) = frame(&mut app, density, vec![pointer(point, false)]);
             assert!(
-                matches!(actions.as_slice(), [UiAction::OpenMedia(path, true)] if path == &app.recent_paths[0]),
+                matches!(actions.as_slice(), [UiAction::OpenMedia(path, true)] if path == &app.gallery_paths[0]),
                 "ordinary thumbnail clicks still open media"
             );
         }

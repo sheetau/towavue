@@ -173,3 +173,41 @@ fn clear_removes_folder_exclusions_and_malformed_exclusions_preserve_store() {
     assert_eq!(fs::read_to_string(&path).expect("preserved bytes"), invalid);
     fs::remove_dir_all(root).expect("owned cleanup");
 }
+
+#[test]
+fn first_picker_clear_migrates_legacy_dates_and_preserves_gallery_on_later_picker_edits()
+-> std::io::Result<()> {
+    let root = fixture("separate-gallery");
+    let path = root.join("recent-files.txt");
+    let archive = path.with_extension("gallery.txt");
+    let file = root.join("legacy.png");
+    let folder = root.join("directory");
+    let legacy = format!(
+        "{HEADER}\nF\t-\t{}\nD\t123\t{}\nH\t{}\n",
+        file.display(),
+        folder.display(),
+        root.display()
+    );
+    fs::write(&path, &legacy)?;
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.clear();
+    drop(worker);
+    assert!(read(&path)?.is_empty());
+    assert_eq!(fs::read_to_string(&archive)?, legacy);
+
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.record(file.clone());
+    drop(worker);
+    let before = fs::read(&archive)?;
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.remove_from_picker(file.clone(), RecentKind::File);
+    drop(worker);
+    assert!(read(&path)?.is_empty());
+    assert_eq!(fs::read(&archive)?, before);
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.record_visit(file.clone(), false);
+    drop(worker);
+    assert!(read(&path)?.is_empty());
+    assert!(read(&archive)?.iter().any(|entry| entry.path == file));
+    fs::remove_dir_all(root)
+}

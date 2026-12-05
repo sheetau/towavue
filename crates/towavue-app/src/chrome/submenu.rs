@@ -50,7 +50,11 @@ pub fn submenu_button<R>(
         );
     }
     ui.visuals_mut().widgets.inactive = inactive;
-    let inner = submenu(ui, &response, None, None, content);
+    let inner = if response.enabled() {
+        submenu(ui, &response, None, None, content)
+    } else {
+        None
+    };
     (response, inner)
 }
 

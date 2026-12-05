@@ -152,7 +152,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         if self.gallery_folder.path.is_some() {
             self.gallery_folder.paths.iter().any(|item| item == path)
         } else {
-            self.recent_paths.iter().any(|item| item == path)
+            self.gallery_paths.iter().any(|item| item == path)
                 && !self.gallery_missing_files.iter().any(|item| item == path)
         }
     }
@@ -239,7 +239,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                 listing.counts.gallery_dates(&self.recent_dates);
                 let missing: HashSet<_> = self.gallery_missing_files.iter().collect();
                 listing.available = self
-                    .recent_paths
+                    .gallery_paths
                     .iter()
                     .filter(|path| !missing.contains(path))
                     .cloned()
@@ -271,7 +271,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             ui,
             id,
             &counts.values,
-            (&self.recent_folders, self.gallery_folder.path.as_deref()),
+            (&self.gallery_folders, self.gallery_folder.path.as_deref()),
             &mut self.gallery_search,
             &mut self.gallery_filter,
             egui::RichText::new(notice.clone().unwrap_or(date))
@@ -476,13 +476,13 @@ mod tests {
         std::fs::write(folder.join("notes.txt"), b"not media").expect("other file");
         let mut app = Application::new(None, |_| {}).expect("app");
         let recent = root.join("recent.jpg");
-        app.recent_paths.push(recent.clone());
+        app.gallery_paths.push(recent.clone());
         use crate::audio_export::tests::frame;
         let context = crate::fonts::test_context();
         context.enable_accesskit();
         context.global_style_mut(crate::chrome::style);
         app.ui_context = Some(context);
-        app.recent_folders = vec![folder.clone()];
+        app.gallery_folders = vec![folder.clone()];
         let window = egui::vec2(800.0, 500.0);
         let click = |app: &mut Application<_>, name: &str, role| {
             frame(app, window, vec![]);

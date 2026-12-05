@@ -76,7 +76,7 @@ fn hosted_resume_process_restart_and_transfer() {
         modified
     );
     eprintln!(
-        "PASS visible resume: pending/live host transfer, normal close, four process launches, clear persistence and source preservation"
+        "PASS visible resume: pending/live host transfer, normal close, four process launches, confirmed history clear persistence and source preservation"
     );
 }
 
@@ -184,12 +184,12 @@ impl Trial {
         }
         if self.phase == 2 {
             let generation = app.generation;
-            app.handle_recent_action(menu::RecentAction::Clear);
+            app.clear_confirmed_history();
             if app.current_position() != target
                 || app.generation != generation
                 || app.state != PlaybackState::Paused
             {
-                return Err("clearing resume history changed live playback".into());
+                return Err("clearing recent items changed live playback".into());
             }
         }
         let ids: Vec<_> = self
@@ -223,6 +223,9 @@ impl ApplicationHandler<Event> for Trial {
             self.active = self.host.add_application(None).expect("destination window");
         }
         self.host.start_pending(event_loop, true);
+        for app in self.host.windows.values_mut() {
+            app.finish_startup_graphics(true).expect("startup device");
+        }
         if self.host.windows.values().any(|app| {
             app.renderer.is_none()
                 || app.window.as_ref().and_then(|window| window.is_visible()) != Some(true)
@@ -234,12 +237,14 @@ impl ApplicationHandler<Event> for Trial {
         if self.phase == 0 {
             // Transfer before any lookup callback is delivered. The old window's
             // late result must not open a second session or strand the new tab.
-            let app = &self.host.windows[&self.source];
+            let app = self.host.windows.get_mut(&self.source).expect("source");
             assert_eq!(app.state, PlaybackState::Loading);
             assert!(app.session.is_none());
-            let request = app
-                .tab_detach_request(app.tabs.active().expect("initial tab").id)
-                .expect("pending request");
+            let media = app.tabs.active_id().expect("initial tab");
+            // Keep the source window available for the later live transfer.
+            app.tabs.open_gallery();
+            app.tabs.activate(media);
+            let request = app.tab_detach_request(media).expect("pending request");
             self.host
                 .move_tab(self.source, self.active, &request, 0)
                 .expect("pending transfer");

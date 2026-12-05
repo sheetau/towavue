@@ -623,6 +623,7 @@ enum GuardDecision {
 }
 
 enum FallbackPrompt {
+    ClearRecent,
     LanguageNotice(String),
     LanguageRestart(localization::Language, String),
     ConfigurationWarning(String),
@@ -1190,11 +1191,13 @@ struct Application<N> {
     resume_open: Option<towavue_runtime_windows::VideoResume>,
     resume_revision: u64,
     recent_paths: Vec<PathBuf>,
+    gallery_paths: Vec<PathBuf>,
     recent_commands: Vec<CommandId>,
     gallery_missing_files: Vec<PathBuf>,
     gallery_listing: gallery::Listing,
     gallery_folder: gallery::FolderSource,
     recent_folders: Vec<PathBuf>,
+    gallery_folders: Vec<PathBuf>,
     pending_window_launches: Vec<PathBuf>,
     recent_dates: BTreeMap<PathBuf, (u16, u16, u16)>,
     gallery_search: String,
@@ -1367,9 +1370,9 @@ struct Application<N> {
 impl<N> Drop for Application<N> {
     fn drop(&mut self) {
         resume::record(self, true);
-        for path in self.viewed_media.take_pending() {
+        for (path, picker) in self.viewed_media.take_pending() {
             if let Some(recent) = &self.recent_files {
-                recent.record(path);
+                recent.record_visit(path, picker);
             }
         }
         // Join every media pipeline before releasing the shared renderer/device surface.
@@ -1517,11 +1520,13 @@ where
             resume_open: None,
             resume_revision: 0,
             recent_paths: Vec::new(),
+            gallery_paths: Vec::new(),
             recent_commands: Vec::new(),
             gallery_missing_files: Vec::new(),
             gallery_listing: gallery::Listing::default(),
             gallery_folder: Default::default(),
             recent_folders: Vec::new(),
+            gallery_folders: Vec::new(),
             pending_window_launches: Vec::new(),
             recent_dates: BTreeMap::new(),
             gallery_search: String::new(),
@@ -2044,6 +2049,17 @@ where
         self.request_redraw();
     }
 
+    fn clear_confirmed_history(&mut self) {
+        self.viewed_media.forget_picker(None);
+        self.clear_video_resume();
+        if let Some(recent) = &self.recent_files {
+            recent.clear();
+        }
+        self.recent_paths.clear();
+        self.recent_folders.clear();
+        self.request_redraw();
+    }
+
     fn handle_recent_action(&mut self, action: menu::RecentAction) {
         let language = self.language();
         if self.modal_input_blocked() {
@@ -2058,15 +2074,12 @@ where
                     }
                 };
                 if listed && let Some(recent) = &self.recent_files {
-                    recent.remove(path.clone(), kind);
+                    recent.remove_from_picker(path.clone(), kind);
                 }
                 match kind {
                     towavue_runtime_windows::RecentKind::File => {
-                        self.viewed_media.forget(Some(&path));
+                        self.viewed_media.forget_picker(Some(&path));
                         self.recent_paths.retain(|old| *old != path);
-                        self.recent_dates.remove(&path);
-                        self.gallery_missing_files.retain(|old| *old != path);
-                        self.gallery_listing.invalidate();
                     }
                     towavue_runtime_windows::RecentKind::Folder => {
                         self.recent_folders.retain(|old| *old != path)
@@ -2074,18 +2087,7 @@ where
                 }
                 self.request_redraw();
             }
-            menu::RecentAction::Clear => {
-                self.viewed_media.forget(None);
-                self.clear_video_resume();
-                if let Some(recent) = &self.recent_files {
-                    recent.clear();
-                }
-                self.recent_paths.clear();
-                self.gallery_missing_files.clear();
-                self.gallery_listing.invalidate();
-                self.recent_folders.clear();
-                self.recent_dates.clear();
-            }
+            menu::RecentAction::Clear => self.open_native_prompt(FallbackPrompt::ClearRecent),
             menu::RecentAction::Open(path, kind, target) => {
                 if target == menu::OpenTarget::Tab
                     && kind == towavue_runtime_windows::RecentKind::File
@@ -3792,27 +3794,17 @@ where
                     self.gallery_missing_files = update.missing_files;
                     self.gallery_listing.invalidate();
                     self.recent_dates = update
-                        .entries
+                        .gallery_entries
                         .iter()
                         .filter(|entry| entry.kind == towavue_runtime_windows::RecentKind::File)
                         .filter_map(|entry| {
                             entry.opened_date().map(|date| (entry.path.clone(), date))
                         })
                         .collect();
-                    self.recent_paths.clear();
-                    self.recent_folders = menu::recent_folders(&update.entries);
-                    let hidden: std::collections::HashSet<_> =
-                        update.hidden_folders.iter().collect();
-                    self.recent_folders
-                        .retain(|folder| !hidden.contains(folder));
-                    for entry in update.entries {
-                        match entry.kind {
-                            towavue_runtime_windows::RecentKind::File => {
-                                self.recent_paths.push(entry.path)
-                            }
-                            towavue_runtime_windows::RecentKind::Folder => {}
-                        }
-                    }
+                    (self.recent_paths, self.recent_folders) =
+                        menu::history_paths(update.entries, update.hidden_folders);
+                    (self.gallery_paths, self.gallery_folders) =
+                        menu::history_paths(update.gallery_entries, update.gallery_hidden_folders);
                     if let Some(error) = update.error {
                         self.set_status(error.message(language));
                     }
@@ -11197,7 +11189,8 @@ where
         #[cfg(test)]
         if matches!(
             prompt,
-            FallbackPrompt::Guard
+            FallbackPrompt::ClearRecent
+                | FallbackPrompt::Guard
                 | FallbackPrompt::ExportError
                 | FallbackPrompt::UpdateNotice(_)
                 | FallbackPrompt::LanguageNotice(_)
@@ -11227,7 +11220,10 @@ where
 
     fn native_prompt_failed(&mut self, prompt: FallbackPrompt, error: DialogError) {
         towavue_runtime_windows::diagnostic!("towavue: native prompt failed: {error}");
-        if matches!(prompt, FallbackPrompt::LanguageRestart(..)) {
+        if matches!(
+            prompt,
+            FallbackPrompt::ClearRecent | FallbackPrompt::LanguageRestart(..)
+        ) {
             self.set_status(towavue_core::localization::formatted::confirmation_failed(
                 self.language(),
                 &error.message(self.language()),
@@ -11272,6 +11268,11 @@ where
             }
         };
         match prompt {
+            FallbackPrompt::ClearRecent => {
+                if response == PromptResponse::Yes {
+                    self.clear_confirmed_history();
+                }
+            }
             FallbackPrompt::ConfigurationWarning(_) | FallbackPrompt::LanguageNotice(_) => {}
             FallbackPrompt::LanguageRestart(language, _) => {
                 if response == PromptResponse::Yes {

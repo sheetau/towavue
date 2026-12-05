@@ -26,6 +26,15 @@ pub struct RecentFailure {
     commands: Option<Arc<io::Error>>,
 }
 
+impl From<io::Error> for RecentFailure {
+    fn from(error: io::Error) -> Self {
+        Self {
+            files: Some(Arc::new(error)),
+            commands: None,
+        }
+    }
+}
+
 impl RecentFailure {
     pub(super) fn new(files: Option<io::Error>, commands: Option<io::Error>) -> Option<Self> {
         (files.is_some() || commands.is_some()).then(|| Self {

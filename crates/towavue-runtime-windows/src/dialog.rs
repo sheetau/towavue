@@ -37,6 +37,10 @@ pub use about::{AboutEvent, AboutResponse, show_about};
 
 #[derive(Debug, Error)]
 pub enum DialogError {
+    #[error("{0}")]
+    Recent(#[from] crate::RecentFailure),
+    #[error("{0}")]
+    Resume(#[from] crate::VideoResumeError),
     #[error("the file dialog's owner window is unavailable")]
     OwnerUnavailable,
     #[error("the file-dialog thread could not start: {0}")]
@@ -58,6 +62,8 @@ impl DialogError {
     /// retain their original text. Display keeps its existing diagnostic form.
     pub fn message(&self, language: Language) -> String {
         match self {
+            Self::Recent(error) => error.message(language),
+            Self::Resume(error) => error.message(language),
             Self::OwnerUnavailable => Text::DialogOwnerUnavailable.in_language(language).into(),
             Self::Thread(error) => formatted::dialog_thread_failed(language, &error.to_string()),
             Self::ThreadStopped => Text::DialogThreadStopped.in_language(language).into(),
@@ -235,8 +241,11 @@ pub fn pick_save_as(
     )
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum PromptButtons {
+    ClearRecent {
+        picker: PathBuf,
+    },
     Information,
     Ok,
     RetryCancel,
@@ -344,6 +353,26 @@ pub fn confirm_file_delete(
     )
 }
 
+fn clear_recent_message(
+    language: Language,
+    scope: &str,
+    picker: &std::path::Path,
+) -> Result<String, DialogError> {
+    let counts = crate::recent::picker_counts(picker)?;
+    let (resumes, positions) =
+        crate::video_resume::resume_counts(&picker.with_file_name("video-resume.txt"))?;
+    let files = formatted::native_recent_files(
+        language,
+        counts.images,
+        counts.videos,
+        counts.audio,
+        counts.other,
+    );
+    let detail =
+        formatted::native_recent_counts(language, &files, counts.folders, resumes, positions);
+    Ok(format!("{scope}\n\n{detail}"))
+}
+
 /// Shows a GPU-independent modal prompt while retaining its owner on the worker.
 pub fn show_prompt(
     language: Language,
@@ -356,10 +385,16 @@ pub fn show_prompt(
     start_dialog_worker(
         move || {
             let _owner = owner;
+            let message = if let PromptButtons::ClearRecent { picker } = &buttons {
+                clear_recent_message(language, &message, picker)?
+            } else {
+                message
+            };
             let message: Vec<u16> = message.encode_utf16().chain(Some(0)).collect();
             if matches!(
                 buttons,
-                PromptButtons::SaveDiscardCancel { .. }
+                PromptButtons::ClearRecent { .. }
+                    | PromptButtons::SaveDiscardCancel { .. }
                     | PromptButtons::InstallUpdate
                     | PromptButtons::RestartApplication
             ) {
@@ -368,6 +403,19 @@ pub fn show_prompt(
                 unsafe { OleInitialize(None) }?;
                 let _apartment = DialogApartment;
                 let (labels, title, instruction, default_button) = match buttons {
+                    PromptButtons::ClearRecent { .. } => (
+                        button_labels(
+                            language,
+                            [
+                                (IDYES.0, Text::NativeClearRecentButton),
+                                (IDCANCEL.0, Text::Cancel),
+                            ],
+                        )
+                        .to_vec(),
+                        Text::NativeClearRecentTitle,
+                        Text::NativeClearRecentInstruction,
+                        IDCANCEL.0,
+                    ),
                     PromptButtons::SaveDiscardCancel {
                         discard_all,
                         active_export_cancellable,
@@ -399,6 +447,13 @@ pub fn show_prompt(
                     hwndParent: HWND(native_owner as *mut _),
                     dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
                     pszWindowTitle: PCWSTR(title.as_ptr()),
+                    Anonymous1: if matches!(buttons, PromptButtons::ClearRecent { .. }) {
+                        windows::Win32::UI::Controls::TASKDIALOGCONFIG_0 {
+                            pszMainIcon: windows::Win32::UI::Controls::TD_WARNING_ICON,
+                        }
+                    } else {
+                        Default::default()
+                    },
                     pszMainInstruction: PCWSTR(instruction.as_ptr()),
                     pszContent: PCWSTR(message.as_ptr()),
                     cButtons: choices.len() as u32,
@@ -426,7 +481,8 @@ pub fn show_prompt(
                 PromptButtons::ReplaceFile => {
                     windows::Win32::UI::WindowsAndMessaging::MB_YESNO | MB_DEFBUTTON2
                 }
-                PromptButtons::SaveDiscardCancel { .. }
+                PromptButtons::ClearRecent { .. }
+                | PromptButtons::SaveDiscardCancel { .. }
                 | PromptButtons::InstallUpdate
                 | PromptButtons::RestartApplication => {
                     unreachable!("handled above")
@@ -819,6 +875,47 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+
+    #[test]
+    fn clear_warning_counts_persisted_picker_groups_and_resume_rows_without_changing_any_store()
+    -> std::io::Result<()> {
+        use std::fs;
+        let root =
+            std::env::temp_dir().join(format!("towavue-clear-summary-{}", std::process::id()));
+        fs::create_dir_all(&root)?;
+        let picker = root.join("recent-files.txt");
+        let gallery = picker.with_extension("gallery.txt");
+        let resume = root.join("video-resume.txt");
+        let recent = "towavue recent files v4\nF\t1\tC:\\media\\a.jpg\nF\t2\tC:\\media\\b.mkv\nF\t3\tC:\\media\\c.ogg\nF\t4\tC:\\hidden\\d.unknown\nD\t5\tC:\\other\nH\tC:\\hidden\n";
+        let positions = "towavue video resume v2\ncleared\t0\n5\t1\t1\t30\tC:\\media\\b.mkv\n4\t1\t1\t0\tC:\\media\\e.mp4\n";
+        fs::write(&picker, recent)?;
+        fs::write(
+            &gallery,
+            "towavue recent files v4\nF\t1\tC:\\archive\\older.png\n",
+        )?;
+        fs::write(&resume, positions)?;
+        let message = clear_recent_message(
+            Language::Japanese,
+            Text::NativeClearRecentScope.in_language(Language::Japanese),
+            &picker,
+        )
+        .expect("warning");
+        for part in [
+            "画像 1 件",
+            "動画 1 件",
+            "音声 1 件",
+            "その他のファイル 1 件",
+            "フォルダー 2 件",
+            "再開履歴 2 件",
+            "再生位置の記録あり 1 件",
+            "ギャラリーの履歴",
+        ] {
+            assert!(message.contains(part), "{part}");
+        }
+        assert_eq!(fs::read_to_string(&picker)?, recent);
+        assert_eq!(fs::read_to_string(&resume)?, positions);
+        fs::remove_dir_all(root)
+    }
 
     #[test]
     fn dialog_errors_keep_english_diagnostics_and_localize_owned_explanations() {

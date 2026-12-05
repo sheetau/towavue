@@ -266,9 +266,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
             Action::Reveal => self.reveal_path(path),
-            Action::RemoveHistory if intent.scope == Scope::Gallery => self.handle_recent_action(
-                menu::RecentAction::Remove(path, towavue_runtime_windows::RecentKind::File),
-            ),
+            Action::RemoveHistory if intent.scope == Scope::Gallery => {
+                if let Some(history) = &self.recent_files {
+                    history.remove(path.clone(), towavue_runtime_windows::RecentKind::File);
+                }
+                self.viewed_media.forget(Some(&path));
+                self.gallery_paths.retain(|old| old != &path);
+                self.recent_paths.retain(|old| old != &path);
+                self.recent_dates.remove(&path);
+                self.gallery_missing_files.retain(|old| old != &path);
+                self.gallery_listing.invalidate();
+                self.request_redraw();
+            }
             Action::File(kind)
                 if matches!(
                     intent.scope,

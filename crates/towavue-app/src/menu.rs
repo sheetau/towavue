@@ -80,6 +80,21 @@ pub(crate) fn recent_folders(
     folders
 }
 
+pub(crate) fn history_paths(
+    entries: Vec<towavue_runtime_windows::RecentEntry>,
+    hidden: Vec<std::path::PathBuf>,
+) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    let hidden: std::collections::HashSet<_> = hidden.into_iter().collect();
+    let mut folders = recent_folders(&entries);
+    folders.retain(|folder| !hidden.contains(folder));
+    let files = entries
+        .into_iter()
+        .filter(|entry| entry.kind == towavue_runtime_windows::RecentKind::File)
+        .map(|entry| entry.path)
+        .collect();
+    (files, folders)
+}
+
 const MENUS: &[(Text, &[&[CommandId]])] = &[
     (
         Text::MenuFile,
@@ -511,6 +526,22 @@ fn show_items(
                 chosen = chosen.or(command);
             }
             if title == Text::MenuFile && index == 0 {
+                if recent.files.is_empty() && recent.folders.is_empty() {
+                    let id = egui::containers::menu::SubMenu::id_from_widget_id(ui.next_auto_id());
+                    egui::containers::menu::MenuState::from_ui(ui, |state, _| {
+                        if state.open_item == Some(id) {
+                            state.open_item = None;
+                        }
+                    });
+                    let label = text(ui.ctx(), Text::OpenRecent);
+                    let row = ui
+                        .add_enabled_ui(false, |ui| {
+                            crate::chrome::menu_button(ui, label, |_| ()).response
+                        })
+                        .inner;
+                    items.push((row.id, false));
+                    continue;
+                }
                 let category = ui.next_auto_id();
                 if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
                     let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
@@ -1297,20 +1328,34 @@ mod tests {
                     Some(RecentAction::Clear)
                 );
                 empty.set(true);
-                for label in ["Menu", "Open Recent"] {
-                    let output = frame(vec![]).0;
-                    frame(vec![action(node(&output, label), Action::Click)]);
-                    frame(vec![]);
-                }
                 let output = frame(vec![]).0;
-                assert_eq!(
-                    frame(vec![action(
-                        node(&output, "Clear Recently Opened"),
-                        Action::Click
-                    )])
-                    .1,
-                    Some(RecentAction::Clear),
-                    "empty path lists may still have resume positions"
+                frame(vec![action(node(&output, "Menu"), Action::Click)]);
+                let output = frame(vec![]).0;
+                let disabled = node(&output, "Open Recent");
+                assert!(
+                    output
+                        .platform_output
+                        .accesskit_update
+                        .as_ref()
+                        .expect("accessibility tree")
+                        .nodes
+                        .iter()
+                        .find(|(id, _)| *id == disabled)
+                        .expect("Open Recent row")
+                        .1
+                        .is_disabled()
+                );
+                frame(vec![action(disabled, Action::Click)]);
+                let output = frame(vec![]).0;
+                assert!(
+                    !output
+                        .platform_output
+                        .accesskit_update
+                        .as_ref()
+                        .expect("accessibility tree")
+                        .nodes
+                        .iter()
+                        .any(|(_, n)| n.label() == Some("Clear Recently Opened"))
                 );
             }
         }
@@ -1403,7 +1448,7 @@ mod tests {
         navigate(egui::Key::ArrowRight, false, "Open file");
         navigate(egui::Key::ArrowDown, false, "Open folder");
         navigate(egui::Key::ArrowDown, false, "Open Gallery");
-        navigate(egui::Key::ArrowDown, false, "Open Recent");
+        // Empty Open Recent is skipped by keyboard navigation.
         navigate(egui::Key::ArrowDown, false, "Go to File");
         navigate(egui::Key::ArrowDown, false, "Open Recent Folder");
         navigate(egui::Key::ArrowDown, false, "Search Everything");
@@ -1827,7 +1872,7 @@ mod tests {
                 frame(vec![key(egui::Key::ArrowRight)]);
             }
             for _ in
-                0..leading + usize::from(category == "Edit") + 7 * usize::from(category == "File")
+                0..leading + usize::from(category == "Edit") + 6 * usize::from(category == "File")
             {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }

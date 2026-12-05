@@ -2445,7 +2445,7 @@ mod tests {
         )
         .expect("app");
         app.recent_files = None;
-        app.recent_paths = paths.clone();
+        app.gallery_paths = paths.clone();
         let context = crate::fonts::test_context();
         context.enable_accesskit();
         context.global_style_mut(crate::chrome::style);
@@ -2581,7 +2581,7 @@ mod tests {
         }
         let oldest = root.join("history-000.png");
         std::fs::write(&oldest, &bytes).expect("new history source");
-        app.recent_paths.push(oldest.clone());
+        app.gallery_paths.push(oldest.clone());
         app.gallery_listing.invalidate();
         let filler = cache_path.join("owned-capacity-fixture");
         std::fs::File::create(&filler)
@@ -2634,17 +2634,17 @@ mod tests {
             fresh.cached_image(&oldest).expect("cache read").is_some(),
             "filtered visible demand still persists after a stopped pass"
         );
-        app.recent_paths.clear();
+        app.gallery_paths.clear();
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![]);
         assert!(app.filmstrip.visible.is_empty() && app.filmstrip.warming.is_none());
         let tail = root.join("after-bitmaps.png");
         std::fs::write(&tail, &bytes).expect("eligible tail");
         app.gallery_search.clear();
-        app.recent_paths = (0..10_000)
+        app.gallery_paths = (0..10_000)
             .map(|index| root.join(format!("memory-only-{index}.BMP")))
             .collect();
-        app.recent_paths.push(tail.clone());
+        app.gallery_paths.push(tail.clone());
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![]);
         while app
@@ -2701,7 +2701,7 @@ mod tests {
         )
         .expect("app");
         app.recent_files = None;
-        app.recent_paths = paths;
+        app.gallery_paths = paths;
         let context = crate::fonts::test_context();
         app.ui_context = Some(context.clone());
         let draw = |app: &mut crate::Application<_>, events| {
@@ -2779,7 +2779,7 @@ mod tests {
         app.media_kind = None;
         assert!(app.gallery_active());
         assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::Visible);
-        app.recent_paths = (0..100)
+        app.gallery_paths = (0..100)
             .map(|index| root.join(format!("card-{index}.png")))
             .collect();
         let draw = |app: &mut crate::Application<_>| {
@@ -3462,7 +3462,7 @@ mod tests {
             context.global_style_mut(crate::chrome::style);
             app.ui_context = Some(context.clone());
             let path = root.join("gallery-overlay.png");
-            app.recent_paths.push(path.clone());
+            app.gallery_paths.push(path.clone());
             let size = egui::vec2(640.0, 480.0);
             for _ in 0..3 {
                 crate::audio_export::tests::frame(&mut app, size, vec![]);
@@ -3741,7 +3741,7 @@ mod tests {
         std::fs::create_dir_all(&media_root).expect("media directory");
         let paths = bitmap_paths(&gallery_root, 100);
         let media = bitmap_paths(&media_root, 100);
-        app.recent_paths = paths.clone();
+        app.gallery_paths = paths.clone();
         let gallery = app.tabs.gallery().expect("Gallery tab");
         let size = egui::vec2(660.0, 400.0);
         for _ in 0..3 {

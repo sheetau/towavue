@@ -48,12 +48,14 @@ $script:lookupPages = @{}
 foreach ($page in 1..100) { $script:lookupPages[$page] = $fullPage }
 Assert-Refused { Read-ReleaseByTag 'missing' } 'lookup limit'
 Write-Output 'PASS: authenticated draft lookup, pagination, absent tags, duplicate/invalid/racing identity and bounded-list refusal.'
-$receipt = [pscustomobject]@{source_commit=('a' * 40);tag='v1.0.0';assets=@(
+$receipt = [pscustomobject]@{repository='sheetau/towavue';source_commit=('a' * 40);tag='v1.0.0';assets=@(
     [pscustomobject]@{name='first.zip';bytes=100;sha256=('b' * 64)},
     [pscustomobject]@{name='second.exe';bytes=200;sha256=('c' * 64)}
 )}
 $artifacts = [pscustomobject]@{receipt=$receipt;receipt_record=[pscustomobject]@{sha256=('d' * 64)}}
 $notes = Get-TowavueDraftNotes $artifacts "First release.`n"
+$expectedLink = '[Download towavue for Windows 11 x64](https://github.com/sheetau/towavue/releases/download/v1.0.0/second.exe)'
+if (-not $notes.complete.Contains($expectedLink) -or $notes.pending.Contains($expectedLink)) { throw 'Only completed drafts should link to the verified installer for this tag.' }
 $plan = Get-TowavueDraftPlan $artifacts $null '' $notes
 if (-not $plan.create -or $plan.missing.Count -ne 2 -or $plan.incomplete.Count) { throw 'New draft plan differs.' }
 $remote = [pscustomobject]@{draft=$true;prerelease=$false;tag_name='v1.0.0';target_commitish=$receipt.source_commit;body=$notes.pending;assets=@()}

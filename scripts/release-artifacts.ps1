@@ -65,9 +65,12 @@ function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile
 
 function Get-TowavueDraftNotes($Artifacts, [string]$Notes) {
     $marker = '<!-- towavue-release ' + $Artifacts.receipt.source_commit + ' ' + $Artifacts.receipt_record.sha256 + ' -->'
+    $setupName = ($Artifacts.receipt.assets | Where-Object { $_.name -clike '*.exe' }).name
+    $setupUrl = "https://github.com/$($Artifacts.receipt.repository)/releases/download/$($Artifacts.receipt.tag)/$setupName"
+    $intro = "**[Download towavue for Windows 11 x64]($setupUrl)**`n`nBrowse images, play video and audio, and edit without switching apps."
     return [pscustomobject]@{
         pending=($marker + "`n`nUpload in progress. Do not publish this draft yet.`n")
-        complete=($marker + "`n`n" + $Notes.Trim() + "`n")
+        complete=($marker + "`n`n" + $intro + "`n`n" + $Notes.Trim() + "`n")
     }
 }
 

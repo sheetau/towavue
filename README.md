@@ -34,6 +34,8 @@ Shorter bars are faster. Each bar is the median across fixtures, after taking ea
 
 [Explore the full benchmark, per-format results and measurement conditions →](docs/BENCHMARKS.md)
 
+If towavue has become your everyday viewer, [give it a star](https://github.com/sheetau/towavue).
+
 ## Getting started
 
 Download the latest `windows-x64-setup.exe` from [Releases](https://github.com/sheetau/towavue/releases/latest) and run it. Setup installs for the current user and includes the Visual C++ prerequisite if needed. **Windows 11 x64** is required. The EXE and Setup are currently unsigned, so Windows may show an unknown-publisher warning.

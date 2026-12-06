@@ -4,7 +4,7 @@ towavue is a Windows media viewer/player in Rust.
 
 ## Context and scope
 
-- Start with `python .dashboard/app.py brief`, then fetch relevant IDs/events. The private ledger is authoritative; [STATUS](docs/STATUS.md) is a public checkpoint. Recover a missing ledger from backup rather than initializing an empty backlog; STATUS/Git provide limited fallback context.
+- Start with `project-desk brief`, then fetch relevant IDs/events. The private ledger is authoritative; [STATUS](docs/STATUS.md) is a public checkpoint. Recover a missing ledger from backup rather than initializing an empty backlog; STATUS/Git provide limited fallback context.
 - Follow the owner's current scope; backlog items are not authorization. Recheck owner edits at work boundaries. Ask questions in chat and keep answers in the corresponding thread; recommendations are not consent.
 - Use [DEVELOPMENT](docs/DEVELOPMENT.md) for commands, relevant [ARCHITECTURE](docs/ARCHITECTURE.md) sections for contracts, and [dashboard operations](.dashboard/README.md) for records. Read packaging documents only for packaging work. Accepted contracts supersede `concepts/` drafts.
 
@@ -27,4 +27,4 @@ towavue is a Windows media viewer/player in Rust.
 
 - Preserve owner edits; inspect before staging and after pushing. Commit coherent verified work and push only when requested. Do not force-push, rewrite history or discard unrelated changes.
 - Before every non-documentation push, run all `scripts/test-ci.ps1` phases locally and fix failures; then verify CI on that exact pushed commit. Documentation-only pushes use the lighter checks above.
-- After a successful push and its required CI/checks, run `python .dashboard/app.py checkpoint --label <pushed-commit>`. This excludes older owner-confirmed completions from progress while retaining unfinished/review tasks and all history. Do not reset at local commits or failed pushes.
+- After a successful push and its required CI/checks, run `project-desk checkpoint --label <pushed-commit>`. This excludes older owner-confirmed completions from progress while retaining unfinished/review tasks and all history. Do not reset at local commits or failed pushes.

@@ -492,7 +492,11 @@ mod tests {
                 .expect("filesystem path");
             let initial = PathBuf::from(path.to_string().expect("folder name"));
             CoTaskMemFree(Some(path.0.cast()));
-            assert_eq!(initial, folder);
+            // The native dialog expands 8.3 names that may appear in TEMP.
+            assert_eq!(
+                std::fs::canonicalize(initial).expect("selected directory"),
+                std::fs::canonicalize(&folder).expect("fixture directory")
+            );
             assert_eq!(dialog.GetFileTypeIndex().expect("selected type"), 1);
             let sink = SaveEvents {
                 language: Language::English,

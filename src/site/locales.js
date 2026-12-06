@@ -3,9 +3,9 @@ import ja from "./ja.json";
 export const languages = { en: "English", ja: "日本語" };
 
 const en = {
-  title: "towavue | Ahead of every frame.",
+  title: "towavue | Fast Media Viewer for Images, Video, and Audio",
   description:
-    "Images, videos, and audio in one fast, beautifully minimal Windows workspace. Browse, play, and edit with towavue. Free and open source.",
+    "Browse images, play video and audio, and edit all three in one fast Windows 11 x64 app. towavue is free and open source.",
   ogLocale: "en_US",
   shareImageAlt: "towavue product preview with its logo and a white magnolia in the image viewer",
   skip: "Skip to content",
@@ -20,7 +20,7 @@ const en = {
   language: "Language",
   hero: "Ahead of every frame.",
   heroDescription:
-    "Images, videos, and audio in one beautifully minimal workspace built in Rust, this is the last media viewer you’ll ever need.",
+    "Images, video, and audio in one beautifully minimal workspace. Browse, play, and edit at speed with towavue for Windows 11 x64.",
   closingTitle: "See what fast feels like.",
   demo: {
     label: "towavue gallery preview with 20 archive images",
@@ -32,7 +32,8 @@ const en = {
     title: "Windows’ fastest media viewer.",
     description:
       "Built for maximum viewing speed. GPU rendering powers the interface and media display. Supported hardware-decoded video stays on the GPU through presentation, avoiding frame copies back to the CPU.",
-    scale: "Completion-time index · towavue = 100 · Lower is better • Windows 11 • October 9, 2026",
+    noteLabel: "View benchmark conditions",
+    scale: "Our benchmark · Completion-time index · towavue = 100 · Lower is better • Windows 11 • October 9, 2026",
     method:
       "Each pair compares towavue with the named app across shared workloads: 3 image operations for IrfanView; 8 video and audio operations for MPC-HC and VLC. The index is the equal-weight geometric mean of per-operation time ratios, using fixture-median benchmark scores. Faster percentages = (competitor index / 100 − 1) × 100. Development builds; results vary by file and PC.",
     link: "See full benchmark",

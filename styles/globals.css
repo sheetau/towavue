@@ -517,7 +517,13 @@ svg {
   transition: transform 950ms var(--ease);
   transition-delay: var(--panel-delay);
 }
+.benchmark-note-ref {
+  font-size: 0.5em;
+  line-height: 0;
+  vertical-align: super;
+}
 .benchmark-method {
+  scroll-margin-top: var(--header-height);
   margin-top: var(--space-5);
   font-size: var(--text-xs);
   line-height: 20px;

@@ -15,10 +15,10 @@ import media from "../site/gallery.json";
 import { LanguageSwitcher } from "./LanguageSwitcher";
 
 
-function SectionHeading({ id, content, locale }) {
+function SectionHeading({ id, content, children }) {
   return <div className="section-heading">
     <div className="section-label">{content.label}</div>
-    <h2 id={id}>{content.title}</h2>
+    <h2 id={id}>{content.title}{children}</h2>
     <p>{content.description}</p>
   </div>;
 }
@@ -136,7 +136,9 @@ export function LandingPage({ locale = "en" }) {
             <HeroDemo content={content.demo} photos={photos} />
           </section>
           <section className="section benchmark-section" aria-labelledby="benchmark-title">
-            <SectionHeading id="benchmark-title" content={content.benchmark} locale={locale} />
+            <SectionHeading id="benchmark-title" content={content.benchmark}>
+              <a className="benchmark-note-ref" href="#benchmark-note" aria-label={content.benchmark.noteLabel}>*</a>
+            </SectionHeading>
             <Benchmark content={content.benchmark} locale={locale} />
           </section>
           <section className="section workspace-section" aria-labelledby="workspace-title">

@@ -64,12 +64,12 @@ export function Benchmark({ content, locale }) {
           </article>
         ))}
       </div>
-      <div className="benchmark-method">
-        <p>{content.scale}</p>
+      <div className="benchmark-method" id="benchmark-note" tabIndex={-1}>
+        <p>* {content.scale}</p>
         <p>{content.method}</p>
         <a
           className="text-link benchmark-link"
-          href={`${repository}/blob/main/docs/benchmarks/README.md`}
+          href={`${repository}/blob/main/docs/BENCHMARKS.md`}
           target="_blank"
           rel="noreferrer"
         >

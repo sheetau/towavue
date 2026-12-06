@@ -3,6 +3,7 @@ use towavue_core::{EditOperation, localization::Text};
 
 use crate::{Cancellation, DecodedImage, DecodedImageFrame, ImageEditError};
 
+mod color;
 mod pixel_view;
 
 #[cfg(test)]
@@ -268,7 +269,15 @@ impl<'a> ImageEditRenderer<'a> {
         {
             return Err(Text::ImageEditInvalidPixels.into());
         }
-        if self.operations.is_empty() {
+        // Color filters accept straight RGBA8. The preceding spatial graph
+        // ends in that same format, including when it changes the dimensions.
+        let split = self
+            .operations
+            .iter()
+            .rposition(|operation| !matches!(operation, EditOperation::AdjustColor(_)))
+            .map_or(0, |index| index + 1);
+        let (prefix, adjustments) = self.operations.split_at(split);
+        let mut result = if prefix.is_empty() {
             let mut rgba = Vec::with_capacity(source.rgba.len());
             for bytes in source.rgba.chunks(65536) {
                 if cancelled() {
@@ -276,20 +285,27 @@ impl<'a> ImageEditRenderer<'a> {
                 }
                 rgba.extend_from_slice(bytes);
             }
-            return Ok(DecodedImageFrame {
+            DecodedImageFrame {
                 width: source.width,
                 height: source.height,
                 rgba,
                 delay: source.delay,
-            });
+            }
+        } else {
+            self.render_filtered(source, prefix, cancelled)?
+        };
+        for adjustment in adjustments {
+            if let EditOperation::AdjustColor(value) = adjustment {
+                color::apply(&mut result, *value, cancelled)?;
+            }
         }
-        self.render_filtered(source, cancelled)
-            .map_err(ImageEditError::from)
+        Ok(result)
     }
 
     fn render_filtered(
         &mut self,
         source: &DecodedImageFrame,
+        operations: &[EditOperation],
         cancelled: &impl Fn() -> bool,
     ) -> Result<DecodedImageFrame, ffmpeg_next::Error> {
         let size = (source.width, source.height);
@@ -319,7 +335,7 @@ impl<'a> ImageEditRenderer<'a> {
                 "out",
                 "",
             )?;
-            let mut filters = crate::export::visual_filters(self.operations);
+            let mut filters = crate::export::visual_filters(operations);
             // vflip may expose negative linesize; copy returns an owned positive-stride frame.
             filters.extend(["format=rgba".into(), "copy".into()]);
             graph
@@ -745,7 +761,7 @@ mod tests {
                         .map(|frame| {
                             if mode == 0 {
                                 renderer
-                                    .render_filtered(frame, &|| false)
+                                    .render_filtered(frame, &[], &|| false)
                                     .expect("native copy filter")
                             } else {
                                 renderer

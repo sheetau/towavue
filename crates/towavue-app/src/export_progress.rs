@@ -21,6 +21,7 @@ impl GestureHint {
 #[derive(Clone, Copy, PartialEq)]
 enum LoadingOwner {
     Media(Option<TabId>, u64),
+    ImageEdit(Option<TabId>, u64),
     Folder(u64),
     Search(u64),
     SavePicker(u64),
@@ -95,6 +96,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     ),
                     label,
                 )
+            })
+            .or_else(|| {
+                self.image_edit_pending.then(|| {
+                    (
+                        LoadingOwner::ImageEdit(self.tabs.active_id(), self.image_edit_generation),
+                        self.image_edit_loading_text().in_language(language),
+                    )
+                })
             })
             .or_else(|| {
                 self.pending_folder

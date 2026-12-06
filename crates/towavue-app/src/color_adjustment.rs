@@ -101,7 +101,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             return;
         }
-        let dialog = self.color_dialog.take().expect("matching color dialog");
+        let mut dialog = self.color_dialog.take().expect("matching color dialog");
         let value = dialog.value();
         if apply
             && dialog.can_apply()
@@ -114,8 +114,32 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .is_some_and(|image| Arc::ptr_eq(&image.decoded, &dialog.source))
         {
             self.push_visual_edit(EditOperation::AdjustColor(value));
+            if self.image_edit_pending
+                && let Some(context) = &self.ui_context
+            {
+                // Apply may arrive before the last control change was painted.
+                dialog.update_preview(context);
+                self.applied_color_preview = dialog.texture;
+            }
         }
         self.request_redraw();
+    }
+
+    pub(super) fn last_edit_adjusts_color(&self) -> bool {
+        matches!(
+            self.image_edit_operations
+                .as_deref()
+                .and_then(|ops| ops.last()),
+            Some(EditOperation::AdjustColor(_))
+        )
+    }
+
+    pub(super) fn image_edit_loading_text(&self) -> Text {
+        if self.last_edit_adjusts_color() {
+            Text::ApplyingColor
+        } else {
+            Text::ResamplingImage
+        }
     }
 }
 
@@ -510,6 +534,36 @@ mod tests {
             assert!(app.color_dialog.is_none());
             if apply {
                 assert_eq!(
+                    app.applied_color_preview
+                        .as_ref()
+                        .map(egui::TextureHandle::id),
+                    Some(texture)
+                );
+                assert!(app.toolbar_loading(&context).is_none());
+                let later = context.input(|i| i.time) + 0.25;
+                let pending = context.run_ui(
+                    egui::RawInput {
+                        time: Some(later),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let (label, _) = app
+                            .toolbar_loading(ui.ctx())
+                            .expect("delayed edit progress");
+                        assert_eq!(
+                            label,
+                            Text::ApplyingColor.in_language(localization::language(ui.ctx()))
+                        );
+                        app.draw_image(ui);
+                    },
+                );
+                assert!(
+                    pending
+                        .shapes
+                        .iter()
+                        .any(|shape| shape.shape.texture_id() == texture)
+                );
+                assert_eq!(
                     app.edits[&id].operations(),
                     [EditOperation::AdjustColor(value)]
                 );
@@ -521,9 +575,12 @@ mod tests {
                     );
                 }
                 assert_ne!(app.image.as_ref().expect("pasted image").decoded, baseline);
+                assert!(app.applied_color_preview.is_none());
+                assert!(app.toolbar_loading(&context).is_none());
                 app.dispatch(CommandId::Undo);
                 assert_eq!(app.image.as_ref().expect("pasted image").decoded, baseline);
             } else {
+                assert!(app.applied_color_preview.is_none());
                 assert!(app.edits.get(&id).is_none_or(|h| h.operations().is_empty()));
             }
         }

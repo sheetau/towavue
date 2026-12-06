@@ -1439,6 +1439,8 @@ messages! {
     CommandSelectAspectSixteenNine => ("Select 16:9 aspect ratio", "縦横比16:9で選択"),
     CommandSelectAspectNineSixteen => ("Select 9:16 aspect ratio", "縦横比9:16で選択"),
     AdjustImageColor => ("Tone curve and saturation", "トーンカーブと彩度"),
+    ApplyingColor => ("Applying color adjustments…", "色調整を適用中…"),
+    ColorApplied => ("Color adjustments applied", "色調整を適用しました"),
     ToneCurve => ("Tone curve", "トーンカーブ"),
     Saturation => ("Saturation", "彩度"),
     CurveInput => ("Input", "入力"),

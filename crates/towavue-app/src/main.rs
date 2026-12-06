@@ -1215,6 +1215,7 @@ struct Application<N> {
     high_quality_minification: bool,
     resize_dialog: Option<resize::ResizeDialog>,
     color_dialog: Option<color_adjustment::ColorDialog>,
+    applied_color_preview: Option<egui::TextureHandle>,
     rotation_dialog: Option<rotation::RotationDialog>,
     video_rotation_dialog: Option<video_rotation::VideoRotationDialog>,
     video_resize_dialog: Option<video_resize::VideoResizeDialog>,
@@ -1545,6 +1546,7 @@ where
             high_quality_minification: true,
             resize_dialog: None,
             color_dialog: None,
+            applied_color_preview: None,
             rotation_dialog: None,
             video_rotation_dialog: None,
             video_resize_dialog: None,
@@ -4780,7 +4782,11 @@ where
             if let Some(image) = &self.image
                 && let Some(held) = image.held_edit_view
             {
-                held.draw(ui, image.texture.id(), !self.fullscreen);
+                let texture = self
+                    .applied_color_preview
+                    .as_ref()
+                    .map_or(image.texture.id(), egui::TextureHandle::id);
+                held.draw(ui, texture, !self.fullscreen);
             }
             return;
         }
@@ -8822,6 +8828,7 @@ where
     }
 
     fn reset_image_edits(&mut self) {
+        self.applied_color_preview = None;
         if let Some(image) = &mut self.image {
             image.held_edit_view = None;
         }
@@ -8917,6 +8924,7 @@ where
                 self.image_edit_worker.clear();
                 self.image_edit_generation = self.image_edit_generation.wrapping_add(1);
                 self.image_edit_pending = false;
+                self.applied_color_preview = None;
                 self.image_materialized = false;
                 self.image_edit_operations = None;
                 if let Err(error) = self.install_edited_image(source) {
@@ -8956,6 +8964,19 @@ where
                 || self.image_error.is_some()
                 || !self.image_materialized
                 || self.image_edit_operations.as_ref() != Some(&operations));
+        // An appended color edit starts from the same RGBA8 pixels that are
+        // already displayed. Keep the original for undo, export and comparison.
+        let color_base = if let Some((EditOperation::AdjustColor(_), prefix)) =
+            operations.split_last()
+            && self.image_materialized
+            && !self.image_edit_pending
+            && self.image_error.is_none()
+            && self.image_edit_operations.as_deref() == Some(prefix)
+        {
+            self.image.as_ref().map(|image| Arc::clone(&image.decoded))
+        } else {
+            None
+        };
         if materialize {
             self.image_edit_source = Some(Arc::clone(&source));
         }
@@ -8965,6 +8986,7 @@ where
         self.image_edit_generation = self.image_edit_generation.wrapping_add(1);
         let generation = self.image_edit_generation;
         self.image_edit_pending = render;
+        self.applied_color_preview = None;
         if !render && let Some(image) = &mut self.image {
             image.held_edit_view = None;
         }
@@ -8976,9 +8998,12 @@ where
             .flatten();
         self.image_edit_worker.submit(move |cancel| {
             let rendered = if render {
-                let result =
-                    towavue_runtime_windows::render_image_edits(&source, &operations, &cancel)
-                        .map(Arc::new);
+                let (input, edits) = match &color_base {
+                    Some(base) => (base, &operations[operations.len() - 1..]),
+                    None => (&source, operations.as_slice()),
+                };
+                let result = towavue_runtime_windows::render_image_edits(input, edits, &cancel)
+                    .map(Arc::new);
                 if cancel.is_cancelled() {
                     return;
                 }
@@ -9028,17 +9053,19 @@ where
             return;
         }
         self.image_edit_pending = false;
+        self.applied_color_preview = None;
         match result
             .map_err(|error| error.message(language))
             .and_then(|decoded| self.install_edited_image(decoded))
         {
             Ok(()) => {
                 self.image_materialized = true;
-                self.set_status(
+                let message = if self.last_edit_adjusts_color() {
+                    localization::Text::ColorApplied
+                } else {
                     localization::Text::ImageResampled
-                        .in_language(language)
-                        .into(),
-                );
+                };
+                self.set_status(message.in_language(language).into());
             }
             Err(error) => {
                 self.image_error = Some(error.clone());
@@ -11810,11 +11837,7 @@ where
         }
         if self.media_kind == Some(MediaKind::Image) {
             if self.image_edit_pending {
-                return Some(
-                    localization::Text::ResamplingImage
-                        .in_language(language)
-                        .into(),
-                );
+                return Some(self.image_edit_loading_text().in_language(language).into());
             }
             if let Some(error) = &self.image_error {
                 return Some(if self.image_edit_source.is_some() {

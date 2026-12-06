@@ -25,14 +25,17 @@ pub fn reading_status(
 }
 
 macro_rules! templates {
-    ($($name:ident($($arg:ident: $ty:ty),*) => ($english:literal, $japanese:literal),)*) => {
+    ($($name:ident($($arg:ident: $ty:ty),*) => ($english:literal, $japanese:literal $(, $russian:literal)?),)*) => {
         $(pub fn $name(language: Language, $($arg: $ty),*) -> String {
             match language {
                 Language::English => format!($english, $($arg = $arg),*),
                 Language::Japanese => format!($japanese, $($arg = $arg),*),
+                Language::Russian => format!(templates!(@ru $english $(, $russian)?), $($arg = $arg),*),
             }
         })*
     };
+    (@ru $english:literal, $russian:literal) => { $russian };
+    (@ru $english:literal) => { $english };
 }
 
 templates! {

@@ -56,9 +56,9 @@ The page declares its native dark palette and includes Dark Reader's documented 
 | `src/site/timeline.mjs` | Shared selection bounds and diagonal sizing |
 | `src/site/config.mjs`, `src/site/download.mjs` | URLs and latest Windows installer lookup |
 | `styles/globals.css` | Shared design tokens and responsive layout |
-| `public/media/` | Supplied artwork, generated thumbnails, fonts, and existing assets |
+| `public/media/` | Published workspace artwork, gallery images and credits, fonts, favicon, and social preview |
 
-The original `concepts/` and `images/` directories remain local and ignored. The app checkout stays separate.
+The local `concepts/` and `images/` directories hold design originals. Only `public/media/` ships with the site. To change the social preview, replace `public/media/towavue-product-preview.png` directly and match its pixel dimensions in the Open Graph tags in `LandingPage.jsx`. The gallery uses the images listed in `src/site/gallery.json`; keep their public credits alongside them.
 
 ## Downloads, localization, and metadata
 

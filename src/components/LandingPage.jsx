@@ -82,8 +82,8 @@ export function LandingPage({ locale = "en" }) {
         <meta property="og:image" content={`${siteUrl}/media/towavue-product-preview.png`} />
         <meta property="og:image:secure_url" content={`${siteUrl}/media/towavue-product-preview.png`} />
         <meta property="og:image:type" content="image/png" />
-        <meta property="og:image:width" content="997" />
-        <meta property="og:image:height" content="622" />
+        <meta property="og:image:width" content="1478" />
+        <meta property="og:image:height" content="739" />
         <meta property="og:image:alt" content={content.shareImageAlt} />
         <meta name="twitter:card" content="summary_large_image" />
         <meta name="twitter:image" content={`${siteUrl}/media/towavue-product-preview.png`} />

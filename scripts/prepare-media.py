@@ -1,8 +1,7 @@
-"""Prepare Frame 3's supplied assets without changing the source files."""
+"""Refresh workspace artwork dimensions."""
 from pathlib import Path
 import json
-import shutil
-from PIL import Image, ImageOps
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 DEST = ROOT / "public/media"
@@ -13,11 +12,9 @@ photos = json.loads((ROOT / "src/site/gallery.json").read_text(encoding="utf-8")
 
 artwork = {}
 for name in ["workspace1", "workspace2", "workspace3", "audio wave"]:
-    source = ROOT / "images" / f"{name}.png"
     filename = f"{name.replace(' ', '-')}.png"
-    shutil.copyfile(source, DEST / filename)
-    with Image.open(source) as image:
+    with Image.open(DEST / filename) as image:
         artwork[name] = {"src": filename, "width": image.width, "height": image.height}
 
 (ROOT / "src/site/gallery.json").write_text(json.dumps({"photos": photos, "artwork": artwork}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"Prepared {len(photos)} gallery images, {len(artwork)} original artwork files.")
+print(f"Prepared {len(photos)} gallery images, dimensions for {len(artwork)} artwork files.")

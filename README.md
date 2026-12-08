@@ -51,14 +51,14 @@ The page declares its native dark palette and includes Dark Reader's documented 
 | `src/components/Benchmark.jsx` | Comparison data and reveal animation |
 | `src/components/TimelineDemo.jsx` | Pointer and keyboard timeline controls |
 | `src/components/FilmstripDemo.jsx` | Thumbnail selection, brackets, and metadata |
-| `src/site/locales.js`, `src/site/ja.json` | English and Japanese copy |
+| `src/site/locales.js` | English and Japanese copy paired by key |
 | `src/site/gallery.json` | Generated image metadata |
 | `src/site/timeline.mjs` | Shared selection bounds and diagonal sizing |
 | `src/site/config.mjs`, `src/site/download.mjs` | URLs and latest Windows installer lookup |
 | `styles/globals.css` | Shared design tokens and responsive layout |
 | `public/media/` | Published workspace artwork, gallery images and credits, fonts, favicon, and social preview |
 
-The local `concepts/` and `images/` directories hold design originals. Only `public/media/` ships with the site. To change the social preview, replace `public/media/towavue-product-preview.png` directly and match its pixel dimensions in the Open Graph tags in `LandingPage.jsx`. The gallery uses the images listed in `src/site/gallery.json`; keep their public credits alongside them.
+The local `concepts/` directory holds design originals. Edit the published artwork directly in `public/media/`. To change the social preview, replace `public/media/towavue-product-preview.png` directly and match its pixel dimensions in the Open Graph tags in `LandingPage.jsx`. The gallery uses the images listed in `src/site/gallery.json`; keep their public credits alongside them.
 
 ## Downloads, localization, and metadata
 
@@ -78,7 +78,7 @@ To recreate the proportional WebP thumbnails (Python, Pillow, requests):
 python scripts/prepare-archive-media.py
 ```
 
-Original downloads are cached in ignored `output/archive-sources/`. Images are not cropped or recoloured. `scripts/prepare-media.py` still copies the supplied workspace artwork and Latin fonts, while preserving the archive catalogue.
+Original downloads are cached in ignored `output/archive-sources/`. Images are not cropped or recoloured. `scripts/prepare-media.py` reads artwork dimensions from `public/media/` and copies the supplied Latin fonts, while preserving the archive catalogue.
 
 Japanese serif glyphs use **Towavue JP Narrow**, a renamed Noto Serif JP Regular derivative whose outlines and horizontal advances are scaled to 70%. It preserves the source font's full character coverage, alternate glyphs, and ideographic variation sequences. Atelier Femme Serif remains first in the font stack, so English text keeps its original width. The font is self-hosted with its SIL OFL licence. A preloaded page subset is about 180KB instead of 2.98MB; disjoint Unicode ranges load the full narrow font only for characters outside that subset. Japanese serif text stays hidden until its actual narrow faces load, without a timed fallback reveal. M PLUS 1 Code Regular is also self-hosted (about 43KB for the page subset), so iOS no longer depends on an installed font. Its full-coverage fallback and OFL licence are included. Editing copy remains safe without regeneration; rerun `python scripts/prepare-japanese-webfonts.py` after copy changes to keep the first load small. This script uses fonttools[woff] and requests, generates `src/site/japanese-fonts.json`, and requires no Python during a normal site build. To regenerate the full font (Python, requests, fonttools, brotli):
 

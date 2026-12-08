@@ -33,7 +33,7 @@ if not mplus_full.exists():
     font.flavor = "woff2"
     font.save(mplus_full)
 
-sources = [ROOT / "src/site/ja.json", ROOT / "src/site/locales.js", ROOT / "src/site/gallery.json"]
+sources = [ROOT / "src/site/locales.js", ROOT / "src/site/gallery.json"]
 sources += list((ROOT / "src/components").glob("*.jsx"))
 sources += list((ROOT / "pages").rglob("*.jsx"))
 characters = set("".join(path.read_text(encoding="utf-8") for path in sources))
@@ -93,5 +93,5 @@ for key, stem in [("narrow", "towavue-jp-narrow"), ("sans", "m-plus-1-code")]:
     print(f"{key}: {len(codes)} characters; {full.stat().st_size:,} -> {destination.stat().st_size:,} bytes")
 
 (ROOT / "src/site/japanese-fonts.json").write_text(
-    json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n"
 )

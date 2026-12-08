@@ -5,7 +5,6 @@ node_modules/
 .next-dev/
 out/
 concepts/
-images/
 output/
 .playwright-cli/
 .env*

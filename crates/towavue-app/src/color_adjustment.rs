@@ -191,7 +191,6 @@ impl ColorDialog {
 
     fn curve(&mut self, ui: &mut egui::Ui) {
         let lang = localization::language(ui.ctx());
-        ui.label(Text::ToneCurve.in_language(lang));
         let side = ui.available_width().min(225.0);
         let (rect, response) =
             ui.allocate_exact_size(egui::Vec2::splat(side), egui::Sense::click_and_drag());

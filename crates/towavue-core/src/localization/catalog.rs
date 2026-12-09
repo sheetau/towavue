@@ -1446,7 +1446,6 @@ messages! {
     AdjustImageColor => ("Tone curve and saturation", "トーンカーブと彩度", "Тоновая кривая и насыщенность"),
     ApplyingColor => ("Applying color adjustments…", "色調整を適用中…", "Применение цветовых настроек…"),
     ColorApplied => ("Color adjustments applied", "色調整を適用しました", "Цветовые настройки применены"),
-    ToneCurve => ("Tone curve", "トーンカーブ", "Тоновая кривая"),
     Saturation => ("Saturation", "彩度", "Насыщенность"),
     CurveInput => ("Input", "入力", "Ввод"),
     CurveOutput => ("Output", "出力", "Вывод"),

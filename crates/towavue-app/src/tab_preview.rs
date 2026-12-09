@@ -1262,6 +1262,9 @@ mod tests {
                                 crate::localization::Language::Japanese => {
                                     ("プレビューなし", "0:00付近のプレビュー")
                                 }
+                                crate::localization::Language::Russian => {
+                                    ("Нет предпросмотра", "Предпросмотр около 0:00")
+                                }
                             };
                             assert_eq!(
                                 text.contains(&unavailable),

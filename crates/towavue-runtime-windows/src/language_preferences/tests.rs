@@ -45,7 +45,7 @@ fn language_preferences_publish_before_completion_and_drain_on_shutdown() {
     .expect("open");
     assert_eq!(store.initial(), Language::English);
     assert!(!fixture.path().exists());
-    for language in [Language::Japanese, Language::English, Language::Japanese] {
+    for language in [Language::Japanese, Language::English, Language::Russian] {
         store.remember(language).expect("queue");
         assert_eq!(
             receive

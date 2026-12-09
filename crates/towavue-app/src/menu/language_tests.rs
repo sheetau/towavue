@@ -38,7 +38,7 @@ fn key(key: egui::Key) -> egui::Event {
 #[test]
 fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
     for density in [1.0, 1.25, 2.0] {
-        for display in [Language::English, Language::Japanese] {
+        for display in [Language::English, Language::Japanese, Language::Russian] {
             for compact in [false, true] {
                 for pointer in [false, true] {
                     let context = crate::localization::test_ui::japanese_context(density);
@@ -101,14 +101,19 @@ fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
                             output = frame(vec![]).0;
                         }
                     }
-                    let (_, japanese) = node(&output, Text::LanguageJapanese.in_language(display));
-                    assert!(!japanese.is_disabled());
-                    assert_eq!(japanese.toggled(), Some(egui::accesskit::Toggled::False));
+                    let (choice, label, previous) = if display == Language::Russian {
+                        (Language::Russian, Text::LanguageRussian, "日本語")
+                    } else {
+                        (Language::Japanese, Text::LanguageJapanese, "English")
+                    };
+                    let (_, option) = node(&output, label.in_language(display));
+                    assert!(!option.is_disabled());
+                    assert_eq!(option.toggled(), Some(egui::accesskit::Toggled::False));
                     assert_eq!(
                         node(&output, "English").1.toggled(),
                         Some(egui::accesskit::Toggled::True)
                     );
-                    let bounds = japanese.bounds().expect("bounds");
+                    let bounds = option.bounds().expect("bounds");
                     assert!(
                         bounds.x0 >= 0.0
                             && bounds.x1 <= f64::from(size.x)
@@ -116,7 +121,7 @@ fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
                             && bounds.y1 <= f64::from(size.y),
                         "{bounds:?} at {size:?}"
                     );
-                    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == Text::LanguageJapanese.in_language(display) && !text.galley.elided)));
+                    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label.in_language(display) && !text.galley.elided)));
                     let selected = if pointer {
                         let pos = egui::pos2(
                             ((bounds.x0 + bounds.x1) / 2.0) as f32,
@@ -131,11 +136,11 @@ fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
                         frame(vec![egui::Event::PointerMoved(pos), button(true)]);
                         frame(vec![button(false)]).1
                     } else {
-                        frame(vec![access(node(&output, "English").0, Action::Focus)]);
+                        frame(vec![access(node(&output, previous).0, Action::Focus)]);
                         frame(vec![key(egui::Key::ArrowDown)]);
                         frame(vec![key(egui::Key::Enter)]).1
                     };
-                    assert_eq!(selected, Some(Language::Japanese));
+                    assert_eq!(selected, Some(choice));
                     assert!(egui::Popup::is_any_open(&context));
                     assert_eq!(
                         crate::localization::language(&context),

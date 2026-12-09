@@ -51,6 +51,7 @@ impl Listing {
                             language,
                             gallery_rail::month_name(month, language),
                             year,
+                            month,
                             day,
                         )
                     },

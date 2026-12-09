@@ -415,25 +415,24 @@ mod tests {
 
     #[test]
     fn status_fields_expand_by_priority_without_elision_or_static_animation_details() {
-        status_fields_in_language(crate::localization::Language::English);
+        status_fields_in_language(
+            crate::localization::Language::English,
+            "status_file_details::tests::status_fields_expand_by_priority_without_elision_or_static_animation_details",
+        );
     }
 
     #[test]
     fn japanese_status_fields_keep_cached_values_and_fit_whole_fields_by_priority() {
-        status_fields_in_language(crate::localization::Language::Japanese);
+        status_fields_in_language(
+            crate::localization::Language::Japanese,
+            "status_file_details::tests::japanese_status_fields_keep_cached_values_and_fit_whole_fields_by_priority",
+        );
     }
 
-    fn status_fields_in_language(language: crate::localization::Language) {
+    fn status_fields_in_language(language: crate::localization::Language, test_name: &str) {
         use crate::localization::{Language, Text};
         use crate::*;
-        let test_name = match language {
-            Language::English => {
-                "status_file_details::tests::status_fields_expand_by_priority_without_elision_or_static_animation_details"
-            }
-            Language::Japanese => {
-                "status_file_details::tests::japanese_status_fields_keep_cached_values_and_fit_whole_fields_by_priority"
-            }
-        };
+
         let Some(root) = tests::isolated_test_root(test_name) else {
             return;
         };

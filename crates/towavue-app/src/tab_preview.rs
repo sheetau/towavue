@@ -1182,6 +1182,7 @@ mod tests {
         for language in [
             crate::localization::Language::English,
             crate::localization::Language::Japanese,
+            crate::localization::Language::Spanish,
         ] {
             for density in [1.0, 1.25, 2.0] {
                 for kind in [MediaKind::Image, MediaKind::Video, MediaKind::Audio] {
@@ -1261,6 +1262,9 @@ mod tests {
                                 }
                                 crate::localization::Language::Japanese => {
                                     ("プレビューなし", "0:00付近のプレビュー")
+                                }
+                                crate::localization::Language::Spanish => {
+                                    ("Sin vista previa", "Vista previa cerca de 0:00")
                                 }
                                 crate::localization::Language::Russian => {
                                     ("Нет предпросмотра", "Предпросмотр около 0:00")

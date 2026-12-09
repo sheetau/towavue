@@ -38,7 +38,12 @@ fn key(key: egui::Key) -> egui::Event {
 #[test]
 fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
     for density in [1.0, 1.25, 2.0] {
-        for display in [Language::English, Language::Japanese, Language::Russian] {
+        for display in [
+            Language::English,
+            Language::Japanese,
+            Language::Russian,
+            Language::Spanish,
+        ] {
             for compact in [false, true] {
                 for pointer in [false, true] {
                     let context = crate::localization::test_ui::japanese_context(density);
@@ -101,7 +106,9 @@ fn language_menu_selects_with_pointer_and_keyboard_at_supported_densities() {
                             output = frame(vec![]).0;
                         }
                     }
-                    let (choice, label, previous) = if display == Language::Russian {
+                    let (choice, label, previous) = if display == Language::Spanish {
+                        (Language::Spanish, Text::LanguageSpanish, "Русский")
+                    } else if display == Language::Russian {
                         (Language::Russian, Text::LanguageRussian, "日本語")
                     } else {
                         (Language::Japanese, Text::LanguageJapanese, "English")

@@ -166,7 +166,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         CycleAudioRepeat => "loop audio|repeat song|repeat playlist|リピート|音声ループ",
         CycleVideoTrack => "video track|video stream|angle|camera|映像切替|映像トラック|別アングル",
         CycleAudioTrack => "soundtrack|audio language|dubbing|音声切替|吹き替え",
-        DisplayLanguage => "language|english|japanese|russian|言語|язык",
+        DisplayLanguage => "language|english|japanese|russian|spanish|español|idioma|言語|язык",
         SubtitleTextSize => "subtitle size|captions|字幕サイズ",
         SubtitlePosition | SubtitleOriginalPosition => {
             "subtitle position|caption placement|字幕位置"

@@ -1,11 +1,14 @@
 //! Typed templates keep interpolation checked for every supported language.
 use super::Language;
 
+mod spanish;
+
 pub fn calendar_day(language: Language, name: &str, year: u16, month: u16, day: u16) -> String {
     match language {
         Language::English => format!("{name} {day}, {year}"),
         Language::Japanese => format!("{year}年{name}{day}日"),
         Language::Russian => format!("{day:02}.{month:02}.{year}"),
+        Language::Spanish => format!("{day} de {name} de {year}"),
     }
 }
 
@@ -39,6 +42,7 @@ macro_rules! templates {
                 Language::English => format!($english, $($arg = $arg),*),
                 Language::Japanese => format!($japanese, $($arg = $arg),*),
                 Language::Russian => format!(templates!(@ru $english $(, $russian)?), $($arg = $arg),*),
+                Language::Spanish => spanish::$name($($arg),*),
             }
         })*
     };

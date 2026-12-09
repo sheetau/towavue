@@ -632,6 +632,7 @@ mod tests {
         for language in [
             crate::localization::Language::English,
             crate::localization::Language::Japanese,
+            crate::localization::Language::Spanish,
         ] {
             for density in [1.0, 1.25, 2.0] {
                 let context = crate::fonts::test_context();
@@ -688,6 +689,7 @@ mod tests {
                         crate::localization::Language::English =>
                             " (current track) · Duration 2:41",
                         crate::localization::Language::Japanese => "（現在の曲） · 長さ 2:41",
+                        crate::localization::Language::Spanish => " (pista actual) · Duración 2:41",
                         crate::localization::Language::Russian =>
                             " (текущая дорожка) · Длительность 2:41",
                     }

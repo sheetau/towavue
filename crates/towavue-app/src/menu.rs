@@ -607,10 +607,11 @@ fn show_items(
     (chosen, back)
 }
 
-pub(crate) const LANGUAGES: [(localization::Language, Text); 3] = [
+pub(crate) const LANGUAGES: [(localization::Language, Text); 4] = [
     (localization::Language::English, Text::LanguageEnglish),
     (localization::Language::Japanese, Text::LanguageJapanese),
     (localization::Language::Russian, Text::LanguageRussian),
+    (localization::Language::Spanish, Text::LanguageSpanish),
 ];
 
 fn language_menu(

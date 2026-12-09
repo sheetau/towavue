@@ -1,5 +1,7 @@
-//! English, Japanese, and Russian catalog. Russian falls back to English when omitted.
+//! English, Japanese, Russian, and Spanish catalog. Russian falls back to English when omitted.
 use super::Language;
+
+mod spanish;
 
 macro_rules! messages {
     ($($key:ident => ($english:literal, $japanese:literal $(, $russian:literal)?),)*) => {
@@ -12,6 +14,7 @@ macro_rules! messages {
                     $((Self::$key, Language::English) => $english,
                       (Self::$key, Language::Japanese) => $japanese,
                       (Self::$key, Language::Russian) => messages!(@ru $english $(, $russian)?),)*
+                    (key, Language::Spanish) => spanish::text(key),
                 }
             }
         }
@@ -1052,6 +1055,7 @@ messages! {
     DisplayLanguage => ("Language", "表示言語", "Язык"),
     LanguageEnglish => ("English", "English", "English"),
     LanguageJapanese => ("日本語", "日本語", "日本語"),
+    LanguageSpanish => ("Español", "Español", "Español"),
     LanguageRussian => ("Русский", "Русский", "Русский"),
     LanguageRestart => ("Restart towavue to apply the saved language. All windows will close after checking unsaved changes. You can also continue working and restart later.", "保存した表示言語は再起動後に適用されます。未保存の変更を確認してから、すべてのウィンドウを閉じて起動し直します。作業を続け、後で再起動することもできます。", "Перезапустите towavue, чтобы применить сохранённый язык. Все окна будут закрыты после проверки несохранённых изменений. Вы также можете продолжить работу и перезапустить позже."),
     NativeRestartTitle => ("Restart towavue", "towavueの再起動", "Перезапустить towavue"),

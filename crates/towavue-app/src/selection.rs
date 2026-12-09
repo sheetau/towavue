@@ -42,6 +42,7 @@ fn selection_paints_only_the_inverted_outline_and_reports_edge_focus_in_status()
     for language in [
         localization::Language::English,
         localization::Language::Japanese,
+        localization::Language::Spanish,
     ] {
         let context = crate::fonts::test_context();
         localization::set_language(&context, language);
@@ -77,6 +78,8 @@ fn selection_paints_only_the_inverted_outline_and_reports_edge_focus_in_status()
                     "Selection left (pixels): 100 · Arrow keys adjust",
                 localization::Language::Japanese =>
                     "選択範囲の左端（ピクセル）: 100 · 矢印キーで調整",
+                localization::Language::Spanish =>
+                    "Borde izquierdo de selección (píxeles): 100 · Las flechas ajustan",
                 localization::Language::Russian =>
                     "Левая граница выделения (пиксели): 100 · настройка стрелками",
             }

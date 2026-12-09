@@ -8,6 +8,7 @@ pub enum Language {
     English,
     Japanese,
     Russian,
+    Spanish,
 }
 
 impl Language {
@@ -16,6 +17,7 @@ impl Language {
             Self::English => "en",
             Self::Japanese => "ja",
             Self::Russian => "ru",
+            Self::Spanish => "es",
         }
     }
 
@@ -24,6 +26,7 @@ impl Language {
             "en" => Some(Self::English),
             "ja" => Some(Self::Japanese),
             "ru" => Some(Self::Russian),
+            "es" => Some(Self::Spanish),
             _ => None,
         }
     }

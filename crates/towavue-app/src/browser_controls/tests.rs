@@ -64,7 +64,7 @@ fn search_opens_with_keyboard_and_restores_status_only_on_explicit_close() {
             )
         };
         let assert_border = |output: &egui::FullOutput| {
-            assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(border) if border.fill==crate::chrome::FOREGROUND && border.rect.width()>100.0)),"search is borderless");
+            assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(border) if border.fill==crate::chrome::foreground_color() && border.rect.width()>100.0)),"search is borderless");
         };
         frame(vec![]);
         request_search_focus(&context);
@@ -90,7 +90,7 @@ fn search_opens_with_keyboard_and_restores_status_only_on_explicit_close() {
                 .job
                 .sections
                 .iter()
-                .all(|section| section.format.color == crate::chrome::FOREGROUND)
+                .all(|section| section.format.color == crate::chrome::foreground_color())
         );
         assert!(
             !output
@@ -158,20 +158,20 @@ fn filter_labels_and_counts_share_the_baseline_and_omit_absent_kinds() {
             assert!(label.pos.x > right);
         }
         let image = text("Image 100");
-        assert_eq!(image.fallback_color, crate::chrome::FAINT);
+        assert_eq!(image.fallback_color, crate::chrome::faint_color());
         assert_eq!(
             image.galley.job.sections[1].format.color,
-            crate::chrome::DISABLED
+            crate::chrome::disabled_color()
         );
         let hover = image.pos + image.galley.size() * 0.5;
         let all = text("All 123");
         assert_eq!(
             all.galley.job.sections[0].format.color,
-            crate::chrome::FOREGROUND
+            crate::chrome::foreground_color()
         );
         assert_eq!(
             all.galley.job.sections[1].format.color,
-            crate::chrome::MUTED
+            crate::chrome::muted_color()
         );
         assert!(
             all.galley
@@ -210,10 +210,10 @@ fn filter_labels_and_counts_share_the_baseline_and_omit_absent_kinds() {
                 _ => None,
             })
             .expect("hovered filter");
-        assert_eq!(image.fallback_color, crate::chrome::MUTED);
+        assert_eq!(image.fallback_color, crate::chrome::muted_color());
         assert_eq!(
             image.galley.job.sections[1].format.color,
-            crate::chrome::FAINT
+            crate::chrome::faint_color()
         );
     }
 }
@@ -259,6 +259,6 @@ fn compact_filters_reserve_only_the_bright_right_aligned_button() {
     assert!((text.pos.x + text.galley.size().x + crate::chrome::TAB_PADDING - 400.0).abs() < 0.01);
     assert_eq!(
         text.galley.job.sections[0].format.color,
-        crate::chrome::FOREGROUND
+        crate::chrome::foreground_color()
     );
 }

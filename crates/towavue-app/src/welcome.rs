@@ -47,9 +47,9 @@ pub(super) fn named_tab(
         rect,
         3.0,
         if active {
-            chrome::ACTIVE_TAB
+            chrome::active_tab_color()
         } else {
-            chrome::BACKGROUND
+            chrome::background_color()
         },
     );
     let hover_background = painter.add(egui::Shape::Noop);
@@ -109,7 +109,7 @@ pub(super) fn named_tab(
     if hovered && !active {
         painter.set(
             hover_background,
-            egui::Shape::rect_filled(rect, 3.0, chrome::FLOATING_BACKGROUND),
+            egui::Shape::rect_filled(rect, 3.0, chrome::floating_background_color()),
         );
     }
     if response.has_focus() || close.has_focus() {
@@ -255,7 +255,7 @@ pub fn show(
                                 }
                                 .in_language(language),
                             )
-                            .color(chrome::MUTED),
+                            .color(chrome::muted_color()),
                         )
                         .wrap(),
                     );
@@ -388,7 +388,7 @@ mod tests {
                     let hovered = frame(position);
                     assert_eq!(text_rect(&hovered, "Gallery").expect("label"), text);
                     assert!(hovered.shapes.iter().any(|shape| matches!(&shape.shape,
-                        egui::Shape::Rect(background) if background.rect == rect && background.fill == if active { chrome::ACTIVE_TAB } else { chrome::FLOATING_BACKGROUND }
+                        egui::Shape::Rect(background) if background.rect == rect && background.fill == if active { chrome::active_tab_color() } else { chrome::floating_background_color() }
                     )));
                 }
             }
@@ -479,7 +479,7 @@ mod tests {
                     .iter()
                     .find_map(|shape| match &shape.shape {
                         egui::Shape::Rect(rect)
-                            if rect.fill == chrome::FOREGROUND
+                            if rect.fill == chrome::foreground_color()
                                 && rect.rect.left() > 400.0
                                 && rect.rect.height() <= 1.01
                                 && rect.rect.width() > 20.0 =>

@@ -282,7 +282,7 @@ fn marker_uses_both_track_edges_and_month_hints_share_its_scroll_scale() {
                 vec![egui::Event::PointerMoved(pos)],
             );
             let result = frame(&context, &offsets, true, vec![]);
-            let line = marker(&result, chrome::FOREGROUND);
+            let line = marker(&result, chrome::foreground_color());
             let pixel = 1.0 / density;
             assert!((line[0].y - point(fraction).y).abs() <= pixel * 0.51);
             assert!(line[0].y - pixel * 0.5 >= rail().top());
@@ -329,7 +329,9 @@ fn clicks_interpolate_and_thumb_drag_preserves_grab_offset_with_retargeting() {
         }
         let settled = frame(&context, &offsets, true, vec![]);
         assert!((settled.offset - 550.0).abs() < 0.01);
-        assert!((marker(&settled, chrome::FOREGROUND)[0].y - pos.y).abs() <= 0.51 / density);
+        assert!(
+            (marker(&settled, chrome::foreground_color())[0].y - pos.y).abs() <= 0.51 / density
+        );
         let thumb_height = rail().height() * 320.0 / 1200.0;
         let grab = egui::pos2(
             616.0,
@@ -443,7 +445,7 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
             fonts.layout_no_wrap(
                 "H".into(),
                 egui::FontId::proportional(chrome::TEXT_MD),
-                chrome::FOREGROUND,
+                chrome::foreground_color(),
             )
         });
         assert!(

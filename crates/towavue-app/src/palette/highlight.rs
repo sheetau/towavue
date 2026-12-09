@@ -51,7 +51,7 @@ pub(super) fn label(text: &str, query: &str, size: f32, color: Color32) -> Atom<
             &text[hit.clone()],
             0.0,
             egui::TextFormat {
-                color: crate::chrome::FOREGROUND,
+                color: crate::chrome::foreground_color(),
                 ..format.clone()
             },
         );
@@ -90,7 +90,7 @@ fn embolden_matches(galley: &mut egui::Galley, spread: f32) {
             let vertices = [0, 1, 2].map(|i| mesh.vertices[mesh.indices[triangle + i] as usize]);
             if vertices
                 .iter()
-                .all(|v| v.color == crate::chrome::FOREGROUND)
+                .all(|v| v.color == crate::chrome::foreground_color())
             {
                 for mut vertex in vertices {
                     vertex.pos.x += spread;
@@ -153,7 +153,7 @@ mod tests {
                         .job
                         .sections
                         .iter()
-                        .filter(|section| section.format.color == crate::chrome::FOREGROUND)
+                        .filter(|section| section.format.color == crate::chrome::foreground_color())
                         .map(|section| &text.galley.job.text
                             [section.byte_range.start.0..section.byte_range.end.0])
                         .collect::<String>(),

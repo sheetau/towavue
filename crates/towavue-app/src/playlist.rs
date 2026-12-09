@@ -245,7 +245,7 @@ impl Playlist {
                 }
             }
             let font = egui::FontId::proportional(crate::chrome::TEXT_LG);
-            let measure = |text: String| ui.painter().layout_no_wrap(text, font.clone(), crate::chrome::FOREGROUND).size().x;
+            let measure = |text: String| ui.painter().layout_no_wrap(text, font.clone(), crate::chrome::foreground_color()).size().x;
             let number_width = measure(items.len().to_string());
             let duration_width = self.durations.values().flatten()
                 .max()
@@ -276,7 +276,7 @@ impl Playlist {
                                     crate::chrome::flat_buttons(ui);
                                     if selected {
                                         ui.visuals_mut().widgets.inactive.fg_stroke.color =
-                                            crate::chrome::FOREGROUND;
+                                            crate::chrome::foreground_color();
                                     }
                                     let background = ui.painter().add(egui::Shape::Noop);
                                     let response = ui.add_sized(
@@ -328,7 +328,7 @@ impl Playlist {
                                             egui::Shape::rect_filled(
                                                 response.rect,
                                                 3,
-                                                crate::chrome::SURFACE_HOVER,
+                                                crate::chrome::surface_hover_color(),
                                             ),
                                         );
                                     }
@@ -707,13 +707,13 @@ mod tests {
                 assert!(
                     duration.pos.x > 260.0 && duration.pos.x + duration.galley.size().x <= 312.0
                 );
-                assert_eq!(duration.fallback_color, crate::chrome::FOREGROUND);
+                assert_eq!(duration.fallback_color, crate::chrome::foreground_color());
                 let row = Rect::from_min_size(
                     Pos2::new(8.0, duration.pos.y - 5.0),
                     Vec2::new(300.0, 32.0),
                 );
                 let backgrounds = |output: &egui::FullOutput| {
-                    output.shapes.iter().filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER && rect.rect.intersects(row))).count()
+                    output.shapes.iter().filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::surface_hover_color() && rect.rect.intersects(row))).count()
                 };
                 assert_eq!(backgrounds(&output), 0, "current row is text-only");
                 frame(&mut playlist, &snapshot, Some(row.center()));
@@ -1168,10 +1168,10 @@ mod tests {
                         frame(&mut playlist, events);
                         let output = frame(&mut playlist, vec![]);
                         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                            Shape::Rect(rect) if rect.rect == row && rect.fill == crate::chrome::SURFACE_HOVER)),
+                            Shape::Rect(rect) if rect.rect == row && rect.fill == crate::chrome::surface_hover_color())),
                             "hover bounds: density={density}, width={width}, index={index}, held={held}, row={row:?}, fills={:?}",
                             output.shapes.iter().filter_map(|shape| match &shape.shape {
-                                Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER => Some(rect.rect), _ => None
+                                Shape::Rect(rect) if rect.fill == crate::chrome::surface_hover_color() => Some(rect.rect), _ => None
                             }).collect::<Vec<_>>());
                         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
                             Shape::Rect(rect) if rect.rect.intersects(row.shrink(2.0)) && rect.stroke.width > 0.0)),
@@ -1268,8 +1268,8 @@ mod tests {
             assert_eq!(texts[0].galley.job.text, "z-first.wav");
             assert_eq!(texts[1].galley.job.text, "a-current.wav");
             assert_eq!(texts[1].pos.y - texts[0].pos.y, 32.0);
-            assert_eq!(texts[0].fallback_color, crate::chrome::MUTED);
-            assert_eq!(texts[1].fallback_color, crate::chrome::FOREGROUND);
+            assert_eq!(texts[0].fallback_color, crate::chrome::muted_color());
+            assert_eq!(texts[1].fallback_color, crate::chrome::foreground_color());
             assert_eq!(texts[2].galley.rows.len(), 1);
             assert!(texts[2].galley.elided);
             for text in &texts {
@@ -1292,7 +1292,7 @@ mod tests {
             assert!(chosen.is_none());
             assert_eq!(
                 self::texts(&hovered)[0].fallback_color,
-                crate::chrome::FOREGROUND
+                crate::chrome::foreground_color()
             );
             frame(vec![
                 Event::PointerGone,
@@ -1316,11 +1316,11 @@ mod tests {
             );
             assert_eq!(
                 self::texts(&focused)[0].fallback_color,
-                crate::chrome::FOREGROUND
+                crate::chrome::foreground_color()
             );
             assert!(
                 !focused.shapes.iter().any(|shape| matches!(
-                    &shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER
+                    &shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::surface_hover_color()
                 )),
                 "keyboard focus keeps white text without a hover background"
             );

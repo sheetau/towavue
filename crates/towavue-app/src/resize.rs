@@ -199,7 +199,7 @@ impl ResizeDialog {
                 crate::fluent::Kind::LinkOff
             },
             if self.keep_ratio {
-                chrome::FOREGROUND
+                chrome::foreground_color()
             } else {
                 ui.style().interact(&response).fg_stroke.color
             },
@@ -291,7 +291,7 @@ pub(super) fn label_width(ui: &egui::Ui, labels: &[&str]) -> f32 {
         .iter()
         .map(|label| {
             ui.painter()
-                .layout_no_wrap((*label).into(), font.clone(), chrome::FOREGROUND)
+                .layout_no_wrap((*label).into(), font.clone(), chrome::foreground_color())
                 .size()
                 .x
         })
@@ -446,7 +446,7 @@ fn text_input_rows_with_id(
             ui.visuals_mut().weak_text_color = Some(if matches!(frame, InputFrame::Header) {
                 ui.visuals().text_color()
             } else {
-                crate::chrome::TRACK
+                crate::chrome::track_color()
             });
             chrome::text_edit(ui, editor.id(id).hint_text(label), rows > 1)
         })
@@ -653,7 +653,7 @@ pub(crate) mod tests {
                 }
             })
             .expect("painted input caret");
-        assert_eq!(stroke.color, chrome::FOREGROUND);
+        assert_eq!(stroke.color, chrome::foreground_color());
         assert!(
             ((points[0].y + points[1].y) * 0.5 - rect.center().y).abs() <= 1.0 / density,
             "caret centered at {density}x: {points:?} in {rect:?}"
@@ -698,7 +698,7 @@ pub(crate) mod tests {
                         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                             egui::Shape::Text(text) if text.galley.text() == "Placeholder"
                                 && text.galley.job.sections.iter().all(|section|
-                                    section.format.color == crate::chrome::TRACK))));
+                                    section.format.color == crate::chrome::track_color()))));
                     }
                 }
             }

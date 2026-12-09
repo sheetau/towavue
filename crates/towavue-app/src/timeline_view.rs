@@ -398,7 +398,7 @@ pub(super) fn show(
     };
     ui.painter()
         .with_clip_rect(waveform)
-        .rect_filled(waveform, corners, chrome::SURFACE);
+        .rect_filled(waveform, corners, chrome::surface_color());
     Layout {
         waveform,
         ruler,
@@ -586,13 +586,13 @@ pub(super) fn paint(
                     egui::pos2(x, layout.ruler.bottom() - 4.0),
                     egui::pos2(x, layout.ruler.bottom()),
                 ],
-                (1.0, chrome::FAINT),
+                (1.0, chrome::faint_color()),
             ));
             let text = painter.layout_no_wrap(
                 // Grid positions follow retained source frames; labels remain edited time.
                 tick_label(seconds, step, fps, frames),
                 egui::FontId::proportional(chrome::TEXT_SM),
-                chrome::MUTED,
+                chrome::muted_color(),
             );
             let full = view.full_rect(layout.ruler);
             let left = (x - text.size().x * 0.5)
@@ -600,7 +600,7 @@ pub(super) fn paint(
             shapes.push(egui::Shape::galley(
                 egui::pos2(left, layout.ruler.top() - text.mesh_bounds.top()),
                 text,
-                chrome::MUTED,
+                chrome::muted_color(),
             ));
         }
     });
@@ -623,7 +623,7 @@ pub(super) fn paint(
                     egui::pos2(point.x, layout.ruler.top()),
                     egui::pos2(point.x, layout.ruler.bottom()),
                 ],
-                (1.0, chrome::FOREGROUND),
+                (1.0, chrome::foreground_color()),
             ));
         }
     }
@@ -637,7 +637,7 @@ pub(super) fn paint(
                 egui::pos2(x, layout.ruler.top()),
                 egui::pos2(x, layout.ruler.bottom()),
             ],
-            (1.0, chrome::FOREGROUND),
+            (1.0, chrome::foreground_color()),
         ));
     }
     if let Some(slot) = layout.ruler_shape {
@@ -649,10 +649,10 @@ pub(super) fn paint(
     painter.rect_filled(
         layout.scrollbar,
         chrome::RADIUS_XS,
-        chrome::FLOATING_BACKGROUND,
+        chrome::floating_background_color(),
     );
     let thumb = ScrollScale::new(layout.scrollbar, view.duration, layout.minimum).thumb(view);
-    painter.rect_filled(thumb, chrome::RADIUS_XS, chrome::KEY_ACTIVE);
+    painter.rect_filled(thumb, chrome::RADIUS_XS, chrome::key_active_color());
     for left in [true, false] {
         let cap = if left {
             thumb.with_max_x(thumb.left() + 5.0)
@@ -665,7 +665,7 @@ pub(super) fn paint(
             ne: if left { 0 } else { chrome::RADIUS_XS },
             se: if left { 0 } else { chrome::RADIUS_XS },
         };
-        painter.rect_filled(cap, corners, chrome::FAINT);
+        painter.rect_filled(cap, corners, chrome::faint_color());
     }
     if let Some(range) = selection {
         let left = layout.scrollbar.left()
@@ -675,7 +675,7 @@ pub(super) fn paint(
         painter.rect_stroke(
             Rect::from_x_y_ranges(left..=right, layout.scrollbar.y_range()),
             chrome::RADIUS_XS,
-            (1.0, chrome::FAINT),
+            (1.0, chrome::faint_color()),
             egui::StrokeKind::Inside,
         );
     }
@@ -684,7 +684,7 @@ pub(super) fn paint(
     painter.vline(
         x.min(layout.scrollbar.right() - 0.5),
         layout.scrollbar.y_range(),
-        (1.0, chrome::FOREGROUND),
+        (1.0, chrome::foreground_color()),
     );
 }
 

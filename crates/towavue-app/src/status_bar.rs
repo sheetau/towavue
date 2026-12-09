@@ -26,7 +26,7 @@ pub(super) fn width(ui: &egui::Ui, text: &str) -> f32 {
         .layout_no_wrap(
             text.into(),
             egui::FontId::proportional(chrome::TEXT_LG),
-            chrome::MUTED,
+            chrome::muted_color(),
         )
         .size()
         .x
@@ -66,8 +66,8 @@ pub(super) fn item_at(
         rect,
         label,
         clickable,
-        chrome::MUTED,
-        chrome::FOREGROUND,
+        chrome::muted_color(),
+        chrome::foreground_color(),
     )
 }
 
@@ -127,7 +127,7 @@ pub(super) fn item_at_tinted(
             .intersect(rect.expand(1.0 / ui.ctx().pixels_per_point())),
     );
     if hot {
-        painter.rect_filled(rect, chrome::RADIUS_XS, chrome::ACTIVE_TAB);
+        painter.rect_filled(rect, chrome::RADIUS_XS, chrome::active_tab_color());
     }
     let color = if hot { hot_color } else { idle_color };
     painter.galley(
@@ -165,11 +165,11 @@ pub(super) fn icon_at(
         .interact(rect, id, egui::Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let color = if !response.enabled() {
-        chrome::DISABLED
+        chrome::disabled_color()
     } else if selected || response.hovered() || response.has_focus() {
-        chrome::FOREGROUND
+        chrome::foreground_color()
     } else {
-        chrome::MUTED
+        chrome::muted_color()
     };
     if kind == fluent::Kind::Dismiss {
         chrome::paint_close(ui, rect, color);
@@ -365,7 +365,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 &format!(" {delta}"),
                                 0.0,
                                 egui::TextFormat {
-                                    color: chrome::FOREGROUND,
+                                    color: chrome::foreground_color(),
                                     ..format.clone()
                                 },
                             );
@@ -429,9 +429,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 rect,
                                 crate::fluent::Kind::SpeakerMute,
                                 if hot {
-                                    chrome::FOREGROUND
+                                    chrome::foreground_color()
                                 } else {
-                                    chrome::MUTED
+                                    chrome::muted_color()
                                 },
                             );
                             response.widget_info(|| {
@@ -603,9 +603,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         )
                                     )
                                 }) {
-                                (message.clone(), chrome::FOREGROUND, message)
+                                (message.clone(), chrome::foreground_color(), message)
                             } else if let Some(message) = selection_hint {
-                                (message.clone(), chrome::FOREGROUND, message)
+                                (message.clone(), chrome::foreground_color(), message)
                             } else if let Some(message) = self.status_notice() {
                                 reading_adjustment = self.reading_adjustment_hint();
                                 export_link =
@@ -615,7 +615,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 (
                                     self.compact_export_notice(&message)
                                         .unwrap_or_else(|| message.clone()),
-                                    chrome::FOREGROUND,
+                                    chrome::foreground_color(),
                                     message,
                                 )
                             } else if let Some(path) = self.displayed_image_path() {
@@ -639,7 +639,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         self.deleted_path_prefix(),
                                         display_name(path)
                                     ),
-                                    chrome::MUTED,
+                                    chrome::muted_color(),
                                     format!(
                                         "{}{}{suffix}",
                                         self.deleted_path_prefix(),
@@ -655,7 +655,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         || date.clone(),
                                         |name| format!("{date} · {name}"),
                                     ),
-                                    chrome::MUTED,
+                                    chrome::muted_color(),
                                     towavue_core::localization::formatted::last_opened(
                                         language, &date,
                                     ),
@@ -666,7 +666,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     .map_or_else(String::new, |value| format!(" · {value}"));
                                 (
                                     format!("{}{suffix}", image_paste::DEFAULT_NAME),
-                                    chrome::MUTED,
+                                    chrome::muted_color(),
                                     format!(
                                         "{}{suffix}",
                                         localization::Text::StatusPasted.in_language(language)
@@ -681,7 +681,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     } else {
                                         localization::Text::OpenToBegin.in_language(language).into()
                                     },
-                                    chrome::MUTED,
+                                    chrome::muted_color(),
                                     towavue_core::localization::formatted::shortcuts_file(
                                         language,
                                         &self.shortcut_path.display().to_string(),
@@ -719,7 +719,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                             ui.label(fonts::reading_hint(
                                                 &tooltip,
                                                 hover_help::TEXT_SIZE,
-                                                chrome::FOREGROUND,
+                                                chrome::foreground_color(),
                                             ));
                                         } else {
                                             let hint = if export_link.is_some_and(|shown| {
@@ -816,7 +816,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             chrome::paint_lower_border(
                 root,
                 content,
-                egui::Stroke::new(1.0 / density, chrome::BORDER),
+                egui::Stroke::new(1.0 / density, chrome::border_color()),
             );
         }
         content

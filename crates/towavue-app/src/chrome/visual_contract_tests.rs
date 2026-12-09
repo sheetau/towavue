@@ -79,7 +79,7 @@ fn figtree_cap_height_is_centered_at_all_shared_sizes_and_densities() {
                 let text = ui.painter().layout_no_wrap(
                     "H".into(),
                     egui::FontId::proportional(size),
-                    FOREGROUND,
+                    foreground_color(),
                 );
                 // Glyph atlas bounds and line height round independently. Actual
                 // button centering above retains the one-physical-pixel check.

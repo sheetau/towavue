@@ -47,7 +47,7 @@ fn help_labels_and_fluent_icons_reach_gpu() {
                         .or_default()
                         .native_pixels_per_point = Some(density);
                     let output = context.run_ui(input, |ui| {
-                        ui.painter().rect_filled(ui.max_rect(), 0.0, crate::chrome::BACKGROUND);
+                        ui.painter().rect_filled(ui.max_rect(), 0.0, crate::chrome::background_color());
                         ui.horizontal(|ui| {
                             for text in ["HAMBURG", "May 2026", "September 2026", "2026年9月"] {
                                 frame(ui.style()).show(ui, |ui| content(ui, |ui| ui.label(text)));
@@ -59,7 +59,7 @@ fn help_labels_and_fluent_icons_reach_gpu() {
                                 Kind::RepeatOne, Kind::RepeatOff, Kind::Shuffle, Kind::ShuffleOff, Kind::Image, Kind::Video, Kind::Audio,
                                 Kind::Move] {
                                 let (rect, _) = ui.allocate_exact_size(egui::Vec2::splat(28.0), egui::Sense::hover());
-                                crate::fluent::paint(ui, rect, kind, crate::chrome::FOREGROUND);
+                                crate::fluent::paint(ui, rect, kind, crate::chrome::foreground_color());
                             }
                         });
                         ui.add_space(16.0);

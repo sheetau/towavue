@@ -164,7 +164,7 @@ fn click_preview_transport<N: Fn(AppEvent) + Send + Sync + 'static>(
                     egui::Shape::Rect(rect)
                         if (160.0..165.0).contains(&rect.rect.width())
                             && rect.rect.height() > 50.0
-                            && rect.fill == chrome::FLOATING_BACKGROUND =>
+                            && rect.fill == chrome::floating_background_color() =>
                     {
                         Some(rect.rect)
                     }

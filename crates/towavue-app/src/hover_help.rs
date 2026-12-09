@@ -133,7 +133,7 @@ fn show(response: &Response, above: bool, content: impl FnOnce(&mut Ui)) {
         let mut tooltip = Tooltip::for_widget(response);
         tooltip.popup = tooltip
             .popup
-            .frame(frame(&response.ctx.global_style()).fill(crate::chrome::SURFACE));
+            .frame(frame(&response.ctx.global_style()).fill(crate::chrome::surface_color()));
         let content = |ui: &mut Ui| {
             self::content(ui, content);
         };

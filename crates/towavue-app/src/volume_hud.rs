@@ -136,10 +136,10 @@ impl Hud {
         painter.rect_filled(
             track.expand(pixel),
             1.5 + pixel,
-            crate::chrome::BORDER.gamma_multiply(0.45),
+            crate::chrome::border_color().gamma_multiply(0.45),
         );
         if fill.is_positive() {
-            painter.rect_filled(fill, 1.5, crate::chrome::FOREGROUND);
+            painter.rect_filled(fill, 1.5, crate::chrome::foreground_color());
         }
         changed
     }
@@ -222,7 +222,7 @@ mod tests {
                 assert_eq!(rectangles.len(), 2, "no shadow layers");
                 assert_eq!(
                     rectangles[0].fill,
-                    crate::chrome::BORDER.gamma_multiply(0.45)
+                    crate::chrome::border_color().gamma_multiply(0.45)
                 );
                 assert_eq!(rectangles[0].rect, track.expand(1.0 / density));
                 cursor = output.platform_output.cursor_icon;
@@ -454,9 +454,9 @@ mod tests {
                 )
             };
             let visible = frame(120, 1);
-            assert!(visible.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::FOREGROUND)));
+            assert!(visible.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::foreground_color())));
             assert!(context.memory(|memory| memory.focused()).is_none());
-            assert!(!frame(1320, 1).shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::FOREGROUND)));
+            assert!(!frame(1320, 1).shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::foreground_color())));
             hud.changed(tab, 1, start);
             let _ = context.run_ui(Default::default(), |ui| {
                 hud.show(ui, Some((tab, 2)), None, 1.0, start);

@@ -101,7 +101,7 @@ fn menu_separators_keep_border_color_without_restoring_flat_button_strokes() {
         assert!(output.shapes.iter().any(|shape| matches!(shape.shape,
             egui::Shape::LineSegment { points, stroke }
                 if points[0].y == points[1].y && points[0].x < points[1].x
-                    && stroke.color == BORDER && stroke.width == 1.0)));
+                    && stroke.color == border_color() && stroke.width == 1.0)));
     }
 }
 
@@ -435,7 +435,8 @@ fn filled_combo_popup_rows_align_with_button_and_keep_two_point_gap() {
             match shape {
                 egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| popup_frame(shape, row)),
                 egui::Shape::Rect(rect)
-                    if rect.fill == FLOATING_BACKGROUND && rect.rect.contains(row.center()) =>
+                    if rect.fill == floating_background_color()
+                        && rect.rect.contains(row.center()) =>
                 {
                     Some(rect.rect)
                 }

@@ -112,6 +112,7 @@ pub use recent::{
     COMMAND_HISTORY_LIMIT, RecentEntry, RecentFailure, RecentFiles, RecentKind, RecentUpdate,
 };
 mod tempo;
+mod theme;
 mod watch;
 mod waveform;
 mod window_activation;
@@ -182,6 +183,7 @@ pub use preview::{
     VideoSheetLayout,
 };
 pub use preview_loader::{PreviewLoader, VISIBLE_PREVIEW_LIMIT};
+pub use theme::system_uses_light_theme;
 mod memory_budget;
 pub use memory_budget::available_physical_memory;
 pub use renderer::{AdapterLuid, FrameRenderer, GraphicsDevice, RenderError, video_edit_geometry};

@@ -12,7 +12,9 @@ pub(super) enum GestureHint {
 impl GestureHint {
     fn append_to(&self, job: &mut egui::text::LayoutJob, size: f32) {
         match self {
-            Self::Text(text) => fonts::append_reading_hint(job, text, size, chrome::FOREGROUND),
+            Self::Text(text) => {
+                fonts::append_reading_hint(job, text, size, chrome::foreground_color())
+            }
             Self::Reading(hint) => hint.append_to(job, size),
         }
     }
@@ -441,16 +443,26 @@ pub(super) fn show_status(
     let mut tooltip = fonts::reading_hint(
         &format!("{}\n", export.request.target.display()),
         14.0,
-        chrome::FOREGROUND,
+        chrome::foreground_color(),
     );
     if let Some(gesture) = gesture {
         gesture.append_to(&mut message, 12.0);
-        fonts::append_reading_hint(&mut message, " · ", 12.0, chrome::FOREGROUND);
+        fonts::append_reading_hint(&mut message, " · ", 12.0, chrome::foreground_color());
         gesture.append_to(&mut tooltip, 14.0);
-        fonts::append_reading_hint(&mut tooltip, "\n", 14.0, chrome::FOREGROUND);
+        fonts::append_reading_hint(&mut tooltip, "\n", 14.0, chrome::foreground_color());
     }
-    fonts::append_reading_hint(&mut message, &parts.join(" · "), 12.0, chrome::FOREGROUND);
-    fonts::append_reading_hint(&mut tooltip, &parts.join("\n"), 14.0, chrome::FOREGROUND);
+    fonts::append_reading_hint(
+        &mut message,
+        &parts.join(" · "),
+        12.0,
+        chrome::foreground_color(),
+    );
+    fonts::append_reading_hint(
+        &mut tooltip,
+        &parts.join("\n"),
+        14.0,
+        chrome::foreground_color(),
+    );
     if !export.cancelling && export.encoded.is_zero() {
         context.request_repaint_after(Duration::from_secs(1));
     }
@@ -491,7 +503,7 @@ pub(super) fn show_status(
                     })
                     .inner;
                 ui.painter()
-                    .rect_filled(cancel.rect, chrome::RADIUS_XS, chrome::BORDER);
+                    .rect_filled(cancel.rect, chrome::RADIUS_XS, chrome::border_color());
                 chrome::filled_button_border(ui, &cancel, 2);
                 ui.painter().text(
                     cancel.rect.center(),
@@ -572,7 +584,7 @@ pub(super) fn draw(
     ui.painter().hline(
         track.x_range(),
         track.center().y,
-        egui::Stroke::new(1.0 / density, chrome::BORDER),
+        egui::Stroke::new(1.0 / density, chrome::border_color()),
     );
     let Some(export) = export else {
         if let Some((label, elapsed)) = loading {
@@ -645,7 +657,7 @@ fn paint_span(ui: &egui::Ui, track: egui::Rect, start: f32, end: f32) {
             egui::pos2(egui::lerp(track.x_range(), end), track.bottom()),
         ),
         0.0,
-        chrome::FOREGROUND,
+        chrome::foreground_color(),
     );
 }
 

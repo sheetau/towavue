@@ -1769,7 +1769,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Rect(rect)
-                    if rect.stroke.color == crate::chrome::FOREGROUND
+                    if rect.stroke.color == crate::chrome::foreground_color()
                         && rect.stroke.width == 1.0 =>
                 {
                     Some(rect.rect)
@@ -2592,7 +2592,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
         assert!(
             !output.shapes.iter().any(|shape| matches!(
                 &shape.shape, egui::Shape::Rect(shape)
-                    if shape.rect == rect && shape.fill == crate::chrome::BORDER
+                    if shape.rect == rect && shape.fill == crate::chrome::border_color()
             )),
             "image cards have no background decoration"
         );
@@ -2627,7 +2627,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
                     .shapes
                     .iter()
                     .any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect)
-                        if rect.rect == floating && rect.fill == crate::chrome::BORDER)),
+                        if rect.rect == floating && rect.fill == crate::chrome::border_color())),
                 "no floating card"
             );
             assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture.id() && mesh.calc_bounds().center() == floating.center())), "no preview mesh follows the pointer");

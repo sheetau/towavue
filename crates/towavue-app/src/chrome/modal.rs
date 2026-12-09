@@ -23,7 +23,7 @@ pub fn modal_actions(ui: &mut Ui, actions: &[(&str, bool)]) -> Vec<egui::Respons
         .iter()
         .map(|(label, _)| {
             (ui.painter()
-                .layout_no_wrap((*label).into(), font.clone(), super::MUTED)
+                .layout_no_wrap((*label).into(), font.clone(), super::muted_color())
                 .size()
                 .x
                 + 2.0 * ui.spacing().button_padding.x)
@@ -103,7 +103,7 @@ pub fn modal_description(ui: &mut Ui, text: impl Into<String>) -> egui::Response
         egui::Label::new(
             egui::RichText::new(text.into())
                 .size(super::TEXT_SM)
-                .color(super::FAINT),
+                .color(super::faint_color()),
         )
         .wrap(),
     )
@@ -145,8 +145,8 @@ pub fn modal(context: &Context, id: Id, preview: bool) -> egui::Modal {
         .anchor(anchor, offset);
     let frame = egui::Frame::popup(&context.global_style())
         .inner_margin(super::PADDING)
-        .fill(super::BACKGROUND)
-        .stroke(egui::Stroke::new(1.0, super::BORDER));
+        .fill(super::background_color())
+        .stroke(egui::Stroke::new(1.0, super::border_color()));
     let modal = egui::Modal::new(id).area(area).frame(frame);
     if preview {
         modal.backdrop_color(egui::Color32::TRANSPARENT)
@@ -196,7 +196,7 @@ pub fn modal_body<R>(
     let title = egui::WidgetText::from(
         egui::RichText::new(title)
             .size(super::TEXT_LG)
-            .color(super::FOREGROUND),
+            .color(super::foreground_color()),
     )
     .into_galley(
         ui,
@@ -227,7 +227,7 @@ pub fn modal_body<R>(
     for action in actions {
         let width = ui
             .painter()
-            .layout_no_wrap((*action).into(), font.clone(), super::MUTED)
+            .layout_no_wrap((*action).into(), font.clone(), super::muted_color())
             .size()
             .x
             + 2.0 * ui.spacing().button_padding.x;
@@ -509,7 +509,7 @@ mod tests {
                         };
                         assert_eq!(
                             title.galley.job.sections[0].format.color,
-                            crate::chrome::FOREGROUND
+                            crate::chrome::foreground_color()
                         );
                         assert_eq!(
                             title.galley.job.sections[0].format.font_id,

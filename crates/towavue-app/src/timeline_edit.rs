@@ -135,7 +135,7 @@ pub(super) fn show_panel<R>(
     let result = builder
         .frame(
             egui::Frame::NONE
-                .fill(chrome::BACKGROUND)
+                .fill(chrome::background_color())
                 .inner_margin(margin),
         )
         .show(root, |ui| {
@@ -173,9 +173,9 @@ pub(super) fn show_panel<R>(
             .rect_filled(result.response.rect, 0.0, Color32::from_black_alpha(128));
     }
     let stroke = if resize_feedback {
-        egui::Stroke::new(2.0, chrome::FOREGROUND)
+        egui::Stroke::new(2.0, chrome::foreground_color())
     } else {
-        egui::Stroke::new(1.0 / root.ctx().pixels_per_point(), chrome::BORDER)
+        egui::Stroke::new(1.0 / root.ctx().pixels_per_point(), chrome::border_color())
     };
     chrome::paint_lower_border(root, result.response.rect, stroke);
     result

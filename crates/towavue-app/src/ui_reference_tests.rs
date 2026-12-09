@@ -584,7 +584,7 @@ fn media_reference_layouts_reach_the_gpu() {
                         if scene == "video" {
                             assert_eq!(
                                 at(50.0, seek_y),
-                                chrome::FOREGROUND.to_array(),
+                                chrome::foreground_color().to_array(),
                                 "video seek progress"
                             );
                         } else {
@@ -609,12 +609,12 @@ fn media_reference_layouts_reach_the_gpu() {
                         if scene == "audio" {
                             assert_eq!(
                                 at(50.0, seek_y),
-                                chrome::FOREGROUND.to_array(),
+                                chrome::foreground_color().to_array(),
                                 "paused audio position reaches the compact seek bar"
                             );
                             assert_ne!(
                                 at(700.0, seek_y),
-                                chrome::FOREGROUND.to_array(),
+                                chrome::foreground_color().to_array(),
                                 "remaining audio is not painted as played"
                             );
                         }
@@ -792,7 +792,7 @@ fn fitted_image_meets_the_inside_edges_of_both_chrome_borders() {
         );
         for center in [toolbar_end - 0.5, lower_start + 0.5] {
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { points, stroke }
-                if stroke.color == chrome::BORDER && (stroke.width * density - 1.0).abs() < 0.01
+                if stroke.color == chrome::border_color() && (stroke.width * density - 1.0).abs() < 0.01
                     && (points[0].y * density - center).abs() < 0.02 && points[1].x - points[0].x > 870.0
             )), "missing border at {center} with density {density}");
         }

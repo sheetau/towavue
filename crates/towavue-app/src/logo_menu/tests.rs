@@ -30,10 +30,10 @@ fn popup_bounds(output: &egui::FullOutput) -> Vec<egui::Rect> {
                 }
             }
             egui::Shape::Rect(rect)
-                if rect.fill == chrome::FLOATING_BACKGROUND
+                if rect.fill == chrome::floating_background_color()
                     && rect.corner_radius == egui::CornerRadius::same(chrome::RADIUS_SM)
                     && (rect.stroke == egui::Stroke::NONE
-                        || rect.stroke.color == chrome::FLOATING_BACKGROUND) =>
+                        || rect.stroke.color == chrome::floating_background_color()) =>
             {
                 bounds.push(rect.rect);
             }
@@ -922,7 +922,7 @@ fn pointer_press_keeps_hover_lengths_until_a_direction_is_selected() {
             .into_iter()
             .find_map(|shape| match shape.shape {
                 egui::Shape::LineSegment { points, stroke }
-                    if stroke.color == chrome::FOREGROUND
+                    if stroke.color == chrome::foreground_color()
                         && points[0].x < 28.0
                         && points[0].y < 26.0 =>
                 {
@@ -1337,7 +1337,7 @@ fn root_menu_highlights_keep_both_corners_inside_equal_padding() {
             .iter()
             .find_map(|shape| match &shape.shape {
                 egui::Shape::Rect(rect)
-                    if rect.fill == chrome::HOVER && rect.rect.contains(point) =>
+                    if rect.fill == chrome::hover_color() && rect.rect.contains(point) =>
                 {
                     Some((shape.clip_rect, rect))
                 }

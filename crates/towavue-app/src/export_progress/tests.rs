@@ -93,20 +93,20 @@ fn reading_adjustment_colors_follow_the_active_axis_with_and_without_export() {
                         let start = section.byte_range.start.0;
                         let expected_color = if start < pages.len() {
                             if vertical == Some(true) {
-                                chrome::FOREGROUND
+                                chrome::foreground_color()
                             } else {
-                                chrome::MUTED
+                                chrome::muted_color()
                             }
                         } else if start < pages.len() + " \u{00b7} ".len() {
-                            chrome::MUTED
+                            chrome::muted_color()
                         } else if start < expected.len() {
                             if vertical == Some(false) {
-                                chrome::FOREGROUND
+                                chrome::foreground_color()
                             } else {
-                                chrome::MUTED
+                                chrome::muted_color()
                             }
                         } else {
-                            chrome::FOREGROUND
+                            chrome::foreground_color()
                         };
                         assert_eq!(
                             section.format.color,
@@ -327,7 +327,7 @@ fn paint<N: Fn(AppEvent) + Send + Sync + 'static>(
 fn fill(output: &egui::FullOutput) -> Option<egui::Rect> {
     output.shapes.iter().find_map(|shape| match &shape.shape {
         egui::Shape::Rect(rect)
-            if rect.fill == chrome::FOREGROUND
+            if rect.fill == chrome::foreground_color()
                 && (rect.rect.bottom() - chrome::TITLE_HEIGHT).abs() < 0.001
                 && rect.rect.height() <= 1.0 =>
         {
@@ -1291,14 +1291,14 @@ fn folder_order_refresh_appends_muted_path_text_without_a_progress_bar() {
                         .job
                         .sections
                         .iter()
-                        .all(|section| section.format.color == chrome::MUTED
+                        .all(|section| section.format.color == chrome::muted_color()
                             || section.format.color == egui::Color32::PLACEHOLDER)
                 );
             }
             app.set_status("Explicit diagnostic".into());
             let output = paint(&mut app, size, density, 4.0, vec![]);
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::Text(text) if text.galley.text()=="Explicit diagnostic" && text.galley.job.sections.iter().all(|section| section.format.color == chrome::FOREGROUND))));
+                egui::Shape::Text(text) if text.galley.text()=="Explicit diagnostic" && text.galley.job.sections.iter().all(|section| section.format.color == chrome::foreground_color()))));
             assert!(output.shapes.iter().all(|shape| !matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.text().contains(notice))));
         }

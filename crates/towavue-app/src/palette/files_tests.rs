@@ -198,9 +198,9 @@ fn only_the_enter_target_has_selected_text_while_another_row_is_hovered() {
         };
         let selected_color = color(selected);
         let hovered_color = color(other);
-        assert_eq!(selected_color, crate::chrome::FOREGROUND);
-        assert_eq!(hovered_color, crate::chrome::MUTED);
-        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.contains(point) && rect.fill == crate::chrome::FLOATING_BACKGROUND)));
+        assert_eq!(selected_color, crate::chrome::foreground_color());
+        assert_eq!(hovered_color, crate::chrome::muted_color());
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect.contains(point) && rect.fill == crate::chrome::floating_background_color())));
         let expected = if mode == 0 {
             Choice::Command(CommandId::OpenFile)
         } else {
@@ -529,7 +529,7 @@ fn file_and_folder_rows_remove_without_opening_and_keep_inline_labels_in_bounds(
                     assert!(label.pos.y + label.galley.size().y <= name.pos.y);
                     assert_eq!(
                         label.galley.job.sections[0].format.color,
-                        crate::chrome::FAINT
+                        crate::chrome::faint_color()
                     );
                     let remove_label =
                         format!("Remove from Recently Opened: {}", paths[0].display());
@@ -786,7 +786,7 @@ fn filename_priority_and_full_row_background_survive_hover_and_selection() {
                             );
                             assert!(
                                 output.shapes.iter().any(|shape| matches!(&shape.shape,
-                            egui::Shape::Rect(painted) if (painted.fill == crate::chrome::FLOATING_BACKGROUND || painted.fill == crate::chrome::SURFACE)
+                            egui::Shape::Rect(painted) if (painted.fill == crate::chrome::floating_background_color() || painted.fill == crate::chrome::surface_color())
                                 && painted.rect.min.distance(full.min) < 0.1
                                 && painted.rect.max.distance(full.max) < 0.1
                                 && painted.rect.contains(point)
@@ -1141,7 +1141,7 @@ fn current_search_status_replaces_one_category_with_shared_heading_style() {
                     .filter_map(|shape| match &shape.shape {
                         egui::Shape::Text(text)
                             if text.galley.job.sections.first().is_some_and(|section| {
-                                section.format.color == crate::chrome::FAINT
+                                section.format.color == crate::chrome::faint_color()
                             }) =>
                         {
                             Some(text)

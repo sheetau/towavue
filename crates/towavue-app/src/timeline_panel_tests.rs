@@ -44,9 +44,9 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
         assert_eq!(
             stroke.color,
             if state == 0 {
-                chrome::BORDER
+                chrome::border_color()
             } else {
-                chrome::FOREGROUND
+                chrome::foreground_color()
             }
         );
         assert_eq!(stroke.width, if state == 0 { 1.0 } else { 2.0 });
@@ -281,7 +281,7 @@ fn resize_preserves_grab_offset_and_disabled_panel_uses_one_overlay() {
     ));
     assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == Color32::from_black_alpha(128))).count(), 1);
     let overlay = output.shapes.iter().position(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == Color32::from_black_alpha(128))).expect("overlay");
-    assert!(output.shapes[overlay+1..].iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == chrome::BORDER)));
+    assert!(output.shapes[overlay+1..].iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == chrome::border_color())));
 }
 
 #[test]
@@ -551,9 +551,9 @@ fn timeline_resize_feedback_reaches_gpu_without_opacity_changes() {
                     let y = (top.y * density).round() as usize;
                     if state == 0 || state == 4 {
                         let red = |row| pixels[(row * width as usize + x) * 4];
-                        assert_eq!(red(y - 1), chrome::BORDER.r(), "density={density}");
-                        assert_ne!(red(y - 2), chrome::BORDER.r());
-                        assert_ne!(red(y), chrome::BORDER.r());
+                        assert_eq!(red(y - 1), chrome::border_color().r(), "density={density}");
+                        assert_ne!(red(y - 2), chrome::border_color().r());
+                        assert_ne!(red(y), chrome::border_color().r());
                     }
                     let peak = (y - 5..=y + 5)
                         .map(|y| pixels[(y * width as usize + x) * 4])
@@ -562,9 +562,9 @@ fn timeline_resize_feedback_reaches_gpu_without_opacity_changes() {
                     assert_eq!(
                         peak,
                         if state == 0 || state == 4 {
-                            chrome::BORDER.r()
+                            chrome::border_color().r()
                         } else {
-                            chrome::FOREGROUND.r()
+                            chrome::foreground_color().r()
                         },
                         "state={state}, density={density}"
                     );
@@ -635,7 +635,7 @@ fn filmstrip_preserves_the_combined_timeline_status_boundary() {
                         .outer_rect;
                         let has_status_border = output.shapes.iter().any(|shape| {
                             matches!(&shape.shape, egui::Shape::LineSegment { points, stroke }
-                                if stroke.color == chrome::BORDER
+                                if stroke.color == chrome::border_color()
                                     && (points[1].x - points[0].x).abs() > 630.0
                                     && (stroke.width * density - 1.0).abs() < 0.01
                                     && (points[0].y * density - (status.top() * density).round() + 0.5).abs() < 0.02)

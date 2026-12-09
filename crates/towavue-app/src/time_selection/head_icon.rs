@@ -75,7 +75,7 @@ pub(super) fn paint(ui: &Ui, painter: &Painter, origin: Pos2) {
         texture.id(),
         egui::Rect::from_min_size(origin, egui::vec2(9.0, 10.0)),
         egui::Rect::from_min_max(Pos2::ZERO, egui::pos2(1.0, 1.0)),
-        crate::chrome::FOREGROUND,
+        crate::chrome::foreground_color(),
     );
 }
 

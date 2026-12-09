@@ -155,7 +155,7 @@ pub(super) fn paint(
                 egui::Align2::CENTER_CENTER,
                 crate::localization::Text::NoPreview.in_language(language),
                 egui::FontId::proportional(crate::chrome::TEXT_MD),
-                crate::chrome::MUTED,
+                crate::chrome::muted_color(),
             );
         }
         None => {}

@@ -77,7 +77,7 @@ impl Dialog {
                                     .layout_no_wrap(
                                         key.in_language(language).into(),
                                         font.clone(),
-                                        chrome::FOREGROUND,
+                                        chrome::foreground_color(),
                                     )
                                     .size()
                                     .x

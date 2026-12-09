@@ -185,7 +185,7 @@ fn caption_controls_stop_above_toolbar_separator() {
                         (((top + 32.0) * density) as usize - 1) * width as usize * 4 + x * 4;
                     assert_eq!(
                         &pixels[separator..separator + 3],
-                        &BORDER.to_array()[..3],
+                        &border_color().to_array()[..3],
                         "one physical separator pixel remains visible"
                     );
                     std::fs::write(

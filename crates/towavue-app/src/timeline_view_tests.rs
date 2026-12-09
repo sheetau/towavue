@@ -93,7 +93,7 @@ impl DragFixture {
             if let egui::Shape::Vec(shapes) = shape.shape {
                 for shape in shapes {
                     if let egui::Shape::LineSegment { points, stroke } = shape
-                        && stroke.color == chrome::FOREGROUND
+                        && stroke.color == chrome::foreground_color()
                         && points[0].y == layout.ruler.top()
                         && points[1].y == layout.ruler.bottom()
                     {
@@ -457,7 +457,7 @@ fn cti_shift_snapping_is_live_and_ruler_hover_waits_for_the_next_pointer_move() 
             );
             let hover = output.shapes.iter().any(|shape| match &shape.shape {
                 egui::Shape::Vec(shapes) => shapes.iter().any(|shape| matches!(shape,
-                    egui::Shape::LineSegment { points, stroke } if stroke.color == chrome::FOREGROUND
+                    egui::Shape::LineSegment { points, stroke } if stroke.color == chrome::foreground_color()
                         && points[0].y == ruler.top() && points[1].y == ruler.bottom())),
                 _ => false,
             });
@@ -535,7 +535,7 @@ fn ruler_labels_and_scrollbar_caps_keep_the_reviewed_geometry() {
             for shape in shapes {
                 match shape {
                     egui::Shape::LineSegment { points, stroke }
-                        if stroke.color == chrome::FAINT =>
+                        if stroke.color == chrome::faint_color() =>
                     {
                         ticks.push(points[0].x)
                     }
@@ -563,7 +563,7 @@ fn ruler_labels_and_scrollbar_caps_keep_the_reviewed_geometry() {
         .iter()
         .filter_map(|shape| match &shape.shape {
             egui::Shape::Rect(rect)
-                if rect.fill == chrome::FAINT && scrollbar.contains_rect(rect.rect) =>
+                if rect.fill == chrome::faint_color() && scrollbar.contains_rect(rect.rect) =>
             {
                 Some(rect)
             }
@@ -757,7 +757,7 @@ fn long_selection_is_bounded_before_rounded_rectangle_tessellation() {
         .iter()
         .find_map(|shape| match &shape.shape {
             egui::Shape::Rect(rect)
-                if rect.stroke.color == chrome::FOREGROUND.gamma_multiply(0.25) =>
+                if rect.stroke.color == chrome::foreground_color().gamma_multiply(0.25) =>
             {
                 Some(rect)
             }
@@ -977,7 +977,7 @@ fn verify_source_grid_on_device(
                 );
                 let aligned = output.shapes.iter().any(|shape| match &shape.shape {
                     egui::Shape::Vec(shapes) => shapes.iter().any(|shape| matches!(shape,
-                        egui::Shape::LineSegment {points,stroke} if stroke.color==chrome::FAINT && (points[0].x-cti).abs()<0.01)),
+                        egui::Shape::LineSegment {points,stroke} if stroke.color==chrome::faint_color() && (points[0].x-cti).abs()<0.01)),
                     _ => false,
                 });
                 assert!(

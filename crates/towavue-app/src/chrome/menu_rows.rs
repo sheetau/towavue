@@ -110,7 +110,7 @@ fn checkbox_mark(ui: &Ui, response: &Response, center: egui::Pos2, checked: bool
     ui.painter().rect(
         checkbox,
         visuals.corner_radius,
-        super::BORDER,
+        super::border_color(),
         egui::Stroke::NONE,
         egui::StrokeKind::Inside,
     );
@@ -174,9 +174,10 @@ impl MenuRows {
         if let Some(row) = selected
             && !ui.data(|data| data.get_temp::<u64>(row.id.with("menu-choice")) == Some(pass))
         {
-            ui.painter()
-                .with_clip_rect(ui.clip_rect())
-                .set(self.0, egui::Shape::rect_filled(row.rect, 3, super::HOVER));
+            ui.painter().with_clip_rect(ui.clip_rect()).set(
+                self.0,
+                egui::Shape::rect_filled(row.rect, 3, super::hover_color()),
+            );
             ui.ctx().graphics_mut(|graphics| {
                 graphics.entry(ui.layer_id()).mutate_shape(self.0, |shape| {
                     shape.clip_rect = shape.clip_rect.intersect(background_clip(ui, row))
@@ -201,9 +202,9 @@ fn shortcut_foreground(shape: &mut egui::Shape, row: &Response) {
                     .job
                     .sections
                     .iter()
-                    .all(|section| section.format.color == super::DISABLED) =>
+                    .all(|section| section.format.color == super::disabled_color()) =>
         {
-            text.override_text_color = Some(super::FAINT);
+            text.override_text_color = Some(super::faint_color());
         }
         _ => {}
     }
@@ -226,20 +227,21 @@ fn disabled_foreground(shape: &mut egui::Shape, rows: &[Response]) {
     // Use an opaque foreground for disabled rows, preserving their backgrounds.
     match shape {
         egui::Shape::Text(text) => {
-            text.fallback_color = super::DISABLED;
-            text.override_text_color = Some(super::DISABLED);
+            text.fallback_color = super::disabled_color();
+            text.override_text_color = Some(super::disabled_color());
         }
         egui::Shape::Mesh(mesh) => {
             for vertex in &mut std::sync::Arc::make_mut(mesh).vertices {
-                vertex.color = super::DISABLED.gamma_multiply(vertex.color.a() as f32 / 255.0);
+                vertex.color =
+                    super::disabled_color().gamma_multiply(vertex.color.a() as f32 / 255.0);
             }
         }
         egui::Shape::Path(path) => {
-            path.stroke.color = egui::epaint::ColorMode::Solid(super::DISABLED);
+            path.stroke.color = egui::epaint::ColorMode::Solid(super::disabled_color());
         }
-        egui::Shape::LineSegment { stroke, .. } => stroke.color = super::DISABLED,
-        egui::Shape::Circle(circle) if circle.fill != super::BORDER => {
-            circle.fill = super::DISABLED;
+        egui::Shape::LineSegment { stroke, .. } => stroke.color = super::disabled_color(),
+        egui::Shape::Circle(circle) if circle.fill != super::border_color() => {
+            circle.fill = super::disabled_color();
         }
         _ => {}
     }
@@ -253,7 +255,7 @@ fn clear_row_backgrounds(shape: &mut egui::Shape, rows: &[Response]) {
             }
         }
         egui::Shape::Rect(rect)
-            if rect.fill == super::HOVER
+            if rect.fill == super::hover_color()
                 && rows.iter().any(|row| {
                     row.rect.min.distance(rect.rect.min) < 1.0
                         && row.rect.max.distance(rect.rect.max) < 1.0
@@ -316,7 +318,7 @@ mod tests {
                     .expect("checkbox");
                 assert_eq!(checkbox.1.role(), egui::accesskit::Role::CheckBox);
                 assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
-                    egui::Shape::Rect(rect) if rect.rect == bounds && rect.fill == crate::chrome::HOVER
+                    egui::Shape::Rect(rect) if rect.rect == bounds && rect.fill == crate::chrome::hover_color()
                 )), "radio rows have no highlight background");
                 let circles: Vec<_> = output
                     .shapes
@@ -351,9 +353,9 @@ mod tests {
             };
             draw(vec![], true);
             let (bounds, color) = draw(vec![], true);
-            assert_eq!(color, crate::chrome::MUTED);
+            assert_eq!(color, crate::chrome::muted_color());
             draw(vec![egui::Event::PointerMoved(bounds.center())], true);
-            assert_eq!(draw(vec![], true).1, crate::chrome::FOREGROUND);
+            assert_eq!(draw(vec![], true).1, crate::chrome::foreground_color());
             for pressed in [true, false] {
                 draw(
                     vec![egui::Event::PointerButton {
@@ -367,7 +369,7 @@ mod tests {
             }
             assert_eq!(
                 draw(vec![egui::Event::PointerGone], false).1,
-                crate::chrome::DISABLED
+                crate::chrome::disabled_color()
             );
         }
     }
@@ -403,7 +405,8 @@ mod tests {
                     .iter()
                     .filter_map(|shape| match &shape.shape {
                         egui::Shape::Rect(rect)
-                            if rect.fill == crate::chrome::HOVER && bounds.contains(&rect.rect) =>
+                            if rect.fill == crate::chrome::hover_color()
+                                && bounds.contains(&rect.rect) =>
                         {
                             Some(rect.rect)
                         }

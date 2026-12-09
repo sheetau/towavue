@@ -288,7 +288,7 @@ impl MetadataDialog {
                                         },
                                         value.value
                                     ))
-                                    .color(chrome::FAINT),
+                                    .color(chrome::faint_color()),
                                 );
                             }
                             if !found {

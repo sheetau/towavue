@@ -269,29 +269,34 @@ impl NativeCaption {
             transitions_suppressed: Cell::new(false),
             windowed_placement: Cell::new(None),
         };
-        // SAFETY: DWM copies this scalar attribute synchronously. Older systems may
-        // reject dark mode; their native frame remains functional with its OS colors.
+        caption.set_dark_frame(true);
+        caption.refresh_frame()?;
+        caption.resize_client(initial_size)?;
+        Ok(caption)
+    }
+
+    /// Match the native frame to the client palette. Older systems may reject
+    /// the attributes; their frame remains functional with its OS colors.
+    pub fn set_dark_frame(&self, dark: bool) {
+        // SAFETY: DWM copies these scalar attributes synchronously.
         unsafe {
-            let dark = 1_i32;
+            let immersive = i32::from(dark);
             let _ = DwmSetWindowAttribute(
-                handle,
+                self.handle,
                 DWMWA_USE_IMMERSIVE_DARK_MODE,
-                (&dark as *const i32).cast(),
+                (&immersive as *const i32).cast(),
                 size_of::<i32>() as u32,
             );
-            // Keep the frame background aligned with the black client.
+            // Keep the frame background aligned with the client fill.
             // egui paints the controls; older Windows can reject this attribute.
-            let background = 0_u32;
+            let background = u32::from(!dark) * 0x00ff_ffff;
             let _ = DwmSetWindowAttribute(
-                handle,
+                self.handle,
                 DWMWA_CAPTION_COLOR,
                 (&background as *const u32).cast(),
                 size_of::<u32>() as u32,
             );
         }
-        caption.refresh_frame()?;
-        caption.resize_client(initial_size)?;
-        Ok(caption)
     }
 
     fn resize_client(&self, size: winit::dpi::PhysicalSize<u32>) -> windows::core::Result<()> {

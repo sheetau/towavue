@@ -108,7 +108,7 @@ fn recording_button_only_paints_a_background_on_hover() {
                         );
                     },
                 );
-                assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::SURFACE)), rect.contains(pointer));
+                assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::surface_color())), rect.contains(pointer));
             }
         }
     }
@@ -622,7 +622,7 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     (row.y0 + row.y1) as f32 * 0.5,
                 );
                 assert_eq!(output.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if
-                    r.rect.contains(center) && r.fill == chrome::FLOATING_BACKGROUND && r.corner_radius == egui::CornerRadius::same(chrome::RADIUS_XS))), index % 2 == 1);
+                    r.rect.contains(center) && r.fill == chrome::floating_background_color() && r.corner_radius == egui::CornerRadius::same(chrome::RADIUS_XS))), index % 2 == 1);
             }
             let dividers: Vec<_> = output
                 .shapes
@@ -631,7 +631,7 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     egui::Shape::LineSegment { points, stroke }
                         if points[0].x == points[1].x
                             && points[1].y - points[0].y > 300.0
-                            && stroke.color == chrome::TRACK =>
+                            && stroke.color == chrome::track_color() =>
                     {
                         Some(points[0].y)
                     }
@@ -658,14 +658,14 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     matches!(&shape.shape,
                         egui::Shape::Rect(rect) if rect.rect.contains(point)
                             && rect.rect.width() > width * 0.8
-                            && rect.fill == chrome::SURFACE
+                            && rect.fill == chrome::surface_color()
                             && rect.corner_radius == egui::CornerRadius::same(3)
                     )
                 })
                 .expect("rounded dark content-row hover");
             let rules_above_hover = hovered.shapes[hover_paint + 1..].iter().filter(|shape|
                 matches!(&shape.shape, egui::Shape::LineSegment {points, stroke} if
-                    stroke.color == chrome::TRACK && points[0].distance(points[1]) > width.min(300.0) * 0.8)
+                    stroke.color == chrome::track_color() && points[0].distance(points[1]) > width.min(300.0) * 0.8)
             ).count();
             assert_eq!(
                 rules_above_hover, 4,

@@ -437,6 +437,7 @@ enum AppEvent {
     ShortcutsChanged(ShortcutBindings),
     Update(updates::Action),
     VideoExportQualityChanged,
+    ThemeChanged,
     TaskbarReady,
     TaskbarClick(u64, towavue_runtime_windows::TaskbarAction),
     TabVideoSheet(
@@ -1175,6 +1176,8 @@ struct Application<N> {
     volume_step_percent: u8,
     folder_navigation_loop: bool,
     reuse_folder_tab: u16,
+    theme_mode: u16,
+    theme_revision: u64,
     everything_dialogs: bool,
     tab_icons: bool,
     group_dropped_images: bool,
@@ -1505,6 +1508,8 @@ where
             volume_step_percent: 2,
             folder_navigation_loop: true,
             reuse_folder_tab: 0,
+            theme_mode: 0,
+            theme_revision: 0,
             everything_dialogs: true,
             tab_icons: true,
             group_dropped_images: true,
@@ -1800,11 +1805,10 @@ where
         let context = egui::Context::default();
         localization::set_language(&context, self.language_settings.display);
         chrome::configure_input(&context);
-        context.set_visuals(egui::Visuals::dark());
         fonts::install_prepared(&context, prepared_fonts);
         #[cfg(feature = "presentation-verification")]
         towavue_runtime_windows::towavue_presentation_stage(13);
-        context.style_mut_of(egui::Theme::Dark, chrome::style);
+        chrome::apply_palette(&context);
         context.input_mut(|input| input.max_texture_side = initial_texture_limit);
         #[cfg(feature = "presentation-verification")]
         towavue_runtime_windows::towavue_presentation_stage(24);
@@ -3654,7 +3658,7 @@ where
             AppEvent::NativeFileDrag(_) => unreachable!("native input routed through window_event"),
             AppEvent::Redraw => unreachable!("redraw handled before publication deferral"),
             AppEvent::Language(_) | AppEvent::RestartLanguage(_) => {} // Handled by the host.
-            AppEvent::VideoExportQualityChanged => self.request_redraw(),
+            AppEvent::VideoExportQualityChanged | AppEvent::ThemeChanged => self.request_redraw(),
             AppEvent::Update(_) => {} // Routed by the shared host.
             AppEvent::ShortcutsChanged(bindings) => {
                 self.shortcuts = bindings;
@@ -4474,6 +4478,14 @@ where
     }
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        let palette_revision = crate::chrome::palette_revision();
+        if palette_revision != self.theme_revision {
+            self.theme_revision = palette_revision;
+            crate::chrome::apply_palette(root.ctx());
+            if let Some(caption) = &self.native_caption {
+                caption.set_dark_frame(crate::chrome::palette() != crate::chrome::Palette::LIGHT);
+            }
+        }
         tab_icons::set(root.ctx(), self.shows_tab_icons());
         self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
             tab,
@@ -5888,7 +5900,7 @@ where
                     // Keep the scroll origin on a physical pixel when outer padding is zero.
                     ui.spacing_mut().item_spacing.x = (2.0 * density).round() / density;
                     ui.add_space(ui.spacing().item_spacing.x);
-                    ui.visuals_mut().widgets.inactive.weak_bg_fill = chrome::BACKGROUND;
+                    ui.visuals_mut().widgets.inactive.weak_bg_fill = chrome::background_color();
                     let mut recent = menu::MenuData {
                         folders: &self.recent_folders,
                         files: &self.recent_paths,
@@ -5914,6 +5926,7 @@ where
                             audio_repeat: self.audio_mode().0,
                             folder_loop: self.folder_navigation_loop && !self.reading_mode,
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
+                            theme_mode: self.theme_mode,
                             everything_dialogs: self.uses_everything_dialogs(),
                             tab_icons: show_tab_icons,
                             group_dropped_images,
@@ -6172,9 +6185,9 @@ where
                                         rect,
                                         3.0,
                                         if active {
-                                            chrome::ACTIVE_TAB
+                                            chrome::active_tab_color()
                                         } else {
-                                            chrome::BACKGROUND
+                                            chrome::background_color()
                                         },
                                     );
                                     let hover_background = painter.add(egui::Shape::Noop);
@@ -6364,7 +6377,7 @@ where
                                             egui::Shape::rect_filled(
                                                 rect,
                                                 3.0,
-                                                chrome::FLOATING_BACKGROUND,
+                                                chrome::floating_background_color(),
                                             ),
                                         );
                                     }
@@ -8243,6 +8256,10 @@ where
                 self.tab_icons = !self.shows_tab_icons();
                 self.request_redraw();
             }
+            CommandId::CycleTheme => self.cycle_theme(),
+            CommandId::ThemeDark => self.set_theme_mode(0),
+            CommandId::ThemeLight => self.set_theme_mode(1),
+            CommandId::ThemeSystem => self.set_theme_mode(2),
             CommandId::ToggleReuseFolderTab => {
                 self.reuse_folder_tab = (self.folder_tab_reuse_mode() + 1) % 3;
             }
@@ -16733,7 +16750,7 @@ mod tests {
                         .iter()
                         .filter_map(|shape| match &shape.shape {
                             egui::Shape::LineSegment { points, stroke }
-                                if stroke.color == chrome::BORDER
+                                if stroke.color == chrome::border_color()
                                     && points[0].x == 0.0
                                     && points[1].x == width
                                     && points[0].y == points[1].y =>
@@ -16757,7 +16774,7 @@ mod tests {
                             .iter()
                             .find_map(|shape| match &shape.shape {
                                 egui::Shape::Rect(rect)
-                                    if rect.fill == chrome::BORDER
+                                    if rect.fill == chrome::border_color()
                                         && rect.corner_radius == egui::CornerRadius::same(3)
                                         && rect.rect.top() > borders[1] =>
                                 {
@@ -16793,7 +16810,8 @@ mod tests {
                             .iter()
                             .find_map(|shape| match &shape.shape {
                                 egui::Shape::Rect(selection)
-                                    if selection.fill == chrome::MUTED.gamma_multiply(0.25) =>
+                                    if selection.fill
+                                        == chrome::muted_color().gamma_multiply(0.25) =>
                                 {
                                     Some(selection.rect)
                                 }
@@ -16859,8 +16877,12 @@ mod tests {
                 .iter()
                 .filter_map(|shape| match &shape.shape {
                     egui::Shape::Rect(tab)
-                        if [chrome::BORDER, chrome::BACKGROUND, chrome::ACTIVE_TAB]
-                            .contains(&tab.fill)
+                        if [
+                            chrome::border_color(),
+                            chrome::background_color(),
+                            chrome::active_tab_color(),
+                        ]
+                        .contains(&tab.fill)
                             && tab.corner_radius == egui::CornerRadius::same(3)
                             && tab.rect.width() >= 70.0
                             && tab.rect.top() < 32.0 =>
@@ -16882,7 +16904,7 @@ mod tests {
                 .iter()
                 .filter_map(|shape| match &shape.shape {
                     egui::Shape::Rect(edge)
-                        if edge.fill == chrome::BACKGROUND
+                        if edge.fill == chrome::background_color()
                             && edge.rect.width() <= 1.01
                             && edge.rect.top() < 32.0
                             && edge.rect.height() > 10.0 =>
@@ -16905,7 +16927,7 @@ mod tests {
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Rect(rect)
-                        if rect.fill == chrome::ACTIVE_TAB
+                        if rect.fill == chrome::active_tab_color()
                             && (70.0..=220.0).contains(&rect.rect.width())
                             && rect.rect.height() < 30.0
                             && rect.rect.top() < 32.0 =>
@@ -18589,7 +18611,7 @@ mod tests {
                     egui::Shape::Rect(rect)
                         if (rect.rect.width() - 160.0).abs() < 0.01
                             && (rect.rect.height() * context.pixels_per_point() - 1.0).abs() < 0.01
-                            && rect.fill == chrome::MUTED
+                            && rect.fill == chrome::muted_color()
                 )),
                 "seek previews must not contain a playback progress line"
             );
@@ -19523,7 +19545,7 @@ mod tests {
             )
         };
         let is_hud = |output: &egui::FullOutput| {
-            output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == chrome::FOREGROUND && (rect.rect.width() - 3.0).abs() < 0.01 && rect.rect.height() > 20.0 && rect.rect.left() < 10.0))
+            output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == chrome::foreground_color() && (rect.rect.width() - 3.0).abs() < 0.01 && rect.rect.height() > 20.0 && rect.rect.left() < 10.0))
         };
         // This control checks steady-state integration; opacity timing has its own deterministic fixture.
         app.volume_hud = volume_hud::Hud::default();
@@ -20402,7 +20424,7 @@ mod tests {
                     icons[0]
                         .vertices
                         .iter()
-                        .all(|vertex| vertex.color == chrome::MUTED)
+                        .all(|vertex| vertex.color == chrome::muted_color())
                 );
                 assert!(
                     actions.is_empty(),

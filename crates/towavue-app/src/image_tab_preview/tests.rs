@@ -464,7 +464,9 @@ fn folder_card_pointer_numeric_and_cancel_paths_use_image_indices() {
             .shapes
             .iter()
             .find_map(|shape| match &shape.shape {
-                egui::Shape::Rect(rect) if rect.fill == chrome::FOREGROUND => Some(rect.rect),
+                egui::Shape::Rect(rect) if rect.fill == chrome::foreground_color() => {
+                    Some(rect.rect)
+                }
                 _ => None,
             })
             .expect("folder progress fill");
@@ -1382,7 +1384,7 @@ fn image_seek_handle_stays_expanded_across_navigation_and_folder_refresh() {
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
-                egui::Shape::Circle(circle) if circle.fill == chrome::FOREGROUND => {
+                egui::Shape::Circle(circle) if circle.fill == chrome::foreground_color() => {
                     Some(circle.radius)
                 }
                 _ => None,

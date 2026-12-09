@@ -261,10 +261,14 @@ impl Browser {
                     let prepare = self.background_ready(ui);
                     self.listing(ui, &self.folder.clone(), prepare);
                 }
-                ui.painter().rect_filled(header, 0.0, chrome::BACKGROUND);
+                ui.painter()
+                    .rect_filled(header, 0.0, chrome::background_color());
                 if show_separator {
-                    ui.painter()
-                        .hline(header.x_range(), header.top() + 0.5, (1.0, chrome::BORDER));
+                    ui.painter().hline(
+                        header.x_range(),
+                        header.top() + 0.5,
+                        (1.0, chrome::border_color()),
+                    );
                 }
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_LG));
                 let content = header.shrink(3.0);
@@ -369,7 +373,7 @@ impl Browser {
                             if self.notice.is_some() {
                                 egui::RichText::new(name)
                                     .size(chrome::TEXT_LG)
-                                    .color(chrome::FOREGROUND)
+                                    .color(chrome::foreground_color())
                             } else {
                                 egui::RichText::new(name).size(chrome::TEXT_LG)
                             },
@@ -431,7 +435,7 @@ impl Browser {
                     .layout_no_wrap(
                         text,
                         egui::TextStyle::Body.resolve(ui.style()),
-                        chrome::FOREGROUND,
+                        chrome::foreground_color(),
                     )
                     .size()
                     .x
@@ -466,7 +470,7 @@ impl Browser {
                 ui.id().with("ancestors"),
                 "…",
                 false,
-                crate::chrome::MUTED,
+                crate::chrome::muted_color(),
             );
             if response.clicked() {
                 self.menu_open = Some(egui::Popup::default_response_id(&response));
@@ -513,7 +517,7 @@ impl Browser {
                         ui.id().with("name"),
                         &label,
                         false,
-                        crate::chrome::MUTED,
+                        crate::chrome::muted_color(),
                     )
                 })
                 .inner
@@ -561,9 +565,9 @@ impl Browser {
                         crate::fluent::Kind::ChevronRight
                     },
                     if egui::Popup::is_id_open(ui.ctx(), popup_id) || arrow_response.hovered() {
-                        chrome::FOREGROUND
+                        chrome::foreground_color()
                     } else {
-                        chrome::MUTED
+                        chrome::muted_color()
                     },
                 );
             }
@@ -750,7 +754,7 @@ impl Browser {
                     .layout_no_wrap(
                         label.clone(),
                         egui::TextStyle::Button.resolve(ui.style()),
-                        chrome::FOREGROUND,
+                        chrome::foreground_color(),
                     )
                     .size()
                     .x
@@ -918,7 +922,7 @@ fn split_background(
         },
     };
     egui::Shape::Vec(vec![
-        egui::Shape::rect_filled(rect, chrome::RADIUS_XS, chrome::SURFACE),
+        egui::Shape::rect_filled(rect, chrome::RADIUS_XS, chrome::surface_color()),
         egui::Shape::rect_filled(half, radius, color),
     ])
 }

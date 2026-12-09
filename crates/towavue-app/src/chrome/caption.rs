@@ -51,7 +51,11 @@ fn paint_caption_button(ui: &Ui, button: &CaptionButton, bounds: Rect, enabled: 
         .with_clip_rect(bounds.intersect(ui.ctx().viewport_rect()));
     let active = enabled && button.hovered;
     let close = button.action == CaptionAction::Close;
-    let mut foreground = if enabled { FOREGROUND } else { DISABLED };
+    let mut foreground = if enabled {
+        foreground_color()
+    } else {
+        disabled_color()
+    };
     if active {
         let background = if close {
             foreground = Color32::WHITE;
@@ -63,9 +67,9 @@ fn paint_caption_button(ui: &Ui, button: &CaptionButton, bounds: Rect, enabled: 
                 color
             }
         } else if button.pressed {
-            KEY_ACTIVE
+            key_active_color()
         } else {
-            HOVER
+            hover_color()
         };
         painter.rect_filled(bounds, 0.0, background);
     }

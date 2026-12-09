@@ -64,7 +64,7 @@ impl Indicator {
                     corner,
                     corner + egui::vec2(0.0, direction.y * 5.0),
                 ],
-                egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
+                egui::Stroke::new(1.0, crate::chrome::foreground_color()),
             ));
         }
         rect

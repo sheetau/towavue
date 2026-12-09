@@ -87,7 +87,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             egui::Align2::LEFT_CENTER,
             label,
             egui::FontId::proportional(time_selection::LABEL_SIZE),
-            chrome::FOREGROUND,
+            chrome::foreground_color(),
         );
     }
 
@@ -126,7 +126,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .layout_no_wrap(
                 label,
                 egui::FontId::proportional(chrome::TEXT_LG),
-                chrome::MUTED,
+                chrome::muted_color(),
             )
             .size()
             .x;
@@ -215,7 +215,7 @@ impl Controls<'_> {
                     let font = egui::FontId::proportional(chrome::TEXT_LG);
                     let text_width = ui
                         .painter()
-                        .layout_no_wrap(label.clone(), font.clone(), chrome::MUTED)
+                        .layout_no_wrap(label.clone(), font.clone(), chrome::muted_color())
                         .size()
                         .x;
                     let (rect, _) = ui.allocate_exact_size(
@@ -271,7 +271,7 @@ impl Controls<'_> {
                                             .layout_no_wrap(
                                                 label.clone(),
                                                 font.clone(),
-                                                chrome::FOREGROUND,
+                                                chrome::foreground_color(),
                                             )
                                             .size()
                                             .x
@@ -319,7 +319,7 @@ impl Controls<'_> {
                             egui::Align2::LEFT_CENTER,
                             &label,
                             font,
-                            chrome::MUTED,
+                            chrome::muted_color(),
                         );
                     }
                     let (rect, response) =
@@ -351,17 +351,17 @@ fn paint_mute(ui: &egui::Ui, rect: egui::Rect, muted: bool, hot: bool) {
     // Geometry matches the centered 7-by-7 polyline in assets/mute-track.svg.
     let icon = egui::Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
     let ink = if muted || hot {
-        chrome::FOREGROUND
+        chrome::foreground_color()
     } else {
-        chrome::FAINT
+        chrome::faint_color()
     };
     ui.painter().rect_filled(
         icon,
         3,
         if muted {
-            chrome::FAINT
+            chrome::faint_color()
         } else {
-            chrome::SURFACE
+            chrome::surface_color()
         },
     );
     icon::paint(ui, icon, ink);
@@ -458,7 +458,8 @@ mod tests {
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Rect(shape)
-                        if shape.fill == chrome::FAINT && mute.contains_rect(shape.rect) =>
+                        if shape.fill == chrome::faint_color()
+                            && mute.contains_rect(shape.rect) =>
                     {
                         Some(shape.rect)
                     }
@@ -521,8 +522,8 @@ mod tests {
                         .job
                         .sections
                         .iter()
-                        .all(|section| section.format.color == chrome::FOREGROUND)
-                        || text.fallback_color == chrome::FOREGROUND
+                        .all(|section| section.format.color == chrome::foreground_color())
+                        || text.fallback_color == chrome::foreground_color()
                 );
             }
             let chevron = result
@@ -532,7 +533,7 @@ mod tests {
                     crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::ChevronUp)
                 })
                 .expect("open selector chevron");
-            assert_eq!(chevron.vertices[0].color, chrome::FOREGROUND);
+            assert_eq!(chevron.vertices[0].color, chrome::foreground_color());
             draw(vec![egui::Event::PointerMoved(point), button(true)]);
             assert!(
                 !egui::Popup::is_any_open(&context),

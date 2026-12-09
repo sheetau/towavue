@@ -13,6 +13,7 @@ pub(crate) struct Choices {
     pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
     pub reuse_folder_tab: u16,
+    pub theme_mode: u16,
     pub nearest_images: bool,
     pub high_quality_minification: bool,
 }
@@ -30,6 +31,7 @@ impl Default for Choices {
             group_dropped_images: true,
             filmstrip_grid: true,
             reuse_folder_tab: 0,
+            theme_mode: 0,
             nearest_images: false,
             high_quality_minification: true,
         }
@@ -106,6 +108,14 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
                 (ExportQualityHigh, Text::QualityHigh),
                 (ExportQualityBalanced, Text::QualityBalanced),
                 (ExportQualitySmaller, Text::QualitySmaller),
+            ],
+        ),
+        CycleTheme => (
+            Text::Theme,
+            &[
+                (ThemeDark, Text::ThemeDark),
+                (ThemeLight, Text::ThemeLight),
+                (ThemeSystem, Text::ThemeSystem),
             ],
         ),
         CycleVolumeStep => (
@@ -204,6 +214,11 @@ pub(super) fn submenu(
             VideoExportQuality::High => ExportQualityHigh,
             VideoExportQuality::Balanced => ExportQualityBalanced,
             VideoExportQuality::Smaller => ExportQualitySmaller,
+        },
+        CycleTheme => match choices.theme_mode {
+            1 => ThemeLight,
+            2 => ThemeSystem,
+            _ => ThemeDark,
         },
         CycleVolumeStep => match choices.volume_step {
             5 => VolumeStepFive,

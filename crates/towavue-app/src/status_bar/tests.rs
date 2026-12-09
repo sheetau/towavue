@@ -256,7 +256,7 @@ fn status_hover_keeps_an_antialias_margin_outside_both_edges() {
         let shape = output
             .shapes
             .iter()
-            .find(|shape| matches!(&shape.shape,egui::Shape::Rect(r) if r.fill==chrome::ACTIVE_TAB))
+            .find(|shape| matches!(&shape.shape,egui::Shape::Rect(r) if r.fill==chrome::active_tab_color()))
             .expect("hover fill");
         assert!(shape.clip_rect.right() >= rect.right() + 0.99 / density);
         assert!(shape.clip_rect.left() <= rect.left() - 0.99 / density);

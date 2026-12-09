@@ -256,9 +256,9 @@ fn show_control(
     fill(
         track,
         if active {
-            crate::chrome::TRACK
+            crate::chrome::track_color()
         } else {
-            crate::chrome::BORDER
+            crate::chrome::border_color()
         },
     );
     if response.hovered()
@@ -272,15 +272,18 @@ fn show_control(
                 pointer.x.clamp(track.left(), track.right()),
                 reversed,
             ),
-            crate::chrome::FOREGROUND.gamma_multiply(0.25),
+            crate::chrome::foreground_color().gamma_multiply(0.25),
         );
     }
-    fill(progress_rect(track, x, reversed), crate::chrome::FOREGROUND);
+    fill(
+        progress_rect(track, x, reversed),
+        crate::chrome::foreground_color(),
+    );
     if active || animation > 0.0 {
         ui.painter().circle_filled(
             egui::pos2(x, rect.center().y),
             radius,
-            crate::chrome::FOREGROUND,
+            crate::chrome::foreground_color(),
         );
     }
     (
@@ -556,7 +559,7 @@ mod tests {
                                 .iter()
                                 .find_map(|shape| match &shape.shape {
                                     egui::Shape::Rect(shape)
-                                        if shape.fill == crate::chrome::FOREGROUND =>
+                                        if shape.fill == crate::chrome::foreground_color() =>
                                     {
                                         Some(shape.rect)
                                     }
@@ -584,8 +587,11 @@ mod tests {
                                 .iter()
                                 .find_map(|shape| match &shape.shape {
                                     egui::Shape::Rect(shape)
-                                        if [crate::chrome::TRACK, crate::chrome::BORDER]
-                                            .contains(&shape.fill) =>
+                                        if [
+                                            crate::chrome::track_color(),
+                                            crate::chrome::border_color(),
+                                        ]
+                                        .contains(&shape.fill) =>
                                     {
                                         Some(shape.rect)
                                     }
@@ -661,7 +667,7 @@ mod tests {
                         })
                         .collect();
                     let preview = rectangles.iter().position(|rect| {
-                        rect.fill == crate::chrome::FOREGROUND.gamma_multiply(0.25)
+                        rect.fill == crate::chrome::foreground_color().gamma_multiply(0.25)
                     });
                     assert_eq!(
                         preview.is_some(),
@@ -672,9 +678,9 @@ mod tests {
                         let track = rectangles[index - 1];
                         let preview = rectangles[index];
                         let played = rectangles[index + 1];
-                        assert_eq!(track.fill, crate::chrome::TRACK);
+                        assert_eq!(track.fill, crate::chrome::track_color());
                         assert_eq!(track.rect.x_range(), status.x_range());
-                        assert_eq!(played.fill, crate::chrome::FOREGROUND);
+                        assert_eq!(played.fill, crate::chrome::foreground_color());
                         assert_eq!(preview.rect.left(), track.rect.left());
                         assert_eq!(
                             preview.rect.right(),
@@ -734,7 +740,7 @@ mod tests {
                 if dragging {
                     assert!(!output.shapes.iter().any(|shape| matches!(
                         &shape.shape,
-                        egui::Shape::Rect(rect) if rect.fill == crate::chrome::FOREGROUND.gamma_multiply(0.25)
+                        egui::Shape::Rect(rect) if rect.fill == crate::chrome::foreground_color().gamma_multiply(0.25)
                     )), "dragging must suppress pointer hover progress");
                 }
                 (visible, commit)
@@ -864,7 +870,7 @@ mod tests {
                                 .iter()
                                 .find_map(|shape| match &shape.shape {
                                     egui::Shape::Rect(rect)
-                                        if rect.fill == crate::chrome::FOREGROUND =>
+                                        if rect.fill == crate::chrome::foreground_color() =>
                                     {
                                         Some(rect)
                                     }
@@ -957,7 +963,9 @@ mod tests {
                         .shapes
                         .iter()
                         .find_map(|shape| match &shape.shape {
-                            egui::Shape::Rect(rect) if rect.fill == crate::chrome::FOREGROUND => {
+                            egui::Shape::Rect(rect)
+                                if rect.fill == crate::chrome::foreground_color() =>
+                            {
                                 Some(rect.rect)
                             }
                             _ => None,
@@ -979,7 +987,9 @@ mod tests {
                             .shapes
                             .iter()
                             .find_map(|shape| match &shape.shape {
-                                egui::Shape::Rect(rect) if rect.fill == crate::chrome::BORDER => {
+                                egui::Shape::Rect(rect)
+                                    if rect.fill == crate::chrome::border_color() =>
+                                {
                                     Some(rect.rect)
                                 }
                                 _ => None,

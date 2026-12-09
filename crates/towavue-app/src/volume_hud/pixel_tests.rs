@@ -98,7 +98,7 @@ fn native_hud_caps_and_cti_slopes_are_smooth_and_symmetric() {
                                         pos2(x - 0.5, 50.0),
                                         pos2(x - 4.5, 46.0),
                                     ] {
-                                        mesh.colored_vertex(point, chrome::FOREGROUND);
+                                        mesh.colored_vertex(point, chrome::foreground_color());
                                     }
                                     for i in 1..5 {
                                         mesh.add_triangle(0, i, i + 1);

@@ -819,7 +819,7 @@ impl Filmstrip {
                         Align2::CENTER_CENTER,
                         localization::text(ui.ctx(), Text::NoPreview),
                         FontId::proportional(crate::chrome::TEXT_SM),
-                        crate::chrome::MUTED,
+                        crate::chrome::muted_color(),
                     );
                 }
             }
@@ -1307,7 +1307,7 @@ impl Filmstrip {
                         Align2::CENTER_CENTER,
                         localization::text(ui.ctx(), Text::LoadingFolderOrderEllipsis),
                         FontId::proportional(crate::chrome::TEXT_LG),
-                        crate::chrome::FOREGROUND,
+                        crate::chrome::foreground_color(),
                     );
                     return;
                 };
@@ -1318,7 +1318,7 @@ impl Filmstrip {
                         Align2::CENTER_CENTER,
                         localization::text(context, Text::NoMatchingFiles),
                         FontId::proportional(crate::chrome::TEXT_LG),
-                        crate::chrome::MUTED,
+                        crate::chrome::muted_color(),
                     );
                     return;
                 }
@@ -1617,7 +1617,11 @@ impl Filmstrip {
                         match self.previews.get(&item.path) {
                             Some(Ok((texture, duration))) => {
                                 let target = if item.kind == MediaKind::Audio {
-                                    ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
+                                    ui.painter().rect_filled(
+                                        rect,
+                                        0.0,
+                                        crate::chrome::border_color(),
+                                    );
                                     Rect::from_center_size(
                                         rect.center(),
                                         egui::vec2(rect.width(), rect.height() * (2.0 / 3.0)),
@@ -1649,7 +1653,7 @@ impl Filmstrip {
                                     Align2::CENTER_CENTER,
                                     localization::text(ui.ctx(), Text::Deleted),
                                     FontId::proportional(crate::chrome::TEXT_MD),
-                                    crate::chrome::MUTED,
+                                    crate::chrome::muted_color(),
                                 );
                             }
                             Some(Err(_)) => {
@@ -1658,11 +1662,12 @@ impl Filmstrip {
                                     Align2::CENTER_CENTER,
                                     localization::text(ui.ctx(), Text::NoPreview),
                                     FontId::proportional(crate::chrome::TEXT_MD),
-                                    crate::chrome::MUTED,
+                                    crate::chrome::muted_color(),
                                 );
                             }
                             None => {
-                                ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
+                                ui.painter()
+                                    .rect_filled(rect, 0.0, crate::chrome::border_color());
                             }
                         }
                         if !deleted {
@@ -1696,7 +1701,7 @@ impl Filmstrip {
                             let mut job = egui::text::LayoutJob::simple(
                                 caption,
                                 FontId::proportional(crate::hover_help::TEXT_SIZE),
-                                crate::chrome::FOREGROUND,
+                                crate::chrome::foreground_color(),
                                 indicator::TEXT_WIDTH,
                             );
                             job.wrap.max_rows = if below { caption_rows } else { 1 };
@@ -1709,7 +1714,7 @@ impl Filmstrip {
                             ui.painter().galley(
                                 egui::pos2(bounds.left(), y),
                                 text,
-                                crate::chrome::FOREGROUND,
+                                crate::chrome::foreground_color(),
                             );
                         }
                     }
@@ -1976,7 +1981,7 @@ impl Filmstrip {
                                 ui.painter().rect_filled(
                                     image_rect,
                                     egui::CornerRadius::ZERO,
-                                    crate::chrome::BORDER,
+                                    crate::chrome::border_color(),
                                 );
                                 Rect::from_center_size(
                                     image_rect.center(),
@@ -2014,12 +2019,15 @@ impl Filmstrip {
                                 Align2::CENTER_CENTER,
                                 localization::text(ui.ctx(), Text::NoPreview),
                                 FontId::proportional(crate::chrome::TEXT_MD),
-                                crate::chrome::MUTED,
+                                crate::chrome::muted_color(),
                             );
                         }
                         None => {
-                            ui.painter()
-                                .rect_filled(image_rect, 0.0, crate::chrome::BORDER);
+                            ui.painter().rect_filled(
+                                image_rect,
+                                0.0,
+                                crate::chrome::border_color(),
+                            );
                         }
                     }
                     crate::thumbnail_menu::show(
@@ -2233,7 +2241,7 @@ fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration, font_size: f32, 
     let galley = ui.painter().layout_no_wrap(
         format_time(media_time(duration)),
         FontId::proportional(font_size),
-        crate::chrome::FOREGROUND,
+        crate::chrome::foreground_color(),
     );
     let padding = Vec2::new(4.0, 2.0);
     let size = galley.size() + 2.0 * padding;
@@ -2243,14 +2251,18 @@ fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration, font_size: f32, 
     painter.rect_filled(
         background,
         crate::chrome::RADIUS_XS,
-        crate::chrome::TRACK.gamma_multiply(0.6),
+        crate::chrome::track_color().gamma_multiply(0.6),
     );
-    painter.galley(background.min + padding, galley, crate::chrome::FOREGROUND);
+    painter.galley(
+        background.min + padding,
+        galley,
+        crate::chrome::foreground_color(),
+    );
 }
 
 pub(crate) fn thumbnail_tint(kind: MediaKind) -> Color32 {
     if kind == MediaKind::Audio {
-        crate::chrome::MUTED
+        crate::chrome::muted_color()
     } else {
         Color32::WHITE
     }
@@ -5102,7 +5114,7 @@ mod tests {
                             .job
                             .sections
                             .iter()
-                            .all(|s| s.format.color == crate::chrome::FOREGROUND)
+                            .all(|s| s.format.color == crate::chrome::foreground_color())
                     );
                     assert!(
                         (title.pos.y
@@ -5430,7 +5442,7 @@ mod tests {
                                 .iter()
                                 .find_map(|shape| match &shape.shape {
                                     egui::Shape::Rect(shape)
-                                        if shape.fill == crate::chrome::BORDER
+                                        if shape.fill == crate::chrome::border_color()
                                             && (shape.rect.width() - shape.rect.height()).abs()
                                                 < 0.01 =>
                                     {

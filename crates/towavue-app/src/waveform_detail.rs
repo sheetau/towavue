@@ -3,7 +3,7 @@ use towavue_core::EditTimeline;
 
 const SETTLE_TIME: Duration = Duration::from_millis(150);
 pub(super) fn color() -> Color32 {
-    chrome::FAINT
+    chrome::faint_color()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -611,8 +611,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             egui::Label::new(
                 egui::RichText::new(label)
                     .size(time_selection::LABEL_SIZE)
-                    .color(chrome::FOREGROUND)
-                    .background_color(chrome::BORDER),
+                    .color(chrome::foreground_color())
+                    .background_color(chrome::border_color()),
             )
             .truncate()
             .show_tooltip_when_elided(false)

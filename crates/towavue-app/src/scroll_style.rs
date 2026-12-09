@@ -117,7 +117,7 @@ fn with_style<R>(
     let widgets = &mut ui.visuals_mut().widgets;
     // Track and thumb hover share one opaque handle color. The scroll style
     // supplies idle opacity and preserves the tab strip's separate fade.
-    let handle_color = crate::chrome::FOREGROUND;
+    let handle_color = crate::chrome::foreground_color();
     widgets.inactive.fg_stroke.color = handle_color;
     widgets.hovered.fg_stroke.color = handle_color;
     widgets.active.fg_stroke.color = handle_color;
@@ -614,7 +614,7 @@ mod tests {
                 }
                 let idle = bars(&render(None, false));
                 assert_eq!(idle[0].fill.a(), 0);
-                let handle_color = crate::chrome::FOREGROUND;
+                let handle_color = crate::chrome::foreground_color();
                 assert_eq!(
                     idle[1].fill,
                     handle_color.gamma_multiply(if kind == 3 { 0.15 } else { 0.3 })

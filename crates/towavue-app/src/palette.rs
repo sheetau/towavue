@@ -417,8 +417,8 @@ impl CommandPalette {
             .clamp(120.0, 586.0)
             .min((viewport.width() - 12.0).max(1.0));
         let frame = egui::Frame::new()
-            .fill(crate::chrome::BACKGROUND)
-            .stroke((1.0, crate::chrome::BORDER))
+            .fill(crate::chrome::background_color())
+            .stroke((1.0, crate::chrome::border_color()))
             .inner_margin(crate::chrome::PADDING)
             .corner_radius(context.global_style().visuals.menu_corner_radius)
             .shadow(context.global_style().visuals.popup_shadow);
@@ -464,7 +464,7 @@ impl CommandPalette {
                     }
                 });
                 let weak_text_color = ui.visuals().weak_text_color;
-                ui.visuals_mut().weak_text_color = Some(crate::chrome::TRACK);
+                ui.visuals_mut().weak_text_color = Some(crate::chrome::track_color());
                 ui.spacing_mut().text_edit_width = f32::INFINITY;
                 let folder_mode = self.folder_mode();
                 let mut back = false;
@@ -505,7 +505,7 @@ impl CommandPalette {
                             }))
                             .vertical_align(egui::Align::Center)
                             .id(query_id)
-                            .text_color(crate::chrome::FOREGROUND)
+                            .text_color(crate::chrome::foreground_color())
                             .desired_width(f32::INFINITY)
                             .hint_text(if self.save.is_some() {
                                 Text::SavePickerFolder.in_language(language)
@@ -575,9 +575,9 @@ impl CommandPalette {
                                 rect,
                                 kind,
                                 if response.hovered() || response.has_focus() {
-                                    crate::chrome::FOREGROUND
+                                    crate::chrome::foreground_color()
                                 } else {
-                                    crate::chrome::MUTED
+                                    crate::chrome::muted_color()
                                 },
                             );
                             if response
@@ -1126,9 +1126,9 @@ impl CommandPalette {
                             &query,
                             crate::chrome::TEXT_SM,
                             if selected_row {
-                                crate::chrome::MUTED
+                                crate::chrome::muted_color()
                             } else {
-                                crate::chrome::FAINT
+                                crate::chrome::faint_color()
                             },
                         )
                         .atom_max_width(parent_width)
@@ -1278,9 +1278,9 @@ fn row_background(
         row,
         crate::chrome::RADIUS_XS,
         if selected {
-            crate::chrome::SURFACE
+            crate::chrome::surface_color()
         } else {
-            crate::chrome::FLOATING_BACKGROUND
+            crate::chrome::floating_background_color()
         },
         egui::Stroke::NONE,
         egui::StrokeKind::Inside,
@@ -1366,8 +1366,8 @@ mod tests {
                 let [egui::Shape::Rect(shadow), egui::Shape::Rect(frame)] = &shapes[..] else {
                     return None;
                 };
-                (frame.fill == crate::chrome::BACKGROUND
-                    && frame.stroke.color == crate::chrome::BORDER
+                (frame.fill == crate::chrome::background_color()
+                    && frame.stroke.color == crate::chrome::border_color()
                     && frame.corner_radius == visuals.menu_corner_radius
                     && shadow.fill == visuals.popup_shadow.color)
                     .then_some(frame.rect)
@@ -1440,7 +1440,7 @@ mod tests {
                     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                         egui::Shape::Text(text) if text.galley.text().starts_with("Search files by name")
                             && text.galley.job.sections.iter().all(|section|
-                                section.format.color == crate::chrome::TRACK))));
+                                section.format.color == crate::chrome::track_color()))));
                 }
             }
         }
@@ -2835,9 +2835,9 @@ mod tests {
                         assert_eq!(
                             parent.galley.job.sections[0].format.color,
                             if palette.selected_path.as_ref() == Some(path) {
-                                crate::chrome::MUTED
+                                crate::chrome::muted_color()
                             } else {
-                                crate::chrome::FAINT
+                                crate::chrome::faint_color()
                             }
                         );
                         assert!(
@@ -2944,7 +2944,7 @@ mod tests {
             let file = text("Open file");
             assert_eq!(
                 text(">open").galley.job.sections[0].format.color,
-                crate::chrome::FOREGROUND
+                crate::chrome::foreground_color()
             );
             let folder = text("Open folder");
             assert!((file.pos.x - folder.pos.x).abs() < 1.0);

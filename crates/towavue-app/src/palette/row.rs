@@ -10,7 +10,7 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
     let galley = egui::WidgetText::from(
         egui::RichText::new(label)
             .size(crate::chrome::TEXT_SM)
-            .color(crate::chrome::FAINT),
+            .color(crate::chrome::faint_color()),
     )
     .into_galley(
         ui,
@@ -20,7 +20,8 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
     );
     let pos =
         rect.left_center() + egui::vec2(f32::from(crate::chrome::PADDING), -galley.size().y * 0.5);
-    ui.painter().galley(pos, galley, crate::chrome::FAINT);
+    ui.painter()
+        .galley(pos, galley, crate::chrome::faint_color());
     response.help_text(label);
 }
 
@@ -60,9 +61,9 @@ fn key_parts(label: &str) -> Vec<(&str, bool)> {
 impl Keycaps {
     pub fn new(ui: &egui::Ui, label: &str, selected: bool) -> Self {
         let color = if selected {
-            crate::chrome::FOREGROUND
+            crate::chrome::foreground_color()
         } else {
-            crate::chrome::MUTED
+            crate::chrome::muted_color()
         };
         let parts = key_parts(label);
         let parts: Vec<_> = parts
@@ -103,16 +104,16 @@ impl Keycaps {
                     ),
                     crate::chrome::RADIUS_XS,
                     if selected {
-                        crate::chrome::KEY_ACTIVE
+                        crate::chrome::key_active_color()
                     } else {
-                        crate::chrome::SURFACE
+                        crate::chrome::surface_color()
                     },
                 );
             }
             painter.galley(
                 egui::pos2(x + padding, rect.center().y - text.size().y * 0.5),
                 text.clone(),
-                crate::chrome::MUTED,
+                crate::chrome::muted_color(),
             );
             x += width;
         }
@@ -194,8 +195,8 @@ pub(super) fn row_icon(
     kind: crate::fluent::Kind,
 ) -> egui::Response {
     ui.scope(|ui| {
-        ui.visuals_mut().widgets.inactive.fg_stroke.color = crate::chrome::MUTED;
-        ui.visuals_mut().widgets.hovered.fg_stroke.color = crate::chrome::FOREGROUND;
+        ui.visuals_mut().widgets.inactive.fg_stroke.color = crate::chrome::muted_color();
+        ui.visuals_mut().widgets.hovered.fg_stroke.color = crate::chrome::foreground_color();
         let response = crate::chrome::icon_button_at(ui, rect, egui::Button::new("").frame(false));
         crate::fluent::paint(
             ui,
@@ -332,16 +333,22 @@ mod tests {
                     },
                 );
             }
-            for (index, expected) in [crate::chrome::SURFACE, crate::chrome::FLOATING_BACKGROUND]
-                .into_iter()
-                .enumerate()
+            for (index, expected) in [
+                crate::chrome::surface_color(),
+                crate::chrome::floating_background_color(),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                     egui::Shape::Rect(background) if background.rect == rows[index] && background.fill == expected)));
             }
-            for (index, expected) in [crate::chrome::FOREGROUND, crate::chrome::MUTED]
-                .into_iter()
-                .enumerate()
+            for (index, expected) in [
+                crate::chrome::foreground_color(),
+                crate::chrome::muted_color(),
+            ]
+            .into_iter()
+            .enumerate()
             {
                 let text = output
                     .shapes
@@ -374,9 +381,9 @@ mod tests {
                 assert_eq!(
                     cap.galley.job.sections[0].format.color,
                     if index == 0 {
-                        crate::chrome::FOREGROUND
+                        crate::chrome::foreground_color()
                     } else {
-                        crate::chrome::MUTED
+                        crate::chrome::muted_color()
                     }
                 );
             }

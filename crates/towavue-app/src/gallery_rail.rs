@@ -234,7 +234,7 @@ pub(super) fn show_positions<R>(
     };
     let at = |index: usize| index as f32 / count.saturating_sub(1).max(1) as f32;
     if let Some(index) = current {
-        line(right - 10.0 * pixel, at(index), chrome::MUTED);
+        line(right - 10.0 * pixel, at(index), chrome::muted_color());
     }
     let marker_id = output.id.with("focus-marker");
     if let Some(index) = selected {
@@ -257,12 +257,12 @@ pub(super) fn show_positions<R>(
             ui.ctx().request_repaint();
         }
         ui.data_mut(|data| data.insert_temp(marker_id, marker));
-        line(left, marker.position, chrome::MUTED);
+        line(left, marker.position, chrome::muted_color());
     } else {
         ui.data_mut(|data| data.remove::<FocusMarker>(marker_id));
     }
     // Scroll position always paints last, including coincident document markers.
-    line(left, fraction, chrome::FOREGROUND);
+    line(left, fraction, chrome::foreground_color());
     crate::wheel_input::record_scroll_area(ui, output);
     true
 }
@@ -425,20 +425,20 @@ pub(super) fn show(
                 painter.layout_no_wrap(
                     year.map_or_else(|| "?".into(), |year| year.to_string()),
                     egui::FontId::proportional(crate::chrome::TEXT_SM),
-                    chrome::MUTED,
+                    chrome::muted_color(),
                 )
             });
             if let Some(label) =
                 label.filter(|label| bottom - label.size().y >= last_label_bottom.max(rect.top()))
             {
                 let origin = egui::pos2(*line_x.end() - label.size().x, bottom - label.size().y);
-                painter.galley(origin, label, chrome::MUTED);
+                painter.galley(origin, label, chrome::muted_color());
                 last_label_bottom = bottom + 2.0;
             } else {
                 painter.rect_filled(
                     line(*line_x.end() - 10.0 * pixel, bottom),
                     0.0,
-                    chrome::MUTED,
+                    chrome::muted_color(),
                 );
             }
         }
@@ -522,10 +522,10 @@ pub(super) fn show(
         painter.rect_filled(
             line(*line_x.start(), egui::lerp(travel.clone(), hover)),
             0.0,
-            chrome::MUTED,
+            chrome::muted_color(),
         );
     }
-    painter.rect_filled(line(*line_x.start(), y), 0.0, chrome::FOREGROUND);
+    painter.rect_filled(line(*line_x.start(), y), 0.0, chrome::foreground_color());
     if history
         && ui.is_enabled()
         && !egui::Popup::is_any_open(ui.ctx())
@@ -569,7 +569,7 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String) {
     let galley = painter.layout_no_wrap(
         label,
         egui::FontId::proportional(crate::chrome::TEXT_MD),
-        chrome::FOREGROUND,
+        chrome::foreground_color(),
     );
     let size = galley.size() + frame.total_margin().sum();
     let outer = egui::Rect::from_min_size(anchor - egui::vec2(size.x, size.y * 0.5), size);
@@ -583,5 +583,5 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String) {
     let content = outer - frame.total_margin();
     painter.add(frame.paint(content));
     let text_origin = content.min + egui::vec2(0.0, crate::hover_help::text_offset(ui));
-    painter.galley(text_origin, galley, chrome::FOREGROUND);
+    painter.galley(text_origin, galley, chrome::foreground_color());
 }

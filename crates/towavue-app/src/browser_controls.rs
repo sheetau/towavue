@@ -139,7 +139,7 @@ fn text_button(
     });
     let hot = response.hovered() || response.has_focus();
     let color = if hot {
-        crate::chrome::FOREGROUND
+        crate::chrome::foreground_color()
     } else {
         color
     };
@@ -172,9 +172,9 @@ pub(super) fn selector_button(ui: &Ui, rect: Rect, id: Id, popup: Id, label: &st
         label,
         false,
         if open {
-            chrome::FOREGROUND
+            chrome::foreground_color()
         } else {
-            chrome::MUTED
+            chrome::muted_color()
         },
         18.0,
     );
@@ -190,9 +190,9 @@ pub(super) fn selector_button(ui: &Ui, rect: Rect, id: Id, popup: Id, label: &st
             crate::fluent::Kind::ChevronDown
         },
         if open || response.hovered() || response.has_focus() {
-            chrome::FOREGROUND
+            chrome::foreground_color()
         } else {
-            chrome::MUTED
+            chrome::muted_color()
         },
     );
     response
@@ -269,7 +269,7 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
         let response = ui.place(text_rect, |ui: &mut Ui| {
             ui.style_mut().override_font_id = Some(FontId::proportional(crate::chrome::TEXT_LG));
             ui.spacing_mut().text_edit_width = f32::INFINITY;
-            ui.visuals_mut().override_text_color = Some(crate::chrome::FOREGROUND);
+            ui.visuals_mut().override_text_color = Some(crate::chrome::foreground_color());
             crate::resize::unframed_text_input_with_id(ui, id, "", query)
         });
         let response = response.help_text(crate::localization::query_help(
@@ -398,7 +398,7 @@ pub(super) fn filters(
             rect.with_min_x((rect.right() - crate::status_bar::width(ui, label)).max(rect.left())),
             egui::RichText::new(label)
                 .size(crate::chrome::TEXT_LG)
-                .color(crate::chrome::FOREGROUND),
+                .color(crate::chrome::foreground_color()),
             true,
         );
         crate::welcome::filter_menu::show(&response, |ui, chosen| {
@@ -431,7 +431,7 @@ pub(super) fn filters(
             egui::TextFormat {
                 font_id: FontId::proportional(crate::chrome::TEXT_LG),
                 color: if selected {
-                    crate::chrome::FOREGROUND
+                    crate::chrome::foreground_color()
                 } else {
                     Color32::PLACEHOLDER
                 },
@@ -444,14 +444,14 @@ pub(super) fn filters(
             egui::TextFormat {
                 font_id: FontId::proportional(crate::chrome::TEXT_LG),
                 color: if selected {
-                    crate::chrome::MUTED
+                    crate::chrome::muted_color()
                 } else if ui.is_enabled()
                     && (ui.rect_contains_pointer(slot)
                         || ui.memory(|memory| memory.has_focus(ui.next_auto_id())))
                 {
-                    crate::chrome::FAINT
+                    crate::chrome::faint_color()
                 } else {
-                    crate::chrome::DISABLED
+                    crate::chrome::disabled_color()
                 },
                 ..Default::default()
             },
@@ -461,8 +461,8 @@ pub(super) fn filters(
             slot,
             job,
             !selected,
-            crate::chrome::FAINT,
-            crate::chrome::MUTED,
+            crate::chrome::faint_color(),
+            crate::chrome::muted_color(),
         );
         response.widget_info(|| {
             egui::WidgetInfo::selected(
@@ -532,7 +532,7 @@ pub(super) fn gallery_status(
             .layout_no_wrap(
                 title.clone(),
                 FontId::proportional(crate::chrome::TEXT_LG),
-                crate::chrome::MUTED,
+                crate::chrome::muted_color(),
             )
             .size()
             .x
@@ -557,7 +557,11 @@ pub(super) fn gallery_status(
                         .chain(std::iter::once(gallery.to_owned()))
                         .map(|name| {
                             ui.painter()
-                                .layout_no_wrap(name, font.clone(), crate::chrome::FOREGROUND)
+                                .layout_no_wrap(
+                                    name,
+                                    font.clone(),
+                                    crate::chrome::foreground_color(),
+                                )
                                 .size()
                                 .x
                         })

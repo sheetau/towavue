@@ -98,13 +98,13 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
             frame(&mut app, size, true, vec![egui::Event::PointerMoved(point)]);
             let (output, _) = frame(&mut app, size, true, vec![egui::Event::PointerMoved(point)]);
             assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::FLOATING_BACKGROUND)), hovered);
+                egui::Shape::Rect(fill) if fill.rect == rect && fill.fill == chrome::floating_background_color())), hovered);
             assert_eq!(
                 color(&output, "a.png"),
                 Some(if hovered {
-                    chrome::MUTED
+                    chrome::muted_color()
                 } else {
-                    chrome::FAINT
+                    chrome::faint_color()
                 })
             );
             assert_eq!(
@@ -123,9 +123,9 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
                     .find(|mesh| rect.contains(mesh.calc_bounds().center()))
                     .map(|mesh| mesh.vertices[0].color),
                 Some(if point == rect.right_center() - egui::vec2(12.0, 0.0) {
-                    chrome::FOREGROUND
+                    chrome::foreground_color()
                 } else {
-                    chrome::MUTED
+                    chrome::muted_color()
                 })
             );
         }
@@ -162,7 +162,7 @@ fn tab_feedback_uses_exact_bounds_unified_colors_and_no_drag_hover() {
         );
         assert!(hover_suppressed(&context));
         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Rect(fill) if fill.fill == chrome::FLOATING_BACKGROUND && fill.rect.height() < 30.0)));
+            egui::Shape::Rect(fill) if fill.fill == chrome::floating_background_color() && fill.rect.height() < 30.0)));
         assert!(!output.shapes.iter().any(|shape| {
             crate::fluent::painted(&context, &shape.shape, crate::fluent::Kind::TabDismiss)
                 .is_some()
@@ -561,7 +561,7 @@ fn incoming_tabs_show_clipped_gaps_and_reject_stale_layouts_without_activation()
                 assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                     egui::Shape::LineSegment { points, stroke }
                     if *points == [egui::pos2(x, layout.strip.top()), egui::pos2(x, layout.strip.bottom())]
-                        && stroke.width == 2.0 && stroke.color == chrome::FOREGROUND)));
+                        && stroke.width == 2.0 && stroke.color == chrome::foreground_color())));
                 for y in [100.0, 300.0, 575.0] {
                     let body = egui::pos2(point.x, y);
                     assert_eq!(incoming_gap(&context, &ids, body), Some(gap));
@@ -576,7 +576,7 @@ fn incoming_tabs_show_clipped_gaps_and_reject_stale_layouts_without_activation()
                     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                         egui::Shape::LineSegment { points, stroke }
                         if *points == [egui::pos2(x, body_layout.strip.top()), egui::pos2(x, body_layout.strip.bottom())]
-                            && stroke.width == 2.0 && stroke.color == chrome::FOREGROUND)));
+                            && stroke.width == 2.0 && stroke.color == chrome::foreground_color())));
                 }
             }
             assert_eq!(app.tabs, original);
@@ -625,7 +625,7 @@ fn incoming_tabs_append_in_unused_toolbar_space_without_expanding_native_control
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::LineSegment { points, stroke }
                 if *points == [egui::pos2(x, layout.strip.top()), egui::pos2(x, layout.strip.bottom())]
-                    && stroke.width == 2.0 && stroke.color == chrome::FOREGROUND)));
+                    && stroke.width == 2.0 && stroke.color == chrome::foreground_color())));
             for y in [point.y, 300.0, 575.0] {
                 assert_eq!(
                     incoming_gap(&context, &ids, egui::pos2(width - 1.0, y)),

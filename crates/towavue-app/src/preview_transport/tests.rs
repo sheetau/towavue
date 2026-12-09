@@ -276,7 +276,8 @@ fn tab_card_bridge_transport_clicks_and_progress_keep_layout_and_ownership() {
                 .filter_map(|shape| match &shape.shape {
                     egui::Shape::Rect(rect)
                         if rect.rect.height() <= 1.1 / density
-                            && [chrome::FOREGROUND, chrome::BORDER].contains(&rect.fill) =>
+                            && [chrome::foreground_color(), chrome::border_color()]
+                                .contains(&rect.fill) =>
                     {
                         Some(rect)
                     }

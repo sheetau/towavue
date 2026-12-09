@@ -16,7 +16,7 @@ mod video_tracks;
 pub(crate) use choices::Choices;
 
 pub(crate) fn shortcut_text(_ui: &egui::Ui, label: String, _enabled: bool) -> egui::RichText {
-    egui::RichText::new(label).color(crate::chrome::DISABLED)
+    egui::RichText::new(label).color(crate::chrome::disabled_color())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +229,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ReadingLeft,
                 ReadingRight,
             ],
+            &[CycleTheme],
             &[
                 ToggleFilmstrip,
                 FilmstripGrid,
@@ -1579,7 +1580,7 @@ mod tests {
                 .expect("painted text color")
         };
         let disabled = color(&output, "Save as");
-        assert_eq!(disabled, crate::chrome::DISABLED);
+        assert_eq!(disabled, crate::chrome::disabled_color());
         assert_eq!(color(&output, "Ctrl+K Ctrl+O"), disabled);
         assert_eq!(
             color(&output, "Ctrl+Alt+E"),
@@ -1589,7 +1590,7 @@ mod tests {
         let hovered = frame(vec![egui::Event::PointerMoved(open)]).0;
         assert_eq!(
             color(&hovered, "Ctrl+K Ctrl+O"),
-            crate::chrome::FAINT,
+            crate::chrome::faint_color(),
             "hover brightens the enabled shortcut"
         );
         assert!(
@@ -1969,10 +1970,12 @@ mod tests {
             command_definitions()
                 .iter()
                 .map(|definition| definition.id)
-                .filter(|id| !matches!(
-                    id,
-                    CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab
-                ))
+                .filter(|id| {
+                    !matches!(
+                        id,
+                        CycleVolumeStep | CycleAudioRepeat | ToggleReuseFolderTab | CycleTheme
+                    )
+                })
                 .collect()
         );
     }

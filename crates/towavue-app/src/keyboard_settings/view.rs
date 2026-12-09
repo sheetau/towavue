@@ -173,9 +173,9 @@ impl KeyboardSettings {
                         let hovered = response.contains_pointer() || response.has_focus();
                         if hovered || index % 2 == 1 {
                             let fill = if hovered {
-                                chrome::SURFACE_HOVER
+                                chrome::surface_hover_color()
                             } else {
-                                chrome::FLOATING_BACKGROUND
+                                chrome::floating_background_color()
                             };
                             ui.painter().rect_filled(rect, chrome::RADIUS_XS, fill);
                         }
@@ -310,7 +310,7 @@ impl KeyboardSettings {
                 [chrome::ITEM_GAP, 8.0],
                 draw_rows,
             );
-            let rule = egui::Stroke::new(1.0, chrome::TRACK);
+            let rule = egui::Stroke::new(1.0, chrome::track_color());
             ui.painter()
                 .hline(header.x_range(), header.bottom() + 0.5, rule);
             if count > 0 {
@@ -537,12 +537,12 @@ pub(super) fn icon(
     let hovered = response.hovered() || response.has_focus();
     if glyph != fluent::Kind::Dismiss && hovered {
         ui.painter()
-            .rect_filled(rect, chrome::INPUT_RADIUS, chrome::SURFACE_HOVER);
+            .rect_filled(rect, chrome::INPUT_RADIUS, chrome::surface_hover_color());
     }
     let color = if selected || (!toggle && hovered) {
-        chrome::FOREGROUND
+        chrome::foreground_color()
     } else {
-        chrome::MUTED
+        chrome::muted_color()
     };
     fluent::paint(ui, rect, glyph, color);
     response.widget_info(|| {
@@ -592,7 +592,7 @@ fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {
     for (text, cap) in tokens {
         let galley = ui
             .painter()
-            .layout_no_wrap(text, font.clone(), chrome::MUTED);
+            .layout_no_wrap(text, font.clone(), chrome::muted_color());
         let size = galley.size().x + if cap { 10.0 } else { 0.0 };
         if rows
             .last()
@@ -617,8 +617,8 @@ fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {
                         egui::vec2(size, galley.size().y + 6.0),
                     ),
                     3.0,
-                    chrome::BACKGROUND,
-                    egui::Stroke::new(1.0, chrome::BORDER),
+                    chrome::background_color(),
+                    egui::Stroke::new(1.0, chrome::border_color()),
                     egui::StrokeKind::Inside,
                 );
             }
@@ -626,7 +626,7 @@ fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {
                 left + if cap { 5.0 } else { 0.0 },
                 rect.center().y - galley.size().y * 0.5,
             );
-            ui.painter().galley(origin, galley, chrome::MUTED);
+            ui.painter().galley(origin, galley, chrome::muted_color());
             left += size + 4.0;
         }
     }

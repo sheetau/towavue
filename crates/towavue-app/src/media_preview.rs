@@ -154,7 +154,7 @@ pub fn thumbnail_divider(ui: &Ui) {
     ui.painter().hline(
         ui.max_rect().x_range(),
         y,
-        egui::Stroke::new(1.0, crate::chrome::BORDER),
+        egui::Stroke::new(1.0, crate::chrome::border_color()),
     );
 }
 
@@ -362,7 +362,7 @@ impl Preview {
             .show(context, |ui| {
                 ui.style_mut().interaction.selectable_labels = false;
                 egui::Frame::popup(ui.style())
-                    .stroke(egui::Stroke::new(1.0, crate::chrome::BORDER))
+                    .stroke(egui::Stroke::new(1.0, crate::chrome::border_color()))
                     .inner_margin(0)
                     .show(ui, |ui| {
                         ui.set_width(width);
@@ -747,7 +747,7 @@ mod tests {
                     );
                 }
                 let tolerance = 1.0 / density;
-                let border = egui::Stroke::new(1.0, crate::chrome::BORDER);
+                let border = egui::Stroke::new(1.0, crate::chrome::border_color());
                 assert!((pixels.top() - card.top() - border.width).abs() <= tolerance);
                 assert!((pixels.left() - card.left() - border.width).abs() <= tolerance);
                 assert!((card.right() - pixels.right() - border.width).abs() <= tolerance);

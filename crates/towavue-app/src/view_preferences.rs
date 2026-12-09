@@ -118,8 +118,55 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             _ => towavue_runtime_windows::VideoExportQuality::High,
         };
         self.prefer_hardware_encode = store.value(Key::HardwareEncode) != 0;
+        self.theme_mode = store.value(Key::Theme);
+        self.apply_theme();
         self.set_gallery_folder(store.gallery_folder());
         self.view_preferences = Some(store);
+    }
+
+    pub(super) fn theme_is_dark(&self) -> bool {
+        match self.theme_mode {
+            1 => false,
+            2 => !towavue_runtime_windows::system_uses_light_theme(),
+            _ => true,
+        }
+    }
+
+    /// The palette is process-wide; every window notices the revision bump and
+    /// reapplies its own style, caption and widgets on its next frame.
+    pub(super) fn apply_theme(&mut self) {
+        let dark = self.theme_is_dark();
+        let revision = crate::chrome::palette_revision();
+        crate::chrome::set_palette(if dark {
+            crate::chrome::Palette::DARK
+        } else {
+            crate::chrome::Palette::LIGHT
+        });
+        if crate::chrome::palette_revision() != revision {
+            // The palette is process-wide; wake every window so sleeping
+            // siblings restyle on their next frame.
+            (self.notify)(AppEvent::ThemeChanged);
+        }
+        self.theme_revision = crate::chrome::palette_revision();
+        if let Some(context) = &self.ui_context {
+            crate::chrome::apply_palette(context);
+        }
+        if let Some(caption) = &self.native_caption {
+            caption.set_dark_frame(dark);
+        }
+    }
+
+    pub(super) fn set_theme_mode(&mut self, mode: u16) {
+        if self.theme_mode == mode {
+            return;
+        }
+        self.theme_mode = mode;
+        self.apply_theme();
+        self.request_redraw();
+    }
+
+    pub(super) fn cycle_theme(&mut self) {
+        self.set_theme_mode((self.theme_mode + 1) % 3);
     }
 
     pub(super) fn groups_dropped_images(&self) -> bool {
@@ -296,6 +343,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 },
             ),
             ToggleHardwareEncode => (Key::HardwareEncode, u16::from(self.prefer_hardware_encode)),
+            ThemeDark => (Key::Theme, 0),
+            ThemeLight => (Key::Theme, 1),
+            ThemeSystem => (Key::Theme, 2),
+            CycleTheme => (Key::Theme, self.theme_mode),
             _ => return,
         };
         if let Some(store) = &self.view_preferences

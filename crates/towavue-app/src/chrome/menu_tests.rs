@@ -111,7 +111,7 @@ fn menu_rows_have_symmetric_padding_unclipped_corners_and_square_check_slots() {
             );
             let highlight = output.shapes.iter().find(|shape| {
                 matches!(&shape.shape,
-                egui::Shape::Rect(rect) if rect.rect == row && rect.fill == HOVER)
+                egui::Shape::Rect(rect) if rect.rect == row && rect.fill == hover_color())
             });
             if checkbox {
                 assert!(highlight.is_none());
@@ -185,7 +185,7 @@ fn menu_backgrounds_preserve_antialiasing_and_clip_partial_rows_at_the_viewport(
                 let shape = output
                     .shapes
                     .iter()
-                    .find(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == HOVER))
+                    .find(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == hover_color()))
                     .expect("background");
                 assert!(shape.clip_rect.left() <= row.left() - 0.5 / density);
                 assert!(shape.clip_rect.right() >= row.right() + 0.5 / density);
@@ -257,7 +257,9 @@ fn scrolled_combo_highlight_meets_the_edge_and_follows_the_popup_corners() {
                 .shapes
                 .iter()
                 .find_map(|s| match &s.shape {
-                    egui::Shape::Path(path) if path.fill == HOVER => Some((path, s.clip_rect)),
+                    egui::Shape::Path(path) if path.fill == hover_color() => {
+                        Some((path, s.clip_rect))
+                    }
                     _ => None,
                 })
                 .expect("highlight intersected with the rounded popup");
@@ -369,7 +371,7 @@ fn menus_reach_gpu_at_supported_densities() {
                         let reference = (pass == 7 && mode >= 4).then(|| {
                             let mut reference = output.clone();
                             for shape in &mut reference.shapes {
-                                if matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == HOVER) {
+                                if matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == hover_color()) {
                                     shape.clip_rect = shape.clip_rect.expand(2.0);
                                 }
                             }

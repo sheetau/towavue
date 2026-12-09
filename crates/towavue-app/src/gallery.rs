@@ -277,9 +277,9 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             egui::RichText::new(notice.clone().unwrap_or(date))
                 .size(crate::chrome::TEXT_LG)
                 .color(if notice.is_some() {
-                    crate::chrome::FOREGROUND
+                    crate::chrome::foreground_color()
                 } else {
-                    crate::chrome::MUTED
+                    crate::chrome::muted_color()
                 }),
         );
         use crate::browser_controls::GalleryFolderAction;
@@ -569,7 +569,7 @@ mod tests {
                 .layout_no_wrap(
                     "Gallery".into(),
                     egui::FontId::proportional(crate::chrome::TEXT_LG),
-                    crate::chrome::MUTED,
+                    crate::chrome::muted_color(),
                 )
                 .size()
                 .x

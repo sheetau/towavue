@@ -41,7 +41,9 @@ pub use caption::{CAPTION_BUTTON_WIDTH, caption_controls};
 mod tokens;
 pub use tokens::*;
 mod theme;
-pub use theme::{configure_input, flat_buttons, menu, menu_style, style, surface_hover};
+#[cfg(test)]
+pub use theme::style;
+pub use theme::{apply_palette, configure_input, flat_buttons, menu, menu_style, surface_hover};
 mod inputs;
 pub use inputs::{input_style, integer_input, number_input, text_edit};
 pub const TITLE_HEIGHT: f32 = 32.0;
@@ -124,11 +126,11 @@ pub fn tab_style(ui: &mut Ui, rect: Rect, active: bool, hovered: bool) {
         &mut widgets.open,
     ] {
         visual.fg_stroke.color = if active {
-            FOREGROUND
+            foreground_color()
         } else if hovered {
-            MUTED
+            muted_color()
         } else {
-            FAINT
+            faint_color()
         };
     }
 }
@@ -144,11 +146,11 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
         return response;
     }
     let color = if !response.enabled() {
-        DISABLED
+        disabled_color()
     } else if response.hovered() {
-        FOREGROUND
+        foreground_color()
     } else {
-        MUTED
+        muted_color()
     };
     let kind = if visible {
         crate::fluent::Kind::TabDismiss
@@ -281,7 +283,7 @@ pub fn filled_button_border(ui: &Ui, response: &egui::Response, radius: u8) {
         ui.painter().rect_stroke(
             response.rect,
             radius,
-            Stroke::new(1.0 / ui.ctx().pixels_per_point(), DISABLED),
+            Stroke::new(1.0 / ui.ctx().pixels_per_point(), disabled_color()),
             egui::StrokeKind::Inside,
         );
     }
@@ -291,7 +293,7 @@ pub fn filled_button_border(ui: &Ui, response: &egui::Response, radius: u8) {
 /// Restore only the separator's stroke, leaving flat button geometry untouched.
 pub fn separator(ui: &mut Ui) -> egui::Response {
     let previous = ui.visuals().widgets.noninteractive.bg_stroke;
-    ui.visuals_mut().widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
+    ui.visuals_mut().widgets.noninteractive.bg_stroke = Stroke::new(1.0, border_color());
     let response = if ui
         .stack()
         .iter()
@@ -314,7 +316,7 @@ pub fn separator(ui: &mut Ui) -> egui::Response {
             .hline(
                 rect.left() - width..=rect.right() + width,
                 rect.center().y,
-                Stroke::new(1.0, BORDER),
+                Stroke::new(1.0, border_color()),
             );
         response
     } else {
@@ -337,7 +339,7 @@ pub(super) fn paint_lower_border(ui: &Ui, content: egui::Rect, stroke: Stroke) {
 
 pub fn bar() -> egui::Frame {
     egui::Frame::NONE
-        .fill(BACKGROUND)
+        .fill(background_color())
         .inner_margin(egui::Margin::symmetric(6, 3))
 }
 
@@ -398,9 +400,9 @@ pub fn tab_audio_button(
         rect,
         icon.artwork(),
         (if response.hovered() {
-            FOREGROUND
+            foreground_color()
         } else {
-            MUTED
+            muted_color()
         })
         .gamma_multiply(opacity),
     );
@@ -416,7 +418,7 @@ pub(super) fn status_text_button_size(ui: &Ui, label: &str) -> egui::Vec2 {
     let text = ui.painter().layout_no_wrap(
         label.into(),
         egui::FontId::proportional(crate::chrome::TEXT_LG),
-        FOREGROUND,
+        foreground_color(),
     );
     egui::vec2((text.size().x + 12.0).max(54.0), STATUS_BUTTON_SIZE)
 }
@@ -493,7 +495,7 @@ pub fn audio_button(ui: &mut Ui, icon: AudioIcon, selected: bool, label: &str) -
         ("audio-mode", matches!(icon, AudioIcon::Shuffle)),
     );
     let color = if selected {
-        FOREGROUND
+        foreground_color()
     } else {
         ui.style().interact(&response).fg_stroke.color
     };
@@ -532,9 +534,9 @@ pub fn reading_button(
         .inner;
     crate::tab_focus::observe_pointer_control(&response, "reading-mode");
     let color = if !response.enabled() {
-        MUTED
+        muted_color()
     } else if selected || direction.is_some() {
-        FOREGROUND
+        foreground_color()
     } else {
         ui.style().interact(&response).fg_stroke.color
     };
@@ -599,7 +601,7 @@ fn paint_menu_logo(painter: &egui::Painter, rect: Rect, shift: f32, hover: f32, 
     let density = painter.ctx().pixels_per_point();
     let snap = |p: Pos2| (p.to_vec2() * density).round().to_pos2() / density;
     let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
-    let stroke = Stroke::new(1.0 / density, FOREGROUND);
+    let stroke = Stroke::new(1.0 / density, foreground_color());
     // Axis-aligned arms sit on physical pixel centers at every density.
     let bounds = rect.shrink(stroke.width * 0.5);
     let point = |x: f32, y: f32| {
@@ -756,7 +758,7 @@ mod tests {
                         let physical = vertex.pos * density;
                         assert!((physical.x - physical.x.round()).abs() < 0.001);
                         assert!((physical.y - physical.y.round()).abs() < 0.001);
-                        assert_eq!(vertex.color, MUTED);
+                        assert_eq!(vertex.color, muted_color());
                     }
                     if let Some(previous) = previous {
                         assert_eq!(image.texture_id, previous);
@@ -1020,7 +1022,7 @@ mod tests {
             match shape {
                 egui::Shape::Vec(shapes) => shapes.iter().any(floating_frame),
                 egui::Shape::Rect(rect) => {
-                    rect.fill == FLOATING_BACKGROUND && rect.stroke == Stroke::NONE
+                    rect.fill == floating_background_color() && rect.stroke == Stroke::NONE
                 }
                 _ => false,
             }
@@ -1029,29 +1031,29 @@ mod tests {
         style(&mut themed);
         #[cfg(debug_assertions)]
         assert!(!themed.debug.warn_if_rect_changes_id);
-        assert_eq!(HOVER, Color32::from_gray(0x16));
+        assert_eq!(hover_color(), Color32::from_gray(0x16));
         for visuals in [
             themed.visuals.widgets.hovered,
             themed.visuals.widgets.active,
             themed.visuals.widgets.open,
         ] {
-            assert_eq!(visuals.bg_fill, HOVER);
-            assert_eq!(visuals.weak_bg_fill, HOVER);
-            assert_eq!(visuals.fg_stroke.color, FOREGROUND);
+            assert_eq!(visuals.bg_fill, hover_color());
+            assert_eq!(visuals.weak_bg_fill, hover_color());
+            assert_eq!(visuals.fg_stroke.color, foreground_color());
         }
-        assert_eq!(themed.visuals.window_fill(), FLOATING_BACKGROUND);
-        assert_eq!(themed.visuals.panel_fill, BACKGROUND);
+        assert_eq!(themed.visuals.window_fill(), floating_background_color());
+        assert_eq!(themed.visuals.panel_fill, background_color());
         assert_eq!(themed.visuals.window_stroke(), Stroke::NONE);
-        assert_eq!(themed.visuals.extreme_bg_color, BACKGROUND);
-        assert_eq!(themed.visuals.text_edit_bg_color(), BACKGROUND);
-        assert_eq!(themed.visuals.faint_bg_color, BORDER);
-        assert_eq!(themed.visuals.weak_text_color(), MUTED);
+        assert_eq!(themed.visuals.extreme_bg_color, background_color());
+        assert_eq!(themed.visuals.text_edit_bg_color(), background_color());
+        assert_eq!(themed.visuals.faint_bg_color, border_color());
+        assert_eq!(themed.visuals.weak_text_color(), muted_color());
         for frame in [
             egui::Frame::window(&themed),
             egui::Frame::menu(&themed),
             egui::Frame::popup(&themed),
         ] {
-            assert_eq!(frame.fill, FLOATING_BACKGROUND);
+            assert_eq!(frame.fill, floating_background_color());
             assert_eq!(frame.stroke, Stroke::NONE);
         }
         for density in [1.0, 1.25, 2.0] {
@@ -1073,8 +1075,8 @@ mod tests {
                         .iter()
                         .any(|shape| floating_frame(&shape.shape))
                 );
-                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == BACKGROUND && rect.stroke.color == BORDER)));
-                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Secondary information" && text.galley.job.sections[0].format.color == MUTED)));
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == background_color() && rect.stroke.color == border_color())));
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Secondary information" && text.galley.job.sections[0].format.color == muted_color())));
             }
         }
     }
@@ -1220,7 +1222,7 @@ mod tests {
                     .into_iter()
                     .filter_map(|shape| {
                         if let egui::Shape::LineSegment { points, stroke } = shape.shape {
-                            assert_eq!(stroke.color, super::FOREGROUND);
+                            assert_eq!(stroke.color, super::foreground_color());
                             assert!((stroke.width * density - 1.0).abs() < 0.001);
                             assert!(points.iter().all(|point| rect.contains(*point)));
                             Some(points)

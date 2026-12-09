@@ -555,8 +555,11 @@ pub(super) fn show_in_view(
         painter.rect(
             selected,
             crate::chrome::RADIUS_XS,
-            crate::chrome::MUTED.gamma_multiply(0.25),
-            egui::Stroke::new(pixel, crate::chrome::FOREGROUND.gamma_multiply(0.25)),
+            crate::chrome::muted_color().gamma_multiply(0.25),
+            egui::Stroke::new(
+                pixel,
+                crate::chrome::foreground_color().gamma_multiply(0.25),
+            ),
             egui::StrokeKind::Inside,
         );
     }
@@ -573,7 +576,7 @@ pub(super) fn show_in_view(
             egui::Align2::CENTER_TOP,
             formatted::timeline_length(language, &crate::format_time_precise(range.duration())),
             egui::FontId::proportional(LABEL_SIZE),
-            crate::chrome::FOREGROUND,
+            crate::chrome::foreground_color(),
         );
     }
     let x = cti_x(rect, x_at(head), pixel);
@@ -582,7 +585,7 @@ pub(super) fn show_in_view(
         painter.vline(
             x,
             layout.head_top() + 10.0..=visible.bottom(),
-            (pixel, crate::chrome::FOREGROUND),
+            (pixel, crate::chrome::foreground_color()),
         );
         head_icon::paint(ui, &painter, egui::pos2(x - 4.5, layout.head_top()));
     }
@@ -630,7 +633,7 @@ pub(super) fn show_in_view(
                     crate::format_time_precise(current)
                 ),
                 egui::FontId::proportional(LABEL_SIZE),
-                crate::chrome::FOREGROUND,
+                crate::chrome::foreground_color(),
             );
         }
         let label = if start {
@@ -736,7 +739,8 @@ mod tests {
             .iter()
             .find_map(|shape| match &shape.shape {
                 egui::Shape::LineSegment { points, stroke }
-                    if points[0].x == points[1].x && stroke.color == crate::chrome::FOREGROUND =>
+                    if points[0].x == points[1].x
+                        && stroke.color == crate::chrome::foreground_color() =>
                 {
                     Some((*points, *stroke))
                 }
@@ -1524,7 +1528,7 @@ mod tests {
                     assert!((bounds.size() - egui::vec2(9.0, 10.0)).length() < 0.001);
                     assert!((bounds.center().x - stem.center().x).abs() <= 0.5 / density);
 
-                    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == crate::chrome::MUTED)));
+                    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::LineSegment { stroke, .. } if stroke.color == crate::chrome::muted_color())));
                 }
             }
         }
@@ -1734,7 +1738,7 @@ mod tests {
                             .iter()
                             .filter_map(|shape| match &shape.shape {
                                 egui::Shape::LineSegment { points, stroke }
-                                    if stroke.color == crate::chrome::MUTED
+                                    if stroke.color == crate::chrome::muted_color()
                                         && points[0].y == points[1].y =>
                                 {
                                     Some(points)

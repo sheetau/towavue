@@ -114,7 +114,7 @@ pub(super) fn paint(
     language: Language,
     view: crate::timeline_view::View,
 ) {
-    let stroke = (1.0, crate::chrome::MUTED);
+    let stroke = (1.0, crate::chrome::muted_color());
     if let Some((range, gain)) = preview {
         let x_at = |time: MediaTime| view.x(rect, time.as_seconds_f64());
         let left = x_at(range.start());
@@ -135,7 +135,7 @@ pub(super) fn paint(
             egui::Align2::LEFT_CENTER,
             gain_label(language, gain),
             egui::FontId::proportional(LABEL_SIZE),
-            crate::chrome::FOREGROUND,
+            crate::chrome::foreground_color(),
         );
     }
 }
@@ -213,7 +213,7 @@ pub(super) fn values(
                 },
                 label,
                 egui::FontId::proportional(LABEL_SIZE),
-                crate::chrome::FOREGROUND,
+                crate::chrome::foreground_color(),
             );
         }
         super::describe_focus(&control, available, name, value, stretch);

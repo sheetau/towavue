@@ -423,13 +423,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let suffix = text.strip_prefix("2×")?;
         let mut job = egui::text::LayoutJob::default();
         for (part, color) in [
-            ("2×", chrome::FOREGROUND),
+            ("2×", chrome::foreground_color()),
             (
                 suffix,
                 if held.progress == 100 {
-                    chrome::FOREGROUND
+                    chrome::foreground_color()
                 } else {
-                    chrome::MUTED
+                    chrome::muted_color()
                 },
             ),
         ] {

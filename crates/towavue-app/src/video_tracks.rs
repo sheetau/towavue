@@ -177,7 +177,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .layout_no_wrap(
                 label,
                 egui::FontId::proportional(chrome::TEXT_LG),
-                chrome::MUTED,
+                chrome::muted_color(),
             )
             .size()
             .x
@@ -216,7 +216,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     .layout_no_wrap(
                         label.clone(),
                         egui::FontId::proportional(chrome::TEXT_LG),
-                        chrome::MUTED,
+                        chrome::muted_color(),
                     )
                     .size()
                     .x
@@ -248,7 +248,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .iter()
                             .map(|(_, label)| {
                                 ui.painter()
-                                    .layout_no_wrap(label.clone(), font.clone(), chrome::FOREGROUND)
+                                    .layout_no_wrap(
+                                        label.clone(),
+                                        font.clone(),
+                                        chrome::foreground_color(),
+                                    )
                                     .size()
                                     .x
                             })

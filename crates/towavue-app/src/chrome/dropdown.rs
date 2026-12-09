@@ -60,7 +60,7 @@ impl Dropdown {
                 egui::Shape::rect_filled(
                     response.rect,
                     ui.visuals().widgets.hovered.corner_radius,
-                    super::HOVER,
+                    super::hover_color(),
                 ),
             );
             ui.ctx().graphics_mut(|graphics| {
@@ -108,7 +108,7 @@ mod tests {
                     .shapes
                     .iter()
                     .filter_map(|shape| match &shape.shape {
-                        egui::Shape::Rect(rect) if rect.fill == crate::chrome::HOVER => {
+                        egui::Shape::Rect(rect) if rect.fill == crate::chrome::hover_color() => {
                             Some(rect.rect)
                         }
                         _ => None,

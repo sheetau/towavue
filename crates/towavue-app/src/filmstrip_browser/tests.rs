@@ -72,7 +72,7 @@ fn chevron_menu_hover_uses_two_surfaces_without_an_outline() {
                 .find(|rect| {
                     rect.rect.contains(point)
                         && rect.rect.height() <= row.height() + 0.1
-                        && rect.fill == chrome::HOVER
+                        && rect.fill == chrome::hover_color()
                 })
                 .expect("hover background");
             let color = hover.fill;
@@ -90,7 +90,7 @@ fn chevron_menu_hover_uses_two_surfaces_without_an_outline() {
                         (rect.rect.min - entire.min).length() <= 0.5 / density
                             && (rect.rect.max - entire.max).length() <= 0.5 / density
                             && rect.stroke == egui::Stroke::NONE
-                            && rect.fill == chrome::SURFACE
+                            && rect.fill == chrome::surface_color()
                     }),
                     "quiet full row {entire:?}: {rects:?}"
                 );
@@ -622,7 +622,7 @@ fn blocked_browser_keeps_control_colors_and_popups_cover_every_strip_surface() {
                 disabled_arrow
                     .vertices
                     .iter()
-                    .all(|vertex| vertex.color == chrome::DISABLED),
+                    .all(|vertex| vertex.color == chrome::disabled_color()),
                 "disabled history uses opaque #2A without a second opacity reduction"
             );
             let mut labels: Vec<_> = output
@@ -1502,9 +1502,9 @@ fn browser_menus_expand_after_loading_align_labels_and_retain_address_input() {
                 text.galley.job.sections[0].format.color
             },
             if label == "All" {
-                chrome::FOREGROUND
+                chrome::foreground_color()
             } else {
-                chrome::FAINT
+                chrome::faint_color()
             }
         );
     }
@@ -1984,7 +1984,7 @@ fn browser_header_reaches_gpu_at_supported_densities() {
                             assert_eq!(context.zoom_factor(), 1.0);
                             if mode == 1 || mode == 2 {
                                 assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
-                                    egui::Shape::Rect(shape) if shape.fill==chrome::FOREGROUND && shape.rect.width()>=90.0 && shape.rect.height()<=1.01)),
+                                    egui::Shape::Rect(shape) if shape.fill==chrome::foreground_color() && shape.rect.width()>=90.0 && shape.rect.height()<=1.01)),
                                     "status search is borderless");
                             }
                             renderer.clear([0.18, 0.25, 0.32, 1.0]).expect("background");

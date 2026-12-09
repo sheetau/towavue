@@ -32,10 +32,11 @@ pub enum ViewPreference {
     HardwareEncode,
     TimelineHeight,
     AnimationTimelineHeight,
+    Theme,
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
@@ -55,6 +56,7 @@ impl ViewPreference {
         Self::HardwareEncode,
         Self::TimelineHeight,
         Self::AnimationTimelineHeight,
+        Self::Theme,
     ];
 
     fn key(self) -> &'static str {
@@ -78,6 +80,7 @@ impl ViewPreference {
             Self::HardwareEncode => "hardware-encode",
             Self::TimelineHeight => "timeline-height",
             Self::AnimationTimelineHeight => "animation-timeline-height",
+            Self::Theme => "theme",
         }
     }
 
@@ -98,9 +101,11 @@ impl ViewPreference {
 
     fn valid(self, value: u16) -> bool {
         match self {
-            Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
-                value <= 2
-            }
+            Self::Resize
+            | Self::VideoQuality
+            | Self::ReuseFolderTab
+            | Self::AudioRepeat
+            | Self::Theme => value <= 2,
             Self::VolumeStep => matches!(value, 2 | 5 | 10),
             Self::TimelineHeight | Self::AnimationTimelineHeight => (64..=16384).contains(&value),
             Self::ReadingPages => {

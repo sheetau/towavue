@@ -91,7 +91,7 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                     );
                     assert!(actions.is_empty());
                     assert_eq!(output.pixels_per_point, density);
-                    let backgrounds = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::TRACK.gamma_multiply(0.6))).count();
+                    let backgrounds = output.shapes.iter().filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::track_color().gamma_multiply(0.6))).count();
                     assert_eq!(backgrounds, 2, "only video/audio durations receive badges");
                     for (index, seconds) in [65, 3601].into_iter().enumerate() {
                         let label = format_time(media_time(Duration::from_secs(seconds)));
@@ -110,7 +110,10 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                         else {
                             panic!("backdrop before duration text");
                         };
-                        assert_eq!(background.fill, crate::chrome::TRACK.gamma_multiply(0.6));
+                        assert_eq!(
+                            background.fill,
+                            crate::chrome::track_color().gamma_multiply(0.6)
+                        );
                         assert_eq!(
                             background.rect,
                             Rect::from_min_size(text.pos, text.galley.size())
@@ -139,7 +142,7 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                             else {
                                 panic!("audio background");
                             };
-                            assert_eq!(card.fill, crate::chrome::BORDER);
+                            assert_eq!(card.fill, crate::chrome::border_color());
                             assert_eq!(card.corner_radius, egui::CornerRadius::ZERO);
                             let wave = mesh.calc_bounds();
                             assert!((bounds.width() / bounds.height() - 2.0).abs() < 0.001);
@@ -162,7 +165,7 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                                 < 0.01
                         );
                         let color = if index == 1 {
-                            crate::chrome::MUTED
+                            crate::chrome::muted_color()
                         } else {
                             Color32::WHITE
                         };
@@ -476,8 +479,11 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                         }));
                     }
                     let output = context.run_ui(input, |ui| {
-                        ui.painter()
-                            .rect_filled(ui.max_rect(), 0.0, crate::chrome::BACKGROUND);
+                        ui.painter().rect_filled(
+                            ui.max_rect(),
+                            0.0,
+                            crate::chrome::background_color(),
+                        );
                         crate::welcome::show(
                             ui,
                             &mut Default::default(),
@@ -547,7 +553,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                         .iter()
                         .find_map(|shape| match &shape.shape {
                             egui::Shape::Rect(shape)
-                                if shape.fill == crate::chrome::FOREGROUND
+                                if shape.fill == crate::chrome::foreground_color()
                                     && shape.rect.width() > 20.0
                                     && shape.rect.height() <= 1.01 =>
                             {
@@ -567,31 +573,34 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                                 * 4;
                             &pixels[start..start + 4]
                         };
-                        assert_eq!(at(66.0, 54.0), &crate::chrome::BACKGROUND.to_array());
+                        assert_eq!(
+                            at(66.0, 54.0),
+                            &crate::chrome::background_color().to_array()
+                        );
                         let marker_x = rail_marker.center().x;
                         assert_eq!(
                             at(marker_x, rail_marker.center().y),
-                            &crate::chrome::FOREGROUND.to_array(),
+                            &crate::chrome::foreground_color().to_array(),
                             "header fade must not dim the rail"
                         );
                         for dy in [-1.0, 1.0] {
                             assert_ne!(
                                 at(marker_x, rail_marker.center().y + dy / density),
-                                &crate::chrome::FOREGROUND.to_array(),
+                                &crate::chrome::foreground_color().to_array(),
                                 "rail occupies exactly one physical row"
                             );
                         }
                         assert_eq!(
                             at(audio_bounds.center().x, audio_bounds.top() + 3.0),
-                            &crate::chrome::BORDER.to_array()
+                            &crate::chrome::border_color().to_array()
                         );
                         assert_eq!(
                             at(audio_bounds.left() + 8.0, audio_bounds.center().y),
-                            &crate::chrome::MUTED.to_array()
+                            &crate::chrome::muted_color().to_array()
                         );
                         assert_eq!(
                             at(audio_bounds.left() + 8.0, audio_bounds.bottom() - 3.0),
-                            &crate::chrome::BORDER.to_array()
+                            &crate::chrome::border_color().to_array()
                         );
                         if frame == 31 {
                             assert_eq!(
@@ -599,7 +608,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                                     audio_bounds.center().x,
                                     audio_bounds.center().y - audio_bounds.height() * 0.36
                                 ),
-                                &crate::chrome::MUTED.to_array(),
+                                &crate::chrome::muted_color().to_array(),
                                 "zoom expands waveform beyond its original two-thirds height"
                             );
                         }

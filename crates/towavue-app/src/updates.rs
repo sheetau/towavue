@@ -151,8 +151,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 .fill(egui::Color32::TRANSPARENT)
                                 .stroke(egui::Stroke::NONE),
                         );
-                        ui.painter()
-                            .rect_filled(cancel.rect, chrome::RADIUS_XS, chrome::BORDER);
+                        ui.painter().rect_filled(
+                            cancel.rect,
+                            chrome::RADIUS_XS,
+                            chrome::border_color(),
+                        );
                         chrome::filled_button_border(ui, &cancel, 2);
                         ui.painter().text(
                             cancel.rect.center(),
@@ -192,7 +195,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         egui::Label::new(
                             RichText::new(message)
                                 .size(crate::chrome::TEXT_MD)
-                                .color(chrome::FOREGROUND),
+                                .color(chrome::foreground_color()),
                         )
                         .truncate()
                         .show_tooltip_when_elided(false),

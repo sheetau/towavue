@@ -325,15 +325,18 @@ impl ColorDialog {
         painter.rect(
             rect,
             chrome::INPUT_RADIUS,
-            chrome::FLOATING_BACKGROUND,
-            (pixel, chrome::BORDER),
+            chrome::floating_background_color(),
+            (pixel, chrome::border_color()),
             egui::StrokeKind::Inside,
         );
         for i in 1..4 {
             let fraction = i as f32 / 4.0;
             let x = egui::lerp(rect.x_range(), fraction);
             let y = egui::lerp(rect.y_range(), fraction);
-            let stroke = (if i == 2 { 2.0 * pixel } else { pixel }, chrome::BORDER);
+            let stroke = (
+                if i == 2 { 2.0 * pixel } else { pixel },
+                chrome::border_color(),
+            );
             painter.line_segment(
                 [egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())],
                 stroke,
@@ -343,7 +346,10 @@ impl ColorDialog {
                 stroke,
             );
         }
-        painter.line_segment([plot.left_bottom(), plot.right_top()], (1.0, chrome::TRACK));
+        painter.line_segment(
+            [plot.left_bottom(), plot.right_top()],
+            (1.0, chrome::track_color()),
+        );
         painter.add(egui::Shape::line(
             self.value()
                 .curve()
@@ -351,13 +357,13 @@ impl ColorDialog {
                 .enumerate()
                 .map(|(x, &y)| screen(x as f64, y))
                 .collect(),
-            (1.5, chrome::FOREGROUND),
+            (1.5, chrome::foreground_color()),
         ));
         for (i, &(x, y)) in self.points.iter().enumerate() {
             painter.circle_filled(
                 screen(x.into(), y.into()),
                 if i == self.selected { 4.0 } else { 2.5 },
-                chrome::FOREGROUND,
+                chrome::foreground_color(),
             );
         }
     }
@@ -444,7 +450,8 @@ mod tests {
                     .iter()
                     .find_map(|s| match &s.shape {
                         egui::Shape::Rect(r)
-                            if r.fill == chrome::FLOATING_BACKGROUND && r.rect.width() == 225.0 =>
+                            if r.fill == chrome::floating_background_color()
+                                && r.rect.width() == 225.0 =>
                         {
                             Some(r.rect)
                         }

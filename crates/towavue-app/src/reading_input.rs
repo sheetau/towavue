@@ -15,12 +15,12 @@ impl ReadingHint {
     pub fn append_to(&self, job: &mut egui::text::LayoutJob, size: f32) {
         for (index, part) in self.parts.iter().enumerate() {
             if index != 0 {
-                crate::fonts::append_reading_hint(job, " · ", size, crate::chrome::MUTED);
+                crate::fonts::append_reading_hint(job, " · ", size, crate::chrome::muted_color());
             }
             let color = if self.vertical == Some(index == 0) {
-                crate::chrome::FOREGROUND
+                crate::chrome::foreground_color()
             } else {
-                crate::chrome::MUTED
+                crate::chrome::muted_color()
             };
             crate::fonts::append_reading_hint(job, part, size, color);
         }

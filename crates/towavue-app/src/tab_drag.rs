@@ -305,7 +305,7 @@ impl Layout {
             if let Some((_, x)) = self.gap {
                 ui.painter_at(strip).line_segment(
                     [egui::pos2(x, strip.top()), egui::pos2(x, strip.bottom())],
-                    egui::Stroke::new(2.0, chrome::FOREGROUND),
+                    egui::Stroke::new(2.0, chrome::foreground_color()),
                 );
             }
             if ui.input(|input| input.pointer.primary_released()) {
@@ -510,7 +510,7 @@ pub(super) fn incoming(
     {
         ui.painter_at(strip).line_segment(
             [egui::pos2(x, strip.top()), egui::pos2(x, strip.bottom())],
-            egui::Stroke::new(2.0, chrome::FOREGROUND),
+            egui::Stroke::new(2.0, chrome::foreground_color()),
         );
         let direction = if point.x < strip.left() + 12.0 {
             1.0

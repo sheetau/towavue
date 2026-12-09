@@ -221,7 +221,7 @@ fn tabs_fit_until_their_actual_painted_width_reaches_the_minimum() {
                                 if rect.corner_radius == egui::CornerRadius::same(3)
                                     && rect.rect.width() >= 70.0
                                     && rect.rect.top() < 32.0
-                                    && [chrome::BORDER, chrome::BACKGROUND]
+                                    && [chrome::border_color(), chrome::background_color()]
                                         .contains(&rect.fill) =>
                             {
                                 Some((rect.rect, shape.clip_rect))
@@ -322,7 +322,7 @@ fn tab_scrollbar_fills_lower_gutter_and_keeps_title_controls_aligned() {
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Rect(rect) if rect.rect.width() > 5.0 && (rect.rect.height() - 3.0).abs() <= 0.5 / density
                     && (rect.rect.bottom() - border).abs() <= 0.5 / density
-                    && rect.fill != chrome::BACKGROUND
+                    && rect.fill != chrome::background_color()
             )), "painted scrollbar meets the border");
         }
     }

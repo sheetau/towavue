@@ -72,9 +72,9 @@ fn japanese_hold_progress_keeps_target_rate_history_and_gesture_lifetime() {
                                 .format_at_byte(egui::text::ByteIndex(index))
                                 .color,
                             if index < "2×".len() || progress == 100 {
-                                chrome::FOREGROUND
+                                chrome::foreground_color()
                             } else {
-                                chrome::MUTED
+                                chrome::muted_color()
                             },
                             "held-rate color at byte {index}, progress {progress}"
                         );

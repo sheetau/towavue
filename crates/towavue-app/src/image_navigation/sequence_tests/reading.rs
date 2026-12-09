@@ -280,7 +280,7 @@ fn main_and_hover_seek_bars_paint_full_progress_for_the_final_group() {
                         .shapes
                         .iter()
                         .filter_map(|shape| match &shape.shape {
-                            egui::Shape::Rect(rect) if rect.fill == chrome::FOREGROUND => {
+                            egui::Shape::Rect(rect) if rect.fill == chrome::foreground_color() => {
                                 Some(rect.rect.width())
                             }
                             _ => None,

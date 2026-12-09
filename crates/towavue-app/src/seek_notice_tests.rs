@@ -83,7 +83,7 @@ fn seek_delta_is_white_inline_with_clock_and_does_not_replace_path_or_controls()
                 );
                 assert_eq!(
                     clock.galley.job.sections[1].format.color,
-                    chrome::FOREGROUND
+                    chrome::foreground_color()
                 );
                 if width > 340.0 {
                     assert_eq!(

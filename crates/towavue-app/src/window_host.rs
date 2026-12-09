@@ -654,6 +654,11 @@ impl WindowHost {
                     app.handle_app_event(AppEvent::VideoExportQualityChanged);
                 }
             }
+            Event::Window(_, AppEvent::ThemeChanged) => {
+                for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
+                    app.handle_app_event(AppEvent::ThemeChanged);
+                }
+            }
             Event::Window(_, AppEvent::ShortcutsChanged(bindings)) => {
                 for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
                     app.handle_app_event(AppEvent::ShortcutsChanged(bindings.clone()));

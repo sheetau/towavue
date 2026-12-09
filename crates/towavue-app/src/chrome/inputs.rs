@@ -1,5 +1,5 @@
 //! Scoped text and numeric inputs with shared geometry and accessibility.
-use super::{INPUT_HEIGHT, INPUT_RADIUS, SURFACE};
+use super::{INPUT_HEIGHT, INPUT_RADIUS, surface_color};
 use egui::{Stroke, Ui};
 
 pub fn input_style(ui: &mut Ui) {
@@ -74,8 +74,8 @@ fn numeric_editor(
             ui.spacing_mut().button_padding.y = 2.0;
             ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.visuals().extreme_bg_color;
             ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::NONE;
-            ui.visuals_mut().widgets.hovered.weak_bg_fill = SURFACE;
-            ui.visuals_mut().widgets.hovered.bg_fill = SURFACE;
+            ui.visuals_mut().widgets.hovered.weak_bg_fill = surface_color();
+            ui.visuals_mut().widgets.hovered.bg_fill = surface_color();
             let layout = egui::Layout::left_to_right(egui::Align::Center)
                 .with_main_align(egui::Align::Min)
                 .with_cross_justify(true)

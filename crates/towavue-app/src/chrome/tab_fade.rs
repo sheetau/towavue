@@ -52,7 +52,11 @@ pub fn tab_title_layout(
     };
     if ui.is_rect_visible(rect) {
         let text = egui::RichText::new(label);
-        let text = if active { text.color(FOREGROUND) } else { text };
+        let text = if active {
+            text.color(foreground_color())
+        } else {
+            text
+        };
         let galley = egui::WidgetText::from(text).into_galley(
             ui,
             Some(egui::TextWrapMode::Extend),
@@ -62,7 +66,7 @@ pub fn tab_title_layout(
         let mut left = rect.left() + ui.spacing().button_padding.x;
         if let Some((level, opacity)) = volume {
             let color = if active {
-                FOREGROUND
+                foreground_color()
             } else {
                 ui.style().interact(&response).fg_stroke.color
             };
@@ -101,11 +105,11 @@ pub fn tab_title_fade(ui: &Ui, rect: Rect, active: bool, hovered: bool) {
     // the close-button boundary. Paint only over the label on its actual tab
     // background, leaving the leading audio slot and trailing controls intact.
     let background = if active {
-        ACTIVE_TAB
+        active_tab_color()
     } else if hovered {
-        FLOATING_BACKGROUND
+        floating_background_color()
     } else {
-        BACKGROUND
+        background_color()
     };
     let left = rect.left() + ui.spacing().button_padding.x;
     let start = egui::lerp(left..=rect.right(), 0.8);
@@ -154,11 +158,11 @@ pub fn tab_strip_fades(ui: &Ui, rect: Rect, content_width: f32, offset: f32) {
                 egui::Direction::RightToLeft,
             )
         };
-        painter.rect_filled(solid, 0.0, BACKGROUND);
+        painter.rect_filled(solid, 0.0, background_color());
         painter.add(egui::Shape::gradient_rect(
             fade,
             direction,
-            [BACKGROUND, Color32::TRANSPARENT],
+            [background_color(), Color32::TRANSPARENT],
         ));
     }
 }
@@ -225,11 +229,11 @@ mod tests {
                         );
                         assert_eq!(bounds.right(), rect.right());
                         let background = if active {
-                            ACTIVE_TAB
+                            active_tab_color()
                         } else if hovered {
-                            FLOATING_BACKGROUND
+                            floating_background_color()
                         } else {
-                            BACKGROUND
+                            background_color()
                         };
                         for vertex in &fade.vertices {
                             assert_eq!(
@@ -304,7 +308,7 @@ mod tests {
                 assert_eq!(fades.len(), edges);
                 for fade in fades {
                     assert!(rect.contains_rect(fade.calc_bounds()));
-                    assert!(fade.vertices.iter().any(|v| v.color == BACKGROUND));
+                    assert!(fade.vertices.iter().any(|v| v.color == background_color()));
                     assert!(
                         fade.vertices
                             .iter()
@@ -315,7 +319,7 @@ mod tests {
                     .shapes
                     .iter()
                     .filter_map(|shape| match &shape.shape {
-                        egui::Shape::Rect(solid) if solid.fill == BACKGROUND => Some(solid),
+                        egui::Shape::Rect(solid) if solid.fill == background_color() => Some(solid),
                         _ => None,
                     })
                     .collect();

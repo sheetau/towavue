@@ -361,14 +361,14 @@ where
                 scroll.active_background_opacity = 1.0;
                 scroll.interact_background_opacity = 1.0;
                 scroll.foreground_color = true;
-                ui.visuals_mut().extreme_bg_color = chrome::FLOATING_BACKGROUND;
+                ui.visuals_mut().extreme_bg_color = chrome::floating_background_color();
                 let widgets = &mut ui.visuals_mut().widgets;
                 for visual in [
                     &mut widgets.inactive,
                     &mut widgets.hovered,
                     &mut widgets.active,
                 ] {
-                    visual.fg_stroke.color = chrome::KEY_ACTIVE;
+                    visual.fg_stroke.color = chrome::key_active_color();
                     visual.corner_radius = egui::CornerRadius::same(chrome::RADIUS_XS);
                 }
                 let track = Rect::from_min_max(
@@ -423,7 +423,7 @@ where
                                 TextureOptions::LINEAR,
                             )
                         });
-                        ui.painter().rect_filled(rect, 3.0, chrome::BORDER);
+                        ui.painter().rect_filled(rect, 3.0, chrome::border_color());
                         let size = texture.size_vec2();
                         let fitted =
                             Rect::from_center_size(rect.center(), size * (side / size.max_elem()));
@@ -433,7 +433,7 @@ where
                         let label = ui.painter().layout_no_wrap(
                             (index + 1).to_string(),
                             egui::FontId::proportional(chrome::TEXT_SM),
-                            chrome::FOREGROUND,
+                            chrome::foreground_color(),
                         );
                         let badge = Rect::from_min_size(
                             rect.min + Vec2::splat(4.0),
@@ -443,9 +443,13 @@ where
                         painter.rect_filled(
                             badge,
                             chrome::RADIUS_XS,
-                            chrome::TRACK.gamma_multiply(0.6),
+                            chrome::track_color().gamma_multiply(0.6),
                         );
-                        painter.galley(badge.min + egui::vec2(4.0, 2.0), label, chrome::FOREGROUND);
+                        painter.galley(
+                            badge.min + egui::vec2(4.0, 2.0),
+                            label,
+                            chrome::foreground_color(),
+                        );
                         let delay = format!("{:.3}", frame.delay.as_secs_f64());
                         let delay = delay.trim_end_matches('0').trim_end_matches('.');
                         let delay_rect = Rect::from_min_size(
@@ -457,7 +461,7 @@ where
                             egui::Align2::RIGHT_CENTER,
                             delay,
                             egui::FontId::proportional(chrome::TEXT_SM),
-                            chrome::FOREGROUND,
+                            chrome::foreground_color(),
                         );
                         if index == image.frame_index {
                             ui.painter().rect_stroke(
@@ -465,7 +469,7 @@ where
                                 3.0,
                                 egui::Stroke::new(
                                     1.0 / ui.ctx().pixels_per_point(),
-                                    crate::chrome::FOREGROUND,
+                                    crate::chrome::foreground_color(),
                                 ),
                                 egui::StrokeKind::Inside,
                             );
@@ -495,7 +499,7 @@ where
                 let fraction = image.frame_index as f32 / count.saturating_sub(1).max(1) as f32;
                 let x = egui::lerp((bar.left() + 0.5)..=(bar.right() - 0.5), fraction);
                 ui.painter()
-                    .vline(x, bar.y_range(), (1.0, chrome::FOREGROUND));
+                    .vline(x, bar.y_range(), (1.0, chrome::foreground_color()));
                 ui.data_mut(|data| {
                     data.insert_temp(
                         anchor_id,
@@ -785,7 +789,7 @@ mod tests {
                 .iter()
                 .all(|section| section.format.font_id
                     == egui::FontId::proportional(chrome::TEXT_LG)
-                    && (section.format.color == chrome::MUTED
+                    && (section.format.color == chrome::muted_color()
                         || section.format.color == egui::Color32::PLACEHOLDER))
         );
         let enabled = |id, context| {

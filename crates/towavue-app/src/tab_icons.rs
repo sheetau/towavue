@@ -29,7 +29,7 @@ pub(super) fn kind(kind: MediaKind) -> Kind {
 
 pub(super) fn title_color(ui: &Ui, response: &Response, active: bool) -> Color32 {
     if active {
-        crate::chrome::FOREGROUND
+        crate::chrome::foreground_color()
     } else {
         ui.style().interact(response).fg_stroke.color
     }

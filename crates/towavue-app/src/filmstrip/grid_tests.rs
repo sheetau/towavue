@@ -165,7 +165,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Rect(rect)
-                        if rect.fill == crate::chrome::MUTED
+                        if rect.fill == crate::chrome::muted_color()
                             && rect.rect.left() > 900.0
                             && rect.rect.width() > 20.0 =>
                     {
@@ -280,7 +280,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         // read_response outside the pass may retain the preceding hit-test rect.
         frame(&mut strip, &context, &snapshot, 3.31, vec![]);
         assert!((card(&strip, index).center().x - 480.0).abs() < 1.0);
-        assert!(horizontal.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::chrome::FOREGROUND && r.rect.bottom() > 530.0 && r.rect.height() > 20.0 && r.rect.width() < 2.0)), "horizontal position rail");
+        assert!(horizontal.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::chrome::foreground_color() && r.rect.bottom() > 530.0 && r.rect.height() > 20.0 && r.rect.width() < 2.0)), "horizontal position rail");
         strip.grid_mode = true;
         frame(&mut strip, &context, &snapshot, 3.4, vec![]);
         assert_eq!(strip.scroll_offset, strip.layout.center_offset(index));

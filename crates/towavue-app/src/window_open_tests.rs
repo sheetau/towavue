@@ -246,7 +246,7 @@ fn drag_frame(
         assert!(
             output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::LineSegment { points, stroke } if points[0].x == points[1].x
-                && stroke.width == 2.0 && stroke.color == chrome::FOREGROUND
+                && stroke.width == 2.0 && stroke.color == chrome::foreground_color()
                 && shape.clip_rect.height() < 64.0)),
             "shared tab insertion line is painted"
         );

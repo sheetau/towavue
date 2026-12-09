@@ -397,7 +397,7 @@ fn reversed_seek_mirrors_paint_hover_drag_and_focused_keys_but_not_numeric_indic
                     .shapes
                     .iter()
                     .find_map(|shape| match &shape.shape {
-                        egui::Shape::Rect(rect) if rect.fill == chrome::FOREGROUND => {
+                        egui::Shape::Rect(rect) if rect.fill == chrome::foreground_color() => {
                             Some(rect.rect)
                         }
                         _ => None,

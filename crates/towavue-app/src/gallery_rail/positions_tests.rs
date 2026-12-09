@@ -80,12 +80,12 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                 })
                 .collect::<Vec<_>>()
         };
-        assert_eq!(lines(&output, chrome::FOREGROUND).len(), 1);
-        assert_eq!(lines(&output, chrome::MUTED).len(), 2);
-        let original = lines(&output, chrome::MUTED)[1];
+        assert_eq!(lines(&output, chrome::foreground_color()).len(), 1);
+        assert_eq!(lines(&output, chrome::muted_color()).len(), 2);
+        let original = lines(&output, chrome::muted_color())[1];
         let (output, _) = frame(7, false, vec![]);
-        let gray = lines(&output, chrome::MUTED);
-        let white = lines(&output, chrome::FOREGROUND);
+        let gray = lines(&output, chrome::muted_color());
+        let white = lines(&output, chrome::foreground_color());
         assert_eq!(gray.len(), 2);
         assert_eq!(white.len(), 1);
         assert!(gray[1].min[axis] > original.min[axis]);
@@ -96,13 +96,13 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         let point = point(616.0, 328.0);
         let (output, _) = frame(7, false, vec![egui::Event::PointerMoved(point)]);
         assert_eq!(
-            lines(&output, chrome::MUTED).len(),
+            lines(&output, chrome::muted_color()).len(),
             2,
             "hover adds no marker"
         );
-        assert_eq!(lines(&output, chrome::MUTED)[0], gray[0]);
+        assert_eq!(lines(&output, chrome::muted_color())[0], gray[0]);
         let (output, _) = frame(7, true, vec![]);
-        let snapped = lines(&output, chrome::MUTED)[1];
+        let snapped = lines(&output, chrome::muted_color())[1];
         assert!(
             (snapped.min[axis] - (rail.min[axis] + rail.size()[axis] * 0.7)).abs() <= 1.0 / density
         );
@@ -125,7 +125,7 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         assert!(settled > first && settled < 2400.0);
         content.set(200.0);
         let (output, _) = frame(7, false, vec![]);
-        assert!(lines(&output, chrome::FOREGROUND).is_empty());
-        assert!(lines(&output, chrome::MUTED).is_empty());
+        assert!(lines(&output, chrome::foreground_color()).is_empty());
+        assert!(lines(&output, chrome::muted_color()).is_empty());
     }
 }

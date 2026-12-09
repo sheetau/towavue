@@ -688,6 +688,8 @@ mod tests {
                         crate::localization::Language::English =>
                             " (current track) · Duration 2:41",
                         crate::localization::Language::Japanese => "（現在の曲） · 長さ 2:41",
+                        crate::localization::Language::Russian =>
+                            " (текущая дорожка) · Длительность 2:41",
                     }
                 );
                 let tree = output

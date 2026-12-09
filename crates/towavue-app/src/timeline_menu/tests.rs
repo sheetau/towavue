@@ -123,6 +123,7 @@ fn access(target: egui::accesskit::NodeId, action: egui::accesskit::Action) -> e
 fn timeline_context_covers_children_without_retargeting_selection_or_seeking() {
     timeline_context_covers_children_without_retargeting_selection_or_seeking_in_language(
         crate::localization::Language::English,
+        "timeline_menu::tests::timeline_context_covers_children_without_retargeting_selection_or_seeking",
     );
 }
 
@@ -130,20 +131,14 @@ fn timeline_context_covers_children_without_retargeting_selection_or_seeking() {
 fn japanese_timeline_context_covers_children_without_retargeting_selection_or_seeking() {
     timeline_context_covers_children_without_retargeting_selection_or_seeking_in_language(
         crate::localization::Language::Japanese,
+        "timeline_menu::tests::japanese_timeline_context_covers_children_without_retargeting_selection_or_seeking",
     );
 }
 
 fn timeline_context_covers_children_without_retargeting_selection_or_seeking_in_language(
     language: crate::localization::Language,
+    test: &str,
 ) {
-    let test = match language {
-        crate::localization::Language::English => {
-            "timeline_menu::tests::timeline_context_covers_children_without_retargeting_selection_or_seeking"
-        }
-        crate::localization::Language::Japanese => {
-            "timeline_menu::tests::japanese_timeline_context_covers_children_without_retargeting_selection_or_seeking"
-        }
-    };
     let Some(root) = crate::tests::isolated_test_root(test) else {
         return;
     };

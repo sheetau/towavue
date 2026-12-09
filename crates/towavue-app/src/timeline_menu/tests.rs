@@ -137,7 +137,7 @@ fn timeline_context_covers_children_without_retargeting_selection_or_seeking_in_
     language: crate::localization::Language,
 ) {
     let test = match language {
-        crate::localization::Language::English => {
+        crate::localization::Language::English | crate::localization::Language::Spanish => {
             "timeline_menu::tests::timeline_context_covers_children_without_retargeting_selection_or_seeking"
         }
         crate::localization::Language::Japanese => {

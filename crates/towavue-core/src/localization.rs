@@ -7,6 +7,7 @@ pub enum Language {
     #[default]
     English,
     Japanese,
+    Spanish,
 }
 
 impl Language {
@@ -14,6 +15,7 @@ impl Language {
         match self {
             Self::English => "en",
             Self::Japanese => "ja",
+            Self::Spanish => "es",
         }
     }
 
@@ -21,6 +23,7 @@ impl Language {
         match code {
             "en" => Some(Self::English),
             "ja" => Some(Self::Japanese),
+            "es" => Some(Self::Spanish),
             _ => None,
         }
     }
@@ -119,6 +122,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ThemeDark => Text::CommandThemeDark,
         CommandId::ThemeLight => Text::CommandThemeLight,
         CommandId::ThemeSystem => Text::CommandThemeSystem,
+        CommandId::ThemeGray => Text::CommandThemeGray,
         CommandId::ReloadFolderOrder => Text::CommandReloadFolderOrder,
         CommandId::Undo => Text::CommandUndo,
         CommandId::Redo => Text::CommandRedo,

@@ -1,5 +1,7 @@
-//! English and Japanese catalog. Every key requires both translations.
+//! English, Japanese, and Spanish catalog. Every key requires all translations.
 use super::Language;
+
+mod spanish;
 
 macro_rules! messages {
     ($($key:ident => ($english:literal, $japanese:literal),)*) => {
@@ -10,7 +12,8 @@ macro_rules! messages {
             pub const fn in_language(self, language: Language) -> &'static str {
                 match (self, language) {
                     $((Self::$key, Language::English) => $english,
-                      (Self::$key, Language::Japanese) => $japanese,)*
+                      (Self::$key, Language::Japanese) => $japanese,
+                      (Self::$key, Language::Spanish) => spanish::text(Self::$key),)*
                 }
             }
         }
@@ -1044,6 +1047,7 @@ messages! {
     DisplayLanguage => ("Language", "表示言語"),
     LanguageEnglish => ("English", "English"),
     LanguageJapanese => ("日本語", "日本語"),
+    LanguageSpanish => ("Español", "Español"),
     LanguageRestart => ("Restart towavue to apply the saved language. All windows will close after checking unsaved changes. You can also continue working and restart later.", "保存した表示言語は再起動後に適用されます。未保存の変更を確認してから、すべてのウィンドウを閉じて起動し直します。作業を続け、後で再起動することもできます。"),
     NativeRestartTitle => ("Restart towavue", "towavueの再起動"),
     NativeRestartInstruction => ("Apply the new display language?", "新しい表示言語を適用しますか？"),
@@ -1348,9 +1352,11 @@ messages! {
     CommandThemeDark => ("Dark theme", "ダークテーマ"),
     CommandThemeLight => ("Light theme", "ライトテーマ"),
     CommandThemeSystem => ("System theme", "システムテーマ"),
+    CommandThemeGray => ("Gray theme", "グレーテーマ"),
     Theme => ("Theme", "テーマ"),
     ThemeDark => ("Dark", "ダーク"),
     ThemeLight => ("Light", "ライト"),
+    ThemeGray => ("Gray", "グレー"),
     ThemeSystem => ("System", "システム"),
     CommandReloadFolderOrder => ("Reload folder order", "フォルダーの並び順を再読み込み"),
     CommandUndo => ("Undo edit", "編集を元に戻す"),

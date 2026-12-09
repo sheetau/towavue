@@ -24,6 +24,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ThemeDark => "dark|night|ダーク",
         ThemeLight => "light|bright|day|ライト",
         ThemeSystem => "system|os|windows setting|システム|OS",
+        ThemeGray => "gray|grey|グレー",
         SearchEverything => "global index|all drives|everything search|全ドライブ",
         GoToFile => "open file by name|jump to file|番号で移動|ファイル名で移動",
         OpenRecentFolder => "folder history|recent directories|最近のフォルダー",

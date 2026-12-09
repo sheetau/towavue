@@ -2590,11 +2590,14 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
         let output = frame(&mut strip, &context, &snapshot, source, true, input(vec![])).0;
         let rect = card(&output, "other.png");
         assert!(
-            !output.shapes.iter().any(|shape| matches!(
+            output.shapes.iter().any(|shape| matches!(
                 &shape.shape, egui::Shape::Rect(shape)
-                    if shape.rect == rect && shape.fill == crate::chrome::border_color()
+                    if shape.rect == rect
+                        && shape.fill == crate::chrome::surface_color()
+                        && shape.corner_radius
+                            == egui::CornerRadius::same(crate::chrome::RADIUS_SM)
             )),
-            "image cards have no background decoration"
+            "image cards keep their themed background"
         );
         let origin = rect.center();
         let moved = origin + egui::vec2(12.0, -120.0);

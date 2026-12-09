@@ -107,7 +107,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(size) = surface_size {
             renderer.resize_surface(size.width, size.height)?;
         }
-        renderer.clear([0.0, 0.0, 0.0, 1.0])?;
+        // The media area is transparent so video draws over the clear; theme the
+        // clear so gallery and letterbox regions follow the active palette.
+        let background = crate::chrome::background_color().to_normalized_gamma_f32();
+        renderer.clear([background[0], background[1], background[2], 1.0])?;
         let drawn = if let (Some(session), Some(rect)) = (&mut self.session, self.video_rect) {
             if let Some(operations) = &self.video_raster_operations {
                 session.draw_current_edited(

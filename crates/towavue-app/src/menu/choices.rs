@@ -115,6 +115,7 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ThemeDark, Text::ThemeDark),
                 (ThemeLight, Text::ThemeLight),
+                (ThemeGray, Text::ThemeGray),
                 (ThemeSystem, Text::ThemeSystem),
             ],
         ),
@@ -218,6 +219,7 @@ pub(super) fn submenu(
         CycleTheme => match choices.theme_mode {
             1 => ThemeLight,
             2 => ThemeSystem,
+            3 => ThemeGray,
             _ => ThemeDark,
         },
         CycleVolumeStep => match choices.volume_step {

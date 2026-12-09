@@ -427,7 +427,7 @@ mod tests {
         use crate::localization::{Language, Text};
         use crate::*;
         let test_name = match language {
-            Language::English => {
+            Language::English | Language::Spanish => {
                 "status_file_details::tests::status_fields_expand_by_priority_without_elision_or_static_animation_details"
             }
             Language::Japanese => {

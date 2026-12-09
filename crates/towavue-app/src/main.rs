@@ -4832,12 +4832,13 @@ where
                     viewport.center() + egui::vec2(self.image_view.pan.0, self.image_view.pan.1),
                     egui::vec2(transform.size.0 * scale, transform.size.1 * scale),
                 );
-                ui.painter_at(viewport)
-                    .add(egui::Shape::mesh(transformed_image_mesh(
-                        preview.texture.id(),
-                        rect,
-                        transform,
-                    )));
+                let painter = ui.painter_at(viewport);
+                painter.add(crate::media_preview::transparency_shape(rect));
+                painter.add(egui::Shape::mesh(transformed_image_mesh(
+                    preview.texture.id(),
+                    rect,
+                    transform,
+                )));
             }
             return;
         };
@@ -4887,6 +4888,7 @@ where
             rotation::RotationResponse::Preview => return,
             rotation::RotationResponse::Cancelled => {
                 let painter = ui.painter_at(viewport);
+                painter.add(crate::media_preview::transparency_shape(initial_rect));
                 painter.add(transformed_image_mesh(texture, initial_rect, transform));
                 if let Some(selection) = self.image_view.selection {
                     paint_selection(&painter, initial_rect, selection);
@@ -4981,6 +4983,7 @@ where
         let displayed = egui::vec2(transform.size.0 * scale, transform.size.1 * scale);
         let painter = ui.painter_at(viewport);
         // Compute bar input first, but keep the updated image behind the bars.
+        let backdrop_shape = painter.add(egui::Shape::Noop);
         let image_shape = painter.add(egui::Shape::Noop);
         if !self.fullscreen
             && image_scroll::bars(
@@ -4996,6 +4999,10 @@ where
         let center = viewport.center() + egui::vec2(self.image_view.pan.0, self.image_view.pan.1);
         let image_rect = egui::Rect::from_center_size(center, displayed);
 
+        painter.set(
+            backdrop_shape,
+            crate::media_preview::transparency_shape(image_rect),
+        );
         painter.set(
             image_shape,
             egui::Shape::mesh(transformed_image_mesh(texture, image_rect, transform)),
@@ -8260,6 +8267,7 @@ where
             CommandId::ThemeDark => self.set_theme_mode(0),
             CommandId::ThemeLight => self.set_theme_mode(1),
             CommandId::ThemeSystem => self.set_theme_mode(2),
+            CommandId::ThemeGray => self.set_theme_mode(3),
             CommandId::ToggleReuseFolderTab => {
                 self.reuse_folder_tab = (self.folder_tab_reuse_mode() + 1) % 3;
             }

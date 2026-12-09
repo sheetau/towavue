@@ -50,6 +50,21 @@ impl Palette {
         track: Color32::from_gray(0xc9),
         surface_hover: Color32::from_gray(0xec),
     };
+    /// Neutral mid-gray surfaces with light text; sits between dark and light.
+    pub const GRAY: Self = Self {
+        background: Color32::from_gray(0x26),
+        floating_background: Color32::from_gray(0x2d),
+        surface: Color32::from_gray(0x34),
+        hover: Color32::from_gray(0x3d),
+        key_active: Color32::from_gray(0x46),
+        disabled: Color32::from_gray(0x52),
+        faint: Color32::from_gray(0x68),
+        muted: Color32::from_gray(0x8f),
+        foreground: Color32::from_gray(0xdc),
+        border: Color32::from_gray(0x3d),
+        track: Color32::from_gray(0x55),
+        surface_hover: Color32::from_gray(0x34),
+    };
 }
 
 static PALETTE: RwLock<Palette> = RwLock::new(Palette::DARK);
@@ -117,6 +132,8 @@ pub fn surface_hover_color() -> Color32 {
 pub const MODAL_BACKDROP: Color32 = Color32::from_black_alpha(102);
 pub const TRANSLUCENT_BLACK: Color32 = Color32::from_black_alpha(128);
 pub const FILMSTRIP_BACKDROP: Color32 = Color32::from_black_alpha(204);
+/// Mid gray behind transparent images; reads on both dark and light palettes.
+pub const IMAGE_MATTE: Color32 = Color32::from_gray(0x80);
 
 pub const RADIUS_XS: u8 = 3;
 pub const RADIUS_SM: u8 = 6;

@@ -685,7 +685,8 @@ mod tests {
                     "{}{}",
                     snapshot.items[0].path.display(),
                     match language {
-                        crate::localization::Language::English =>
+                        crate::localization::Language::English
+                        | crate::localization::Language::Spanish =>
                             " (current track) · Duration 2:41",
                         crate::localization::Language::Japanese => "（現在の曲） · 長さ 2:41",
                     }

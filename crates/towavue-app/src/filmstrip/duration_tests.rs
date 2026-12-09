@@ -130,20 +130,26 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                         };
                         let bounds = if index != 1 {
                             mesh.calc_bounds()
-                        } else if let egui::Shape::Rect(card) =
-                            &output.shapes[image_index - 1].shape
-                        {
-                            card.rect
                         } else {
-                            panic!("audio Gallery or filmstrip card background")
+                            // Cards paint a surface fill and a border stroke before
+                            // the thumbnail mesh.
+                            let egui::Shape::Rect(stroke) = &output.shapes[image_index - 1].shape
+                            else {
+                                panic!("audio card stroke");
+                            };
+                            assert_eq!(stroke.stroke.color, crate::chrome::border_color());
+                            assert_eq!(
+                                stroke.corner_radius,
+                                egui::CornerRadius::same(crate::chrome::RADIUS_SM)
+                            );
+                            let egui::Shape::Rect(fill) = &output.shapes[image_index - 2].shape
+                            else {
+                                panic!("audio card fill");
+                            };
+                            assert_eq!(fill.fill, crate::chrome::surface_color());
+                            stroke.rect
                         };
                         if index == 1 {
-                            let egui::Shape::Rect(card) = &output.shapes[image_index - 1].shape
-                            else {
-                                panic!("audio background");
-                            };
-                            assert_eq!(card.fill, crate::chrome::border_color());
-                            assert_eq!(card.corner_radius, egui::CornerRadius::ZERO);
                             let wave = mesh.calc_bounds();
                             assert!((bounds.width() / bounds.height() - 2.0).abs() < 0.001);
                             assert!((wave.height() / bounds.height() - 2.0 / 3.0).abs() < 0.001);
@@ -296,7 +302,15 @@ fn gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert()
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Mesh(mesh) if mesh.texture_id == texture_id => {
-                        Some(Rect::from_min_max(mesh.vertices[0].uv, mesh.vertices[3].uv))
+                        // Rounded thumbnails tessellate many vertices; the sampled
+                        // region is the min/max UV across all of them.
+                        let mut lo = egui::pos2(f32::INFINITY, f32::INFINITY);
+                        let mut hi = egui::pos2(f32::NEG_INFINITY, f32::NEG_INFINITY);
+                        for vertex in &mesh.vertices {
+                            lo = lo.min(vertex.uv);
+                            hi = hi.max(vertex.uv);
+                        }
+                        Some(Rect::from_min_max(lo, hi))
                     }
                     _ => None,
                 })

@@ -195,6 +195,12 @@ pub fn video(
     bounds
 }
 
+/// Neutral gray matte painted beneath an image. Only alpha reveals it, so
+/// transparent whites and blacks stay visible on either appearance.
+pub(crate) fn transparency_shape(rect: egui::Rect) -> egui::Shape {
+    egui::Shape::rect_filled(rect, 0.0, crate::chrome::IMAGE_MATTE)
+}
+
 pub fn image(
     ui: &Ui,
     texture: egui::TextureId,
@@ -264,7 +270,7 @@ pub fn image_rounded(
                 // Antialiasing extrapolates UVs; never sample an adjacent sheet cell.
                 vertex.uv = uv.clamp(map_uv(vertex.pos));
             }
-            ui.painter().with_clip_rect(rect).add(mesh);
+            ui.painter().add(mesh);
         }
     }
 }

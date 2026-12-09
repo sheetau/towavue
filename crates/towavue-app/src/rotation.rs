@@ -121,21 +121,8 @@ pub(super) fn rotated_mesh(
 
 pub(super) fn paint_checkerboard(painter: &egui::Painter, rect: egui::Rect) {
     let rect = rect.intersect(painter.clip_rect());
-    let painter = painter.with_clip_rect(rect);
-    painter.rect_filled(rect, 0.0, crate::chrome::border_color());
-    for row in 0..(rect.height() / 12.0).ceil() as usize {
-        for column in 0..(rect.width() / 12.0).ceil() as usize {
-            if (row + column) % 2 == 0 {
-                painter.rect_filled(
-                    egui::Rect::from_min_size(
-                        rect.min + egui::vec2(column as f32 * 12.0, row as f32 * 12.0),
-                        egui::vec2(12.0, 12.0),
-                    ),
-                    0.0,
-                    crate::chrome::track_color(),
-                );
-            }
-        }
+    if rect.is_positive() {
+        painter.add(crate::media_preview::transparency_shape(rect));
     }
 }
 

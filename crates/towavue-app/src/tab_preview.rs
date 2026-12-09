@@ -1256,7 +1256,8 @@ mod tests {
                             assert!(text.contains(&"fixture-media"));
                             assert_eq!(output.pixels_per_point, density);
                             let (unavailable, time) = match language {
-                                crate::localization::Language::English => {
+                                crate::localization::Language::English
+                                | crate::localization::Language::Spanish => {
                                     ("No preview", "Preview near 0:00")
                                 }
                                 crate::localization::Language::Japanese => {

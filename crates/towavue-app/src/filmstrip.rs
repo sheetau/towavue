@@ -1614,14 +1614,10 @@ impl Filmstrip {
                         let item = &snapshot.items[index];
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
+                        thumbnail_card(ui, rect);
                         match self.previews.get(&item.path) {
                             Some(Ok((texture, duration))) => {
                                 let target = if item.kind == MediaKind::Audio {
-                                    ui.painter().rect_filled(
-                                        rect,
-                                        0.0,
-                                        crate::chrome::border_color(),
-                                    );
                                     Rect::from_center_size(
                                         rect.center(),
                                         egui::vec2(rect.width(), rect.height() * (2.0 / 3.0)),
@@ -1629,7 +1625,8 @@ impl Filmstrip {
                                 } else {
                                     rect
                                 };
-                                ui.painter().image(
+                                crate::media_preview::image_rounded(
+                                    ui,
                                     texture.id(),
                                     target,
                                     self.gallery_video_uvs
@@ -1641,6 +1638,8 @@ impl Filmstrip {
                                                 egui::pos2(1.0, 1.0),
                                             )
                                         }),
+                                    rect,
+                                    egui::CornerRadius::same(crate::chrome::RADIUS_SM),
                                     thumbnail_tint(item.kind),
                                 );
                                 if let Some(duration) = duration {
@@ -1665,10 +1664,7 @@ impl Filmstrip {
                                     crate::chrome::muted_color(),
                                 );
                             }
-                            None => {
-                                ui.painter()
-                                    .rect_filled(rect, 0.0, crate::chrome::border_color());
-                            }
+                            None => {}
                         }
                         if !deleted {
                             crate::thumbnail_menu::show(
@@ -1975,14 +1971,13 @@ impl Filmstrip {
                     if GALLERY_DRAG_OUT {
                         self.recent_drag.observe_recent(&response, path, image_rect);
                     }
+                    if !ui.is_rect_visible(image_rect) {
+                        continue;
+                    }
+                    thumbnail_card(ui, image_rect);
                     match self.previews.get(path) {
                         Some(Ok((texture, duration))) => {
                             let target = if kind == MediaKind::Audio {
-                                ui.painter().rect_filled(
-                                    image_rect,
-                                    egui::CornerRadius::ZERO,
-                                    crate::chrome::border_color(),
-                                );
                                 Rect::from_center_size(
                                     image_rect.center(),
                                     egui::vec2(
@@ -2006,7 +2001,7 @@ impl Filmstrip {
                                 clipped,
                                 sampled,
                                 image_rect,
-                                egui::CornerRadius::ZERO,
+                                egui::CornerRadius::same(crate::chrome::RADIUS_SM),
                                 thumbnail_tint(kind),
                             );
                             if let Some(duration) = duration {
@@ -2022,13 +2017,7 @@ impl Filmstrip {
                                 crate::chrome::muted_color(),
                             );
                         }
-                        None => {
-                            ui.painter().rect_filled(
-                                image_rect,
-                                0.0,
-                                crate::chrome::border_color(),
-                            );
-                        }
+                        None => {}
                     }
                     crate::thumbnail_menu::show(
                         ui,
@@ -2266,6 +2255,18 @@ pub(crate) fn thumbnail_tint(kind: MediaKind) -> Color32 {
     } else {
         Color32::WHITE
     }
+}
+
+fn thumbnail_card(ui: &egui::Ui, rect: Rect) {
+    let radius = egui::CornerRadius::same(crate::chrome::RADIUS_SM);
+    ui.painter()
+        .rect_filled(rect, radius, crate::chrome::surface_color());
+    ui.painter().rect_stroke(
+        rect,
+        radius,
+        egui::Stroke::new(1.0, crate::chrome::border_color()),
+        egui::StrokeKind::Inside,
+    );
 }
 
 fn recent_rows(
@@ -3385,9 +3386,9 @@ mod tests {
                 })
                 .expect("covered Gallery retains ready thumbnails");
             assert!(
-                mesh.vertices
-                    .iter()
-                    .all(|vertex| vertex.color == Color32::WHITE),
+                mesh.vertices.iter().all(|vertex| {
+                    vertex.color == Color32::WHITE || vertex.color == Color32::TRANSPARENT
+                }),
                 "overlay input guards must not dim the Gallery"
             );
             assert_eq!(
@@ -3506,11 +3507,9 @@ mod tests {
                             _ => None,
                         })
                         .expect("covered Gallery still paints the prepared texture");
-                    assert!(
-                        mesh.vertices
-                            .iter()
-                            .all(|vertex| vertex.color == Color32::WHITE)
-                    );
+                    assert!(mesh.vertices.iter().all(|vertex| {
+                        vertex.color == Color32::WHITE || vertex.color == Color32::TRANSPARENT
+                    }));
                     assert_eq!(
                         *bounds.get_or_insert(mesh.calc_bounds()),
                         mesh.calc_bounds()

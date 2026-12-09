@@ -629,16 +629,21 @@ fn language_menu(
                 let keyboard = MenuKeyboard::begin(ui);
                 let back = keyboard.left;
                 let mut items = Vec::new();
-                let width = [Text::LanguageEnglish, Text::LanguageJapanese]
-                    .into_iter()
-                    .map(|label| sizing::text_width(ui, text(ui.ctx(), label)))
-                    .fold(0.0, f32::max)
+                let width = [
+                    Text::LanguageEnglish,
+                    Text::LanguageJapanese,
+                    Text::LanguageSpanish,
+                ]
+                .into_iter()
+                .map(|label| sizing::text_width(ui, text(ui.ctx(), label)))
+                .fold(0.0, f32::max)
                     + ui.spacing().interact_size.y
                     + 2.0 * ui.spacing().button_padding.x;
                 ui.set_width(width.ceil().min(ui.available_width()));
                 for (language, label) in [
                     (Language::English, Text::LanguageEnglish),
                     (Language::Japanese, Text::LanguageJapanese),
+                    (Language::Spanish, Text::LanguageSpanish),
                 ] {
                     let mut selected = data.language.next == language;
                     let response =

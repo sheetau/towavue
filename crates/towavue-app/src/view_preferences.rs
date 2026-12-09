@@ -137,11 +137,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn apply_theme(&mut self) {
         let dark = self.theme_is_dark();
         let revision = crate::chrome::palette_revision();
-        crate::chrome::set_palette(if dark {
-            crate::chrome::Palette::DARK
-        } else {
-            crate::chrome::Palette::LIGHT
-        });
+        let palette = match self.theme_mode {
+            1 => crate::chrome::Palette::LIGHT,
+            2 if towavue_runtime_windows::system_uses_light_theme() => {
+                crate::chrome::Palette::LIGHT
+            }
+            2 => crate::chrome::Palette::DARK,
+            3 => crate::chrome::Palette::GRAY,
+            _ => crate::chrome::Palette::DARK,
+        };
+        crate::chrome::set_palette(palette);
         if crate::chrome::palette_revision() != revision {
             // The palette is process-wide; wake every window so sleeping
             // siblings restyle on their next frame.
@@ -166,7 +171,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn cycle_theme(&mut self) {
-        self.set_theme_mode((self.theme_mode + 1) % 3);
+        self.set_theme_mode((self.theme_mode + 1) % 4);
     }
 
     pub(super) fn groups_dropped_images(&self) -> bool {
@@ -346,6 +351,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             ThemeDark => (Key::Theme, 0),
             ThemeLight => (Key::Theme, 1),
             ThemeSystem => (Key::Theme, 2),
+            ThemeGray => (Key::Theme, 3),
             CycleTheme => (Key::Theme, self.theme_mode),
             _ => return,
         };

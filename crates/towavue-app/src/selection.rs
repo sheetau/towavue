@@ -73,7 +73,7 @@ fn selection_paints_only_the_inverted_outline_and_reports_edge_focus_in_status()
         assert_eq!(
             focus_hint(&context).expect("focused edge description"),
             match language {
-                localization::Language::English =>
+                localization::Language::English | localization::Language::Spanish =>
                     "Selection left (pixels): 100 · Arrow keys adjust",
                 localization::Language::Japanese =>
                     "選択範囲の左端（ピクセル）: 100 · 矢印キーで調整",

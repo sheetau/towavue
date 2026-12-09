@@ -546,6 +546,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             self.edits.insert(id, EditHistory::default());
             self.source_versions.remove(&id);
+            self.saved_source_options.remove(&id);
             self.source_backings.remove(&id);
             self.deleted_sources.remove(&id);
             if let Some(queue) = self.audio_queues.get_mut(&id) {

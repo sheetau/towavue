@@ -39,6 +39,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.source_save.serial = self.source_save.serial.wrapping_add(1);
         let serial = self.source_save.serial;
         let mut stage = PickerStage::Editing;
+        if matches!(
+            kind,
+            FileDialogKind::SaveExport { .. } | FileDialogKind::SaveFrame { .. }
+        ) && let Some(recent) = &self.recent_files
+        {
+            recent.refresh();
+        }
         match &kind {
             FileDialogKind::SaveExport { request, .. } => {
                 let notify = Arc::clone(&self.notify);
@@ -563,21 +570,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .insert(id, Some(saved.current_source().clone()));
         self.deleted_sources.remove(&id);
         self.export_paths.remove(&id);
-        let same_options = self.effective_video_export_quality(request.kind, options.output)
-            == options.video_quality
-            && self.audio_retention_for(id, target) == options.audio_tracks
-            && self
-                .audio_export_settings
-                .get(&id)
-                .copied()
-                .unwrap_or_default()
-                == options.audio
-            && self
-                .metadata_export_settings
-                .get(&id)
-                .cloned()
-                .unwrap_or_default()
-                == options.metadata;
+        self.saved_source_options
+            .insert(id, (options, request.video_track));
+        let same_options = self.source_options_match(id, target, request.kind);
         let history = self.edits.entry(id).or_default();
         if same_options {
             history.mark_exported(&request.operations);

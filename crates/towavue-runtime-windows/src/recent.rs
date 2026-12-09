@@ -59,6 +59,7 @@ impl RecentEntry {
 pub struct RecentUpdate {
     /// None while a newer command edit is pending or its store is unavailable.
     pub commands: Option<Vec<towavue_core::CommandId>>,
+    pub saved_folders: Vec<PathBuf>,
     pub entries: Vec<RecentEntry>,
     /// Explicitly removed derived folders, until a later serialized open restores them.
     pub hidden_folders: Vec<PathBuf>,
@@ -71,6 +72,7 @@ pub struct RecentUpdate {
 
 #[derive(Default)]
 struct Mailbox {
+    saved_folders: Vec<PathBuf>,
     pending: Pending,
     gallery: Pending,
     commands: Vec<(towavue_core::CommandId, bool)>,
@@ -83,7 +85,7 @@ struct Mailbox {
 
 impl Mailbox {
     fn history_pending_is_empty(&self) -> bool {
-        self.pending.is_empty() && self.gallery.is_empty()
+        self.pending.is_empty() && self.gallery.is_empty() && self.saved_folders.is_empty()
     }
 }
 
@@ -143,6 +145,9 @@ impl RecentFiles {
             .spawn(move || {
                 let (mutex, ready) = &*worker_shared;
                 let command_path = path.with_file_name("command-history.txt");
+                let mut saved_pending = Vec::new();
+                let mut saved_folders = Vec::new();
+                let mut load_saved = true;
                 let mut command_history = Vec::new();
                 let mut command_pending = Vec::new();
                 let mut load_commands = true;
@@ -209,7 +214,20 @@ impl RecentFiles {
                             }
                         }
                     }
-                    let error = RecentFailure::new(file_error, command_failure);
+                    let saved_error = if load_saved || !saved_pending.is_empty() {
+                        match update_saved_folders(&path, &saved_pending) {
+                            Ok(folders) => {
+                                saved_folders = folders;
+                                saved_pending.clear();
+                                load_saved = false;
+                                None
+                            }
+                            Err(error) => Some(error),
+                        }
+                    } else {
+                        None
+                    };
+                    let error = RecentFailure::new(file_error.or(saved_error), command_failure);
                     let retained: HashSet<_> =
                         archive.entries.iter().map(|entry| &entry.path).collect();
                     missing_files.retain(|path| retained.contains(path));
@@ -219,6 +237,7 @@ impl RecentFiles {
                             mailbox.completed = Some(RecentUpdate {
                                 commands: (commands_available && mailbox.commands.is_empty())
                                     .then(|| command_history.clone()),
+                                saved_folders: saved_folders.clone(),
                                 entries: paths.clone(),
                                 hidden_folders: hidden_folders.clone(),
                                 gallery_entries: archive.entries.clone(),
@@ -279,6 +298,10 @@ impl RecentFiles {
                     let reload_history = std::mem::take(&mut mailbox.refresh_history);
                     load_files |= refresh || reload_history;
                     load_commands |= reload_history;
+                    load_saved |= reload_history;
+                    for folder in std::mem::take(&mut mailbox.saved_folders) {
+                        push_saved_folder(&mut saved_pending, folder);
+                    }
                     refresh_gallery |= refresh;
                     if std::mem::take(&mut mailbox.clear) {
                         pending = Pending::default();
@@ -356,6 +379,14 @@ impl RecentFiles {
 
     pub fn record(&self, path: PathBuf) {
         self.record_kind(path, RecentKind::File, true);
+    }
+
+    pub fn record_saved_folder(&self, path: PathBuf) {
+        let (mutex, ready) = &*self.shared;
+        let mut mailbox = mutex.lock().expect("recent mailbox");
+        push_saved_folder(&mut mailbox.saved_folders, path);
+        mailbox.completed = None;
+        ready.notify_one();
     }
 
     pub fn record_folder(&self, path: PathBuf) {
@@ -700,6 +731,41 @@ fn lock_history(path: &Path) -> std::io::Result<File> {
     Ok(lock)
 }
 
+// Pending folders are oldest first. The persisted and published lists are newest first.
+fn push_saved_folder(folders: &mut Vec<PathBuf>, path: PathBuf) {
+    folders.retain(|old| !old.as_os_str().eq_ignore_ascii_case(path.as_os_str()));
+    folders.push(path);
+    if folders.len() > 5 {
+        folders.remove(0);
+    }
+}
+
+fn update_saved_folders(path: &Path, pending: &[PathBuf]) -> std::io::Result<Vec<PathBuf>> {
+    let _lock = lock_history(path)?;
+    let saved_path = path.with_extension("saved-folders.txt");
+    let mut history = read_history(&saved_path)?;
+    let mut folders = Vec::new();
+    for entry in history.entries.drain(..).rev() {
+        push_saved_folder(&mut folders, entry.path);
+    }
+    for folder in pending {
+        push_saved_folder(&mut folders, folder.clone());
+    }
+    folders.reverse();
+    if !pending.is_empty() {
+        history.entries = folders
+            .iter()
+            .map(|folder| RecentEntry {
+                path: folder.clone(),
+                kind: RecentKind::Folder,
+                opened_at: None,
+            })
+            .collect();
+        write_history(&saved_path, &history)?;
+    }
+    Ok(folders)
+}
+
 fn update_histories(
     path: &Path,
     picker: &Pending,
@@ -975,6 +1041,34 @@ mod tests {
 
     fn update(path: &Path, pending: &[RecentEntry]) -> std::io::Result<Vec<RecentEntry>> {
         super::update(path, pending, false)
+    }
+
+    #[test]
+    fn saved_folders_survive_picker_clear_and_restart_without_gallery_visits() {
+        let path = fixture("saved-folders");
+        let root = path.parent().expect("fixture");
+        let worker = RecentFiles::new(path.clone(), || {}).expect("worker");
+        for index in [0, 1, 2, 3, 4, 5, 2] {
+            worker.record_saved_folder(root.join(index.to_string()));
+        }
+        worker.clear();
+        drop(worker);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = RecentFiles::new(path.clone(), move || {
+            let _ = tx.send(());
+        })
+        .expect("worker");
+        rx.recv_timeout(std::time::Duration::from_secs(5))
+            .expect("history reloaded");
+        let update = worker.take_completed().expect("published history");
+        assert_eq!(
+            update.saved_folders,
+            [2, 5, 4, 3, 1].map(|n| root.join(n.to_string()))
+        );
+        assert!(update.entries.is_empty() && update.gallery_entries.is_empty());
+        assert!(update.error.is_none());
+        drop(worker);
+        fs::remove_dir_all(root).expect("owned fixture cleanup");
     }
 
     fn fixture(name: &str) -> PathBuf {

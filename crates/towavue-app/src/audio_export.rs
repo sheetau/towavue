@@ -354,12 +354,20 @@ impl AudioExportDialog {
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn audio_retention_for(&self, id: TabId, path: &Path) -> AudioTrackRetention {
+        self.audio_retention_ref(id, path)
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn audio_retention_ref(
+        &self,
+        id: TabId,
+        path: &Path,
+    ) -> Option<&AudioTrackRetention> {
         self.audio_export_tracks
             .get(&id)
             .filter(|choice| choice.path == path)
-            .map_or_else(AudioTrackRetention::default, |choice| {
-                choice.retention.clone()
-            })
+            .map(|choice| &choice.retention)
     }
 
     pub(super) fn open_audio_export_options(&mut self) {

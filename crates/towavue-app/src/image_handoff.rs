@@ -13,6 +13,10 @@ pub(super) struct ImageHandoff {
 }
 
 impl ImageHandoff {
+    pub fn dimensions(&self) -> (u32, u32) {
+        self.transform.dimensions()
+    }
+
     pub fn selection_crop(&self) -> Option<PixelCrop> {
         PixelCrop::from_selection(
             self.view.selection?,
@@ -46,6 +50,18 @@ pub(super) struct ImageEditView {
 }
 
 impl ImageEditView {
+    pub fn dimensions(self) -> (u32, u32) {
+        let size = self
+            .resized_size
+            .unwrap_or_else(|| self.transform.dimensions());
+        if self.rotation_tenths != 0
+            && let Some(rotation) = towavue_core::ImageRotation::new(self.rotation_tenths, size)
+        {
+            return rotation.size();
+        }
+        size
+    }
+
     pub fn resized(mut self, size: (u32, u32)) -> Self {
         // Keep source dimensions for the cropped texture's half-pixel sampling bands.
         self.resized_size = Some(size);

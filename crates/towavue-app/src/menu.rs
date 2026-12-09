@@ -1874,7 +1874,7 @@ mod tests {
                 frame(vec![key(egui::Key::ArrowRight)]);
             }
             for _ in
-                0..leading + usize::from(category == "Edit") + 6 * usize::from(category == "File")
+                0..leading + usize::from(category == "Edit") + 5 * usize::from(category == "File")
             {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }

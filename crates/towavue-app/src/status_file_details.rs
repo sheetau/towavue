@@ -499,7 +499,7 @@ mod tests {
                             && file.contains(
                                 &towavue_core::localization::formatted::status_pixels(
                                     language,
-                                    "4\u{00d7}2"
+                                    "2\u{00d7}4"
                                 )
                             )
                     );
@@ -551,7 +551,7 @@ mod tests {
                     frames > 1
                 );
                 assert_eq!(details.iter().any(|field| field == "1.00×"), frames > 1);
-                assert!(details.iter().any(|field| field == "PNG 4×2"));
+                assert!(details.iter().any(|field| field == "PNG 2×4"));
                 let full = details.join("   ");
                 let mut previous = String::new();
                 let mut final_width = 0.0;

@@ -177,12 +177,19 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let value = image.decoded.format.to_uppercase();
             details.push(Group::File, &value, &value);
         }
-        let dimensions = image.map(|image| image.dimensions()).or_else(|| {
+        let dimensions = if let Some(held) = held {
+            Some(held.dimensions())
+        } else if let Some(image) = image {
+            Some(image.held_edit_view.map_or_else(
+                || self.visual_transform(image.dimensions()).dimensions(),
+                image_handoff::ImageEditView::dimensions,
+            ))
+        } else {
             self.session
                 .as_ref()
                 .and_then(PlaybackSession::video_geometry)
-                .map(|(width, height, _)| (width, height))
-        });
+                .map(|(width, height, _)| self.visual_transform((width, height)).dimensions())
+        };
         if let Some((width, height)) = dimensions {
             let value = format!("{width}\u{00d7}{height}");
             details.push(

@@ -96,6 +96,30 @@ impl From<towavue_runtime_windows::SourceSaveError> for PublicationError {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn source_options_match(&self, id: TabId, path: &Path, kind: MediaKind) -> bool {
+        let defaults = ExportOptions::default();
+        let (options, track) = self
+            .saved_source_options
+            .get(&id)
+            .map_or((&defaults, None), |(options, track)| (options, *track));
+        self.effective_video_export_quality(kind, ExportOutput::Media) == options.video_quality
+            && self.video_selection_for(Some(id), path) == track
+            && self
+                .audio_retention_ref(id, path)
+                .unwrap_or(&defaults.audio_tracks)
+                == &options.audio_tracks
+            && self
+                .audio_export_settings
+                .get(&id)
+                .unwrap_or(&defaults.audio)
+                == &options.audio
+            && self
+                .metadata_export_settings
+                .get(&id)
+                .unwrap_or(&defaults.metadata)
+                == &options.metadata
+    }
+
     pub(super) fn save_source(&mut self, continuation: Option<GuardedAction>) -> bool {
         let display_language = self.language();
         if self.modal_input_blocked()
@@ -114,6 +138,23 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(source) = tab.target.current_path().map(Path::to_owned) else {
             return self.export_current(true, continuation);
         };
+        if !self.deleted_sources.contains_key(&id)
+            && self
+                .edits
+                .get(&id)
+                .is_none_or(|history| !history.is_dirty())
+            && self.source_options_match(id, &source, tab.target.media_kind())
+        {
+            self.set_status(
+                localization::Text::NoChangesToSave
+                    .in_language(display_language)
+                    .into(),
+            );
+            if let Some(action) = continuation {
+                self.request_guarded(action);
+            }
+            return true;
+        }
         let Some(expected) = self
             .source_versions
             .get(&id)
@@ -154,27 +195,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .cloned()
                 .unwrap_or_default(),
         };
-        if request.operations.is_empty()
-            && options.audio_tracks == towavue_core::AudioTrackRetention::All
-            && options.video_quality == towavue_runtime_windows::VideoExportQuality::High
-            && options.audio == AudioExportOptions::default()
-            && options.metadata.is_empty()
-            && !self.source_backings.contains_key(&id)
-            && self
-                .edits
-                .get(&id)
-                .is_none_or(|history| !history.is_dirty())
-        {
-            self.set_status(
-                localization::Text::NoChangesToSave
-                    .in_language(display_language)
-                    .into(),
-            );
-            if let Some(action) = continuation {
-                self.request_guarded(action);
-            }
-            return true;
-        }
         let input = self.media_input_for(Some(id), &source);
         let mut worker_request = request.clone();
         worker_request.source = input.path().to_owned();
@@ -289,6 +309,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
     }
 
+    pub(super) fn record_saved_destination(&self, target: &Path) {
+        if let Some(recent) = &self.recent_files
+            && let Ok(target) = std::path::absolute(target)
+            && let Some(folder) = target.parent()
+        {
+            recent.record_saved_folder(folder.to_owned());
+        }
+    }
+
     pub(super) fn finish_source_save(&mut self, result: Result<(), String>) {
         let display_language = self.language();
         let pending = self.source_save.pending.take();
@@ -297,6 +326,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(export) = export {
             match result {
                 Ok(()) => {
+                    self.record_saved_destination(&export.request.target);
                     self.set_status(towavue_core::localization::formatted::saved_file(
                         display_language,
                         &export.request.target.display().to_string(),
@@ -411,28 +441,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             self.source_versions
                 .insert(id, Some(saved.current_source().clone()));
-            let same_quality = self.effective_video_export_quality(request.kind, options.output)
-                == options.video_quality;
-            let same_tracks = self.audio_retention_for(id, source) == options.audio_tracks;
-            let same_video = self.video_selection_for(Some(id), source) == request.video_track;
+            self.saved_source_options
+                .insert(id, (options.clone(), request.video_track));
+            let matches = same_input && self.source_options_match(id, source, request.kind);
             let history = self.edits.entry(id).or_default();
-            if same_input
-                && same_quality
-                && same_tracks
-                && same_video
-                && self
-                    .audio_export_settings
-                    .get(&id)
-                    .copied()
-                    .unwrap_or_default()
-                    == options.audio
-                && self
-                    .metadata_export_settings
-                    .get(&id)
-                    .cloned()
-                    .unwrap_or_default()
-                    == options.metadata
-            {
+            if matches {
                 history.mark_exported(&request.operations);
             } else {
                 history.invalidate_saved_source();

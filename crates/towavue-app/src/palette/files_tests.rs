@@ -1508,6 +1508,53 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
 }
 
 #[test]
+fn save_picker_accepts_recent_folder_while_index_search_is_pending() {
+    let context = crate::fonts::test_context();
+    context.global_style_mut(crate::chrome::style);
+    context.enable_accesskit();
+    let mut palette = CommandPalette::default();
+    let source = PathBuf::from(r"C:\Media");
+    let other = PathBuf::from(r"C:\Exports");
+    let history = [source.clone(), other.clone()];
+    let sources = OpenSources {
+        saved_folders: &history,
+        can_search: true,
+        ..Default::default()
+    };
+    palette.open_save(
+        "sample.png",
+        &source,
+        towavue_runtime_windows::SavePickerFormats {
+            extensions: vec!["png"],
+            initial: "png".into(),
+        },
+    );
+    let layout = (egui::vec2(640.0, 480.0), 28.0, 1.0);
+    for _ in 0..2 {
+        open_frame_at(&context, &mut palette, sources, vec![], layout);
+    }
+    let (output, _) = open_frame_at(
+        &context,
+        &mut palette,
+        sources,
+        vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+        layout,
+    );
+    assert!(picker_text(&output, "RECENT SAVE LOCATIONS").is_some());
+    assert_eq!(palette.selected_path.as_ref(), Some(&other));
+    let (_, choices) = open_frame_at(
+        &context,
+        &mut palette,
+        sources,
+        vec![key(egui::Key::Enter, egui::Modifiers::NONE)],
+        layout,
+    );
+    assert!(
+        matches!(choices.as_slice(), [Choice::Open(RecentAction::Open(path, RecentKind::Folder, _))] if path == &other)
+    );
+}
+
+#[test]
 fn save_extension_popup_accepts_a_pointer_choice_above_the_palette() {
     for density in [1.0, 1.25, 2.0] {
         let context = crate::fonts::test_context();

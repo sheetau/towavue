@@ -22,6 +22,7 @@ pub(super) struct MediaTabTransfer {
     media: MediaTransfer,
     edits: Option<EditHistory>,
     source_version: Option<Option<towavue_runtime_windows::FileOperationSource>>,
+    saved_source_options: Option<(ExportOptions, Option<towavue_core::VideoTrackId>)>,
     source_backing: Option<towavue_runtime_windows::RetainedSource>,
     deleted_source: Option<source_backing::DeletedSource>,
     export_path: Option<PathBuf>,
@@ -332,6 +333,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             media,
             edits: self.edits.remove(&id),
             source_version: self.source_versions.remove(&id),
+            saved_source_options: self.saved_source_options.remove(&id),
             source_backing: self.source_backings.remove(&id),
             deleted_source: self.deleted_sources.remove(&id),
             export_path: self.export_paths.remove(&id),
@@ -401,6 +403,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 old
             }
         };
+        if let Some(options) = transfer.saved_source_options {
+            self.saved_source_options.insert(id, options);
+        }
         if let Some(backing) = transfer.source_backing {
             self.source_backings.insert(id, backing);
         }

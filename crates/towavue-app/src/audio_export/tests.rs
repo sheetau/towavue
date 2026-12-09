@@ -656,15 +656,10 @@ fn audio_export_settings_drive_save_resave_derivative_cancel_stale_dialog_and_so
             .fold(0.0_f32, f32::max);
         assert!((peak - 10_f32.powf(-0.05)).abs() < 0.00004);
         assert!(app.save_source(None));
-        assert_eq!(
-            app.active_export
-                .as_ref()
-                .expect("reuse target")
-                .request
-                .target,
-            target
+        assert!(
+            app.active_export.is_none(),
+            "the adopted file already has these audio settings"
         );
-        drain_export(&mut app, &events);
         assert_eq!(decoded_samples(&target), output);
         if kind == MediaKind::Video {
             app.edits

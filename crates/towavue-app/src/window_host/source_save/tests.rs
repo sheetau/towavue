@@ -261,7 +261,19 @@ fn source_save_dispatch_preserves_undo_and_coordinates_repeated_saves_across_bas
             .expect("history")
             .undo()
     );
-    assert!(!host.windows[&owner].edits[&id].is_dirty());
+    let app = host.windows.get_mut(&owner).expect("owner");
+    assert!(!app.edits[&id].is_dirty());
+    let enabled = |command| {
+        command_definitions()
+            .iter()
+            .find(|d| d.id == command)
+            .expect("command")
+            .is_enabled(app.command_context())
+    };
+    assert!(!enabled(CommandId::Save));
+    assert!(enabled(CommandId::ExportAs));
+    assert!(app.save_source(None));
+    assert!(app.active_export.is_none());
     assert!(host.windows[&other].edits[&other_id].is_dirty());
     let first_original = host.windows[&owner].source_backings[&id]
         .original_path()
@@ -669,6 +681,12 @@ fn source_save_native_video_reopens_all_hosted_readers_on_their_retained_origina
                     backup
                 );
                 assert_eq!(app.state, PlaybackState::Paused);
+                let size = if key == owner { "32×48" } else { "64×48" };
+                assert!(
+                    app.status_details()
+                        .iter()
+                        .any(|field| field.ends_with(size))
+                );
                 assert!(app.status_details().iter().any(|field| field == "4 fps"));
                 assert_eq!(
                     app.current_position(),

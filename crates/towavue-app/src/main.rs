@@ -996,6 +996,10 @@ struct ImageTransform {
 }
 
 impl ImageTransform {
+    fn dimensions(&self) -> (u32, u32) {
+        (self.size.0 as u32, self.size.1 as u32)
+    }
+
     fn new(size: (u32, u32), operations: &[EditOperation]) -> Self {
         Self::with_orientation(
             size,
@@ -1196,6 +1200,7 @@ struct Application<N> {
     gallery_missing_files: Vec<PathBuf>,
     gallery_listing: gallery::Listing,
     gallery_folder: gallery::FolderSource,
+    saved_folders: Vec<PathBuf>,
     recent_folders: Vec<PathBuf>,
     gallery_folders: Vec<PathBuf>,
     pending_window_launches: Vec<PathBuf>,
@@ -1236,6 +1241,7 @@ struct Application<N> {
     // None is an observed but unverifiable source, never permission to recapture
     // a newer disk version for existing edits. Cleared only for a new document.
     source_versions: BTreeMap<TabId, Option<towavue_runtime_windows::FileOperationSource>>,
+    saved_source_options: BTreeMap<TabId, (ExportOptions, Option<towavue_core::VideoTrackId>)>,
     source_backings: BTreeMap<TabId, towavue_runtime_windows::RetainedSource>,
     deleted_sources: BTreeMap<TabId, source_backing::DeletedSource>,
     export_paths: BTreeMap<TabId, PathBuf>,
@@ -1526,6 +1532,7 @@ where
             gallery_missing_files: Vec::new(),
             gallery_listing: gallery::Listing::default(),
             gallery_folder: Default::default(),
+            saved_folders: Vec::new(),
             recent_folders: Vec::new(),
             gallery_folders: Vec::new(),
             pending_window_launches: Vec::new(),
@@ -1565,6 +1572,7 @@ where
             video_rotation_drag: None,
             edits: BTreeMap::new(),
             source_versions: BTreeMap::new(),
+            saved_source_options: BTreeMap::new(),
             source_backings: BTreeMap::new(),
             deleted_sources: BTreeMap::new(),
             export_paths: BTreeMap::new(),
@@ -3793,6 +3801,7 @@ where
                     if let Some(commands) = update.commands {
                         self.recent_commands = commands;
                     }
+                    self.saved_folders = update.saved_folders;
                     self.gallery_missing_files = update.missing_files;
                     self.gallery_listing.invalidate();
                     self.recent_dates = update
@@ -7412,6 +7421,7 @@ where
             palette::OpenSources {
                 commands: &self.recent_commands,
                 files: &self.recent_paths,
+                saved_folders: &self.saved_folders,
                 folders: &self.recent_folders,
                 folder: self.folder_snapshot.as_ref(),
                 search: completed.as_ref().map(|(_, result)| result.as_ref()),
@@ -9779,6 +9789,7 @@ where
                 };
                 match result {
                     Ok(outcome) => {
+                        self.record_saved_destination(&export.request.target);
                         self.refresh_folder_snapshot_from_disk();
                         let encoder = if outcome.used_hardware_encoder {
                             localization::Text::HardwareEncoder.in_language(language)
@@ -10527,6 +10538,7 @@ where
         self.filmstrip_browser
             .remove_tab(id, self.ui_context.as_ref());
         self.source_versions.remove(&id);
+        self.saved_source_options.remove(&id);
         self.source_backings.remove(&id);
         self.deleted_sources.remove(&id);
         self.retained_images.remove(&id);
@@ -10943,6 +10955,7 @@ where
             tab.target.set_current_path(path.clone(), kind);
             self.edits.insert(id, EditHistory::default());
             self.source_versions.remove(&id);
+            self.saved_source_options.remove(&id);
             self.source_backings.remove(&id);
             self.deleted_sources.remove(&id);
             if let Some(queue) = self.audio_queues.get_mut(&id) {
@@ -12079,6 +12092,11 @@ where
             language_saving: self.language_settings.saving,
             filmstrip_open: self.filmstrip_open,
             reading_mode: self.reading_mode,
+            save_options_changed: self.tabs.active().is_some_and(|tab| {
+                tab.target.current_path().is_some_and(|path| {
+                    !self.source_options_match(tab.id, path, tab.target.media_kind())
+                })
+            }),
             source_deleted: self.current_source_deleted(),
             source_untitled: self.current_document_untitled(),
             has_unsaved_edits: self

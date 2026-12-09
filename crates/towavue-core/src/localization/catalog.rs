@@ -967,6 +967,7 @@ messages! {
     NoMatchingFolders => ("No matching recent folders", "該当する最近開いたフォルダーはありません", "Нет подходящих недавних папок"),
     NoMatchingFiles => ("No matching files", "該当するファイルはありません", "Нет подходящих файлов"),
     FolderResults => ("folders", "フォルダー", "папки"),
+    RecentlySavedFolders => ("recent save locations", "最近の保存先", "недавние папки сохранения"),
     RecentlyOpened => ("recently opened", "最近開いた項目", "недавно открытые"),
     SourceFolder => ("source folder", "元のフォルダー", "источник папка"),
     SearchResults => ("search results", "検索結果", "результаты поиска"),

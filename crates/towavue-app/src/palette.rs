@@ -101,6 +101,7 @@ pub(crate) struct OpenSources<'a> {
     pub commands: &'a [CommandId],
     pub files: &'a [PathBuf],
     pub folders: &'a [PathBuf],
+    pub saved_folders: &'a [PathBuf],
     pub folder: Option<&'a towavue_core::FolderSnapshot>,
     pub search: Option<&'a towavue_runtime_windows::FileSearchResult>,
     pub search_revision: Option<u64>,
@@ -154,6 +155,12 @@ impl CommandPalette {
             Some(':') => CurrentFolders,
             _ => RecursiveFiles,
         }
+    }
+
+    fn suggest_saved_folders(&self) -> bool {
+        self.picker == PickerMode::Destination
+            && self.save.is_some()
+            && (self.query.trim().is_empty() || Path::new(self.query.trim()) == self.source_folder)
     }
 
     fn folder_mode(&self) -> bool {
@@ -648,7 +655,8 @@ impl CommandPalette {
                 }
                 let origin = ui.cursor().min;
                 let density = context.pixels_per_point();
-                let pending = sources.can_search
+                let pending = !(self.suggest_saved_folders() && !sources.saved_folders.is_empty())
+                    && sources.can_search
                     && self.file_query().is_some_and(|query| {
                         sources.search.is_none_or(|r| {
                             r.request.scope != self.search_scope() || r.request.query != query
@@ -794,6 +802,15 @@ impl CommandPalette {
             seen.insert(key);
             paths.push(&typed);
         }
+        let saved: Vec<_> = sources
+            .saved_folders
+            .iter()
+            .filter(|_| self.suggest_saved_folders())
+            .filter(|path| {
+                let key = normalized(&path.to_string_lossy());
+                !self.hidden_paths.contains(&key) && seen.insert(key)
+            })
+            .collect();
         let search = sources
             .search
             .filter(|result| result.request.query == query && result.request.scope == scope);
@@ -850,6 +867,8 @@ impl CommandPalette {
             found.sort_by_key(|(score, _)| *score);
             paths.extend(found.into_iter().map(|(_, path)| path));
         }
+        let saved_count = saved.len();
+        paths.splice(exact_count..exact_count, saved);
         let selected = self
             .selected_path
             .as_ref()
@@ -933,9 +952,14 @@ impl CommandPalette {
             .filter_map(|index| {
                 let label = if self.everything && exact_count > 0 && index == 0 {
                     exact_label
-                } else if self.everything && recent_count > 0 && index == exact_count {
+                } else if saved_count > 0 && index == exact_count {
+                    Text::RecentlySavedFolders
+                } else if self.everything && recent_count > 0 && index == exact_count + saved_count
+                {
                     Text::RecentlyOpened
-                } else if self.everything && recent_count > 0 && index == exact_count + recent_count
+                } else if self.everything
+                    && recent_count + saved_count > 0
+                    && index == exact_count + saved_count + recent_count
                 {
                     Text::OtherResults
                 } else if self.everything && index == exact_count {

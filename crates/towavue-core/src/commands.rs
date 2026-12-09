@@ -606,6 +606,7 @@ pub struct CommandContext {
     pub filmstrip_open: bool,
     pub reading_mode: bool,
     pub has_unsaved_edits: bool,
+    pub save_options_changed: bool,
     pub source_deleted: bool,
     pub source_untitled: bool,
     pub can_history_back: bool,
@@ -850,6 +851,11 @@ impl CommandDefinition {
             && (self.id != CommandId::ApplyCrop
                 || !context.timeline_open
                 || !context.has_time_selection)
+            && (self.id != CommandId::Save
+                || context.has_unsaved_edits
+                || context.save_options_changed
+                || context.source_deleted
+                || context.source_untitled)
             && (!context.source_deleted
                 || !matches!(
                     self.id,
@@ -1420,6 +1426,31 @@ mod tests {
                     timeline_open,
                     ..Default::default()
                 };
+                let save = command_definitions()
+                    .iter()
+                    .find(|d| d.id == CommandId::Save)
+                    .expect("Save");
+                assert!(!save.is_enabled(context));
+                for document in [
+                    CommandContext {
+                        has_unsaved_edits: true,
+                        ..context
+                    },
+                    CommandContext {
+                        save_options_changed: true,
+                        ..context
+                    },
+                    CommandContext {
+                        source_deleted: true,
+                        ..context
+                    },
+                    CommandContext {
+                        source_untitled: true,
+                        ..context
+                    },
+                ] {
+                    assert!(save.is_enabled(document));
+                }
                 for id in [
                     CommandId::SelectAll,
                     CommandId::ApplyCrop,
@@ -1441,7 +1472,6 @@ mod tests {
                 for id in [
                     CommandId::Undo,
                     CommandId::Redo,
-                    CommandId::Save,
                     CommandId::ClearSelection,
                     CommandId::ZoomIn,
                     CommandId::ZoomOut,

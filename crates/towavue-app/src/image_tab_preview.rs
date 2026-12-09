@@ -458,6 +458,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .set_current_path(path.clone(), MediaKind::Image);
         self.edits.insert(id, EditHistory::default());
         self.source_versions.remove(&id);
+        self.saved_source_options.remove(&id);
         self.source_backings.remove(&id);
         self.deleted_sources.remove(&id);
         self.export_paths.remove(&id);

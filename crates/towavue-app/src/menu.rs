@@ -632,6 +632,7 @@ fn language_menu(
                 let width = [
                     Text::LanguageEnglish,
                     Text::LanguageJapanese,
+                    Text::LanguageRussian,
                     Text::LanguageSpanish,
                 ]
                 .into_iter()
@@ -643,6 +644,7 @@ fn language_menu(
                 for (language, label) in [
                     (Language::English, Text::LanguageEnglish),
                     (Language::Japanese, Text::LanguageJapanese),
+                    (Language::Russian, Text::LanguageRussian),
                     (Language::Spanish, Text::LanguageSpanish),
                 ] {
                     let mut selected = data.language.next == language;

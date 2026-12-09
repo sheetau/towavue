@@ -1029,6 +1029,7 @@ pub(super) const fn text(key: Text) -> &'static str {
     Text::DisplayLanguage => "Idioma",
     Text::LanguageEnglish => "English",
     Text::LanguageJapanese => "日本語",
+    Text::LanguageRussian => "Русский",
     Text::LanguageSpanish => "Español",
     Text::LanguageRestart => "Reinicia towavue para aplicar el idioma guardado. Todas las ventanas se cerrarán tras comprobar los cambios sin guardar. También puedes seguir trabajando y reiniciar más tarde.",
     Text::NativeRestartTitle => "Reiniciar towavue",

@@ -919,7 +919,7 @@ messages! {
     CancellingExport => ("Cancelling export…", "書き出しをキャンセル中…", "Отмена экспорта…"),
     AnalyzingAudio => ("Analyzing audio", "音声を解析中", "Анализ аудио"),
     Encoded => ("Encoded", "エンコード済み", "Закодировано"),
-    MediaLoadingProgress => ("Media loading", "メディアの読み込み", "Загрузка медиа"),
+    LoadingProgress => ("Loading progress", "処理の進捗", "Ход операции"),
     ExportProgress => ("Export progress", "書き出しの進捗", "Прогресс экспорта"),
     ExportCancellingPhase => ("Cancelling export", "書き出しをキャンセル中", "Отмена экспорта"),
     AnalyzingVerifyingAudio => ("Analyzing and verifying audio", "音声を解析・検証中", "Анализ и проверка аудио"),

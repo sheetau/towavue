@@ -32,6 +32,16 @@ pub(super) struct Close {
     pub committing: bool,
 }
 
+impl Close {
+    pub(super) fn status_text(&self) -> Text {
+        match self.purpose {
+            ClosePurpose::LanguageRestart => Text::LanguageRestartPreparing,
+            ClosePurpose::Update if self.committing => Text::UpdateRestarting,
+            ClosePurpose::Update => Text::UpdatePreparing,
+        }
+    }
+}
+
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn update_save_token(&self) -> Option<u64> {
         let GuardedAction::CoordinatedExit(token) =
@@ -117,13 +127,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let language = localization::language(ui.ctx());
-        let message = if close.purpose == ClosePurpose::LanguageRestart {
-            Text::LanguageRestartPreparing.in_language(language)
-        } else if close.committing {
-            Text::UpdateRestarting.in_language(language)
-        } else {
-            Text::UpdatePreparing.in_language(language)
-        };
+        let message = close.status_text().in_language(language);
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
         // The update hold blocks media controls. This separate nonmodal area
@@ -187,7 +191,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             actions.push(UiAction::Update(Action::Cancel));
                         }
                     }
-                    ui.add(egui::Spinner::new().size(12.0));
                     ui.add(
                         egui::Label::new(
                             RichText::new(message)

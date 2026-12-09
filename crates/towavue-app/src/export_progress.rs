@@ -25,6 +25,7 @@ enum LoadingOwner {
     Folder(u64),
     Search(u64),
     SavePicker(u64),
+    Restart(u64),
 }
 
 #[derive(Default)]
@@ -148,7 +149,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 })
             });
         let progress = &mut self.loading_progress;
-        let Some((owner, label)) = pending.filter(|_| self.active_export.is_none()) else {
+        let pending = self
+            .update_close
+            .as_ref()
+            .map(|close| {
+                (
+                    LoadingOwner::Restart(close.token),
+                    close.status_text().in_language(language),
+                )
+            })
+            .or_else(|| pending.filter(|_| self.active_export.is_none()));
+        let Some((owner, label)) = pending else {
             progress.owner = None;
             return None;
         };
@@ -574,20 +585,21 @@ pub(super) fn draw(
         track.center().y,
         egui::Stroke::new(1.0 / density, chrome::BORDER),
     );
+    if let Some((label, elapsed)) = loading {
+        let (start, end) = indeterminate_span(elapsed);
+        paint_span(ui, track, start, end);
+        ui.ctx().request_repaint_after(Duration::from_millis(60));
+        accessibility(
+            ui,
+            track,
+            "toolbar-media-loading",
+            Text::LoadingProgress.in_language(language),
+            label,
+            None,
+        );
+        return;
+    }
     let Some(export) = export else {
-        if let Some((label, elapsed)) = loading {
-            let (start, end) = indeterminate_span(elapsed);
-            paint_span(ui, track, start, end);
-            ui.ctx().request_repaint_after(Duration::from_millis(60));
-            accessibility(
-                ui,
-                track,
-                "toolbar-media-loading",
-                Text::MediaLoadingProgress.in_language(language),
-                label,
-                None,
-            );
-        }
         return;
     };
     let progress = &mut export.progress;

@@ -356,7 +356,7 @@ fn loading_indicator(output: &egui::FullOutput) -> Option<&egui::accesskit::Node
         .expect("tree")
         .nodes
         .iter()
-        .find_map(|(_, node)| (node.label() == Some("Media loading")).then_some(node))
+        .find_map(|(_, node)| (node.label() == Some("Loading progress")).then_some(node))
 }
 
 #[test]
@@ -528,9 +528,41 @@ fn toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashe
             indicator(&output).is_some() && loading_indicator(&output).is_none(),
             "export owns the shared boundary"
         );
+        app.update_close = Some(updates::Close {
+            purpose: updates::ClosePurpose::Update,
+            token: 12,
+            approved: None,
+            committing: false,
+        });
+        paint(&mut app, size, density, 3.41, vec![]);
+        let preparing = paint(&mut app, size, density, 3.65, vec![]);
+        assert_eq!(
+            loading_indicator(&preparing).and_then(|node| node.value()),
+            Some(Text::UpdatePreparing.in_language(app.language()))
+        );
+        assert!(indicator(&preparing).is_none());
+        app.update_close
+            .as_mut()
+            .expect("pending update")
+            .committing = true;
+        let committing = paint(&mut app, size, density, 3.7, vec![]);
+        assert_eq!(
+            loading_indicator(&committing).and_then(|node| node.value()),
+            Some(Text::UpdateRestarting.in_language(app.language()))
+        );
+        app.fullscreen = true;
+        let fullscreen = paint(&mut app, size, density, 3.72, vec![]);
+        let bounds = loading_indicator(&fullscreen)
+            .and_then(|node| node.bounds())
+            .expect("fullscreen restart activity");
+        assert_eq!(bounds.y0, 0.0);
+        assert!((bounds.y1 * f64::from(density) - 1.0).abs() < 0.001);
+        app.fullscreen = false;
+        app.update_close = None;
+        assert!(indicator(&paint(&mut app, size, density, 3.75, vec![])).is_some());
         app.active_export.take();
         app.waveform_loading = false;
-        assert!(fill(&paint(&mut app, size, density, 3.5, vec![])).is_none());
+        assert!(fill(&paint(&mut app, size, density, 3.8, vec![])).is_none());
         app.pending_folder = Some((71, FolderIntent::Open));
         paint(&mut app, size, density, 4.0, vec![]);
         assert_eq!(

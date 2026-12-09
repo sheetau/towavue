@@ -588,6 +588,7 @@ fn render_audio_loop(
         f32::from_bits(volume.load(Ordering::Relaxed)),
         format.sample_rate,
     );
+    let silent = crate::silent_verification();
     let mut submitted_frames = 0_u64;
     let mut input_ended = false;
     let mut running = false;
@@ -659,7 +660,14 @@ fn render_audio_loop(
             output.extend(queue.drain(..write_frames * bytes_per_frame));
             gain.apply(&mut output, f32::from_bits(volume.load(Ordering::Relaxed)));
             render_client
-                .write_to_device(write_frames, &output, None)
+                .write_to_device(
+                    write_frames,
+                    &output,
+                    silent.then(|| wasapi::BufferFlags {
+                        silent: true,
+                        ..wasapi::BufferFlags::none()
+                    }),
+                )
                 .map_err(wasapi_error)?;
             submitted_frames = submitted_frames.saturating_add(write_frames as u64);
 

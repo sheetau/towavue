@@ -218,6 +218,8 @@ cargo test --workspace --all-targets
 cargo build -p towavue-app --release
 ```
 
+For quiet local Rust checks, set `$env:TOWAVUE_SILENT_VERIFICATION = '1'` in the verification shell. Debug/test builds mark each WASAPI render buffer silent and suppress towavue's modal alert sound. Decoding, mixing, volume controls and the device clock still run. For release UI checks on a private desktop, use video-only media or a verified silent audio track. Private desktops share physical audio output.
+
 CI uses [test-ci.ps1](../scripts/test-ci.ps1) so hosted and local gates share commands. Before every code/script/workflow push or release, run all three phases from the repository root and fix failures locally before pushing. Development-time checks can remain scoped; documentation-only pushes use content/link/diff review:
 
 ```powershell

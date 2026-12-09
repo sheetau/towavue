@@ -1,5 +1,11 @@
 //! Windows-specific media, graphics, audio, and Shell integration boundary.
 
+// Private desktops still share the user's physical audio endpoint.
+fn silent_verification() -> bool {
+    cfg!(debug_assertions)
+        && std::env::var_os("TOWAVUE_SILENT_VERIFICATION").is_some_and(|value| value == "1")
+}
+
 mod drag_ghost;
 mod file_drop_target;
 pub use file_drop_target::FileDropTarget;

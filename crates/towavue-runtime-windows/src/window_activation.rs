@@ -54,7 +54,9 @@ pub fn alert_modal_window(window: &impl HasWindowHandle) {
             owner
         };
         let _ = SetForegroundWindow(target);
-        let _ = MessageBeep(MB_OK);
+        if !crate::silent_verification() {
+            let _ = MessageBeep(MB_OK);
+        }
     }
 }
 

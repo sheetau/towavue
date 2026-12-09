@@ -166,6 +166,13 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         CycleAudioRepeat => "loop audio|repeat song|repeat playlist|リピート|音声ループ",
         CycleVideoTrack => "video track|video stream|angle|camera|映像切替|映像トラック|別アングル",
         CycleAudioTrack => "soundtrack|audio language|dubbing|音声切替|吹き替え",
+        DisplayLanguage => "language|english|japanese|russian|言語|язык",
+        SubtitleTextSize => "subtitle size|captions|字幕サイズ",
+        SubtitlePosition | SubtitleOriginalPosition => {
+            "subtitle position|caption placement|字幕位置"
+        }
+        SubtitleTiming => "subtitle offset|caption delay|字幕タイミング",
+        ClearRecentlyOpened => "clear recent files and folders|最近の履歴消去",
         LoadSubtitles => "captions|subtitle file|srt|ass|字幕読み込み",
         ToggleSubtitles => "show captions|hide captions|字幕表示|字幕非表示",
         ToggleVideoRepeat => "loop video|repeat movie|動画ループ|動画リピート",

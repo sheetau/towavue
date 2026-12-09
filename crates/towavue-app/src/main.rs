@@ -7447,6 +7447,13 @@ where
                         palette::Value::Audio(selection) => {
                             actions.push(UiAction::AudioTrack(owner.0, owner.1, selection))
                         }
+                        palette::Value::SubtitleNumber(field, value) => {
+                            let action = field.action(value, &self.subtitle_settings());
+                            actions.push(UiAction::Subtitle(owner.0, owner.1, action));
+                        }
+                        palette::Value::Language(language) => {
+                            actions.push(UiAction::Language(language))
+                        }
                         palette::Value::Subtitle(action) => {
                             actions.push(UiAction::Subtitle(owner.0, owner.1, action))
                         }
@@ -8069,6 +8076,10 @@ where
         self.command_overlay_return_focus = if matches!(
             command,
             CommandId::ToggleCommandPalette
+                | CommandId::DisplayLanguage
+                | CommandId::SubtitleTextSize
+                | CommandId::SubtitlePosition
+                | CommandId::SubtitleTiming
                 | CommandId::OpenFile
                 | CommandId::OpenFolder
                 | CommandId::SearchEverything
@@ -8219,6 +8230,20 @@ where
             CommandId::CycleAudioRepeat => self.change_audio_mode(false),
             CommandId::CycleAudioTrack => self.cycle_audio_track(),
             CommandId::CycleVideoTrack => self.cycle_video_track(),
+            CommandId::DisplayLanguage
+            | CommandId::SubtitleTextSize
+            | CommandId::SubtitlePosition
+            | CommandId::SubtitleTiming => {
+                self.palette.open_commands("");
+                self.palette_open = true;
+                self.begin_palette_options(command);
+            }
+            CommandId::SubtitleOriginalPosition => {
+                let mut appearance = self.subtitle_settings().appearance;
+                appearance.edge_percent = None;
+                self.apply_subtitle_action(subtitles::Action::Appearance(appearance));
+            }
+            CommandId::ClearRecentlyOpened => self.handle_recent_action(menu::RecentAction::Clear),
             CommandId::LoadSubtitles => self.open_subtitle_picker(),
             CommandId::ToggleSubtitles => self
                 .apply_subtitle_action(subtitles::Action::Show(!self.subtitle_settings().visible)),
@@ -12038,6 +12063,8 @@ where
             can_history_forward: self.history_available(true),
             media_kind: self.media_kind,
             palette_open: self.palette_open,
+            has_recent_paths: !self.recent_paths.is_empty() || !self.recent_folders.is_empty(),
+            language_saving: self.language_settings.saving,
             filmstrip_open: self.filmstrip_open,
             reading_mode: self.reading_mode,
             source_deleted: self.current_source_deleted(),

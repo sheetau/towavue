@@ -4,6 +4,8 @@ use towavue_core::{AudioTrackSelection, TabId};
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
     Command(CommandId),
+    Language(localization::Language),
+    SubtitleNumber(subtitle_value::Field, i32),
     Audio(AudioTrackSelection),
     Video(towavue_core::VideoTrackId),
     Subtitle(crate::subtitles::Action),
@@ -35,6 +37,10 @@ pub(crate) fn group(command: CommandId) -> bool {
             | CommandId::ExportQualityHigh
             | CommandId::CycleAudioTrack
             | CommandId::CycleVideoTrack
+            | CommandId::DisplayLanguage
+            | CommandId::SubtitleTextSize
+            | CommandId::SubtitlePosition
+            | CommandId::SubtitleTiming
             | CommandId::LoadSubtitles
     )
 }
@@ -71,6 +77,10 @@ pub(super) fn title(command: CommandId, language: localization::Language) -> Opt
             CommandId::ExportQualityHigh => Text::ExportQuality,
             CommandId::CycleAudioTrack => Text::AudioTracks,
             CommandId::CycleVideoTrack => Text::VideoTracks,
+            CommandId::DisplayLanguage => Text::DisplayLanguage,
+            CommandId::SubtitleTextSize => Text::SubtitleFontSize,
+            CommandId::SubtitlePosition => Text::SubtitleVerticalPosition,
+            CommandId::SubtitleTiming => Text::SubtitleDelay,
             CommandId::LoadSubtitles => Text::Subtitles,
             _ => return None,
         }
@@ -125,6 +135,30 @@ impl CommandPalette {
         query_changed: bool,
     ) -> Option<Choice> {
         let step = self.step.as_mut()?;
+        if let Some(field) = subtitle_value::Field::for_command(step.command) {
+            let language = localization::language(ui.ctx());
+            let Some(value) = field.parse(&self.query) else {
+                row::heading(ui, field.hint().in_language(language));
+                return None;
+            };
+            let label = format!(
+                "{}  ·  {} {}",
+                Text::Apply.in_language(language),
+                field.format(value),
+                field.unit()
+            );
+            let (_, rect) =
+                ui.allocate_space(egui::vec2(ui.available_width(), crate::chrome::ROW_HEIGHT));
+            let background = ui.painter().add(egui::Shape::Noop);
+            let response = row_button(ui, rect, true, egui::Atoms::new(label.as_str()))
+                .help_text(field.hint().in_language(language));
+            ui.painter()
+                .set(background, row_background(ui, rect, &response, true));
+            return (enter || response.clicked()).then_some(Choice::Option(
+                step.owner,
+                Value::SubtitleNumber(field, value),
+            ));
+        }
         let query = self.query.trim().to_lowercase();
         let matches: Vec<_> = step
             .rows
@@ -266,6 +300,12 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                 value: Value::Command(*command),
                 current: *command == selected,
             }));
+        } else if command == DisplayLanguage {
+            rows.extend(crate::menu::LANGUAGES.map(|(choice, label)| OptionRow {
+                label: label.in_language(language).into(),
+                value: Value::Language(choice),
+                current: self.language_settings.next == choice,
+            }));
         } else if command == CycleVideoTrack {
             if let Some(session) = &self.session {
                 let selected = self.video_selection().or(session.video_tracks().preferred);
@@ -345,6 +385,9 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (self.tabs.active_id(), self.media_generation),
             rows,
         );
+        if let Some(field) = subtitle_value::Field::for_command(command) {
+            self.palette.query = field.format(field.initial(&self.subtitle_settings()));
+        }
         self.request_redraw();
         true
     }
@@ -386,6 +429,104 @@ mod tests {
         }
     }
 
+    fn frame(
+        context: &egui::Context,
+        palette: &mut CommandPalette,
+        events: Vec<egui::Event>,
+    ) -> (Option<Choice>, bool) {
+        let mut result = None;
+        let _ = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(800.0, 600.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |_| {
+                result = Some(palette.show_with_sources(
+                    context,
+                    CommandContext::default(),
+                    &crate::shortcuts::defaults(),
+                    0.0,
+                    OpenSources::default(),
+                ))
+            },
+        );
+        result.expect("frame")
+    }
+
+    #[test]
+    fn language_options_use_next_launch_choice_and_subtitle_numbers_support_arrows_typing_and_cancel()
+     {
+        let mut app = crate::Application::new(None, |_| {}).expect("app");
+        app.language_settings.next = localization::Language::Russian;
+        app.palette.open_commands("language");
+        assert!(app.begin_palette_options(CommandId::DisplayLanguage));
+        let context = crate::fonts::test_context();
+        let owner = (app.tabs.active_id(), app.media_generation);
+        frame(&context, &mut app.palette, vec![]);
+        assert_eq!(
+            frame(&context, &mut app.palette, vec![key(egui::Key::Enter)]).0,
+            Some(Choice::Option(
+                owner,
+                Value::Language(localization::Language::Russian)
+            ))
+        );
+        frame(&context, &mut app.palette, vec![key(egui::Key::Escape)]);
+        assert_eq!(app.palette.query, ">language");
+        for (command, field, typed, expected, invalid) in [
+            (
+                CommandId::SubtitleTextSize,
+                subtitle_value::Field::Size,
+                "299",
+                300,
+                "301",
+            ),
+            (
+                CommandId::SubtitlePosition,
+                subtitle_value::Field::Position,
+                "49",
+                50,
+                "-1",
+            ),
+            (
+                CommandId::SubtitleTiming,
+                subtitle_value::Field::Delay,
+                "-1,2",
+                -11,
+                "NaN",
+            ),
+        ] {
+            app.palette.open_commands("subtitle");
+            assert!(app.begin_palette_options(command));
+            assert!(app.palette.file_query().is_none());
+            frame(&context, &mut app.palette, vec![]);
+            frame(
+                &context,
+                &mut app.palette,
+                vec![egui::Event::Text(typed.into())],
+            );
+            frame(&context, &mut app.palette, vec![key(egui::Key::ArrowUp)]);
+            assert_eq!(
+                frame(&context, &mut app.palette, vec![key(egui::Key::Enter)]).0,
+                Some(Choice::Option(
+                    owner,
+                    Value::SubtitleNumber(field, expected)
+                ))
+            );
+            app.palette.query = invalid.into();
+            assert!(
+                frame(&context, &mut app.palette, vec![key(egui::Key::Enter)])
+                    .0
+                    .is_none()
+            );
+            frame(&context, &mut app.palette, vec![key(egui::Key::Escape)]);
+            assert_eq!(app.palette.query, ">subtitle");
+        }
+    }
+
     #[test]
     fn options_select_current_filter_without_file_search_and_return_to_parent() {
         let context = crate::fonts::test_context();
@@ -413,29 +554,7 @@ mod tests {
         );
         assert!(palette.file_query().is_none());
         assert!(!palette.options_owner_matches((None, 43)));
-        let frame = |palette: &mut CommandPalette, events| {
-            let mut result = None;
-            let _ = context.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(800.0, 600.0),
-                    )),
-                    events,
-                    ..Default::default()
-                },
-                |_| {
-                    result = Some(palette.show_with_sources(
-                        &context,
-                        CommandContext::default(),
-                        &crate::shortcuts::defaults(),
-                        0.0,
-                        OpenSources::default(),
-                    ))
-                },
-            );
-            result.expect("frame")
-        };
+        let frame = |palette: &mut CommandPalette, events| frame(&context, palette, events);
         frame(&mut palette, vec![]);
         let (choice, closed) = frame(&mut palette, vec![key(egui::Key::Enter)]);
         assert!(!closed);

@@ -22,6 +22,7 @@ mod save;
 mod search;
 pub(super) use save::SaveForm;
 mod state;
+mod subtitle_value;
 pub(crate) use options::Value;
 mod highlight;
 mod preview;
@@ -302,11 +303,17 @@ impl CommandPalette {
         let opened = self.fresh;
         if self.fresh {
             let mut state = egui::text_edit::TextEditState::default();
-            state
-                .cursor
-                .set_char_range(Some(egui::text::CCursorRange::one(
-                    egui::text::CCursor::new(self.query.chars().count()),
-                )));
+            let end = egui::text::CCursor::new(self.query.chars().count());
+            let range = if self
+                .options_command()
+                .and_then(subtitle_value::Field::for_command)
+                .is_some()
+            {
+                egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)
+            } else {
+                egui::text::CCursorRange::one(end)
+            };
+            state.cursor.set_char_range(Some(range));
             state.store(context, query_id);
             self.fresh = false;
         }
@@ -411,6 +418,12 @@ impl CommandPalette {
         {
             self.back();
             close = false;
+        }
+        let number_field = self
+            .options_command()
+            .and_then(subtitle_value::Field::for_command);
+        if let Some(field) = number_field {
+            field.adjust(&mut self.query, navigation);
         }
         let viewport = context.content_rect();
         let content_width = (viewport.width() - 50.0)
@@ -521,7 +534,9 @@ impl CommandPalette {
                                 Text::PaletteFileHint.in_language(language)
                             }),
                     )
-                    .help_text(if self.everything {
+                    .help_text(if let Some(field) = number_field {
+                        field.hint().in_language(language).into()
+                    } else if self.everything {
                         localization::query_help(language, Text::EverythingHelp)
                     } else if !folder_mode
                         && self.step.is_none()
@@ -604,17 +619,21 @@ impl CommandPalette {
                     self.folders = false;
                 }
                 context.accesskit_node_builder(query_id, |node| {
-                    node.set_label(if self.save.is_some() {
-                        Text::SavePickerFolder.in_language(language)
-                    } else if self.everything {
-                        Text::SearchEverything.in_language(language)
-                    } else if command_mode {
-                        Text::SearchCommands.in_language(language)
-                    } else if self.folder_mode() {
-                        Text::SearchRecentFolders.in_language(language)
-                    } else {
-                        Text::SearchFiles.in_language(language)
-                    });
+                    node.set_label(
+                        if let Some(step) = self.step.as_ref().filter(|_| number_field.is_some()) {
+                            step.title.as_str()
+                        } else if self.save.is_some() {
+                            Text::SavePickerFolder.in_language(language)
+                        } else if self.everything {
+                            Text::SearchEverything.in_language(language)
+                        } else if command_mode {
+                            Text::SearchCommands.in_language(language)
+                        } else if self.folder_mode() {
+                            Text::SearchRecentFolders.in_language(language)
+                        } else {
+                            Text::SearchFiles.in_language(language)
+                        },
+                    );
                     node.add_action(egui::accesskit::Action::SetValue);
                 });
                 let query_changed = opened || previous_query != self.query;

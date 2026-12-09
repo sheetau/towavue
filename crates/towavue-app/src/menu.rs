@@ -1,4 +1,4 @@
-use crate::localization::{Text, language, text};
+use crate::localization::{self, Text, language, text};
 use egui::AtomExt as _;
 use towavue_core::{CommandContext, CommandId, ShortcutBindings, command_definitions};
 
@@ -607,12 +607,17 @@ fn show_items(
     (chosen, back)
 }
 
+pub(crate) const LANGUAGES: [(localization::Language, Text); 3] = [
+    (localization::Language::English, Text::LanguageEnglish),
+    (localization::Language::Japanese, Text::LanguageJapanese),
+    (localization::Language::Russian, Text::LanguageRussian),
+];
+
 fn language_menu(
     ui: &mut egui::Ui,
     requested: Option<egui::Id>,
     data: &mut MenuData<'_>,
 ) -> egui::Response {
-    use crate::localization::Language;
     let menu = ui
         .add_enabled_ui(!data.language.saving, |ui| {
             let category = ui.next_auto_id();
@@ -628,22 +633,14 @@ fn language_menu(
                 let keyboard = MenuKeyboard::begin(ui);
                 let back = keyboard.left;
                 let mut items = Vec::new();
-                let width = [
-                    Text::LanguageEnglish,
-                    Text::LanguageJapanese,
-                    Text::LanguageRussian,
-                ]
-                .into_iter()
-                .map(|label| sizing::text_width(ui, text(ui.ctx(), label)))
-                .fold(0.0, f32::max)
+                let width = LANGUAGES
+                    .into_iter()
+                    .map(|(_, label)| sizing::text_width(ui, text(ui.ctx(), label)))
+                    .fold(0.0, f32::max)
                     + ui.spacing().interact_size.y
                     + 2.0 * ui.spacing().button_padding.x;
                 ui.set_width(width.ceil().min(ui.available_width()));
-                for (language, label) in [
-                    (Language::English, Text::LanguageEnglish),
-                    (Language::Japanese, Text::LanguageJapanese),
-                    (Language::Russian, Text::LanguageRussian),
-                ] {
+                for (language, label) in LANGUAGES {
                     let mut selected = data.language.next == language;
                     let response =
                         crate::chrome::menu_checkbox(ui, &mut selected, text(ui.ctx(), label));
@@ -1919,7 +1916,8 @@ mod tests {
 
     #[test]
     fn every_menu_command_has_exactly_one_leaf_location() {
-        let mut placed = BTreeSet::new();
+        // Language and Clear Recently Opened are rendered inside dynamic menus.
+        let mut placed = BTreeSet::from([DisplayLanguage, ClearRecentlyOpened]);
         assert_eq!(
             MENUS
                 .iter()
@@ -1933,10 +1931,15 @@ mod tests {
                 assert!(!group.is_empty());
                 for command in *group {
                     if *command == LoadSubtitles {
-                        // The dynamic subtitle submenu has two command leaves,
-                        // plus source selection and a numeric preview setting.
-                        // Its rendered control test covers both leaves.
-                        for child in [LoadSubtitles, ToggleSubtitles] {
+                        // These commands correspond to the dynamic menu’s controls.
+                        for child in [
+                            LoadSubtitles,
+                            ToggleSubtitles,
+                            SubtitleTextSize,
+                            SubtitlePosition,
+                            SubtitleTiming,
+                            SubtitleOriginalPosition,
+                        ] {
                             assert!(placed.insert(child), "duplicate subtitle command");
                         }
                     } else if let Some((_, rows)) = choices::options(*command) {

@@ -148,6 +148,12 @@ pub enum CommandId {
     CycleAudioTrack,
     CycleVideoTrack,
     LoadSubtitles,
+    DisplayLanguage,
+    SubtitleTextSize,
+    SubtitlePosition,
+    SubtitleTiming,
+    SubtitleOriginalPosition,
+    ClearRecentlyOpened,
     ToggleSubtitles,
     ToggleVideoRepeat,
     ToggleAudioShuffle,
@@ -347,6 +353,12 @@ impl CommandId {
             Self::CycleAudioTrack => "cycle_audio_track",
             Self::CycleVideoTrack => "cycle_video_track",
             Self::LoadSubtitles => "load_subtitles",
+            Self::DisplayLanguage => "display_language",
+            Self::SubtitleTextSize => "subtitle_text_size",
+            Self::SubtitlePosition => "subtitle_position",
+            Self::SubtitleTiming => "subtitle_timing",
+            Self::SubtitleOriginalPosition => "subtitle_original_position",
+            Self::ClearRecentlyOpened => "clear_recently_opened",
             Self::ToggleSubtitles => "toggle_subtitles",
             Self::ToggleVideoRepeat => "toggle_video_repeat",
             Self::ToggleAudioShuffle => "toggle_audio_shuffle",
@@ -589,6 +601,8 @@ pub struct CommandContext {
     pub has_visual_selection: bool,
     pub media_kind: Option<MediaKind>,
     pub palette_open: bool,
+    pub has_recent_paths: bool,
+    pub language_saving: bool,
     pub filmstrip_open: bool,
     pub reading_mode: bool,
     pub has_unsaved_edits: bool,
@@ -612,6 +626,11 @@ impl CommandDefinition {
     }
 
     pub fn is_enabled(self, context: CommandContext) -> bool {
+        if self.id == CommandId::ClearRecentlyOpened && !context.has_recent_paths
+            || self.id == CommandId::DisplayLanguage && context.language_saving
+        {
+            return false;
+        }
         if self.id == CommandId::AdjustImageColor && context.animated_image {
             return false;
         }
@@ -722,6 +741,10 @@ impl CommandDefinition {
                 | CommandId::CycleAudioTrack
                 | CommandId::CycleVideoTrack
                 | CommandId::LoadSubtitles
+                | CommandId::SubtitleTextSize
+                | CommandId::SubtitlePosition
+                | CommandId::SubtitleTiming
+                | CommandId::SubtitleOriginalPosition
                 | CommandId::ToggleSubtitles
         ) || self.id.video_seek_percent().is_some())
             && context.playback_blocked
@@ -905,6 +928,12 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::CycleAudioTrack, &[MediaKind::Video]),
     command(CommandId::CycleVideoTrack, &[MediaKind::Video]),
     command(CommandId::LoadSubtitles, &[MediaKind::Video]),
+    command(CommandId::DisplayLanguage, &[]),
+    command(CommandId::SubtitleTextSize, &[MediaKind::Video]),
+    command(CommandId::SubtitlePosition, &[MediaKind::Video]),
+    command(CommandId::SubtitleTiming, &[MediaKind::Video]),
+    command(CommandId::SubtitleOriginalPosition, &[MediaKind::Video]),
+    command(CommandId::ClearRecentlyOpened, &[]),
     command(CommandId::ToggleSubtitles, &[MediaKind::Video]),
     command(CommandId::ToggleVideoRepeat, &[MediaKind::Video]),
     command(CommandId::ToggleAudioShuffle, &[MediaKind::Audio]),

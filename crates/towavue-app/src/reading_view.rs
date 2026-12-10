@@ -29,7 +29,6 @@ impl ReadingHandoff {
         let painter = ui.painter_at(viewport);
         for ((texture, _), rect) in self.pages.iter().zip(rects) {
             let Some(texture) = texture else { continue };
-            painter.add(crate::media_preview::transparency_shape(rect));
             painter.image(
                 *texture,
                 rect,

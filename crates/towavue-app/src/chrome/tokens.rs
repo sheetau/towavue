@@ -132,9 +132,6 @@ pub fn surface_hover_color() -> Color32 {
 pub const MODAL_BACKDROP: Color32 = Color32::from_black_alpha(102);
 pub const TRANSLUCENT_BLACK: Color32 = Color32::from_black_alpha(128);
 pub const FILMSTRIP_BACKDROP: Color32 = Color32::from_black_alpha(204);
-/// Mid gray behind transparent images; reads on both dark and light palettes.
-pub const IMAGE_MATTE: Color32 = Color32::from_gray(0x80);
-
 pub const RADIUS_XS: u8 = 3;
 pub const RADIUS_SM: u8 = 6;
 pub const TEXT_SM: f32 = 9.0;

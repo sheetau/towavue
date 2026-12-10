@@ -195,12 +195,6 @@ pub fn video(
     bounds
 }
 
-/// Neutral gray matte painted beneath an image. Only alpha reveals it, so
-/// transparent whites and blacks stay visible on either appearance.
-pub(crate) fn transparency_shape(rect: egui::Rect) -> egui::Shape {
-    egui::Shape::rect_filled(rect, 0.0, crate::chrome::IMAGE_MATTE)
-}
-
 pub fn image(
     ui: &Ui,
     texture: egui::TextureId,

@@ -76,7 +76,6 @@ impl ImageEditView {
             painter.add(mesh);
             return;
         }
-        painter.add(crate::media_preview::transparency_shape(rect));
         painter.add(transformed_image_mesh(texture, rect, self.transform));
         if show_bars {
             image_scroll::held_bars(ui, viewport, displayed, view);

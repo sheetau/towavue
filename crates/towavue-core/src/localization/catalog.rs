@@ -845,6 +845,8 @@ messages! {
     StatusNearestHelp => ("Nearest-neighbor magnification (sharp pixel edges)", "最近傍補間による拡大（ピクセルの輪郭をくっきり表示）", "Увеличение методом ближайшего соседа (резкие края пикселей)"),
     StatusSmooth => ("Smooth", "なめらか", "Сглаживание"),
     StatusSmoothHelp => ("Smooth magnification (filtered)", "補間によるなめらかな拡大", "Сглаживание при увеличении (фильтрация)"),
+    StatusImageBounds => ("Image bounds", "画像の範囲", "Границы изображения"),
+    StatusImageBoundsHelp => ("Show a hairline where the image edges are visible", "画像の端が見える位置に細い枠線を表示", "Показывать тонкую рамку там, где видны края изображения"),
     StatusTrim => ("Trim (T)", "トリミング（T）", "Обрезка (T)"),
     StatusTrimHelp => ("Trimmed playback range; open the timeline to adjust", "再生範囲をトリミング済み。タイムラインで調整できます", "Обрезанный диапазон воспроизведения; откройте таймлайн для настройки"),
     ExplorerLiveOrder => ("Explorer live order", "現在のエクスプローラーの並び順", "Живой порядок Проводника"),

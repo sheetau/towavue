@@ -889,7 +889,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ToggleGroupDroppedImages, &[]),
     command(CommandId::ToggleEverythingDialogs, &[]),
     command(CommandId::ToggleTabIcons, &[]),
-    command(CommandId::ToggleImageBounds, &[]),
+    command(CommandId::ToggleImageBounds, &[MediaKind::Image]),
     command(CommandId::SearchEverything, &[]),
     command(CommandId::GoToFile, &[]),
     command(CommandId::OpenRecentFolder, &[]),

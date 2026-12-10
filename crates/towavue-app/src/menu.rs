@@ -130,7 +130,6 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[
                 ToggleEverythingDialogs,
                 ToggleTabIcons,
-                ToggleImageBounds,
                 ToggleGroupDroppedImages,
                 ToggleReuseFolderTab,
                 OpenKeyboardSettings,
@@ -184,7 +183,11 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
         Text::MenuView,
         &[
             &[ToggleFullscreen, ResizeViewFit],
-            &[ToggleImageInterpolation, ToggleImageMinification],
+            &[
+                ToggleImageInterpolation,
+                ToggleImageMinification,
+                ToggleImageBounds,
+            ],
             &[TogglePause, SeekBackward, SeekForward],
             &[RateDown, RateUp, ResetRate],
             &[PreviousVideoFrame, NextVideoFrame],
@@ -1466,7 +1469,6 @@ mod tests {
             "Use Everything for file dialogs",
         );
         navigate(egui::Key::ArrowDown, false, "Tab icons");
-        navigate(egui::Key::ArrowDown, false, "Image bounds");
         navigate(egui::Key::ArrowDown, false, "Group dropped images");
         navigate(
             egui::Key::ArrowDown,

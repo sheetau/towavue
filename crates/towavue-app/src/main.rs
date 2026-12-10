@@ -1508,7 +1508,7 @@ where
             reuse_folder_tab: 0,
             everything_dialogs: true,
             tab_icons: true,
-            image_bounds: true,
+            image_bounds: false,
             group_dropped_images: true,
             filmstrip_grid: true,
             graphics_epoch: 0,

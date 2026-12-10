@@ -294,6 +294,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             };
             details.push(Group::Display, short, help);
             details.action(Action::Command(CommandId::ToggleImageInterpolation));
+            if self.media_kind == Some(MediaKind::Image) {
+                let state = if self.shows_image_bounds() {
+                    Text::ReuseFolderTabOn.in_language(language)
+                } else {
+                    Text::ReuseFolderTabOff.in_language(language)
+                };
+                details.push(
+                    Group::Display,
+                    format!(
+                        "{} · {state}",
+                        Text::StatusImageBounds.in_language(language)
+                    ),
+                    Text::StatusImageBoundsHelp.in_language(language),
+                );
+                details.action(Action::Command(CommandId::ToggleImageBounds));
+            }
         } else if self.session.is_some() {
             let edit = self.edit_state();
             if edit.trim_start.is_some() || edit.trim_end.is_some() {

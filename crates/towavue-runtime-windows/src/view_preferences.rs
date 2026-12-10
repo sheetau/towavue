@@ -93,8 +93,7 @@ impl ViewPreference {
             | Self::GroupDroppedImages
             | Self::EverythingDialogs
             | Self::TabIcons
-            | Self::FilmstripGrid
-            | Self::ImageBounds => 1,
+            | Self::FilmstripGrid => 1,
             Self::ReadingPages => 202,
             _ => 0,
         }

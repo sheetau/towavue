@@ -27,7 +27,7 @@ impl Default for Choices {
             audio_repeat: RepeatMode::Off,
             folder_loop: true,
             tab_icons: true,
-            image_bounds: true,
+            image_bounds: false,
             everything_dialogs: true,
             group_dropped_images: true,
             filmstrip_grid: true,

@@ -1177,6 +1177,7 @@ struct Application<N> {
     reuse_folder_tab: u16,
     everything_dialogs: bool,
     tab_icons: bool,
+    image_bounds: bool,
     group_dropped_images: bool,
     filmstrip_grid: bool,
     graphics_epoch: u64,
@@ -1507,6 +1508,7 @@ where
             reuse_folder_tab: 0,
             everything_dialogs: true,
             tab_icons: true,
+            image_bounds: true,
             group_dropped_images: true,
             filmstrip_grid: true,
             graphics_epoch: 0,
@@ -4988,6 +4990,9 @@ where
             image_shape,
             egui::Shape::mesh(transformed_image_mesh(texture, image_rect, transform)),
         );
+        if self.shows_image_bounds() {
+            paint_image_bounds(&painter, viewport, image_rect);
+        }
         if let Some(selection) = self.image_view.selection {
             paint_selection(&painter, image_rect, selection);
             self.selection_controls(ui, image_rect, image_size);
@@ -5916,6 +5921,7 @@ where
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             everything_dialogs: self.uses_everything_dialogs(),
                             tab_icons: show_tab_icons,
+                            image_bounds: self.shows_image_bounds(),
                             group_dropped_images,
                             filmstrip_grid: self.filmstrip_is_grid(),
                             nearest_images: self.nearest_images,
@@ -8241,6 +8247,10 @@ where
             }
             CommandId::ToggleTabIcons => {
                 self.tab_icons = !self.shows_tab_icons();
+                self.request_redraw();
+            }
+            CommandId::ToggleImageBounds => {
+                self.image_bounds = !self.shows_image_bounds();
                 self.request_redraw();
             }
             CommandId::ToggleReuseFolderTab => {
@@ -13338,6 +13348,24 @@ fn paint_selection(painter: &egui::Painter, image_rect: egui::Rect, selection: U
     towavue_runtime_windows::paint_selection_outline(
         painter,
         selection_rect(image_rect, selection),
+    );
+}
+
+/// Hairline outline where the image bounds fall inside the viewport, so
+/// panning and zooming keep the edges readable against the background.
+fn paint_image_bounds(painter: &egui::Painter, viewport: egui::Rect, image_rect: egui::Rect) {
+    let covers_viewport = image_rect.left() <= viewport.left()
+        && image_rect.top() <= viewport.top()
+        && image_rect.right() >= viewport.right()
+        && image_rect.bottom() >= viewport.bottom();
+    if covers_viewport {
+        return;
+    }
+    painter.rect_stroke(
+        image_rect,
+        0.0,
+        egui::Stroke::new(1.0 / painter.ctx().pixels_per_point(), crate::chrome::MUTED),
+        egui::StrokeKind::Inside,
     );
 }
 

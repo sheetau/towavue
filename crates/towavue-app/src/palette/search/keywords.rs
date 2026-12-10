@@ -20,6 +20,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
             "open save as picker native dialog|開く 保存 ネイティブ ダイアログ"
         }
         ToggleTabIcons => "tab file type icons|タブアイコン|種類表示",
+        ToggleImageBounds => "image bounds|outline|edges|画像の範囲|境界",
         SearchEverything => "global index|all drives|everything search|全ドライブ",
         GoToFile => "open file by name|jump to file|番号で移動|ファイル名で移動",
         OpenRecentFolder => "folder history|recent directories|最近のフォルダー",

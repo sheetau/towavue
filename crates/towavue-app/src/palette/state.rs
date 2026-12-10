@@ -16,6 +16,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (ToggleGroupDroppedImages, self.groups_dropped_images()),
             (ToggleEverythingDialogs, self.uses_everything_dialogs()),
             (ToggleTabIcons, self.shows_tab_icons()),
+            (ToggleImageBounds, self.shows_image_bounds()),
             (ToggleFilmstrip, self.filmstrip_open),
             (ToggleReadingMode, self.reading_mode),
             (ReverseReadingOrder, self.reading_settings.reversed),

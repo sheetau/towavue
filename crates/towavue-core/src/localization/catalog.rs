@@ -1242,6 +1242,7 @@ messages! {
     RenameKeepExtension => ("Keep the file extension when renaming. Use Save as to change format.", "名前変更では拡張子を保持してください。形式の変更には「名前を付けて保存」を使ってください。", "При переименовании сохраняйте расширение файла. Для смены формата используйте «Сохранить как»."),
     CommandToggleEverythingDialogs => ("Use Everything for file dialogs", "ファイルダイアログに Everything を使う", "Использовать Everything для диалогов выбора файлов"),
     CommandToggleTabIcons => ("Tab icons", "タブアイコン", "Показывать значки вкладок"),
+    CommandToggleImageBounds => ("Image bounds", "画像の範囲", "Границы изображения"),
     CommandToggleReuseFolderTab => ("Reuse tabs for files in the same folder", "同じフォルダのファイルはタブを再利用", "Повторно использовать вкладку папки"),
     ReuseFolderTabOff => ("Off", "オフ", "Выкл"),
     ReuseFolderTabOn => ("On", "オン", "Вкл"),

@@ -9,6 +9,7 @@ pub(crate) struct Choices {
     pub audio_repeat: RepeatMode,
     pub folder_loop: bool,
     pub tab_icons: bool,
+    pub image_bounds: bool,
     pub everything_dialogs: bool,
     pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
@@ -26,6 +27,7 @@ impl Default for Choices {
             audio_repeat: RepeatMode::Off,
             folder_loop: true,
             tab_icons: true,
+            image_bounds: true,
             everything_dialogs: true,
             group_dropped_images: true,
             filmstrip_grid: true,
@@ -90,6 +92,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ToggleTabIcons, Text::ReuseFolderTabOff),
                 (ToggleTabIcons, Text::ReuseFolderTabOn),
+            ],
+        ),
+        ToggleImageBounds => (
+            Text::CommandToggleImageBounds,
+            &[
+                (ToggleImageBounds, Text::ReuseFolderTabOff),
+                (ToggleImageBounds, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleReuseFolderTab => (
@@ -239,6 +248,7 @@ pub(super) fn submenu(
         | ToggleImageMinification
         | ToggleEverythingDialogs
         | ToggleTabIcons
+        | ToggleImageBounds
         | ToggleGroupDroppedImages => command,
         _ => return None,
     };
@@ -248,6 +258,7 @@ pub(super) fn submenu(
             | ToggleImageMinification
             | ToggleEverythingDialogs
             | ToggleTabIcons
+            | ToggleImageBounds
             | ToggleGroupDroppedImages
     );
     let selected = match command {
@@ -261,6 +272,8 @@ pub(super) fn submenu(
         ToggleEverythingDialogs => Text::ReuseFolderTabOff,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,
         ToggleTabIcons => Text::ReuseFolderTabOff,
+        ToggleImageBounds if choices.image_bounds => Text::ReuseFolderTabOn,
+        ToggleImageBounds => Text::ReuseFolderTabOff,
         _ => {
             rows.iter()
                 .find(|(id, _)| *id == selected)

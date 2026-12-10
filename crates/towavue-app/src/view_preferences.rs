@@ -96,6 +96,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
+        self.image_bounds = store.value(Key::ImageBounds) != 0;
         self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
         let pages = store.value(Key::ReadingPages);
@@ -127,6 +128,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .as_ref()
             .map_or(self.group_dropped_images, |store| {
                 store.value(Key::GroupDroppedImages) != 0
+            })
+    }
+
+    pub(super) fn shows_image_bounds(&self) -> bool {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.image_bounds, |store| {
+                store.value(Key::ImageBounds) != 0
             })
     }
 
@@ -259,6 +268,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             ToggleEverythingDialogs => (Key::EverythingDialogs, u16::from(self.everything_dialogs)),
             ToggleTabIcons => (Key::TabIcons, u16::from(self.tab_icons)),
+            ToggleImageBounds => (Key::ImageBounds, u16::from(self.image_bounds)),
             FilmstripGrid | FilmstripRow => (Key::FilmstripGrid, u16::from(self.filmstrip_grid)),
             ToggleReuseFolderTab
             | ReuseFolderTabOff

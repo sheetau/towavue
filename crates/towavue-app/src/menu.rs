@@ -130,6 +130,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[
                 ToggleEverythingDialogs,
                 ToggleTabIcons,
+                ToggleImageBounds,
                 ToggleGroupDroppedImages,
                 ToggleReuseFolderTab,
                 OpenKeyboardSettings,
@@ -1465,6 +1466,7 @@ mod tests {
             "Use Everything for file dialogs",
         );
         navigate(egui::Key::ArrowDown, false, "Tab icons");
+        navigate(egui::Key::ArrowDown, false, "Image bounds");
         navigate(egui::Key::ArrowDown, false, "Group dropped images");
         navigate(
             egui::Key::ArrowDown,
@@ -1946,6 +1948,7 @@ mod tests {
                                 | ToggleImageMinification
                                 | ToggleEverythingDialogs
                                 | ToggleTabIcons
+                                | ToggleImageBounds
                                 | ToggleGroupDroppedImages
                         ) {
                             assert_eq!(rows.len(), 2);

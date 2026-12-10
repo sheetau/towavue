@@ -32,10 +32,11 @@ pub enum ViewPreference {
     HardwareEncode,
     TimelineHeight,
     AnimationTimelineHeight,
+    ImageBounds,
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
@@ -55,6 +56,7 @@ impl ViewPreference {
         Self::HardwareEncode,
         Self::TimelineHeight,
         Self::AnimationTimelineHeight,
+        Self::ImageBounds,
     ];
 
     fn key(self) -> &'static str {
@@ -78,6 +80,7 @@ impl ViewPreference {
             Self::HardwareEncode => "hardware-encode",
             Self::TimelineHeight => "timeline-height",
             Self::AnimationTimelineHeight => "animation-timeline-height",
+            Self::ImageBounds => "image-bounds",
         }
     }
 
@@ -90,7 +93,8 @@ impl ViewPreference {
             | Self::GroupDroppedImages
             | Self::EverythingDialogs
             | Self::TabIcons
-            | Self::FilmstripGrid => 1,
+            | Self::FilmstripGrid
+            | Self::ImageBounds => 1,
             Self::ReadingPages => 202,
             _ => 0,
         }

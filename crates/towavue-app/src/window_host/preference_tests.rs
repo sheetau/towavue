@@ -90,6 +90,7 @@ fn preference_restart_child() {
             CommandId::ToggleReuseFolderTab,
             CommandId::ReuseFolderTabSameKind,
             CommandId::ToggleTabIcons,
+            CommandId::ToggleImageBounds,
             CommandId::FilmstripRow,
             CommandId::ToggleReadingMode,
             CommandId::IncreaseReadingPages,

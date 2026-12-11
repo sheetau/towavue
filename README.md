@@ -8,6 +8,8 @@
   <a href="https://github.com/sheetau/towavue/blob/main/docs/BENCHMARKS.md">Benchmark</a>
   ·
   <a href="https://github.com/sheetau/towavue/blob/main/CONTRIBUTING.md">Contributing</a>
+  ·
+  <a href="README.ja.md">日本語</a>
 </p>
 
 <h1></h1>

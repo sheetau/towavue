@@ -197,6 +197,7 @@ impl WindowHost {
                     | AppEvent::SourceSavePublished(..)
                     | AppEvent::SaveAs(..)
                     | AppEvent::SaveAsPublished(..)
+                    | AppEvent::NativeSaveFolder(..)
                     | AppEvent::SavePickerReady(..)
                     | AppEvent::SavePickerChecked(..)
                     | AppEvent::SavePickerConfirmed(..)

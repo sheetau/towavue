@@ -151,6 +151,29 @@ pub struct SavePickerFormats {
     pub initial: String,
 }
 
+/// Resolve the Shell's default save location without showing a dialog or listing its children.
+pub fn request_native_save_folder(
+    notify: impl FnOnce(Option<PathBuf>) + Send + 'static,
+) -> Result<(), DialogError> {
+    start_dialog_worker(
+        || {
+            // SAFETY: the worker owns the STA. Release both Shell interfaces before the
+            // apartment and free the allocated display name even if conversion fails.
+            unsafe {
+                OleInitialize(None)?;
+                let _apartment = DialogApartment;
+                let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_ALL)?;
+                let folder = dialog.GetFolder()?;
+                let name = folder.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let path = name.to_string().map(PathBuf::from);
+                CoTaskMemFree(Some(name.0.cast()));
+                Ok(path?)
+            }
+        },
+        |result| notify(result.ok().filter(|path| path.is_absolute())),
+    )
+}
+
 pub fn prepare_save_picker(
     request: crate::ExportDialogRequest,
     notify: impl FnOnce(Result<SavePickerFormats, DialogError>) + Send + 'static,

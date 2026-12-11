@@ -952,6 +952,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::RecentlySavedFolders => "Ubicaciones de guardado recientes",
         Text::RecentlyOpened => "abiertos recientemente",
         Text::SourceFolder => "carpeta de origen",
+        Text::NativeSaveFolder => "carpeta inicial del diálogo",
         Text::SearchResults => "resultados de búsqueda",
         Text::ExactPath => "ruta exacta",
         Text::OtherResults => "otros resultados",

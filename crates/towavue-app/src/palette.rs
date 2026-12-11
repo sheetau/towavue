@@ -102,6 +102,7 @@ pub(crate) struct OpenSources<'a> {
     pub files: &'a [PathBuf],
     pub folders: &'a [PathBuf],
     pub saved_folders: &'a [PathBuf],
+    pub native_folder: Option<&'a PathBuf>,
     pub folder: Option<&'a towavue_core::FolderSnapshot>,
     pub search: Option<&'a towavue_runtime_windows::FileSearchResult>,
     pub search_revision: Option<u64>,
@@ -655,7 +656,8 @@ impl CommandPalette {
                 }
                 let origin = ui.cursor().min;
                 let density = context.pixels_per_point();
-                let pending = !(self.suggest_saved_folders() && !sources.saved_folders.is_empty())
+                let pending = !(self.suggest_saved_folders()
+                    && (sources.native_folder.is_some() || !sources.saved_folders.is_empty()))
                     && sources.can_search
                     && self.file_query().is_some_and(|query| {
                         sources.search.is_none_or(|r| {
@@ -802,6 +804,10 @@ impl CommandPalette {
             seen.insert(key);
             paths.push(&typed);
         }
+        let native = sources.native_folder.filter(|path| {
+            let key = normalized(&path.to_string_lossy());
+            self.suggest_saved_folders() && !self.hidden_paths.contains(&key) && seen.insert(key)
+        });
         let saved: Vec<_> = sources
             .saved_folders
             .iter()
@@ -868,7 +874,9 @@ impl CommandPalette {
             paths.extend(found.into_iter().map(|(_, path)| path));
         }
         let saved_count = saved.len();
-        paths.splice(exact_count..exact_count, saved);
+        let saved_start = exact_count + usize::from(native.is_some());
+        let recent_start = saved_start + saved_count;
+        paths.splice(exact_count..exact_count, native.into_iter().chain(saved));
         let selected = self
             .selected_path
             .as_ref()
@@ -952,14 +960,15 @@ impl CommandPalette {
             .filter_map(|index| {
                 let label = if self.everything && exact_count > 0 && index == 0 {
                     exact_label
-                } else if saved_count > 0 && index == exact_count {
+                } else if native.is_some() && index == exact_count {
+                    Text::NativeSaveFolder
+                } else if saved_count > 0 && index == saved_start {
                     Text::RecentlySavedFolders
-                } else if self.everything && recent_count > 0 && index == exact_count + saved_count
-                {
+                } else if self.everything && recent_count > 0 && index == recent_start {
                     Text::RecentlyOpened
                 } else if self.everything
-                    && recent_count + saved_count > 0
-                    && index == exact_count + saved_count + recent_count
+                    && recent_start + recent_count > 0
+                    && index == recent_start + recent_count
                 {
                     Text::OtherResults
                 } else if self.everything && index == exact_count {

@@ -38,6 +38,8 @@ impl Task {
 #[derive(Default)]
 pub(super) struct State {
     pub serial: u64,
+    pub native_folder_pending: bool,
+    pub native_folder: Option<PathBuf>,
     pub pending: Option<Pending>,
     pub save_as: Option<crate::save_as::Pending>,
     pub frozen: bool,

@@ -1515,9 +1515,11 @@ fn save_picker_accepts_recent_folder_while_index_search_is_pending() {
     let mut palette = CommandPalette::default();
     let source = PathBuf::from(r"C:\Media");
     let other = PathBuf::from(r"C:\Exports");
-    let history = [source.clone(), other.clone()];
+    let native = PathBuf::from(r"C:\Dialog");
+    let history = [source.clone(), native.clone(), other.clone()];
     let sources = OpenSources {
         saved_folders: &history,
+        native_folder: Some(&native),
         can_search: true,
         ..Default::default()
     };
@@ -1540,7 +1542,16 @@ fn save_picker_accepts_recent_folder_while_index_search_is_pending() {
         vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
         layout,
     );
+    assert!(picker_text(&output, "DIALOG START FOLDER").is_some());
     assert!(picker_text(&output, "RECENT SAVE LOCATIONS").is_some());
+    assert_eq!(palette.selected_path.as_ref(), Some(&native));
+    open_frame_at(
+        &context,
+        &mut palette,
+        sources,
+        vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+        layout,
+    );
     assert_eq!(palette.selected_path.as_ref(), Some(&other));
     let (_, choices) = open_frame_at(
         &context,

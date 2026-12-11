@@ -973,6 +973,7 @@ messages! {
     RecentlySavedFolders => ("recent save locations", "最近の保存先", "недавние папки сохранения"),
     RecentlyOpened => ("recently opened", "最近開いた項目", "недавно открытые"),
     SourceFolder => ("source folder", "元のフォルダー", "источник папка"),
+    NativeSaveFolder => ("dialog start folder", "ダイアログの開始フォルダー", "начальная папка диалога"),
     SearchResults => ("search results", "検索結果", "результаты поиска"),
     ExactPath => ("exact path", "完全一致のパス", "точный путь"),
     OtherResults => ("other results", "その他の検索結果", "другие результаты"),

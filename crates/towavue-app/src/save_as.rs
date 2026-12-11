@@ -42,9 +42,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if matches!(
             kind,
             FileDialogKind::SaveExport { .. } | FileDialogKind::SaveFrame { .. }
-        ) && let Some(recent) = &self.recent_files
-        {
-            recent.refresh();
+        ) {
+            if let Some(recent) = &self.recent_files {
+                recent.refresh();
+            }
+            // A slow Shell namespace must neither delay the picker nor accumulate
+            // workers if the user closes and reopens it.
+            if !self.source_save.native_folder_pending {
+                self.source_save.native_folder = None;
+                let notify = Arc::clone(&self.notify);
+                self.source_save.native_folder_pending =
+                    towavue_runtime_windows::request_native_save_folder(move |folder| {
+                        notify(AppEvent::NativeSaveFolder(folder));
+                    })
+                    .is_ok();
+            }
         }
         match &kind {
             FileDialogKind::SaveExport { request, .. } => {

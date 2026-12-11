@@ -480,6 +480,7 @@ enum AppEvent {
     ),
     DialogFinished(Result<Option<PathBuf>, DialogError>),
     SavePickerConfirmed(u64, Result<PromptResponse, DialogError>),
+    NativeSaveFolder(Option<PathBuf>),
     SavePickerReady(
         u64,
         Result<towavue_runtime_windows::SavePickerFormats, DialogError>,
@@ -3758,6 +3759,13 @@ where
             AppEvent::DialogFinished(result) => self.finish_dialog(result),
             AppEvent::SavePickerConfirmed(serial, result) => {
                 self.save_picker_confirmed(serial, result)
+            }
+            AppEvent::NativeSaveFolder(folder) => {
+                self.source_save.native_folder_pending = false;
+                self.source_save.native_folder = folder;
+                if self.save_picker.as_ref().is_some_and(|p| p.editing()) {
+                    self.request_redraw();
+                }
             }
             AppEvent::SavePickerReady(serial, result) => self.save_picker_ready(serial, result),
             AppEvent::SavePickerChecked(serial, result) => self.save_picker_checked(serial, result),
@@ -7436,6 +7444,7 @@ where
                 commands: &self.recent_commands,
                 files: &self.recent_paths,
                 saved_folders: &self.saved_folders,
+                native_folder: self.source_save.native_folder.as_ref(),
                 folders: &self.recent_folders,
                 folder: self.folder_snapshot.as_ref(),
                 search: completed.as_ref().map(|(_, result)| result.as_ref()),

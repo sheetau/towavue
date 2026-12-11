@@ -4711,14 +4711,28 @@ where
         if self.gallery_active() {
             self.prepare_gallery(&context);
         }
-        if !self.filmstrip_open || modal_blocked && !self.source_save.frozen || self.palette_open {
+        // File pickers and notices keep the list in view. A guarded save
+        // reveals the document whose pending edits need a decision.
+        let reviewing_edits = self.pending_guard.is_some()
+            || matches!(self.native_prompt, Some(FallbackPrompt::Guard))
+            || matches!(
+                self.pending_dialog,
+                Some(DialogIntent::Export {
+                    continuation: Some(_),
+                    ..
+                })
+            )
+            || self
+                .active_export
+                .as_ref()
+                .is_some_and(|export| export.continuation.is_some());
+        let show_filmstrip = self.filmstrip_open && (self.source_save.frozen || !reviewing_edits);
+        if !show_filmstrip || self.palette_open {
             self.filmstrip_browser.hide(Some(&context));
         }
-        if self.filmstrip_open {
-            if !modal_blocked || self.source_save.frozen {
-                self.draw_filmstrip(&context, media_panel.response.rect, status_rect, actions);
-            }
-        } else if !self.image_seek_preview_active && self.path.is_some() {
+        if show_filmstrip {
+            self.draw_filmstrip(&context, media_panel.response.rect, status_rect, actions);
+        } else if !self.filmstrip_open && !self.image_seek_preview_active && self.path.is_some() {
             self.prepare_filmstrip(&context);
         }
         if self.save_picker.is_some() {
@@ -8040,8 +8054,6 @@ where
                     | CommandId::FreeRotateVideo
                     | CommandId::ResizeVideo
                     | CommandId::EditSpeed
-                    | CommandId::AudioExportOptions
-                    | CommandId::MetadataExportOptions
                     | CommandId::SelectAll
                     | CommandId::ClearSelection
                     | CommandId::SelectAspectSquare

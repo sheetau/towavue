@@ -921,6 +921,53 @@ fn filmstrip_command_overlays_reveal_edits_and_preserve_media_history() {
 }
 
 #[test]
+fn filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "image_tab_preview::tests::filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media",
+    ) else {
+        return;
+    };
+    let (mut app, _, active, paths) = fixture(&root);
+    let painted = |app: &mut App| {
+        let size = egui::vec2(960.0, 576.0);
+        crate::audio_export::tests::frame(app, size, vec![]);
+        let frame = crate::audio_export::tests::frame(app, size, vec![]);
+        frame.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == chrome::FILMSTRIP_BACKDROP)
+        })
+    };
+    app.filmstrip_open = true;
+    app.begin_file_relocation_at(file_operations::Kind::Rename, paths[1].clone());
+    assert!(app.file_operations.busy() && painted(&mut app));
+    app.pending_dialog = Some(DialogIntent::RelocateFile);
+    assert!(painted(&mut app), "native picker background");
+    for kind in [
+        FileDialogKind::RenameFile {
+            source: paths[1].clone(),
+        },
+        FileDialogKind::MoveFile {
+            source: paths[1].clone(),
+        },
+    ] {
+        app.begin_file_picker(kind).expect("palette picker");
+        assert!(app.modal_input_blocked() && painted(&mut app));
+        assert_eq!(app.tabs.active_id(), Some(active));
+        assert_eq!(app.path.as_ref(), Some(&paths[0]));
+    }
+    app.file_operations.pending = None;
+    app.pending_dialog = None;
+    app.save_picker = None;
+    app.palette_open = false;
+    app.pending_guard = Some(GuardedAction::Exit);
+    assert!(!painted(&mut app));
+    app.pending_guard = None;
+    assert!(painted(&mut app));
+    app.filmstrip_open = false;
+    app.pending_dialog = Some(DialogIntent::OpenFolder);
+    assert!(!painted(&mut app));
+}
+
+#[test]
 fn unopened_image_card_prepares_order_and_navigates_without_loading_or_activating() {
     let Some(root) = crate::tests::isolated_test_root(
         "image_tab_preview::tests::unopened_image_card_prepares_order_and_navigates_without_loading_or_activating",

@@ -98,10 +98,14 @@ impl PreviewLoader {
                     .then(|| crate::preview::browser::BrowserCache::new(cache.clone()).deferred());
                 run_worker(
                     worker_shared,
-                    || {
-                        notify();
+                    notify,
+                    |idle| {
                         if let Some(browser) = &browser {
-                            browser.flush();
+                            if idle {
+                                browser.flush();
+                            } else {
+                                browser.flush_if_full();
+                            }
                         }
                     },
                     |path, kind, cancellation, stage, disk_key| {
@@ -304,6 +308,7 @@ impl Drop for PreviewLoader {
 fn run_worker(
     shared: Arc<(Mutex<Mailbox>, Condvar)>,
     notify: impl Fn(),
+    maintain: impl Fn(bool),
     cached: impl Fn(
         &std::path::Path,
         MediaKind,
@@ -317,11 +322,16 @@ fn run_worker(
     let (mutex, ready) = &*shared;
     loop {
         let (mut work, cancellation) = {
-            let mut mailbox = ready
-                .wait_while(mutex.lock().expect("preview mailbox"), |mailbox| {
-                    !mailbox.closed && mailbox.pending.is_empty()
-                })
-                .expect("preview mailbox");
+            let mut mailbox = mutex.lock().expect("preview mailbox");
+            if mailbox.pending.is_empty() {
+                drop(mailbox);
+                maintain(true);
+                mailbox = ready
+                    .wait_while(mutex.lock().expect("preview mailbox"), |mailbox| {
+                        !mailbox.closed && mailbox.pending.is_empty()
+                    })
+                    .expect("preview mailbox");
+            }
             if mailbox.closed {
                 return;
             }
@@ -350,6 +360,7 @@ fn run_worker(
             (work, cancellation)
         };
         let result = if work.cache_only {
+            maintain(true);
             Some(Completion::Warmed(warm(
                 &work.path,
                 work.kind,
@@ -421,6 +432,7 @@ fn run_worker(
         if publish {
             notify();
         }
+        maintain(false);
     }
 }
 
@@ -444,9 +456,14 @@ mod tests {
         ) -> Option<MediaPreview>,
         generate: impl Fn(&std::path::Path, MediaKind, &Cancellation) -> Result<MediaPreview, String>,
     ) {
-        super::run_worker(shared, notify, cached, generate, |_, _, _| {
-            panic!("unexpected warming")
-        });
+        super::run_worker(
+            shared,
+            notify,
+            |_| {},
+            cached,
+            generate,
+            |_, _, _| panic!("unexpected warming"),
+        );
     }
 
     #[test]
@@ -1186,6 +1203,7 @@ mod tests {
                 || {
                     let _ = ready_tx.send(());
                 },
+                |_| {},
                 |_, _, _, _, _| None,
                 |_, _, _| {
                     Ok(MediaPreview {

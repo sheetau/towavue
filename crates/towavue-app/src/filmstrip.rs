@@ -4101,6 +4101,22 @@ mod tests {
             paths.len(),
             "retain prepared textures"
         );
+        // The final texture can be drawn while the serial worker is publishing
+        // its remaining cache records. Wait for its next job before cleanup.
+        let barrier = strip
+            .loader
+            .request_warming(paths[0].clone(), MediaKind::Image);
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let warmed = loop {
+            if let Some(warmed) = strip.loader.take_warmed() {
+                break warmed;
+            }
+            ready
+                .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
+                .expect("publication barrier");
+        };
+        assert_eq!(warmed.generation, barrier);
+        assert!(warmed.result.is_ok());
         drop(strip);
         std::fs::remove_dir_all(root).expect("remove owned fixtures and cache");
     }

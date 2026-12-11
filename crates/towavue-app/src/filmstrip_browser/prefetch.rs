@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use towavue_runtime_windows::FolderListing;
@@ -12,13 +12,14 @@ pub(super) struct Prefetch {
     active: Option<(PathBuf, usize)>,
     pending: VecDeque<(PathBuf, usize)>,
     seen: HashSet<PathBuf>,
-    known: HashMap<PathBuf, bool>,
-    known_order: VecDeque<PathBuf>,
+    known: HashMap<PathBuf, (bool, u64)>,
+    known_order: BTreeMap<u64, PathBuf>,
+    next_order: u64,
 }
 
 impl Prefetch {
     pub fn children(&self, path: &Path) -> Option<bool> {
-        self.known.get(path).copied()
+        self.known.get(path).map(|&(children, _)| children)
     }
 
     pub fn prioritize(&mut self, path: &Path) {
@@ -58,9 +59,8 @@ impl Prefetch {
         self.active = None;
         if !listing.unavailable {
             self.remember(&listing.path, !listing.folders.is_empty());
-        } else {
-            self.known.remove(&listing.path);
-            self.known_order.retain(|path| *path != listing.path);
+        } else if let Some((_, order)) = self.known.remove(&listing.path) {
+            self.known_order.remove(&order);
         }
         // Parent enumeration already proves leaf membership. Do not construct a
         // hidden Shell view merely to enumerate the same empty leaf again.
@@ -81,14 +81,15 @@ impl Prefetch {
     }
 
     fn remember(&mut self, path: &Path, children: bool) {
-        self.known.remove(path);
-        self.known_order.retain(|saved| saved != path);
-        if self.known.len() == PREPARE_LIMIT {
-            let oldest = self.known_order.pop_front().expect("known folder order");
+        let order = self.next_order;
+        self.next_order += 1;
+        if let Some((_, previous)) = self.known.insert(path.to_owned(), (children, order)) {
+            self.known_order.remove(&previous);
+        } else if self.known_order.len() == PREPARE_LIMIT {
+            let (_, oldest) = self.known_order.pop_first().expect("known folder order");
             self.known.remove(&oldest);
         }
-        self.known.insert(path.to_owned(), children);
-        self.known_order.push_back(path.to_owned());
+        self.known_order.insert(order, path.to_owned());
     }
 
     pub fn request(&mut self) -> Option<&Path> {
@@ -155,6 +156,25 @@ mod tests {
         assert_eq!(work.request(), Some(Path::new("root/a/deep")));
         assert!(work.complete(&listing("root/a/deep", &[])));
         assert_eq!(work.request(), None);
+    }
+
+    #[test]
+    fn refreshing_child_presence_preserves_it_at_capacity_and_unavailable_removes_it() {
+        let mut work = Prefetch::default();
+        for index in 0..PREPARE_LIMIT {
+            work.remember(Path::new(&index.to_string()), false);
+        }
+        let first = Path::new("0");
+        work.remember(first, true);
+        work.remember(Path::new("new"), false);
+        assert_eq!(work.children(first), Some(true));
+        assert_eq!(work.children(Path::new("1")), None);
+        work.prioritize(first);
+        let mut unavailable = listing("0", &[]);
+        unavailable.unavailable = true;
+        assert!(work.complete(&unavailable));
+        assert_eq!(work.children(first), None);
+        assert_eq!(work.known_order.len(), PREPARE_LIMIT - 1);
     }
 
     #[test]

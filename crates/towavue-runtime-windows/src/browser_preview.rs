@@ -2,10 +2,13 @@
 use super::*;
 use std::cell::RefCell;
 
+const PUBLICATION_BATCH: usize = 8;
 const DISK_LIMIT: u64 = 256 * 1024 * 1024;
 const MEMORY_LIMIT: usize = 64 * 1024 * 1024;
 const PIXEL_LIMIT: usize = 1024 * 1024 * 4;
 const HEADER: usize = 32;
+const MASK_MAGIC: &[u8; 8] = b"TOWABR03";
+const RGB_MAGIC: &[u8; 8] = b"TOWABR02";
 const MAGIC: &[u8; 8] = b"TOWABR01";
 
 pub(crate) struct BrowserCache {
@@ -13,7 +16,7 @@ pub(crate) struct BrowserCache {
     root: PathBuf,
     memory: RefCell<VecDeque<(String, MediaPreview)>>,
     deferred: bool,
-    pending: RefCell<Option<PendingPublication>>,
+    pending: RefCell<Vec<PendingPublication>>,
 }
 
 struct PendingPublication {
@@ -40,27 +43,47 @@ impl BrowserCache {
         self
     }
 
-    pub(crate) fn flush(&self) {
-        if let Some(pending) = self.pending.borrow_mut().take() {
-            self.publish(pending);
+    pub(crate) fn flush_if_full(&self) {
+        if self.pending.borrow().len() >= PUBLICATION_BATCH {
+            self.flush();
         }
     }
 
-    fn publish(&self, pending: PendingPublication) {
-        if !pending.cancellation.is_cancelled()
-            && self.key(&pending.path).as_deref() == Some(&pending.key)
-        {
-            if let Some(image) = pending.image {
-                self.source
-                    .cancellable(pending.cancellation.clone())
-                    .publish_browser_image(&pending.path, image);
-            }
-            if !pending.cancellation.is_cancelled()
-                && self.key(&pending.path).as_deref() == Some(&pending.key)
-            {
-                self.store(&pending.key, &pending.preview);
+    pub(crate) fn flush(&self) {
+        let batch = std::mem::take(&mut *self.pending.borrow_mut());
+        let records: Vec<_> = batch
+            .into_iter()
+            .filter_map(|mut entry| {
+                if !self.current(&entry) {
+                    return None;
+                }
+                if let Some(image) = entry.image.take() {
+                    self.source
+                        .cancellable(entry.cancellation.clone())
+                        .publish_browser_image(&entry.path, image);
+                }
+                let bytes = encode(&entry.preview)?;
+                Some((entry, bytes))
+            })
+            .collect();
+        if records.is_empty() {
+            return;
+        }
+        // All cooperating processes finish publication and quota maintenance
+        // under the same lock. Neither decoding nor shared PNG work holds it.
+        let Some(_lock) = self.publication_lock() else {
+            return;
+        };
+        for (entry, bytes) in records {
+            if self.current(&entry) {
+                self.write_record(&entry.key, &bytes);
             }
         }
+        self.prune(DISK_LIMIT);
+    }
+
+    fn current(&self, entry: &PendingPublication) -> bool {
+        !entry.cancellation.is_cancelled() && self.key(&entry.path).as_deref() == Some(&entry.key)
     }
 
     fn persist(
@@ -78,12 +101,9 @@ impl BrowserCache {
             cancellation: cancellation.clone(),
             image,
         };
-        if self.deferred {
-            // One shared thumbnail allocation survives UI notification. Memory
-            // hits do not retry failed persistence; cancellation can discard it.
-            *self.pending.borrow_mut() = Some(pending);
-        } else {
-            self.publish(pending);
+        self.pending.borrow_mut().push(pending);
+        if !self.deferred {
+            self.flush();
         }
     }
 
@@ -214,23 +234,20 @@ impl BrowserCache {
         Ok(preview)
     }
 
-    fn store(&self, key: &str, preview: &MediaPreview) {
-        let Some(bytes) = encode(preview) else { return };
-        if fs::create_dir_all(&self.root).is_err() {
-            return;
-        }
-        let Ok(lock) = fs::OpenOptions::new()
+    fn publication_lock(&self) -> Option<fs::File> {
+        fs::create_dir_all(&self.root).ok()?;
+        let lock = fs::OpenOptions::new()
             .read(true)
             .write(true)
             .create(true)
             .truncate(false)
             .open(self.root.join(PUBLICATION_LOCK))
-        else {
-            return;
-        };
-        if lock.try_lock().is_err() {
-            return;
-        }
+            .ok()?;
+        lock.try_lock().ok()?;
+        Some(lock)
+    }
+
+    fn write_record(&self, key: &str, bytes: &[u8]) {
         let temporary = self.root.join(format!(
             "{key}.{}.{}.tmp",
             std::process::id(),
@@ -242,9 +259,7 @@ impl BrowserCache {
             .is_err()
         {
             let _ = fs::remove_file(temporary);
-            return;
         }
-        self.prune(DISK_LIMIT);
     }
 
     // Caller holds the publication lock. Maintenance never runs on a cache hit.
@@ -272,6 +287,9 @@ impl BrowserCache {
             })
             .collect();
         let mut size: u64 = entries.iter().map(|entry| entry.1).sum();
+        if size <= limit {
+            return;
+        }
         entries.sort_by_key(|entry| entry.2);
         for (path, bytes, _) in entries {
             if size <= limit {
@@ -291,6 +309,46 @@ fn checksum(bytes: &[u8]) -> u64 {
     hash.finish()
 }
 
+#[derive(Clone, Copy)]
+enum PixelStorage {
+    Rgba,
+    Rgb,
+    WaveformMask,
+}
+
+impl PixelStorage {
+    fn for_pixels(rgba: &[u8]) -> Self {
+        if rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|p| *p == [0; 4] || *p == [255; 4])
+        {
+            Self::WaveformMask
+        } else if rgba.as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+            Self::Rgb
+        } else {
+            Self::Rgba
+        }
+    }
+
+    fn magic(self) -> &'static [u8; 8] {
+        match self {
+            Self::Rgba => MAGIC,
+            Self::Rgb => RGB_MAGIC,
+            Self::WaveformMask => MASK_MAGIC,
+        }
+    }
+
+    fn payload_size(self, pixels: usize) -> usize {
+        match self {
+            Self::Rgba => pixels * 4,
+            Self::Rgb => pixels * 3,
+            Self::WaveformMask => pixels.div_ceil(8),
+        }
+    }
+}
+
 fn encode(preview: &MediaPreview) -> Option<Vec<u8>> {
     let image = &preview.image;
     let size = image.width.checked_mul(image.height)?.checked_mul(4)? as usize;
@@ -302,8 +360,9 @@ fn encode(preview: &MediaPreview) -> Option<Vec<u8>> {
     {
         return None;
     }
-    let mut bytes = Vec::with_capacity(HEADER + size);
-    bytes.extend_from_slice(MAGIC);
+    let storage = PixelStorage::for_pixels(&image.rgba);
+    let mut bytes = Vec::with_capacity(HEADER + storage.payload_size(size / 4));
+    bytes.extend_from_slice(storage.magic());
     bytes.extend_from_slice(&image.width.to_le_bytes());
     bytes.extend_from_slice(&image.height.to_le_bytes());
     let duration = preview
@@ -312,20 +371,51 @@ fn encode(preview: &MediaPreview) -> Option<Vec<u8>> {
         .unwrap_or(u64::MAX);
     bytes.extend_from_slice(&duration.to_le_bytes());
     bytes.extend_from_slice(&0u64.to_le_bytes());
-    bytes.extend_from_slice(&image.rgba);
+    match storage {
+        PixelStorage::Rgba => bytes.extend_from_slice(&image.rgba),
+        PixelStorage::Rgb => {
+            bytes.resize(HEADER + storage.payload_size(size / 4), 0);
+            for (rgb, rgba) in bytes[HEADER..]
+                .as_chunks_mut::<3>()
+                .0
+                .iter_mut()
+                .zip(image.rgba.as_chunks::<4>().0)
+            {
+                rgb.copy_from_slice(&rgba[..3]);
+            }
+        }
+        PixelStorage::WaveformMask => {
+            for group in image.rgba.chunks(8 * 4) {
+                let mut bits = 0;
+                for (index, pixel) in group.as_chunks::<4>().0.iter().enumerate() {
+                    bits |= (pixel[0] & 1) << index;
+                }
+                bytes.push(bits);
+            }
+        }
+    }
     let sum = checksum(&bytes);
     bytes[24..32].copy_from_slice(&sum.to_le_bytes());
     Some(bytes)
 }
 
 fn decode(bytes: &[u8]) -> Option<MediaPreview> {
-    if bytes.len() < HEADER || bytes.len() > HEADER + PIXEL_LIMIT || &bytes[..8] != MAGIC {
+    if bytes.len() < HEADER || bytes.len() > HEADER + PIXEL_LIMIT {
         return None;
     }
     let width = u32::from_le_bytes(bytes[8..12].try_into().ok()?);
     let height = u32::from_le_bytes(bytes[12..16].try_into().ok()?);
     let size = width.checked_mul(height)?.checked_mul(4)? as usize;
-    if size == 0 || width > 1024 || height > 1024 || size != bytes.len() - HEADER {
+    let payload = &bytes[HEADER..];
+    let magic: &[u8; 8] = bytes[..8].try_into().ok()?;
+    let storage = match magic {
+        MAGIC => PixelStorage::Rgba,
+        RGB_MAGIC => PixelStorage::Rgb,
+        MASK_MAGIC => PixelStorage::WaveformMask,
+        _ => return None,
+    };
+    if size == 0 || width > 1024 || height > 1024 || storage.payload_size(size / 4) != payload.len()
+    {
         return None;
     }
     let duration = u64::from_le_bytes(bytes[16..24].try_into().ok()?);
@@ -333,19 +423,54 @@ fn decode(bytes: &[u8]) -> Option<MediaPreview> {
     if checksum(bytes) != expected {
         return None;
     }
+    let rgba = match storage {
+        PixelStorage::Rgba => payload.to_vec(),
+        PixelStorage::Rgb => {
+            let mut pixels = vec![255; size];
+            for (rgba, rgb) in pixels
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(payload.as_chunks::<3>().0)
+            {
+                rgba[..3].copy_from_slice(rgb);
+            }
+            pixels
+        }
+        PixelStorage::WaveformMask => {
+            let mut pixels = vec![0; size];
+            for (&bits, group) in payload.iter().zip(pixels.chunks_mut(8 * 4)) {
+                for (index, pixel) in group.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    pixel.fill(0u8.wrapping_sub((bits >> index) & 1));
+                }
+            }
+            pixels
+        }
+    };
     Some(MediaPreview {
         image: PreviewImage {
             width,
             height,
-            rgba: bytes[HEADER..].to_vec().into(),
+            rgba: rgba.into(),
         },
         duration: (duration != u64::MAX).then(|| Duration::from_micros(duration)),
     })
 }
 
 #[cfg(test)]
+#[path = "browser_preview_timing.rs"]
+mod timing;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    impl BrowserCache {
+        fn store(&self, key: &str, preview: &MediaPreview) {
+            let _lock = self.publication_lock().expect("fixture publication lock");
+            self.write_record(key, &encode(preview).expect("fixture pixels"));
+        }
+    }
 
     #[test]
     fn browser_pixels_match_shared_generation_and_persist_after_publication() {
@@ -476,9 +601,44 @@ mod tests {
             }
             browser.flush();
             assert!(!browser.root.join(format!("{key}.rgba")).exists());
-            assert!(browser.pending.borrow().is_none());
+            assert!(browser.pending.borrow().is_empty());
         }
         fs::remove_dir_all(root).expect("test fixture");
+    }
+
+    #[test]
+    fn batches_publish_at_capacity_and_flush_an_idle_remainder() {
+        let root =
+            std::env::temp_dir().join(format!("towavue-browser-batch-{}", std::process::id()));
+        let source = PreviewCache::new(root.clone()).expect("cache");
+        let browser = BrowserCache::new(source).deferred();
+        let preview = MediaPreview {
+            image: PreviewImage {
+                width: 1,
+                height: 1,
+                rgba: vec![1, 2, 3, 255].into(),
+            },
+            duration: None,
+        };
+        let mut records = Vec::new();
+        for index in 0..=PUBLICATION_BATCH {
+            let path = root.join(format!("{index}.bmp"));
+            fs::write(&path, b"batch source").expect("fixture");
+            let key = browser.key(&path).expect("identity");
+            browser
+                .import(&path, &key, preview.clone(), &Cancellation::default())
+                .expect("import");
+            records.push(browser.root.join(format!("{key}.rgba")));
+            browser.flush_if_full();
+            let published = records.iter().filter(|record| record.exists()).count();
+            assert_eq!(
+                published,
+                records.len() / PUBLICATION_BATCH * PUBLICATION_BATCH
+            );
+        }
+        browser.flush();
+        assert!(records.iter().all(|record| record.is_file()));
+        fs::remove_dir_all(root).expect("remove fixture");
     }
 
     #[test]
@@ -610,6 +770,37 @@ mod tests {
         assert!(!palette_root.join("browser-v1").exists());
         drop(palette);
         fs::remove_dir_all(root).expect("remove owned fixture");
+    }
+
+    #[test]
+    fn pixel_storage_round_trips_legacy_rgba_opaque_rgb_and_partial_mask_bytes() {
+        for (pixels, magic, size) in [
+            (vec![1, 2, 3, 0, 4, 5, 6, 128], MAGIC, 8),
+            (vec![1, 2, 3, 255, 4, 5, 6, 255], RGB_MAGIC, 6),
+            ([[0; 4], [255; 4]].repeat(5).concat(), MASK_MAGIC, 2),
+        ] {
+            let preview = MediaPreview {
+                image: PreviewImage {
+                    width: (pixels.len() / 4) as u32,
+                    height: 1,
+                    rgba: pixels.into(),
+                },
+                duration: Some(Duration::from_micros(42)),
+            };
+            let bytes = encode(&preview).expect("record");
+            assert_eq!(&bytes[..8], magic);
+            assert_eq!(bytes.len(), HEADER + size);
+            let decoded = decode(&bytes).expect("lossless pixels");
+            assert_eq!(decoded.image, preview.image);
+            assert_eq!(decoded.duration, preview.duration);
+            // Historical writers also stored opaque and two-color pixels as RGBA.
+            let mut old = bytes[..HEADER].to_vec();
+            old[..8].copy_from_slice(MAGIC);
+            old.extend_from_slice(&preview.image.rgba);
+            let sum = checksum(&old);
+            old[24..32].copy_from_slice(&sum.to_le_bytes());
+            assert_eq!(decode(&old).expect("old writer").image, preview.image);
+        }
     }
 
     #[test]

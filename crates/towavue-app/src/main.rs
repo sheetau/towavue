@@ -13365,7 +13365,7 @@ fn paint_image_bounds(painter: &egui::Painter, viewport: egui::Rect, image_rect:
         image_rect,
         0.0,
         egui::Stroke::new(1.0 / painter.ctx().pixels_per_point(), crate::chrome::MUTED),
-        egui::StrokeKind::Inside,
+        egui::StrokeKind::Outside,
     );
 }
 

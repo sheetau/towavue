@@ -62,11 +62,12 @@ pub(crate) fn preview_video_frames(
     cancelled: &(dyn Fn() -> bool + Sync),
     emit: impl FnMut(usize, crate::PreviewImage),
 ) -> Result<(), DecodeError> {
-    preview_video_frames_for_track(path, None, targets, filter, cancelled, emit)
+    preview_video_frames_for_track(path, None, None, targets, filter, cancelled, emit)
 }
 
 pub(crate) fn preview_video_frames_for_track(
     path: &Path,
+    input: Option<format::context::Input>,
     track: Option<VideoTrackId>,
     targets: &[Duration],
     filter: &str,
@@ -75,7 +76,10 @@ pub(crate) fn preview_video_frames_for_track(
 ) -> Result<(), DecodeError> {
     check_cancelled(cancelled)?;
     ffmpeg::init()?;
-    let mut input = format::input(path)?;
+    let mut input = match input {
+        Some(input) => input,
+        None => format::input(path)?,
+    };
     let config = video_tracks::selected_config(&input, track)?;
     let orientation = VideoOrientation::from_bytes(config.display_matrix.as_deref())?;
     let mut context = codec::context::Context::from_parameters(config.parameters)?;

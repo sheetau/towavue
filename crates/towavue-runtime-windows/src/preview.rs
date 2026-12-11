@@ -27,6 +27,7 @@ const WARMING_RESERVE_BYTES: u64 = 256 * 1024;
 const MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const STATIC_THUMBNAIL_BYTE_LIMIT: usize = 128 * 1024 * 1024;
 const IMAGE_PREVIEW_FILE_LIMIT: usize = 1024 * 1024;
+const FILMSTRIP_VIDEO_FILTER: &str = "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0";
 const IMAGE_PREVIEW_VARIANT: &str = "filmstrip-image-v5";
 #[path = "video_preview_sheet.rs"]
 mod video_sheet;
@@ -398,11 +399,7 @@ impl PreviewCache {
         kind: MediaKind,
     ) -> Result<(String, Option<MediaPreview>), PreviewError> {
         self.check_cancelled()?;
-        let variant = match kind {
-            MediaKind::Image => IMAGE_PREVIEW_VARIANT,
-            MediaKind::Video => "filmstrip-video-v5",
-            MediaKind::Audio => "waveform-v4-peak-240-160",
-        };
+        let variant = filmstrip_variant(kind);
         let key = cache_key(source, variant)?;
         let duration_key = (kind != MediaKind::Image)
             .then(|| cache_key(source, "duration-v1"))
@@ -571,19 +568,10 @@ impl PreviewCache {
 
     pub fn filmstrip(&self, source: &Path, kind: MediaKind) -> Result<MediaPreview, PreviewError> {
         self.check_cancelled()?;
-        let duration = (kind != MediaKind::Image)
-            .then(|| self.duration(source).ok())
-            .flatten();
-        let image = if kind == MediaKind::Audio {
-            self.waveform(source, 240, 160)?
-        } else if kind == MediaKind::Video {
-            self.video_frame(
-                source,
-                duration.unwrap_or_default().mul_f64(0.1),
-                "filmstrip-video-v5",
-                "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0",
-            )?
-        } else {
+        if kind != MediaKind::Image {
+            return self.timed_filmstrip(source, kind);
+        }
+        let image = {
             let key = cache_key(source, IMAGE_PREVIEW_VARIANT)?;
             let cached = self.memory.lock().expect("preview memory").get(&key);
             if let Some(image) = cached {
@@ -662,17 +650,53 @@ impl PreviewCache {
                 })?
             }
         };
-        Ok(MediaPreview { image, duration })
+        Ok(MediaPreview {
+            image,
+            duration: None,
+        })
     }
 
-    fn video_frame(
+    fn timed_filmstrip(
         &self,
         source: &Path,
-        position: Duration,
-        variant: &str,
-        filter: &str,
-    ) -> Result<PreviewImage, PreviewError> {
-        self.video_frame_for_track(source, None, position, variant, filter)
+        kind: MediaKind,
+    ) -> Result<MediaPreview, PreviewError> {
+        let variant = filmstrip_variant(kind);
+        let key = cache_key(source, variant)?;
+        let mut probed_duration = None;
+        let image = self.load_or_generate_ready(key.clone(), || {
+            let mut input = None;
+            let duration = self.duration_and_input(source, &mut input).ok();
+            probed_duration = Some(duration);
+            self.check_cancelled()?;
+            let prepared = if kind == MediaKind::Audio {
+                let pixels = crate::waveform::native::decode_with_input(
+                    source,
+                    240,
+                    160,
+                    &self.cancellation.clone().unwrap_or_default(),
+                    input,
+                )?;
+                ready_preview_png(pixels)?
+            } else {
+                self.generate_video_frame(
+                    source,
+                    input,
+                    None,
+                    duration.unwrap_or_default().mul_f64(0.1),
+                    FILMSTRIP_VIDEO_FILTER,
+                )?
+            };
+            if cache_key(source, variant)? != key {
+                return Err(PreviewError::Generate(
+                    "Source changed during preview generation".into(),
+                ));
+            }
+            Ok(prepared)
+        })?;
+        let duration = probed_duration.unwrap_or_else(|| self.duration(source).ok());
+        self.check_cancelled()?;
+        Ok(MediaPreview { image, duration })
     }
 
     fn video_frame_for_track(
@@ -685,34 +709,67 @@ impl PreviewCache {
     ) -> Result<PreviewImage, PreviewError> {
         let key = cache_key(source, variant)?;
         self.load_or_generate_ready(key.clone(), || {
-            let mut frame = None;
-            let result = crate::decode::preview_video_frames_for_track(
-                source,
-                track,
-                &[position],
-                filter,
-                &|| self.cancellation.as_ref().is_some_and(Cancellation::is_cancelled),
-                |_, image| frame = Some(image),
-            );
-            self.check_cancelled()?;
-            let prepared = match result {
-                Ok(()) => {
-                    let frame = frame.ok_or(PreviewError::NoFrame)?;
-                    let image = image::RgbaImage::from_raw(frame.width, frame.height, Arc::unwrap_or_clone(frame.rgba))
-                        .expect("packed preview frame");
-                    ready_preview_png(image)?
-                }
-                Err(error) => {
-                    crate::diagnostic!("towavue: auxiliary preview decoder unavailable; using frame fallback: {error}");
-                    (frame_preview_for_track(source, track, position, filter, self.cancellation.as_ref())?, None)
-                }
-            };
+            let prepared = self.generate_video_frame(source, None, track, position, filter)?;
             self.check_cancelled()?;
             if cache_key(source, variant)? != key {
-                return Err(PreviewError::Generate("Source changed during preview generation".into()));
+                return Err(PreviewError::Generate(
+                    "Source changed during preview generation".into(),
+                ));
             }
             Ok(prepared)
         })
+    }
+
+    fn generate_video_frame(
+        &self,
+        source: &Path,
+        input: Option<ffmpeg_next::format::context::Input>,
+        track: Option<towavue_core::VideoTrackId>,
+        position: Duration,
+        filter: &str,
+    ) -> Result<(Vec<u8>, Option<PreviewImage>), PreviewError> {
+        let mut frame = None;
+        let result = crate::decode::preview_video_frames_for_track(
+            source,
+            input,
+            track,
+            &[position],
+            filter,
+            &|| {
+                self.cancellation
+                    .as_ref()
+                    .is_some_and(Cancellation::is_cancelled)
+            },
+            |_, image| frame = Some(image),
+        );
+        self.check_cancelled()?;
+        match result {
+            Ok(()) => {
+                let frame = frame.ok_or(PreviewError::NoFrame)?;
+                let image = image::RgbaImage::from_raw(
+                    frame.width,
+                    frame.height,
+                    Arc::unwrap_or_clone(frame.rgba),
+                )
+                .expect("packed preview frame");
+                ready_preview_png(image)
+            }
+            Err(error) => {
+                crate::diagnostic!(
+                    "towavue: auxiliary preview decoder unavailable; using frame fallback: {error}"
+                );
+                Ok((
+                    frame_preview_for_track(
+                        source,
+                        track,
+                        position,
+                        filter,
+                        self.cancellation.as_ref(),
+                    )?,
+                    None,
+                ))
+            }
+        }
     }
 
     pub fn waveform(
@@ -856,9 +913,17 @@ impl PreviewCache {
     }
 
     pub fn duration(&self, source: &Path) -> Result<Duration, PreviewError> {
+        self.duration_and_input(source, &mut None)
+    }
+
+    fn duration_and_input(
+        &self,
+        source: &Path,
+        probed: &mut Option<ffmpeg_next::format::context::Input>,
+    ) -> Result<Duration, PreviewError> {
         self.check_cancelled()?;
         self.duration_with(cache_key(source, "duration-v1")?, || {
-            self.probe_duration(source)
+            self.probe_duration(source, probed)
         })
     }
 
@@ -884,7 +949,11 @@ impl PreviewCache {
         Ok(duration)
     }
 
-    fn probe_duration(&self, source: &Path) -> Result<Duration, PreviewError> {
+    fn probe_duration(
+        &self,
+        source: &Path,
+        probed: &mut Option<ffmpeg_next::format::context::Input>,
+    ) -> Result<Duration, PreviewError> {
         #[cfg(test)]
         if !NATIVE_DURATION_PROBE.get() {
             return self.probe_duration_cli(source);
@@ -893,11 +962,12 @@ impl PreviewCache {
         ffmpeg_next::init().map_err(|_| PreviewError::InvalidDuration)?;
         let cancellation = self.cancellation.clone().unwrap_or_default();
         // The calling worker owns the input and its interrupt closure until drop.
-        // Probe only format metadata; no decoder or native handle leaves this call.
+        // Only the cold-thumbnail caller retains the probed input on this worker.
         let result =
             ffmpeg_next::format::input_with_interrupt(source, move || cancellation.is_cancelled());
         self.check_cancelled()?;
-        let input = result.map_err(|_| PreviewError::InvalidDuration)?;
+        // The buffered input is usable even when the container has no duration.
+        let input = probed.insert(result.map_err(|_| PreviewError::InvalidDuration)?);
         let duration = input.duration();
         if duration == ffmpeg_next::ffi::AV_NOPTS_VALUE {
             return Err(PreviewError::InvalidDuration);
@@ -909,7 +979,7 @@ impl PreviewCache {
             .split(',')
             .any(|name| matches!(name, "matroska" | "webm"))
         {
-            seconds -= crate::decode::input_origin(&input) as f64 / 1_000_000.0;
+            seconds -= crate::decode::input_origin(input) as f64 / 1_000_000.0;
         }
         Duration::try_from_secs_f64(seconds).map_err(|_| PreviewError::InvalidDuration)
     }
@@ -1280,6 +1350,14 @@ fn preview_pixels(
         });
     }
     Some(rows.finish())
+}
+
+fn filmstrip_variant(kind: MediaKind) -> &'static str {
+    match kind {
+        MediaKind::Image => IMAGE_PREVIEW_VARIANT,
+        MediaKind::Video => "filmstrip-video-v5",
+        MediaKind::Audio => "waveform-v4-peak-240-160",
+    }
 }
 
 fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
@@ -2121,7 +2199,12 @@ mod tests {
         assert_eq!((card.image.width, card.image.height), (240, 160));
         let mut args =
             preview_input_arguments(&source, Duration::from_millis(799), None).expect("input");
-        args.extend(["-vf".into(), "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0".into(), "-frames:v".into(), "1".into()]);
+        args.extend([
+            "-vf".into(),
+            "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0".into(),
+            "-frames:v".into(),
+            "1".into(),
+        ]);
         assert_eq!(
             card.image,
             decode_png(&run_ffmpeg(&args, None).expect("reference card")).expect("PNG")

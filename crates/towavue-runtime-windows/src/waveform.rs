@@ -244,11 +244,21 @@ impl DisplayEnvelope {
     }
 }
 
+fn pcm_peak(bytes: &[u8]) -> u16 {
+    bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&sample| i16::from_le_bytes(sample).unsigned_abs())
+        .max()
+        .unwrap_or(0)
+}
+
 struct Envelope {
     // Completed bins have equal sample counts; only the pending tail may be shorter.
-    peaks: Vec<u64>,
+    peaks: Vec<u16>,
     bin_samples: u64,
-    pending_peak: u64,
+    pending_peak: u16,
     pending_samples: u64,
     total_samples: u64,
     limit: usize,
@@ -281,17 +291,7 @@ impl Envelope {
             let count =
                 (self.bin_samples - self.pending_samples).min((pcm.len() / (2 * channels)) as u64);
             let bytes = count as usize * 2 * channels;
-            self.pending_peak = self.pending_peak.max(
-                pcm[..bytes]
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|sample| {
-                        u64::from(i16::from_le_bytes([sample[0], sample[1]]).unsigned_abs())
-                    })
-                    .max()
-                    .unwrap_or(0),
-            );
+            self.pending_peak = self.pending_peak.max(pcm_peak(&pcm[..bytes]));
             self.pending_samples += count;
             self.total_samples += count;
             *pcm = &pcm[bytes..];
@@ -341,7 +341,7 @@ impl Envelope {
                 peak = peak.max(bin_peak);
                 position += overlap;
             }
-            peaks.push(peak as u16);
+            peaks.push(peak);
         }
         Ok(peaks)
     }
@@ -396,15 +396,19 @@ fn read_channels(
 }
 
 fn rasterize(envelope: &Envelope, width: u32, height: u32) -> io::Result<image::RgbaImage> {
-    let mut image = image::RgbaImage::new(width, height);
-    for (x, peak) in envelope.column_peaks(width)?.into_iter().enumerate() {
+    Ok(rasterize_columns(envelope.column_peaks(width)?, height))
+}
+
+fn rasterize_columns(columns: Vec<u16>, height: u32) -> image::RgbaImage {
+    let mut image = image::RgbaImage::new(columns.len() as u32, height);
+    for (x, peak) in columns.into_iter().enumerate() {
         let bar =
             ((u64::from(peak) * u64::from(height) + 16_383) / 32_767).min(u64::from(height)) as u32;
         for y in (height - bar) / 2..(height - bar) / 2 + bar {
             image.put_pixel(x as u32, y, image::Rgba([255; 4]));
         }
     }
-    Ok(image)
+    image
 }
 
 #[cfg(test)]

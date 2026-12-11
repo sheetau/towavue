@@ -68,6 +68,22 @@ fn native_overview_matches_cli_across_formats_layouts_and_short_tails() {
             compare(&source, "0:a:0", codec);
         }
     }
+    // FLAC STREAMINFO stores the 36-bit total sample count at the end of
+    // its packed rate/layout field. Force an overestimate without changing PCM.
+    let source = root.join("flac-5.1-1.37.flac");
+    let wrong_length = root.join("wrong-length.flac");
+    let mut bytes = std::fs::read(&source).expect("generated FLAC");
+    assert_eq!(&bytes[..4], b"fLaC");
+    assert_eq!(bytes[4] & 0x7f, 0);
+    bytes[21] &= 0xf0;
+    bytes[22..26].copy_from_slice(&1_234_567_u32.to_be_bytes());
+    std::fs::write(&wrong_length, bytes).expect("modified fixture header");
+    let reference = decode(&source, 240, 160, &Cancellation::default()).expect("reference");
+    assert_eq!(
+        decode(&wrong_length, 240, 160, &Cancellation::default())
+            .expect("retry with actual length"),
+        reference
+    );
     let selected = root.join("selected.mka");
     let output = ffmpeg()
         .args([
@@ -102,7 +118,7 @@ fn native_overview_matches_cli_across_formats_layouts_and_short_tails() {
     let checks = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let progress = checks.clone();
     assert!(matches!(
-        decode_cancellable(&selected, 127, 96, move || {
+        decode_cancellable(&selected, 127, 96, None, move || {
             progress.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 16
         }),
         Err(PreviewError::Cancelled)
@@ -160,7 +176,7 @@ fn compare(source: &Path, stream: &str, label: &str) {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    for (width, height) in [(127, 96), (257, 2048), (640, 96)] {
+    for (width, height) in [(127, 96), (240, 160), (257, 2048), (640, 96)] {
         let expected = crate::waveform::read_stereo(&mut output.stdout.as_slice(), width, height);
         let actual = decode(source, width, height, &Cancellation::default());
         match (expected, actual) {
@@ -388,4 +404,37 @@ fn compare_timeline_audio(source: &Path) {
         stamp.modified().expect("mtime"),
         after.modified().expect("mtime")
     );
+}
+
+#[test]
+fn thumbnail_columns_match_adaptive_bins_for_boundary_transients_and_partial_chunks() {
+    let width = 24;
+    let limit = width * super::super::BINS_PER_COLUMN;
+    for frames in [width, limit - 1, limit, 2 * limit, 5 * limit + 17] {
+        let mut pcm = vec![0; frames * 4];
+        for column in 0..width {
+            let boundary = column * (frames / width);
+            for (index, sample) in [
+                (boundary.saturating_sub(1), -29001_i16),
+                (boundary + 1, i16::MIN),
+            ] {
+                if index < frames && column % 3 == 1 {
+                    pcm[index * 4 + 2..index * 4 + 4].copy_from_slice(&sample.to_le_bytes());
+                }
+            }
+        }
+        let mut reference = Envelope::new(width as u32);
+        reference.push_stereo(&pcm);
+        let expected = reference
+            .column_peaks(width as u32)
+            .expect("reference peaks");
+        for chunk in [1, 127, 4096] {
+            let mut projection = ProjectedPeaks::new(width as u32, frames as u64);
+            for pcm in pcm.chunks(chunk * 4) {
+                projection.push(pcm);
+            }
+            assert_eq!(projection.columns, expected);
+            assert_eq!(projection.position, frames as u64);
+        }
+    }
 }

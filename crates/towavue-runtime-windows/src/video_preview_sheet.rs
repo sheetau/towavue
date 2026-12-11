@@ -195,6 +195,7 @@ impl PreviewCache {
                 .collect();
             let result = crate::decode::preview_video_frames_for_track(
                 source,
+                None,
                 track,
                 &targets,
                 FILTER,

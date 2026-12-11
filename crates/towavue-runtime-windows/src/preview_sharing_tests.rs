@@ -256,7 +256,7 @@ fn native_duration_probe_matches_cli_and_reports_cost() -> Result<(), &'static s
             for _ in 0..5 {
                 let started = std::time::Instant::now();
                 let duration = if native {
-                    store.probe_duration(&source)
+                    store.probe_duration(&source, &mut None)
                 } else {
                     store.probe_duration_cli(&source)
                 }
@@ -308,7 +308,7 @@ fn native_duration_preserves_audio_metadata_errors_and_cancellation() {
     let malformed = store.root.join("malformed.wav");
     fs::write(&malformed, b"invalid media").expect("malformed fixture");
     for target in [malformed, store.root.join("missing.wav")] {
-        assert!(store.probe_duration(&target).is_err());
+        assert!(store.probe_duration(&target, &mut None).is_err());
         assert!(store.probe_duration_cli(&target).is_err());
     }
     let cancellation = Cancellation::default();

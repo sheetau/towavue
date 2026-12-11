@@ -74,4 +74,4 @@ Gallery, Filmstrip and the file picker support [file search expressions](docs/SE
 
 towavue is licensed under [Apache License 2.0](LICENSE-APACHE); see [NOTICE](NOTICE). Third-party components retain their own licenses; see [third-party notices](third-party/README.md).
 
-Each release includes a matching `sources.zip` with application and native sources, patches, and original notices. **Help > Show licenses and sources** opens the installed notices and source link. For building and contributing, see the [development guide](docs/DEVELOPMENT.md).
+Each release includes a matching `sources.zip` with application and native sources, patches, and original notices. **Help > Show licenses and sources** opens the installed notices and source link. See the [development guide](docs/DEVELOPMENT.md) for building and the [contribution guidelines](CONTRIBUTING.md) for translations, bug fixes and feature requests.

@@ -5,13 +5,13 @@ on:
     branches: [main]
     paths-ignore:
       - 'README.md'
-      - 'AGENTS.md'
+      - 'CONTRIBUTING.md'
       - 'docs/**/*.md'
       - 'docs/images/**'
   pull_request:
     paths-ignore:
       - 'README.md'
-      - 'AGENTS.md'
+      - 'CONTRIBUTING.md'
       - 'docs/**/*.md'
       - 'docs/images/**'
   workflow_dispatch:

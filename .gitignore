@@ -1,4 +1,6 @@
 /concepts/
+/AGENTS.md
+/.dashboard/
 /target/
 /.cargo-vcpkg/
 /vendor/ffmpeg/

@@ -1,6 +1,6 @@
 # Release assembly
 
-Production releases target Windows 11 x64. EXE and Setup currently have no Authenticode signature by owner decision; update metadata is independently signed with the retained RSA-4096 key. This guide covers subsequent releases as well as the initial assembly. Use [the local dashboard](../.dashboard/README.md) for retained release inputs and qualification limits; [STATUS](STATUS.md) is the public checkpoint. Verify publication state against GitHub before a release. The publisher creates a draft; the owner publishes it.
+Production releases target Windows 11 x64. EXE and Setup currently have no Authenticode signature by owner decision; update metadata is independently signed with the retained RSA-4096 key. This guide covers subsequent releases as well as the initial assembly. Verify publication state against GitHub before a release. The publisher creates a draft; the owner publishes it.
 
 ## Application license from 1.0.2
 

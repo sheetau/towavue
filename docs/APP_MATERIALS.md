@@ -1,10 +1,10 @@
-# 本体のライセンス・Rust・フォント資料
+# Application licenses, Rust dependencies and fonts
 
-固定済みローカル評価候補f91b4498のtowavue.exeに対応するoffline review用kit。MIT／Apache-2.0の原文、Cargo.lock固定の146 normal／build dependenciesと埋込みfontの表示、Rust 1.98.0／MSVCの18原文を一つにまとめる。アプリ本体・Windows font・Microsoft runtimeはコピーしない。cache／起動設定修正版の代表保存・Seek・30分4K確認後、[対応sourceと候補資料](CANDIDATE_MATERIALS.md)を更新する。旧195af870用kitはそのまま保持し、新しい出力先で生成する。配布承認ではない。
+This offline review kit identifies the towavue executable for candidate `f91b4498`, its MIT and Apache-2.0 texts, notices for 146 normal and build dependencies pinned by Cargo.lock, embedded fonts, and 18 original documents for Rust 1.98.0 on MSVC. The executable, Windows fonts and Microsoft runtime stay outside the kit. The candidate has its own output directory. The earlier kit for `195af870` remains tied to that executable. See the [corresponding source and candidate materials](CANDIDATE_MATERIALS.md).
 
-新kitは11 files／3356087 bytes、tree SHA256 `f43ee3c2dfae09fc4cd746b787d899f8d5499bf56164cc3af61aa2c5406a0a70`。変更はINPUTS／EVIDENCEの本体identityだけで、9原本と依存・toolchainは不変である。
+The kit contains 11 files totaling 3,356,087 bytes. Its tree SHA256 is `f43ee3c2dfae09fc4cd746b787d899f8d5499bf56164cc3af61aa2c5406a0a70`. Updating the executable identity affected only INPUTS and EVIDENCE. The nine originals, dependencies and toolchain stayed the same.
 
-## 生成
+## Generate the kit
 
 ```powershell
 .\scripts\prepare-rust-notices.ps1
@@ -13,18 +13,16 @@
 .\scripts\test-app-materials.ps1 -RustNotices 'target/distribution/RUST-THIRD-PARTY-NOTICES.txt' -RuntimeNotices 'target/distribution/TOWAVUE-RUST-RUNTIME-NOTICES.zip' -Executable 'path/to/candidate/towavue.exe'
 ```
 
-Rust依存資料は既存の固定Cargo cache／上流原文を使う。runtime資料は固定rustc／rust-src archivesを使い、不足時の取得は明示した`-Download`だけで行う。app collector自体はnetwork／compiler／installerを使わず、不足・改変入力を修復しない。既存outputは上書きせず、失敗時に完成markerを作らない。
+The dependency collector uses the pinned Cargo cache and upstream originals. The runtime collector uses the pinned rustc and rust-src archives. Pass `-Download` explicitly to fetch missing archives. The application collector runs offline without a compiler or installer. It rejects missing or modified inputs and existing output directories. It writes the completion marker only after verification succeeds.
 
-`-Scope towavue`は本体用2 archivesだけを読み、18文書とREADME／INPUTSを持つZIPを生成する。従来の既定出力は履歴比較用の36文書のまま維持し、別のfilenameを使う。旧BtbN向け1.97.1／GNUのarchiveがcacheになくても本体用を生成でき、ZIPの原文とmetadataにも混ぜない。現native rav1e／libdoviのRust資料は別kitである。
+Use `-Scope towavue` to read the two application archives and produce a ZIP with 18 documents, README and INPUTS. The historical default writes a separate 36-document ZIP. Application-only generation works without the Rust 1.97.1 GNU archives used by the earlier BtbN build. The native rav1e and libdovi materials have their own kit.
 
-## 照合と限界
+## Verify the inputs and scope
 
-2026-09-09、Help／paletteの資料入口を持つ10301952-byte／SHA256 `195af8705605e678a9cbe97aa57a0cdb7cae5e34bf61ee6b60e528b933f93186`へ本体の対応付けを更新した。app-materials-v2も11 files／3356087 bytesで、tree hashは`df06bf02823b94e06081312d0b9fcc39b8f9afb2e3f66972e110f10381c2dc58`。INPUTS／EVIDENCE以外の9原本はv1と全hash一致し、旧kitは旧exeの記録として保持する。新しい依存やlicense条件を加えた変更ではない。対応sourceは[候補資料集](CANDIDATE_MATERIALS.md)へ分離して固定する。
+The [input inventory](app-material-inputs.json) pins the executable, two notice files, six repository inputs and original runtime inventory by size and hash. The collector checks Cargo.lock against the dependency list, the toolchain and MSVC target, the 18 ZIP members' hashes and the origin of both selected archives. INPUTS.json and EVIDENCE.json tie the resulting kit to the [shared catalog](NATIVE_MATERIAL_CATALOG.md).
 
-[固定一覧](app-material-inputs.json)は本体exe、2 notice files、6 repository資料と元runtime inventoryをsize／hashへ固定する。Cargo.lockと依存一覧、toolchain versionとMSVC target、ZIP内18文書の原文hash、選択した2 archiveの由来を照合する。`INPUTS.json`と最後の`EVIDENCE.json`を含む11 files／3,356,087 bytesのkitを[共通catalog](NATIVE_MATERIAL_CATALOG.md)へ結ぶ。
+The dependency notices include the four Hack, OFL, UFL and emoji-icon-font originals from epaint_default_fonts, Unicode notices, inline texts and upstream supplements. The 146 entries describe the dependency graph. Identifying the inputs actually linked requires separate evidence. The OS supplies the Japanese fallback font. The standard library's SPDX dictionary preserves possible license texts. Assess applicability, static inputs and Visual C++ redistribution separately.
 
-146依存の資料にはepaint_default_fontsのHack／OFL／UFL／emoji-icon-fontの4原文と、Unicode・inline・上流補足も含む。normal／build dependency一覧を実link一覧とは扱わない。OSから読む日本語fallback fontは同梱しない。標準libraryの全SPDX辞書を保持することも、全licenseの適用や完全なstatic入力範囲の証明ではない。RustのMSVC target名から、Visual C++ runtimeの配布許諾を導かない。
+On September 8, 2026, repeated collection from another working directory reproduced every hash. Checks rejected missing and same-size modified versions of ten inputs and six inconsistent mappings. They also verified preservation of inputs, existing outputs and the caller's environment. Tests covered all 146 dependencies and fonts, both runtime ZIP scopes, absent or modified archives and application-only operation without the older compiler. A regression test caught a relative output path resolved against the wrong working directory. The collector now resolves paths using the PowerShell provider.
 
-2026-09-08、本体kitは別cwd／反復の全hash一致、10入力の欠落・同size改変pairs、6 mapping不整合、元入力／既存output／process環境保持を確認した。Rust依存資料の全146項目・原文・補足・font検査と、runtime資料の旧36文書／本体18文書・2入力の欠落／改変・旧版不要の検査も通過。runtime生成の相対outputがPowerShellのcwdと異なる場所へ出る問題を新試験で検出し、provider基準の絶対path解決へ修正して全再試験した。
-
-本体kitの完成は配布承認ではない。個別に残るnative scope、VC前提installer、最終releaseからのsource／notice提供、候補品質、Setup.exeと対象Windowsの導入／更新／削除、実環境・owner受入は未完了のまま保持する。
+On September 9, the Help and palette license entry points were matched to the 10,301,952-byte executable with SHA256 `195af8705605e678a9cbe97aa57a0cdb7cae5e34bf61ee6b60e528b933f93186`. That version of app-materials-v2 had the same file and byte counts, with tree SHA256 `df06bf02823b94e06081312d0b9fcc39b8f9afb2e3f66972e110f10381c2dc58`. The nine original files matched v1. The later `f91b4498` binding is recorded above. Release qualification, native materials, the VC prerequisite, installer lifecycle and final source delivery each have separate evidence.

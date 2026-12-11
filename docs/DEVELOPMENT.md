@@ -1,6 +1,6 @@
 # Development
 
-Use this guide for setup and checks, [the local dashboard](../.dashboard/README.md) to resume work ([STATUS](STATUS.md) is the public checkpoint), and the relevant [ARCHITECTURE](ARCHITECTURE.md) section for design constraints. Product usage belongs in [README](../README.md).
+Use this guide for setup and checks. See [Contributing](../CONTRIBUTING.md) for the scope of changes and [Architecture](ARCHITECTURE.md) for design constraints. Product usage belongs in [README](../README.md).
 
 The test profile keeps line-table debug information: full native app-test type information exceeds the MSVC PDB size limit (LNK1140). If local app-test compilation runs out of memory, use one Cargo build job and `--config 'profile.test.package.towavue-app.debug=0'`, and record that override with the results. This does not change the standard CI profile. The Release profile uses thin LTO and one codegen unit, with the default target CPU and optimization level. Ordinary development builds are unchanged. Use the standard test command below; avoid restarting a live compiler merely because it has not produced output.
 
@@ -524,7 +524,7 @@ For owner-operated seek failures, the same feature build accepts `TOWAVUE_SEEK_F
 
 ## Documentation maintenance
 
-The local dashboard is the current-work/handoff record. Start with `python .dashboard/app.py brief`, then fetch relevant tasks/questions or search archived evidence. Manage ordinary tasks by state; AI completion awaits owner confirmation. Keep corrections and further questions in the same item thread. Add useful decisions or shared validation once, with references and limits only when needed. STATUS is generated from the explicitly curated public summary; do not edit it or append private records there. See [dashboard operations](../.dashboard/README.md) for migration, backups, privacy and verification. Missing private data is not an empty backlog.
+Write public documentation in English. [Status](STATUS.md) contains the project checkpoint approved for publication.
 
 ARCHITECTURE describes current durable contracts, not every implementation step. DEVELOPMENT describes repeatable procedures, not dated trial reports. Source/license records retain their own exact provenance; do not refresh them for unrelated UX work.
 

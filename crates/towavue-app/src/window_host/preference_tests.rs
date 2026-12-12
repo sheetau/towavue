@@ -81,6 +81,12 @@ fn preference_restart_child() {
             root.join("settings.bmp"),
             tab_transfer::tests::decoded(false),
         );
+        use crate::palette::numeric_value::Field;
+        assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (5, 2));
+        Field::SeekStep.apply(7, app);
+        Field::SeekMultiplier.apply(3, app);
+        Field::Size.apply(145, app);
+        Field::Position.apply(0, app);
         for command in [
             CommandId::ResizeViewKeepArea,
             CommandId::ResizeViewKeepScale,
@@ -144,6 +150,8 @@ fn preference_restart_child() {
             (towavue_core::RepeatMode::StopAfterTrack, true)
         );
         assert_eq!(app.view_resize_mode, view_resize::Mode::Fit);
+        assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+        assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
         assert!(app.shows_transparency_background());
         assert!(
             !app.shows_tab_icons(),
@@ -207,6 +215,9 @@ fn preference_restart_child() {
 }
 
 fn verify(app: &WindowApplication) {
+    assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+    assert_eq!(app.subtitle_settings().appearance.scale_percent, 145);
+    assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
     assert!(
         !app.filmstrip_is_grid(),
         "single-row choice survives restart/new window"

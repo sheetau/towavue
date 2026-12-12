@@ -21,8 +21,8 @@ mod options;
 mod save;
 mod search;
 pub(super) use save::SaveForm;
+pub(crate) mod numeric_value;
 mod state;
-mod subtitle_value;
 pub(crate) use options::Value;
 mod highlight;
 mod preview;
@@ -314,7 +314,7 @@ impl CommandPalette {
             let end = egui::text::CCursor::new(self.query.chars().count());
             let range = if self
                 .options_command()
-                .and_then(subtitle_value::Field::for_command)
+                .and_then(numeric_value::Field::for_command)
                 .is_some()
             {
                 egui::text::CCursorRange::two(egui::text::CCursor::new(0), end)
@@ -429,7 +429,7 @@ impl CommandPalette {
         }
         let number_field = self
             .options_command()
-            .and_then(subtitle_value::Field::for_command);
+            .and_then(numeric_value::Field::for_command);
         if let Some(field) = number_field {
             field.adjust(&mut self.query, navigation);
         }
@@ -2601,9 +2601,7 @@ mod tests {
                                 .iter()
                                 .find(|definition| Some(definition.id) == palette.selected_command)
                                 .expect("selected command");
-                            options::title(definition.id, localization::Language::English)
-                                .unwrap_or(definition.title)
-                                .into()
+                            search::title(definition, localization::Language::English).into()
                         } else {
                             palette
                                 .selected_path
@@ -2645,8 +2643,10 @@ mod tests {
                         }
                         let index = palette.selected.expect("selected row");
                         let selected_title = title(&palette);
-                        let (selected, selected_clip) =
-                            picker_text(&output, &selected_title).expect("revealed selection");
+                        let (selected, selected_clip) = picker_text(&output, &selected_title)
+                            .unwrap_or_else(|| {
+                                panic!("revealed selection: {selected_title} at {size:?} {density}")
+                            });
                         let bottom = selected.pos.y + selected.galley.size().y;
                         assert!(
                             selected.pos.y >= selected_clip.top() - 1.0

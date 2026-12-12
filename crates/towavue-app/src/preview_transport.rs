@@ -6,6 +6,7 @@ mod tests;
 
 pub(super) struct Transport {
     pub instance: u64,
+    pub seek_step: u16,
     pub kind: MediaKind,
     pub state: PlaybackState,
     pub position: MediaTime,
@@ -73,7 +74,7 @@ impl Transport {
                     Text::PreviewPlaybackPosition.in_language(language),
                     self.position.as_seconds_f64(),
                     0.0..=seconds,
-                    KEYBOARD_SEEK_STEP.as_secs_f64(),
+                    f64::from(self.seek_step),
                     true,
                 );
                 value
@@ -219,6 +220,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && duration != Some(MediaTime::ZERO);
         let queue = self.audio_queues.get(&tab);
         Some(Transport {
+            seek_step: self.seek_step_seconds(),
             instance,
             kind,
             state,

@@ -29,6 +29,8 @@ fn held_seek_keys_respect_bindings_prefixes_media_state_and_overlays() {
         for (key, expected) in [
             ("Left", Some(CommandId::SeekBackward)),
             ("J", Some(CommandId::SeekBackward)),
+            ("Shift+Left", Some(CommandId::SeekBackwardLarge)),
+            ("Shift+Right", Some(CommandId::SeekForwardLarge)),
             ("Right", Some(CommandId::SeekForward)),
             ("L", Some(CommandId::SeekForward)),
             ("K", None),

@@ -16,6 +16,7 @@ fn audio_buttons_are_visible_from_the_source_tab_without_a_dark_backdrop() {
             |ui| {
                 assert!(
                     (Transport {
+                        seek_step: 5,
                         instance: 1,
                         kind: MediaKind::Audio,
                         state: PlaybackState::Paused,
@@ -76,6 +77,7 @@ fn card_seek_rejects_replacement_disabled_duration_and_interrupted_drags() {
                 },
                 |ui| {
                     if let Some(action) = (Transport {
+                        seek_step: 5,
                         instance: if changed && scenario == 0 { 2 } else { 1 },
                         kind: MediaKind::Video,
                         state: PlaybackState::Paused,
@@ -140,6 +142,7 @@ fn replacing_media_between_press_and_release_does_not_control_the_new_track() {
                 },
                 |ui| {
                     action = Transport {
+                        seek_step: 5,
                         instance,
                         kind: MediaKind::Audio,
                         state: PlaybackState::Paused,
@@ -176,6 +179,7 @@ fn tab_card_bridge_transport_clicks_and_progress_keep_layout_and_ownership() {
             let source =
                 egui::Rect::from_min_size(egui::pos2(220.0, 20.0), egui::vec2(100.0, 24.0));
             let transport = Transport {
+                seek_step: 5,
                 instance: 1,
                 kind,
                 state: PlaybackState::Paused,
@@ -460,6 +464,7 @@ fn localized_preview_controls_keep_geometry_and_dispatch_numeric_and_button_acti
                     );
                     let size = egui::vec2(420.0, 260.0);
                     let transport = Transport {
+                        seek_step: 5,
                         instance: 55,
                         kind,
                         state: if playing {

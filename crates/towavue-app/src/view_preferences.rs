@@ -48,6 +48,51 @@ pub(super) fn open(
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn seek_step_seconds(&self) -> u16 {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.seek_step, |store| store.value(Key::SeekStep))
+    }
+
+    pub(super) fn seek_multiplier(&self) -> u16 {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.seek_multiplier, |store| {
+                store.value(Key::SeekMultiplier)
+            })
+    }
+
+    pub(super) fn set_seek_step(&mut self, seconds: u16) {
+        self.seek_step = seconds;
+        self.remember_preference(Key::SeekStep, seconds);
+        self.request_redraw();
+    }
+
+    pub(super) fn set_seek_multiplier(&mut self, multiplier: u16) {
+        self.seek_multiplier = multiplier;
+        self.remember_preference(Key::SeekMultiplier, multiplier);
+        self.request_redraw();
+    }
+
+    pub(super) fn subtitle_defaults(&self) -> subtitles::Appearance {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.subtitle_defaults, |store| subtitles::Appearance {
+                scale_percent: store.value(Key::SubtitleScale),
+                // Zero means authored placement. Explicit distances include 0%.
+                edge_percent: store.value(Key::SubtitleEdge).checked_sub(1),
+            })
+    }
+
+    pub(super) fn set_subtitle_defaults(&mut self, appearance: subtitles::Appearance) {
+        self.subtitle_defaults = appearance;
+        self.remember_preference(Key::SubtitleScale, appearance.scale_percent);
+        self.remember_preference(
+            Key::SubtitleEdge,
+            appearance.edge_percent.map_or(0, |edge| edge + 1),
+        );
+    }
+
     pub(super) fn uses_everything_dialogs(&self) -> bool {
         self.view_preferences
             .as_ref()
@@ -311,6 +356,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             ToggleHardwareEncode => (Key::HardwareEncode, u16::from(self.prefer_hardware_encode)),
             _ => return,
         };
+        self.remember_preference(key, value);
+    }
+
+    fn remember_preference(&mut self, key: Key, value: u16) {
         if let Some(store) = &self.view_preferences
             && let Err(error) = store.remember(key, value)
         {

@@ -76,6 +76,7 @@ fn video_thumbnail_and_sheet_keep_the_same_viewport_without_extra_horizontal_pad
                             &target,
                             None,
                             Some(&Transport {
+                                seek_step: 5,
                                 instance: 1,
                                 kind: MediaKind::Video,
                                 state: PlaybackState::Paused,
@@ -240,6 +241,7 @@ fn audio_card_is_compact_and_keeps_controls_stationary_without_artwork() {
                 _ => None,
             };
             let transport = Transport {
+                seek_step: 5,
                 instance: if stage == 0 { 1 } else { 2 },
                 kind: MediaKind::Audio,
                 state: PlaybackState::Paused,

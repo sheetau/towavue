@@ -120,6 +120,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[RenameFile, MoveFile, DeleteFile],
             &[CopyFilePath, RevealFile],
             &[
+                DuplicateTab,
                 CloseTab,
                 CloseOtherTabs,
                 CloseTabsLeft,
@@ -189,6 +190,12 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ToggleTransparencyBackground,
             ],
             &[TogglePause, SeekBackward, SeekForward],
+            &[
+                SeekBackwardLarge,
+                SeekForwardLarge,
+                SeekStep,
+                SeekMultiplier,
+            ],
             &[RateDown, RateUp, ResetRate],
             &[PreviousVideoFrame, NextVideoFrame],
             &[StepAudioBackward, StepAudioForward],
@@ -1487,6 +1494,8 @@ mod tests {
         navigate(egui::Key::ArrowRight, false, "Off");
         navigate(egui::Key::ArrowDown, false, "On");
         navigate(egui::Key::ArrowLeft, false, "Transparency background");
+        navigate(egui::Key::ArrowDown, false, "Seek interval");
+        navigate(egui::Key::ArrowDown, false, "Long seek multiplier");
         navigate(egui::Key::ArrowDown, false, "Listening volume step");
         navigate(egui::Key::ArrowRight, false, "2%");
         navigate(egui::Key::ArrowDown, false, "5%");
@@ -1733,7 +1742,7 @@ mod tests {
             (
                 "View",
                 2,
-                9,
+                13,
                 "step_audio_",
                 StepAudioForward,
                 towavue_core::MediaKind::Audio,

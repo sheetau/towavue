@@ -216,6 +216,32 @@ fn subtitle_readers_quiesce_and_transferred_state_releases_its_pending_owner() {
 }
 
 #[test]
+fn appearance_defaults_apply_until_a_video_has_its_own_settings() {
+    use crate::palette::numeric_value::Field;
+    let (mut app, _events) = app(Path::new("first.mp4"));
+    app.media_kind = Some(MediaKind::Image);
+    Field::Size.apply(125, &mut app);
+    Field::Position.apply(9, &mut app);
+    assert!(app.subtitles.choices.is_empty());
+    app.media_kind = Some(MediaKind::Video);
+    let mut expected = Appearance {
+        scale_percent: 125,
+        edge_percent: Some(9),
+    };
+    assert_eq!(app.subtitle_settings().appearance, expected);
+    Field::Size.apply(160, &mut app);
+    expected.scale_percent = 160;
+    app.media_kind = None;
+    app.handle_ui_action(crate::UiAction::PaletteCommand(
+        CommandId::SubtitleOriginalPosition,
+    ));
+    assert_eq!(app.subtitle_settings().appearance.edge_percent, None);
+    assert_eq!(app.subtitle_settings().appearance.scale_percent, 125);
+    app.media_kind = Some(MediaKind::Video);
+    assert_eq!(app.subtitle_settings().appearance, expected);
+}
+
+#[test]
 fn subtitle_commands_are_video_only_and_allow_custom_shortcuts_without_editing() {
     for id in [CommandId::LoadSubtitles, CommandId::ToggleSubtitles] {
         let definition = towavue_core::command_definitions()

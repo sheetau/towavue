@@ -191,6 +191,50 @@ fn title_for_english(command: &CommandDefinition) -> &str {
 mod tests {
     use super::*;
     #[test]
+    fn preferences_remain_searchable_without_their_media_but_actions_stay_contextual() {
+        use CommandId::*;
+        use towavue_core::MediaKind::*;
+        for media_kind in [None, Some(Image), Some(Audio), Some(Video)] {
+            let context = CommandContext {
+                media_kind,
+                palette_open: true,
+                ..Default::default()
+            };
+            let (rows, _, _) =
+                ranked_available("", localization::Language::English, &[], Some(context));
+            let visible = |id| rows.iter().any(|row| row.id == id);
+            for id in [
+                SeekStep,
+                SeekMultiplier,
+                SubtitleTextSize,
+                SubtitlePosition,
+                SubtitleOriginalPosition,
+                ToggleImageInterpolation,
+                ToggleImageMinification,
+                FolderNavigationLoop,
+                FolderNavigationStop,
+                ExportQualityHigh,
+                ToggleHardwareEncode,
+            ] {
+                assert!(visible(id), "{id:?} in {context:?}");
+            }
+            for id in [
+                LoadSubtitles,
+                ToggleSubtitles,
+                SubtitleTiming,
+                CycleVideoTrack,
+            ] {
+                assert_eq!(visible(id), media_kind == Some(Video), "{id:?}");
+            }
+            assert_eq!(
+                visible(SeekForwardLarge),
+                matches!(media_kind, Some(Audio | Video))
+            );
+            assert_eq!(visible(DuplicateTab), media_kind.is_some());
+        }
+    }
+
+    #[test]
     fn unavailable_commands_are_removed_before_ranking_history_and_suggestion_limits() {
         for media_kind in [
             None,

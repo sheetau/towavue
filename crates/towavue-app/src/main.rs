@@ -192,7 +192,6 @@ const FOLDER_EVENT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const PREFIX_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUS_MESSAGE_DURATION: Duration = Duration::from_secs(4);
 const VIDEO_EARLY_TOLERANCE: Duration = Duration::from_millis(5);
-const KEYBOARD_SEEK_STEP: Duration = Duration::from_secs(5);
 const VIDEO_LATE_TOLERANCE: Duration = Duration::from_millis(40);
 const FULLSCREEN_CONTROL_BAND: f32 = 48.0;
 
@@ -339,6 +338,8 @@ enum UiAction {
     Language(localization::Language),
     AudioTrack(Option<TabId>, u64, towavue_core::AudioTrackSelection),
     VideoTrack(Option<TabId>, u64, towavue_core::VideoTrackId),
+    PaletteCommand(CommandId),
+    Number(Option<TabId>, u64, palette::numeric_value::Field, i32),
     Subtitle(Option<TabId>, u64, subtitles::Action),
     KeybindingChange(TabId, keyboard_settings::Change),
     ConfigureKeybinding(CommandId),
@@ -1177,6 +1178,9 @@ struct Application<N> {
     playback_volume_preferences: Option<Arc<towavue_runtime_windows::PlaybackVolumePreferences>>,
     video_export_quality: Arc<std::sync::Mutex<towavue_runtime_windows::VideoExportQuality>>,
     view_preferences: Option<Arc<towavue_runtime_windows::ViewPreferences>>,
+    seek_step: u16,
+    seek_multiplier: u16,
+    subtitle_defaults: subtitles::Appearance,
     volume_step_percent: u8,
     folder_navigation_loop: bool,
     reuse_folder_tab: u16,
@@ -1510,6 +1514,9 @@ where
             playback_volume_preferences: None,
             video_export_quality: Arc::default(),
             view_preferences: None,
+            seek_step: 5,
+            seek_multiplier: 2,
+            subtitle_defaults: subtitles::Appearance::default(),
             volume_step_percent: 2,
             folder_navigation_loop: true,
             reuse_folder_tab: 0,
@@ -6157,6 +6164,7 @@ where
                                                     &self.tabs,
                                                     id,
                                                     !self.closed_tabs.is_empty(),
+                                                    self.deleted_sources.contains_key(&id),
                                                     &self.shortcuts,
                                                     None,
                                                 )
@@ -6449,6 +6457,7 @@ where
                                                     &self.tabs,
                                                     tab.id,
                                                     !self.closed_tabs.is_empty(),
+                                                    self.deleted_sources.contains_key(&tab.id),
                                                     &self.shortcuts,
                                                     self.tab_mute_state(tab.id),
                                                 )
@@ -6998,7 +7007,7 @@ where
             localization::Text::PlaybackPositionSeconds.in_language(language),
             self.current_position().as_seconds_f64(),
             0.0..=duration.as_secs_f64(),
-            KEYBOARD_SEEK_STEP.as_secs_f64(),
+            f64::from(self.seek_step_seconds()),
             enabled,
         );
         if self.media_kind == Some(MediaKind::Video)
@@ -7452,7 +7461,7 @@ where
                 if let Some(history) = &self.recent_files {
                     history.record_command(command);
                 }
-                actions.push(UiAction::Command(command));
+                actions.push(UiAction::PaletteCommand(command));
             }
             Some(palette::Choice::Option(owner, value)) => {
                 if owner == (self.tabs.active_id(), self.media_generation) {
@@ -7468,7 +7477,7 @@ where
                     self.cancel_command_overlay();
                     match value {
                         palette::Value::Command(command) => {
-                            actions.push(UiAction::Command(command))
+                            actions.push(UiAction::PaletteCommand(command))
                         }
                         palette::Value::Video(selection) => {
                             actions.push(UiAction::VideoTrack(owner.0, owner.1, selection))
@@ -7476,9 +7485,8 @@ where
                         palette::Value::Audio(selection) => {
                             actions.push(UiAction::AudioTrack(owner.0, owner.1, selection))
                         }
-                        palette::Value::SubtitleNumber(field, value) => {
-                            let action = field.action(value, &self.subtitle_settings());
-                            actions.push(UiAction::Subtitle(owner.0, owner.1, action));
+                        palette::Value::Number(field, value) => {
+                            actions.push(UiAction::Number(owner.0, owner.1, field, value));
                         }
                         palette::Value::Language(language) => {
                             actions.push(UiAction::Language(language))
@@ -7736,6 +7744,7 @@ where
                 }
             }
             UiAction::Command(command) => self.dispatch(command),
+            UiAction::PaletteCommand(command) => self.dispatch_command(command, true),
             UiAction::BeginReadingDrag(position, delta) => self.begin_reading_drag(position, delta),
             UiAction::BeginTrackDrag(media, position, delta, released) => {
                 self.begin_track_drag(media, position, delta, released)
@@ -7833,6 +7842,11 @@ where
             UiAction::AudioTrack(tab, generation, selection) => {
                 if tab == self.displayed_tab && generation == self.media_generation {
                     self.select_audio_track(selection);
+                }
+            }
+            UiAction::Number(tab, generation, field, value) => {
+                if tab == self.tabs.active_id() && generation == self.media_generation {
+                    field.apply(value, self);
                 }
             }
             UiAction::Subtitle(tab, generation, action) => {
@@ -7974,6 +7988,10 @@ where
     }
 
     fn dispatch(&mut self, command: CommandId) {
+        self.dispatch_command(command, false);
+    }
+
+    fn dispatch_command(&mut self, command: CommandId, from_palette: bool) {
         let language = self.language();
         if !matches!(
             command,
@@ -8017,7 +8035,12 @@ where
             return;
         }
         if !command_definitions().iter().any(|definition| {
-            definition.id == command && definition.is_enabled(self.command_context())
+            // The palette closes before its selected command reaches dispatch.
+            definition.id == command
+                && definition.is_enabled(CommandContext {
+                    palette_open: from_palette,
+                    ..self.command_context()
+                })
         }) {
             return;
         }
@@ -8104,6 +8127,8 @@ where
             command,
             CommandId::ToggleCommandPalette
                 | CommandId::DisplayLanguage
+                | CommandId::SeekStep
+                | CommandId::SeekMultiplier
                 | CommandId::SubtitleTextSize
                 | CommandId::SubtitlePosition
                 | CommandId::SubtitleTiming
@@ -8203,6 +8228,11 @@ where
             CommandId::CheckForUpdates => (self.notify)(AppEvent::Update(updates::Action::Check)),
             CommandId::ShowLicenses => self.show_licenses(),
             CommandId::About => self.open_about(),
+            CommandId::DuplicateTab => {
+                if let Some(id) = self.tabs.active_id() {
+                    self.dispatch_tab_command(id, command);
+                }
+            }
             CommandId::CloseTab => {
                 if let Some(id) = self.tabs.active_id() {
                     self.request_guarded(GuardedAction::CloseTab(id));
@@ -8222,8 +8252,10 @@ where
             CommandId::NextTab => self.cycle_tab(true),
             CommandId::PreviousTab => self.cycle_tab(false),
             CommandId::TogglePause => self.toggle_pause(),
-            CommandId::SeekBackward => self.seek_relative(false),
-            CommandId::SeekForward => self.seek_relative(true),
+            CommandId::SeekBackward => self.seek_relative(false, false),
+            CommandId::SeekForward => self.seek_relative(true, false),
+            CommandId::SeekBackwardLarge => self.seek_relative(false, true),
+            CommandId::SeekForwardLarge => self.seek_relative(true, true),
             command @ (CommandId::SeekVideo0
             | CommandId::SeekVideo10
             | CommandId::SeekVideo20
@@ -8258,6 +8290,8 @@ where
             CommandId::CycleAudioTrack => self.cycle_audio_track(),
             CommandId::CycleVideoTrack => self.cycle_video_track(),
             CommandId::DisplayLanguage
+            | CommandId::SeekStep
+            | CommandId::SeekMultiplier
             | CommandId::SubtitleTextSize
             | CommandId::SubtitlePosition
             | CommandId::SubtitleTiming => {
@@ -10036,6 +10070,25 @@ where
         };
         match command {
             CommandId::ReopenClosedTab => self.reopen_closed_tab(),
+            CommandId::DuplicateTab => {
+                let index = self.tabs.tab_ids().position(|tab| tab == id);
+                if let Some(path) = path
+                    && !self.deleted_sources.contains_key(&id)
+                    && let Some(index) = index
+                {
+                    // Resolve only the path. Normal new-tab loading creates fresh edit,
+                    // playback and navigation state, including for same-folder audio.
+                    let previous = self.tabs.active_id();
+                    self.open_viewed(path, true);
+                    if let Some(added) = self
+                        .tabs
+                        .active_id()
+                        .filter(|added| Some(*added) != previous)
+                    {
+                        self.tabs.reorder(added, index + 1);
+                    }
+                }
+            }
             CommandId::ToggleMute => self.toggle_tab_mute(id),
             CommandId::CopyFilePath => {
                 if let (Some(context), Some(path)) = (&self.ui_context, path) {
@@ -11046,7 +11099,7 @@ where
         self.request_redraw();
     }
 
-    fn seek_relative(&mut self, forward: bool) {
+    fn seek_relative(&mut self, forward: bool, large: bool) {
         if self.animation_command(if forward {
             CommandId::SeekForward
         } else {
@@ -11062,12 +11115,12 @@ where
             return;
         }
         let position = self.current_position();
+        let multiplier = if large { self.seek_multiplier() } else { 1 };
+        let step = Duration::from_secs(u64::from(self.seek_step_seconds()) * u64::from(multiplier));
         let target = if forward {
-            position.saturating_add(KEYBOARD_SEEK_STEP)
+            position.saturating_add(step)
         } else {
-            position
-                .saturating_sub(KEYBOARD_SEEK_STEP)
-                .max(MediaTime::ZERO)
+            position.saturating_sub(step).max(MediaTime::ZERO)
         };
         // Playback time itself is not a seek. This transient notice is neither
         // retained with a tab nor restored into the path/status-message area.
@@ -12758,7 +12811,10 @@ where
             match command {
                 CommandId::PreviousVideoFrame => self.repeat_video_frame(false),
                 CommandId::NextVideoFrame => self.repeat_video_frame(true),
-                CommandId::SeekBackward | CommandId::SeekForward
+                CommandId::SeekBackward
+                | CommandId::SeekForward
+                | CommandId::SeekBackwardLarge
+                | CommandId::SeekForwardLarge
                     if self.media_kind == Some(MediaKind::Video)
                         && (self.pending_seek_started.is_some()
                             || self
@@ -12801,7 +12857,10 @@ where
             .resolve(std::slice::from_ref(stroke), self.command_context())
         {
             ShortcutMatch::Command(
-                command @ (CommandId::SeekBackward | CommandId::SeekForward),
+                command @ (CommandId::SeekBackward
+                | CommandId::SeekForward
+                | CommandId::SeekBackwardLarge
+                | CommandId::SeekForwardLarge),
             ) => Some(command),
             ShortcutMatch::Command(
                 command @ (CommandId::PreviousVideoFrame | CommandId::NextVideoFrame),
@@ -26743,6 +26802,20 @@ mod tests {
                     }
                     app.state = PlaybackState::Paused;
                     app.seek_to(time(0));
+                    app.set_seek_step(3);
+                    app.set_seek_multiplier(4);
+                    for (key, seconds) in [
+                        ("Right", 3),
+                        ("Shift+Right", 15),
+                        ("Shift+Left", 3),
+                        ("Left", 0),
+                    ] {
+                        app.process_shortcut(key.parse().expect("configured seek"));
+                        assert_eq!(app.current_position(), time(seconds));
+                    }
+                    app.set_seek_step(5);
+                    app.set_seek_multiplier(2);
+                    app.relative_seek_notice = None;
                     for (key, expected) in [
                         ("Right", "+5s"),
                         ("L", "+10s"),

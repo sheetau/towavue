@@ -33,6 +33,11 @@ pub enum CommandId {
     TogglePause,
     SeekBackward,
     SeekForward,
+    DuplicateTab,
+    SeekBackwardLarge,
+    SeekForwardLarge,
+    SeekStep,
+    SeekMultiplier,
     SeekVideo0,
     SeekVideo10,
     SeekVideo20,
@@ -248,6 +253,11 @@ impl CommandId {
             Self::TogglePause => "toggle_pause",
             Self::SeekBackward => "seek_backward",
             Self::SeekForward => "seek_forward",
+            Self::DuplicateTab => "duplicate_tab",
+            Self::SeekBackwardLarge => "seek_backward_large",
+            Self::SeekForwardLarge => "seek_forward_large",
+            Self::SeekStep => "seek_step",
+            Self::SeekMultiplier => "seek_multiplier",
             Self::SeekVideo0 => "seek_video_0",
             Self::SeekVideo10 => "seek_video_10",
             Self::SeekVideo20 => "seek_video_20",
@@ -629,8 +639,32 @@ impl CommandDefinition {
     }
 
     pub fn is_enabled(self, context: CommandContext) -> bool {
+        // The palette also edits preferences when no matching source is open.
+        // Menus and key bindings keep their ordinary media-specific scope.
+        if context.palette_open
+            && matches!(
+                self.id,
+                CommandId::SubtitleTextSize
+                    | CommandId::SubtitlePosition
+                    | CommandId::SubtitleOriginalPosition
+                    | CommandId::ToggleImageInterpolation
+                    | CommandId::ToggleImageMinification
+                    | CommandId::FolderNavigationStop
+                    | CommandId::FolderNavigationLoop
+                    | CommandId::ExportQualityHigh
+                    | CommandId::ExportQualityBalanced
+                    | CommandId::ExportQualitySmaller
+                    | CommandId::ToggleHardwareEncode
+            )
+        {
+            return true;
+        }
         if self.id == CommandId::ClearRecentlyOpened && !context.has_recent_paths
             || self.id == CommandId::DisplayLanguage && context.language_saving
+        {
+            return false;
+        }
+        if self.id == CommandId::DuplicateTab && (context.source_untitled || context.source_deleted)
         {
             return false;
         }
@@ -948,6 +982,11 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ToggleAudioShuffle, &[MediaKind::Audio]),
     command(CommandId::SeekBackward, PLAYABLE_MEDIA),
     command(CommandId::SeekForward, PLAYABLE_MEDIA),
+    command(CommandId::DuplicateTab, ANY_MEDIA),
+    command(CommandId::SeekBackwardLarge, PLAYABLE_MEDIA),
+    command(CommandId::SeekForwardLarge, PLAYABLE_MEDIA),
+    command(CommandId::SeekStep, &[]),
+    command(CommandId::SeekMultiplier, &[]),
     command(CommandId::SeekVideo0, PLAYABLE_MEDIA),
     command(CommandId::SeekVideo10, PLAYABLE_MEDIA),
     command(CommandId::SeekVideo20, PLAYABLE_MEDIA),

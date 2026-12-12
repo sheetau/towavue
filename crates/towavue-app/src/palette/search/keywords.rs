@@ -41,6 +41,11 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         TogglePause => "play|pause|resume|stop|再生|停止|一時停止",
         SeekBackward => "rewind|skip back|skip backward|jump back|巻き戻し|戻る",
         SeekForward => "skip|skip ahead|skip forward|jump forward|fast forward|早送り|スキップ",
+        DuplicateTab => "duplicate tab|clone tab|タブ複製|複製",
+        SeekBackwardLarge => "large seek backward|long rewind|大きく巻き戻し",
+        SeekForwardLarge => "large seek forward|long skip|大きく早送り",
+        SeekStep => "seek seconds|skip interval|シーク秒数|移動量",
+        SeekMultiplier => "seek multiplier|long skip|シーク倍率",
         SeekVideo0 => "restart|beginning|jump to start|最初に戻る|先頭",
         SeekVideo10 | SeekVideo20 | SeekVideo30 | SeekVideo40 | SeekVideo50 | SeekVideo60
         | SeekVideo70 | SeekVideo80 | SeekVideo90 => {

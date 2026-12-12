@@ -70,6 +70,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::ToggleFullscreen, "F11"),
         (CommandId::OpenFolder, "Ctrl+Shift+O"),
         (CommandId::CloseTab, "Ctrl+W"),
+        (CommandId::DuplicateTab, "Ctrl+D"),
         (CommandId::ReopenClosedTab, "Ctrl+Shift+T"),
         (CommandId::NextTab, "Ctrl+Tab"),
         (CommandId::OpenGallery, "Ctrl+T"),
@@ -78,6 +79,8 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::PlayTimeSelection, "Shift+Space"),
         (CommandId::SeekBackward, "Left"),
         (CommandId::SeekForward, "Right"),
+        (CommandId::SeekBackwardLarge, "Shift+Left"),
+        (CommandId::SeekForwardLarge, "Shift+Right"),
         (CommandId::SeekVideo0, "0"),
         (CommandId::SeekVideo10, "1"),
         (CommandId::SeekVideo20, "2"),
@@ -600,6 +603,9 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 || matches!(
                     definition.id,
                     CommandId::CycleAudioTrack
+                        | CommandId::DuplicateTab
+                        | CommandId::SeekBackwardLarge
+                        | CommandId::SeekForwardLarge
                         | CommandId::PasteImage
                         | CommandId::FreeRotateImage
                         | CommandId::FreeRotateVideo
@@ -2260,6 +2266,30 @@ mod tests {
         ] {
             let sequence: KeySequence = key.parse().expect("custom key");
             assert_eq!(restored.resolve(sequence.strokes(), context), expected);
+        }
+    }
+
+    #[test]
+    fn duplicate_and_long_seek_defaults_yield_to_explicit_keys_and_prefixes() {
+        let video = CommandContext {
+            media_kind: Some(MediaKind::Video),
+            ..Default::default()
+        };
+        for (key, command) in [
+            ("Ctrl+D", CommandId::DuplicateTab),
+            ("Shift+Left", CommandId::SeekBackwardLarge),
+            ("Shift+Right", CommandId::SeekForwardLarge),
+        ] {
+            let sequence: KeySequence = key.parse().expect("new default");
+            assert_eq!(
+                defaults().resolve(sequence.strokes(), video),
+                ShortcutMatch::Command(command)
+            );
+            for suffix in ["", " X"] {
+                let custom = parse(&format!("open_file = {key}{suffix}"), defaults())
+                    .expect("existing binding");
+                assert!(custom.all(command).is_empty());
+            }
         }
     }
 

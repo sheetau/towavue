@@ -71,6 +71,7 @@ pub(crate) enum Action {
 pub(super) struct Choice {
     path: PathBuf,
     settings: Settings,
+    appearance_override: bool,
     document: Option<Arc<SubtitleDocument>>,
     error: Option<String>,
 }
@@ -179,9 +180,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn subtitle_settings(&self) -> Settings {
-        self.subtitle_choice()
+        let choice = self.subtitle_choice();
+        let mut settings = choice
             .map(|choice| choice.settings.clone())
-            .unwrap_or_default()
+            .unwrap_or_default();
+        if !choice.is_some_and(|choice| choice.appearance_override) {
+            settings.appearance = self.subtitle_defaults();
+        }
+        settings
     }
 
     fn ensure_subtitle_choice(&mut self, owner: &Owner) -> &mut Choice {
@@ -192,6 +198,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .or_insert_with(|| Choice {
                 path: owner.path.clone(),
                 settings: Settings::default(),
+                appearance_override: false,
                 document: None,
                 error: None,
             });
@@ -199,6 +206,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             *choice = Choice {
                 path: owner.path.clone(),
                 settings: Settings::default(),
+                appearance_override: false,
                 document: None,
                 error: None,
             };
@@ -207,12 +215,19 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn apply_subtitle_action(&mut self, mut action: Action) {
-        if self.modal_input_blocked() || self.command_context().playback_blocked {
+        if self.modal_input_blocked() {
             return;
         }
         let Some(owner) = self.subtitle_owner() else {
+            if let Action::Appearance(appearance) = action {
+                self.set_subtitle_defaults(appearance.bounded());
+                self.request_redraw();
+            }
             return;
         };
+        if !matches!(action, Action::Appearance(_)) && self.command_context().playback_blocked {
+            return;
+        }
         if action == Action::Show(true) && self.subtitle_settings().selection == Selection::None {
             let selection = if self.subtitle_settings().external.is_some() {
                 Some(Selection::External)
@@ -263,7 +278,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
             Action::Delay(delay) => choice.settings.delay = delay,
-            Action::Appearance(appearance) => choice.settings.appearance = appearance.bounded(),
+            Action::Appearance(appearance) => {
+                choice.settings.appearance = appearance.bounded();
+                choice.appearance_override = true;
+            }
         }
         self.update_subtitle_read();
         self.request_redraw();
@@ -456,7 +474,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let delay = choice.settings.delay;
-        let appearance = choice.settings.appearance;
+        let appearance = if choice.appearance_override {
+            choice.settings.appearance
+        } else {
+            self.subtitle_defaults()
+        };
         let position = self.current_position();
         let position = match self.session.as_ref().and_then(PlaybackSession::timeline) {
             Some(timeline) => timeline.source_time(position),

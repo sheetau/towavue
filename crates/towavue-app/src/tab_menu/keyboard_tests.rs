@@ -400,6 +400,7 @@ fn tab_context_right_click_keeps_pointer_anchor_and_keyboard_navigation_tracks_r
         "Close other tabs",
         "Close all tabs",
         "Close tabs to the left",
+        "Duplicate tab",
         "Copy file path",
     ] {
         let menu = tree(

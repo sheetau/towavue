@@ -1,9 +1,11 @@
 use super::*;
-use crate::subtitles::{Action, Settings};
+use crate::subtitles::Action;
 use towavue_core::SubtitleDelay;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Field {
+    SeekStep,
+    SeekMultiplier,
     Size,
     Position,
     Delay,
@@ -12,6 +14,8 @@ pub(crate) enum Field {
 impl Field {
     pub(super) fn for_command(command: CommandId) -> Option<Self> {
         match command {
+            CommandId::SeekStep => Some(Self::SeekStep),
+            CommandId::SeekMultiplier => Some(Self::SeekMultiplier),
             CommandId::SubtitleTextSize => Some(Self::Size),
             CommandId::SubtitlePosition => Some(Self::Position),
             CommandId::SubtitleTiming => Some(Self::Delay),
@@ -19,16 +23,28 @@ impl Field {
         }
     }
 
-    pub(super) fn initial(self, settings: &Settings) -> i32 {
+    pub(super) fn initial<N: Fn(crate::AppEvent) + Send + Sync + 'static>(
+        self,
+        app: &crate::Application<N>,
+    ) -> i32 {
         match self {
-            Self::Size => settings.appearance.scale_percent.into(),
-            Self::Position => settings.appearance.edge_percent.unwrap_or(5).into(),
-            Self::Delay => settings.delay.tenths(),
+            Self::SeekStep => app.seek_step_seconds().into(),
+            Self::SeekMultiplier => app.seek_multiplier().into(),
+            Self::Size => app.subtitle_settings().appearance.scale_percent.into(),
+            Self::Position => app
+                .subtitle_settings()
+                .appearance
+                .edge_percent
+                .unwrap_or(5)
+                .into(),
+            Self::Delay => app.subtitle_settings().delay.tenths(),
         }
     }
 
     fn bounds(self) -> std::ops::RangeInclusive<i32> {
         match self {
+            Self::SeekStep => 1..=60,
+            Self::SeekMultiplier => 2..=20,
             Self::Size => 50..=300,
             Self::Position => 0..=50,
             Self::Delay => i32::MIN..=i32::MAX,
@@ -71,18 +87,36 @@ impl Field {
         }
     }
 
-    pub(crate) fn action(self, value: i32, settings: &Settings) -> Action {
-        let mut appearance = settings.appearance;
-        match self {
-            Self::Size => appearance.scale_percent = value as u16,
-            Self::Position => appearance.edge_percent = Some(value as u16),
-            Self::Delay => return Action::Delay(SubtitleDelay::from_tenths(value)),
+    pub(crate) fn apply<N: Fn(crate::AppEvent) + Send + Sync + 'static>(
+        self,
+        value: i32,
+        app: &mut crate::Application<N>,
+    ) {
+        if !self.bounds().contains(&value) {
+            return;
         }
-        Action::Appearance(appearance)
+        match self {
+            Self::SeekStep => app.set_seek_step(value as u16),
+            Self::SeekMultiplier => app.set_seek_multiplier(value as u16),
+            Self::Delay => {
+                app.apply_subtitle_action(Action::Delay(SubtitleDelay::from_tenths(value)))
+            }
+            Self::Size | Self::Position => {
+                let mut appearance = app.subtitle_settings().appearance;
+                if self == Self::Size {
+                    appearance.scale_percent = value as u16;
+                } else {
+                    appearance.edge_percent = Some(value as u16);
+                }
+                app.apply_subtitle_action(Action::Appearance(appearance));
+            }
+        }
     }
 
     pub(super) fn hint(self) -> Text {
         match self {
+            Self::SeekStep => Text::PaletteSeekStepHint,
+            Self::SeekMultiplier => Text::PaletteSeekMultiplierHint,
             Self::Size => Text::PaletteSubtitleSizeHint,
             Self::Position => Text::PaletteSubtitlePositionHint,
             Self::Delay => Text::PaletteSubtitleDelayHint,
@@ -90,6 +124,10 @@ impl Field {
     }
 
     pub(super) fn unit(self) -> &'static str {
-        if self == Self::Delay { "s" } else { "%" }
+        match self {
+            Self::SeekStep | Self::Delay => "s",
+            Self::SeekMultiplier => "×",
+            Self::Size | Self::Position => "%",
+        }
     }
 }

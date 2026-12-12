@@ -5,7 +5,7 @@ use towavue_core::{AudioTrackSelection, TabId};
 pub(crate) enum Value {
     Command(CommandId),
     Language(localization::Language),
-    SubtitleNumber(subtitle_value::Field, i32),
+    Number(numeric_value::Field, i32),
     Audio(AudioTrackSelection),
     Video(towavue_core::VideoTrackId),
     Subtitle(crate::subtitles::Action),
@@ -38,6 +38,8 @@ pub(crate) fn group(command: CommandId) -> bool {
             | CommandId::CycleAudioTrack
             | CommandId::CycleVideoTrack
             | CommandId::DisplayLanguage
+            | CommandId::SeekStep
+            | CommandId::SeekMultiplier
             | CommandId::SubtitleTextSize
             | CommandId::SubtitlePosition
             | CommandId::SubtitleTiming
@@ -78,6 +80,8 @@ pub(super) fn title(command: CommandId, language: localization::Language) -> Opt
             CommandId::CycleAudioTrack => Text::AudioTracks,
             CommandId::CycleVideoTrack => Text::VideoTracks,
             CommandId::DisplayLanguage => Text::DisplayLanguage,
+            CommandId::SeekStep => Text::CommandSeekStep,
+            CommandId::SeekMultiplier => Text::CommandSeekMultiplier,
             CommandId::SubtitleTextSize => Text::SubtitleFontSize,
             CommandId::SubtitlePosition => Text::SubtitleVerticalPosition,
             CommandId::SubtitleTiming => Text::SubtitleDelay,
@@ -135,7 +139,7 @@ impl CommandPalette {
         query_changed: bool,
     ) -> Option<Choice> {
         let step = self.step.as_mut()?;
-        if let Some(field) = subtitle_value::Field::for_command(step.command) {
+        if let Some(field) = numeric_value::Field::for_command(step.command) {
             let language = localization::language(ui.ctx());
             let Some(value) = field.parse(&self.query) else {
                 row::heading(ui, field.hint().in_language(language));
@@ -154,10 +158,8 @@ impl CommandPalette {
                 .help_text(field.hint().in_language(language));
             ui.painter()
                 .set(background, row_background(ui, rect, &response, true));
-            return (enter || response.clicked()).then_some(Choice::Option(
-                step.owner,
-                Value::SubtitleNumber(field, value),
-            ));
+            return (enter || response.clicked())
+                .then_some(Choice::Option(step.owner, Value::Number(field, value)));
         }
         let query = self.query.trim().to_lowercase();
         let matches: Vec<_> = step
@@ -385,8 +387,8 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (self.tabs.active_id(), self.media_generation),
             rows,
         );
-        if let Some(field) = subtitle_value::Field::for_command(command) {
-            self.palette.query = field.format(field.initial(&self.subtitle_settings()));
+        if let Some(field) = numeric_value::Field::for_command(command) {
+            self.palette.query = field.format(field.initial(self));
         }
         self.request_redraw();
         true
@@ -478,22 +480,36 @@ mod tests {
         assert_eq!(app.palette.query, ">language");
         for (command, field, typed, expected, invalid) in [
             (
+                CommandId::SeekStep,
+                numeric_value::Field::SeekStep,
+                "59",
+                60,
+                "61",
+            ),
+            (
+                CommandId::SeekMultiplier,
+                numeric_value::Field::SeekMultiplier,
+                "19",
+                20,
+                "1",
+            ),
+            (
                 CommandId::SubtitleTextSize,
-                subtitle_value::Field::Size,
+                numeric_value::Field::Size,
                 "299",
                 300,
                 "301",
             ),
             (
                 CommandId::SubtitlePosition,
-                subtitle_value::Field::Position,
+                numeric_value::Field::Position,
                 "49",
                 50,
                 "-1",
             ),
             (
                 CommandId::SubtitleTiming,
-                subtitle_value::Field::Delay,
+                numeric_value::Field::Delay,
                 "-1,2",
                 -11,
                 "NaN",
@@ -511,10 +527,7 @@ mod tests {
             frame(&context, &mut app.palette, vec![key(egui::Key::ArrowUp)]);
             assert_eq!(
                 frame(&context, &mut app.palette, vec![key(egui::Key::Enter)]).0,
-                Some(Choice::Option(
-                    owner,
-                    Value::SubtitleNumber(field, expected)
-                ))
+                Some(Choice::Option(owner, Value::Number(field, expected)))
             );
             app.palette.query = invalid.into();
             assert!(

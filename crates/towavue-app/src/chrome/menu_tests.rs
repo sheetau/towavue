@@ -359,6 +359,7 @@ fn menus_reach_gpu_at_supported_densities() {
                                                 &tabs,
                                                 tabs.gallery().expect("test fixture"),
                                                 true,
+                                                false,
                                                 &crate::shortcuts::defaults(),
                                                 None,
                                             );

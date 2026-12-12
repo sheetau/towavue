@@ -15,6 +15,10 @@ const QUIET: Duration = Duration::from_millis(200);
 pub enum ViewPreference {
     Resize,
     VolumeStep,
+    SeekStep,
+    SeekMultiplier,
+    SubtitleScale,
+    SubtitleEdge,
     Nearest,
     Minification,
     FolderLoop,
@@ -36,9 +40,13 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 20] = [
+    pub const ALL: [Self; 24] = [
         Self::Resize,
         Self::VolumeStep,
+        Self::SeekStep,
+        Self::SeekMultiplier,
+        Self::SubtitleScale,
+        Self::SubtitleEdge,
         Self::Nearest,
         Self::Minification,
         Self::FolderLoop,
@@ -63,6 +71,10 @@ impl ViewPreference {
         match self {
             Self::Resize => "resize",
             Self::VolumeStep => "volume-step",
+            Self::SeekStep => "seek-step",
+            Self::SeekMultiplier => "seek-multiplier",
+            Self::SubtitleScale => "subtitle-scale",
+            Self::SubtitleEdge => "subtitle-edge",
             Self::Nearest => "nearest",
             Self::Minification => "minification",
             Self::FolderLoop => "folder-loop",
@@ -86,7 +98,9 @@ impl ViewPreference {
 
     pub fn default_value(self) -> u16 {
         match self {
-            Self::VolumeStep => 2,
+            Self::VolumeStep | Self::SeekMultiplier => 2,
+            Self::SeekStep => 5,
+            Self::SubtitleScale => 100,
             Self::TimelineHeight | Self::AnimationTimelineHeight => 96,
             Self::Minification
             | Self::FolderLoop
@@ -104,6 +118,10 @@ impl ViewPreference {
             Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
                 value <= 2
             }
+            Self::SeekStep => (1..=60).contains(&value),
+            Self::SeekMultiplier => (2..=20).contains(&value),
+            Self::SubtitleScale => (50..=300).contains(&value),
+            Self::SubtitleEdge => value <= 51,
             Self::VolumeStep => matches!(value, 2 | 5 | 10),
             Self::TimelineHeight | Self::AnimationTimelineHeight => (64..=16384).contains(&value),
             Self::ReadingPages => {

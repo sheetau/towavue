@@ -155,6 +155,7 @@ pub fn show(
     tabs: &TabSet,
     target: TabId,
     can_reopen: bool,
+    deleted: bool,
     shortcuts: &ShortcutBindings,
     muted: Option<bool>,
 ) -> Option<CommandId> {
@@ -170,7 +171,7 @@ pub fn show(
             CloseTabsLeft,
             CloseTabsRight,
         ][..],
-        &[ReopenClosedTab],
+        &[DuplicateTab, ReopenClosedTab],
         &[ToggleMute],
         &[CopyFilePath, RevealFile],
     ] {
@@ -184,8 +185,9 @@ pub fn show(
                 .expect("registered tab command");
             let enabled = match command {
                 ReopenClosedTab => can_reopen,
+                DuplicateTab if deleted => false,
                 ToggleMute => muted.is_some(),
-                CopyFilePath | RevealFile => tabs
+                DuplicateTab | CopyFilePath | RevealFile => tabs
                     .tabs()
                     .iter()
                     .any(|tab| tab.id == target && tab.target.current_path().is_some()),
@@ -414,6 +416,43 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_opens_only_the_target_path_immediately_to_its_right() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "tab_menu::tests::duplicate_opens_only_the_target_path_immediately_to_its_right",
+        ) else {
+            return;
+        };
+        let path = root.join("source.wav");
+        std::fs::write(&path, b"invalid audio fixture").expect("fixture");
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let source = app.tabs.open_new(path.clone(), MediaKind::Audio);
+        app.media_kind = Some(MediaKind::Audio);
+        app.push_edit(EditOperation::SetVolume(0.5));
+        app.export_paths.insert(source, root.join("export.wav"));
+        let right = app.tabs.open_new(root.join("right.wav"), MediaKind::Audio);
+        app.tabs.close_gallery(app.tabs.gallery().expect("gallery"));
+        app.dispatch_tab_command(source, DuplicateTab);
+        let copy = app.tabs.active().expect("duplicate");
+        assert_eq!(copy.target.current_path(), Some(path.as_path()));
+        let id = copy.id;
+        assert_eq!(app.tabs.tab_ids().collect::<Vec<_>>(), [source, id, right]);
+        assert!(app.edits[&source].is_dirty());
+        assert!(!app.edits[&id].is_dirty());
+        assert!(!app.export_paths.contains_key(&id));
+        assert!(!app.history_available(false));
+        assert!(app.closed_tabs.is_empty());
+        app.dispatch(DuplicateTab);
+        let second = app.tabs.active_id().expect("active duplicate");
+        assert_eq!(
+            app.tabs.tab_ids().collect::<Vec<_>>(),
+            [source, id, second, right]
+        );
+        app.tabs.close(right);
+        app.dispatch_tab_command(right, DuplicateTab);
+        assert_eq!(app.tabs.len(), 3);
+    }
+
+    #[test]
     fn copying_an_inactive_tab_uses_its_path_without_changing_edits() {
         let mut app = Application::new(None, |_| {}).expect("app");
         let context = crate::fonts::test_context();
@@ -501,7 +540,7 @@ mod tests {
             modifiers: egui::Modifiers::NONE,
         };
         // The first arrow enters keyboard navigation after pointer opening.
-        for _ in 0..6 {
+        for _ in 0..7 {
             frame(vec![key(egui::Key::ArrowDown)]);
         }
         frame(vec![]);

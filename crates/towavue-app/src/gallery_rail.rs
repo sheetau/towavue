@@ -14,7 +14,7 @@ fn thumb_length(track: f32, viewport: f32, content: f32) -> f32 {
 }
 
 pub(super) fn thumb_color() -> egui::Color32 {
-    chrome::MUTED.gamma_multiply(0.6)
+    chrome::MUTED.gamma_multiply(0.45)
 }
 
 #[derive(Clone, Copy)]
@@ -117,7 +117,7 @@ struct FocusMarker {
     layout: egui::Id,
 }
 
-/// Date-free rail: white is scroll position; long gray is focus and short gray is media.
+/// The thumb tracks the viewport. White follows focus and gray marks the current file.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn show_positions<R>(
     ui: &mut egui::Ui,
@@ -247,7 +247,7 @@ pub(super) fn show_positions<R>(
     };
     let at = |index: usize| index as f32 / count.saturating_sub(1).max(1) as f32;
     if let Some(index) = current {
-        line(right - 10.0 * pixel, at(index), chrome::MUTED);
+        line(left, at(index), chrome::MUTED);
     }
     let marker_id = output.id.with("focus-marker");
     if let Some(index) = selected {
@@ -270,12 +270,10 @@ pub(super) fn show_positions<R>(
             ui.ctx().request_repaint();
         }
         ui.data_mut(|data| data.insert_temp(marker_id, marker));
-        line(left, marker.position, chrome::MUTED);
+        line(left, marker.position, chrome::FOREGROUND);
     } else {
         ui.data_mut(|data| data.remove::<FocusMarker>(marker_id));
     }
-    // Scroll position always paints last, including coincident document markers.
-    line(left, fraction, chrome::FOREGROUND);
     crate::wheel_input::record_scroll_area(ui, output);
     true
 }

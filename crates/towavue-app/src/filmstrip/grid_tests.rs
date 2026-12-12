@@ -88,7 +88,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             frame(&mut strip, &context, &snapshot, step as f64 / 60.0, vec![]);
         }
         let geometry = strip.layout.grid.expect("production grid");
-        assert_eq!(geometry.columns, 5);
+        assert_eq!(geometry.columns, 6);
         let card = |strip: &Filmstrip, index| {
             let id = strip
                 .card_paths
@@ -100,8 +100,8 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         };
         let first = card(&strip, 0);
         assert!((first.size().length() - layout::DIAMETER).abs() < 0.001);
-        assert!((first.center().x - 220.0).abs() < 0.001);
-        assert!((first.center().y - 168.0).abs() < 0.001);
+        assert!((first.center().x - 155.0).abs() < 0.001);
+        assert!((first.center().y - 152.0).abs() < 0.001);
         frame(
             &mut strip,
             &context,
@@ -118,7 +118,17 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             0.6,
             vec![key(egui::Key::S)],
         );
-        assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[5].path));
+        assert_eq!(
+            strip.selection.as_ref(),
+            Some(&snapshot.items[geometry.columns].path)
+        );
+        let caption_count = |output: &egui::FullOutput, label: &str| {
+            output.shapes.iter()
+            .filter(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)).count()
+        };
+        for label in ["item-0.png", "item-6.png", "1 / 100", "7 / 100"] {
+            assert_eq!(caption_count(&moved, label), 1, "{label}");
+        }
         let backings: Vec<_> = moved
             .shapes
             .iter()
@@ -145,13 +155,16 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             })
             .expect("current thumbnail");
         assert_eq!(backings, [current.expand(indicator::GAP + 0.5)]);
-        frame(
+        let (_, returning) = frame(
             &mut strip,
             &context,
             &snapshot,
             0.61,
             vec![key(egui::Key::W)],
         );
+        assert_eq!(caption_count(&returning, "item-0.png"), 1);
+        assert_eq!(caption_count(&returning, "1 / 100"), 1);
+        assert_eq!(caption_count(&returning, "item-6.png"), 0);
         assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[0].path));
         frame(
             &mut strip,
@@ -170,9 +183,9 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 .chain([key(egui::Key::Enter)])
                 .collect(),
         );
-        assert!(actions.0.iter().any(|action| matches!(action, UiAction::OpenFilmstripMedia(path, false) if path == &snapshot.items[65].path)), "rapid navigation opens its offscreen target");
+        assert!(actions.0.iter().any(|action| matches!(action, UiAction::OpenFilmstripMedia(path, false) if path == &snapshot.items[13 * geometry.columns].path)), "rapid navigation opens its offscreen target");
         assert!(strip.card_paths.len() <= VISIBLE_PREVIEW_LIMIT);
-        let destination = strip.layout.center_offset(65);
+        let destination = strip.layout.center_offset(13 * geometry.columns);
         assert!(strip.scroll_offset < destination);
         let view = strip.take_view();
         assert_eq!(
@@ -182,7 +195,10 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         strip.restore_view(view);
         frame(&mut strip, &context, &snapshot, 1.0, vec![]);
         assert!((strip.scroll_offset - destination).abs() < 0.01);
-        assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[65].path));
+        assert_eq!(
+            strip.selection.as_ref(),
+            Some(&snapshot.items[13 * geometry.columns].path)
+        );
         let before = strip.scroll_offset;
         let mut refreshed = snapshot.clone();
         refreshed.generation += 1;
@@ -192,7 +208,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Rect(rect)
-                        if rect.fill == crate::chrome::MUTED
+                        if rect.fill == crate::chrome::FOREGROUND
                             && rect.rect.left() > 900.0
                             && rect.rect.width() == crate::gallery_rail::WIDTH =>
                     {
@@ -200,7 +216,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                     }
                     _ => None,
                 })
-                .expect("long gray focus marker")
+                .expect("white focus marker")
         };
         let before_marker = focus_y(&frame(&mut strip, &context, &refreshed, 1.1, vec![]).1);
         assert_eq!(
@@ -334,7 +350,7 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
                 assert!((grid.height(count) - top - grid.cell - grid::END_PADDING).abs() < 0.01);
             }
         }
-        let available = (width - 2.0 * gallery_side_inset(width)).max(1.0);
+        let available = (width - 2.0 * gallery_minimum_inset(width)).max(1.0);
         assert_eq!(grid.cell, layout::DIAMETER.min(available));
         if grid.columns > 1 {
             let a = grid.rect(0, egui::Pos2::ZERO, Vec2::splat(1.0));
@@ -343,7 +359,14 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
         }
         for offset in [0.0, 500.0, 50_000.0] {
             let viewport = Rect::from_min_size(egui::pos2(0.0, offset), egui::vec2(width, 704.0));
-            assert!(grid.visible(viewport, 50_000).len() <= VISIBLE_PREVIEW_LIMIT);
+            let visible = grid.visible(viewport, 50_000);
+            if visible.start < 50_000 {
+                assert!(visible.len() >= (3 * grid.columns).min(50_000 - visible.start));
+            }
+            assert_eq!(
+                grid.columns,
+                (((available + layout::GAP) / (grid.cell + layout::GAP)).floor() as usize).max(1)
+            );
         }
         let a = grid.rect(0, egui::Pos2::ZERO, egui::vec2(1.0, 20.0));
         let b = grid.rect(0, egui::Pos2::ZERO, egui::vec2(20.0, 1.0));

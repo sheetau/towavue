@@ -81,28 +81,28 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                 .collect::<Vec<_>>()
         };
         assert_eq!(lines(&output, chrome::FOREGROUND).len(), 1);
-        assert_eq!(lines(&output, chrome::MUTED).len(), 2);
-        let original = lines(&output, chrome::MUTED)[1];
+        assert_eq!(lines(&output, chrome::MUTED).len(), 1);
+        let original = lines(&output, chrome::FOREGROUND)[0];
         let (output, _) = frame(7, false, vec![]);
         let gray = lines(&output, chrome::MUTED);
         let white = lines(&output, chrome::FOREGROUND);
-        assert_eq!(gray.len(), 2);
+        assert_eq!(gray.len(), 1);
         assert_eq!(white.len(), 1);
-        assert!(gray[1].min[axis] > original.min[axis]);
-        assert!(gray[1].min[axis] < rail.min[axis] + rail.size()[axis] * 0.7);
-        assert!(gray[0].size()[cross] < gray[1].size()[cross]);
-        assert_eq!(white[0].min[axis], rail.min[axis]);
+        assert!(white[0].min[axis] > original.min[axis]);
+        assert!(white[0].min[axis] < rail.min[axis] + rail.size()[axis] * 0.7);
+        assert_eq!(gray[0].size()[cross], white[0].size()[cross]);
+        assert_eq!(gray[0], original);
         assert!((white[0].size()[axis] - 1.0 / density).abs() < 0.0001);
         let point = point(616.0, 328.0);
         let (output, _) = frame(7, false, vec![egui::Event::PointerMoved(point)]);
         assert_eq!(
             lines(&output, chrome::MUTED).len(),
-            2,
+            1,
             "hover adds no marker"
         );
         assert_eq!(lines(&output, chrome::MUTED)[0], gray[0]);
         let (output, _) = frame(7, true, vec![]);
-        let snapped = lines(&output, chrome::MUTED)[1];
+        let snapped = lines(&output, chrome::FOREGROUND)[0];
         assert!(
             (snapped.min[axis] - (rail.min[axis] + rail.size()[axis] * 0.7)).abs() <= 1.0 / density
         );
@@ -153,12 +153,8 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                 "{axis} {fraction} {offset}"
             );
             assert!((lines(&output, thumb_color())[0].min[axis] - moved[axis] + 3.0).abs() < 0.01);
-            assert!(
-                (lines(&output, chrome::FOREGROUND)[0].center()[axis]
-                    - (rail.min[axis] + fraction * rail.size()[axis]))
-                    .abs()
-                    <= 0.51 / density
-            );
+            assert_eq!(lines(&output, chrome::FOREGROUND), [snapped]);
+            assert_eq!(lines(&output, chrome::MUTED), [original]);
         }
         frame(7, true, vec![press(grab, false)]);
         content.set(200.0);

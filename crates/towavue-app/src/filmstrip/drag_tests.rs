@@ -3686,7 +3686,6 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         let destination = folder.join("destination");
         std::fs::create_dir_all(&destination).expect("owned folders");
         let context = crate::fonts::test_context();
-        context.set_pixels_per_point(density);
         context.enable_accesskit();
         let mut listing = snapshot(&folder);
         listing.items.clear();
@@ -3719,7 +3718,15 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         app.filmstrip_open = true;
         let draw = |app: &mut Application<_>, events| {
             let mut actions = Vec::new();
-            let output = context.run_ui(input(events), |_| {
+            // Start with the real viewport. A first-pass zoom change would use
+            // egui's initial 10k viewport and fit the entire folder before reflow.
+            let mut input = input(events);
+            input
+                .viewports
+                .entry(egui::ViewportId::ROOT)
+                .or_default()
+                .native_pixels_per_point = Some(density);
+            let output = context.run_ui(input, |_| {
                 app.draw_filmstrip(&context, context.content_rect(), None, &mut actions);
                 if context.current_pass_index() == 0 {
                     context.request_discard("mutation layout control");

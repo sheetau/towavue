@@ -62,6 +62,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
             (egui::vec2(660.0, 400.0), 2),
             (egui::vec2(1100.0, 400.0), 5),
             (egui::vec2(1920.0, 1080.0), 9),
+            (egui::vec2(3840.0, 900.0), 20),
         ] {
             let mut app = Application::new(None, |_| {}).expect("app");
             let context = fonts::test_context();
@@ -154,14 +155,16 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
                     <= tolerance,
                 "matching vertical gap"
             );
-            assert!(
-                bounds
-                    .iter()
-                    .filter(|(_, rect)| rect.y1 > top
-                        && rect.y0 < f64::from(size.y - chrome::STATUS_HEIGHT))
-                    .count()
-                    <= towavue_runtime_windows::VISIBLE_PREVIEW_LIMIT
-            );
+            if columns == 20 {
+                assert!(
+                    bounds
+                        .iter()
+                        .filter(|(_, rect)| rect.y1 > top
+                            && rect.y0 < f64::from(size.y - chrome::STATUS_HEIGHT))
+                        .count()
+                        > towavue_runtime_windows::VISIBLE_PREVIEW_LIMIT
+                );
+            }
             assert!(
                 !output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.text().starts_with("tile-"))),

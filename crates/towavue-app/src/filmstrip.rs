@@ -76,9 +76,7 @@ const GALLERY_DIAMETER: f32 = layout::DIAMETER;
 pub(crate) fn gallery_side_inset(width: f32) -> f32 {
     let minimum = gallery_minimum_inset(width);
     let available = (width - 2.0 * minimum).max(1.0);
-    let columns = ((available + GALLERY_GAP) / (GALLERY_CELL_SIZE + GALLERY_GAP))
-        .floor()
-        .max(1.0);
+    let columns = grid::columns(available, GALLERY_CELL_SIZE, GALLERY_GAP) as f32;
     let grid = columns * GALLERY_CELL_SIZE.min(available) + (columns - 1.0) * GALLERY_GAP;
     (width - grid) / 2.0
 }
@@ -742,6 +740,23 @@ impl Filmstrip {
         }
         if changed {
             self.trim_retained_previews();
+            // A large viewport can span several worker batches. Refill only
+            // after the previous batch drains, preserving in-flight decodes.
+            if self.visible.len() > VISIBLE_PREVIEW_LIMIT && self.loader.is_idle() {
+                let missing: Vec<_> = self
+                    .visible
+                    .iter()
+                    .filter(|path| self.held_deleted.as_ref() != Some(*path))
+                    .filter(|path| {
+                        !self.previews.contains_key(*path) || self.refreshing.contains(*path)
+                    })
+                    .filter_map(|path| Some((path.clone(), MediaKind::from_path(path)?)))
+                    .take(VISIBLE_PREVIEW_LIMIT)
+                    .collect();
+                if !missing.is_empty() {
+                    self.generation = self.loader.request(missing);
+                }
+            }
         }
         changed
     }
@@ -1447,7 +1462,6 @@ impl Filmstrip {
                     {
                         // Materialize the keyboard target while it approaches the
                         // viewport, so rapid traversal + Enter keeps its meaning.
-                        indices.truncate(VISIBLE_PREVIEW_LIMIT - 1);
                         indices.push(target);
                     }
                     let row_height = ui.fonts_mut(|fonts| {
@@ -1698,8 +1712,7 @@ impl Filmstrip {
                         }
                         response.help_text(item.path.display().to_string());
                     }
-                    if let Some(index) = selected_index {
-                        let bounds = self.indicator.paint(ui, card_rect(index), origin);
+                    let captions = |index: usize, bounds: Rect| {
                         for (caption, below) in [
                             (format!("{} / {}", index + 1, snapshot.items.len()), false),
                             (display_name(&snapshot.items[index].path), true),
@@ -1716,6 +1729,17 @@ impl Filmstrip {
                                 text,
                                 crate::chrome::FOREGROUND,
                             );
+                        }
+                    };
+                    // Keep the current file's captions fixed. When focus returns,
+                    // the moving indicator shares that one pair from the switch.
+                    if let Some(index) = selected.filter(|index| range.contains(index)) {
+                        captions(index, card_rect(index).expand(indicator::GAP));
+                    }
+                    if let Some(index) = selected_index {
+                        let bounds = self.indicator.paint(ui, card_rect(index), origin);
+                        if selected != Some(index) || !range.contains(&index) {
+                            captions(index, bounds);
                         }
                     }
                 });
@@ -1834,7 +1858,8 @@ impl Filmstrip {
         let origin = ui.cursor().top();
         let width = ui.available_width();
         const GAP: f32 = GALLERY_GAP;
-        let (columns, cell_width) = grid::gallery_cells(width, ui.clip_rect().height());
+        let columns = grid::columns(width, GALLERY_CELL_SIZE, GALLERY_GAP);
+        let cell_width = GALLERY_CELL_SIZE.min(width.max(1.0));
         let cell_height = cell_width;
         let row_height = cell_height + GAP;
         let row_count = paths.len().div_ceil(columns);
@@ -1966,8 +1991,7 @@ impl Filmstrip {
                     {
                         hovered_path = Some(path.clone());
                     }
-                    if wanted.len() < VISIBLE_PREVIEW_LIMIT
-                        && let Some(kind) = MediaKind::from_path(path)
+                    if let Some(kind) = MediaKind::from_path(path)
                         && !wanted.iter().any(|(existing, _)| existing == path)
                     {
                         wanted.push((path.clone(), kind));
@@ -2068,7 +2092,7 @@ impl Filmstrip {
         // newest-first prefetch. Filling every spare slot with new requests used
         // to evict all older ready cards as soon as they left the viewport.
         for path in &self.preview_order {
-            if policy != PreparationPolicy::All || wanted.len() == VISIBLE_PREVIEW_LIMIT {
+            if policy != PreparationPolicy::All || wanted.len() >= VISIBLE_PREVIEW_LIMIT {
                 break;
             }
             if self.previews.get(path).is_some_and(Result::is_ok)
@@ -2082,7 +2106,7 @@ impl Filmstrip {
         }
         // Only spend spare request slots when media work permits speculation.
         for path in paths {
-            if policy != PreparationPolicy::All || wanted.len() == VISIBLE_PREVIEW_LIMIT {
+            if policy != PreparationPolicy::All || wanted.len() >= VISIBLE_PREVIEW_LIMIT {
                 break;
             }
             if let Some(kind) = MediaKind::from_path(path)
@@ -2172,6 +2196,8 @@ impl Filmstrip {
         }
         let mut bytes = 0_usize;
         let mut count = 0_usize;
+        let foreground: std::collections::HashSet<_> =
+            self.visible.iter().take(self.foreground).collect();
         self.preview_order.retain(|path| {
             let size = self
                 .previews
@@ -2185,11 +2211,7 @@ impl Filmstrip {
                         .product::<usize>()
                         .saturating_mul(8)
                 });
-            let protected = self
-                .visible
-                .iter()
-                .take(self.foreground)
-                .any(|visible| visible == path);
+            let protected = foreground.contains(path);
             let keep =
                 protected || (count < 4096 && bytes.saturating_add(size) <= self.retention_budget);
             if keep {
@@ -3720,6 +3742,42 @@ mod tests {
             std::fs::write(path, &bitmap).expect("owned bitmap");
         }
         paths
+    }
+
+    #[test]
+    fn large_visible_sets_drain_multiple_batches_and_cancel_obsolete_rows() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "filmstrip::tests::large_visible_sets_drain_multiple_batches_and_cancel_obsolete_rows",
+        ) else {
+            return;
+        };
+        let paths = bitmap_paths(&root, VISIBLE_PREVIEW_LIMIT * 2 + 5);
+        let context = crate::fonts::test_context();
+        let mut strip =
+            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                .expect("strip");
+        let request = |paths: &[PathBuf]| {
+            paths
+                .iter()
+                .map(|path| (path.clone(), MediaKind::Image))
+                .collect()
+        };
+        strip.set_visible(request(&paths));
+        strip.set_visible(request(&paths[1..]));
+        let deadline = std::time::Instant::now() + Duration::from_secs(15);
+        while strip.previews.len() < paths.len() - 1 {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "only {} previews",
+                strip.previews.len()
+            );
+            if !strip.finish(&context) {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        assert!(!strip.previews.contains_key(&paths[0]));
+        assert!(paths[1..].iter().all(|path| strip.previews[path].is_ok()));
+        assert!(strip.loader.is_idle());
     }
 
     #[test]

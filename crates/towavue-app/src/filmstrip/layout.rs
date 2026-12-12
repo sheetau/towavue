@@ -133,7 +133,7 @@ impl Layout {
             .max(0.0) as usize
             + 1)
         .min(self.sizes.len());
-        start..end.min(start + VISIBLE_PREVIEW_LIMIT)
+        start..end
     }
 }
 
@@ -229,8 +229,19 @@ mod tests {
         );
         assert_eq!(offset, before, "unchanged ordering must not move the view");
         for width in [320.0, 960.0, 100_000.0] {
-            let viewport = Rect::from_min_size(egui::pos2(offset, 0.0), egui::vec2(width, 500.0));
-            assert!(layout.visible(viewport).len() <= VISIBLE_PREVIEW_LIMIT);
+            for offset in [offset, layout.center_offset(25_000)] {
+                let viewport =
+                    Rect::from_min_size(egui::pos2(offset, 0.0), egui::vec2(width, 500.0));
+                let visible = layout.visible(viewport);
+                let radius = DIAMETER * 0.5 + indicator::GAP;
+                for index in 0..layout.sizes.len() {
+                    let center = layout.center_offset(index) + width * 0.5;
+                    assert_eq!(
+                        visible.contains(&index),
+                        center + radius >= viewport.left() && center - radius <= viewport.right()
+                    );
+                }
+            }
         }
     }
 }

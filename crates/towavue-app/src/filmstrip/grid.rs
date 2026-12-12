@@ -2,7 +2,7 @@ use super::*;
 
 /// Match Gallery's vertical pitch while retaining Filmstrip's end padding.
 const ROW_PITCH: f32 = GALLERY_CELL_SIZE + GALLERY_GAP;
-pub(super) const END_PADDING: f32 = 108.0;
+pub(super) const END_PADDING: f32 = 92.0;
 
 /// Captions and late preview sizes never change the scroll extent.
 #[derive(Clone, Copy, PartialEq)]
@@ -15,13 +15,10 @@ pub(super) struct Grid {
 
 impl Grid {
     pub fn new(screen: Rect, inset: Rect) -> Self {
-        let side = gallery_side_inset(screen.width());
+        let side = gallery_minimum_inset(screen.width());
         let width = (screen.width() - 2.0 * side).max(1.0);
         let cell = layout::DIAMETER.min(width);
-        let rows = (inset.height() / ROW_PITCH).ceil() as usize + 2;
-        let columns = (((width + layout::GAP) / (cell + layout::GAP)).floor() as usize)
-            .max(1)
-            .min((VISIBLE_PREVIEW_LIMIT / rows.max(1)).max(1));
+        let columns = columns(width, cell, layout::GAP);
         let used = columns as f32 * cell + columns.saturating_sub(1) as f32 * layout::GAP;
         Self {
             columns,
@@ -73,27 +70,10 @@ impl Grid {
             .max(0.0) as usize
             + 1;
         let start = first.saturating_mul(self.columns).min(count);
-        start
-            ..last
-                .saturating_mul(self.columns)
-                .min(count)
-                .min(start + VISIBLE_PREVIEW_LIMIT)
+        start..last.saturating_mul(self.columns).min(count)
     }
 }
 
-pub(super) fn gallery_cells(width: f32, height: f32) -> (usize, f32) {
-    let mut columns =
-        (((width + GALLERY_GAP) / (GALLERY_CELL_SIZE + GALLERY_GAP)).floor() as usize).max(1);
-    while columns > 1 {
-        let cell = (width - (columns - 1) as f32 * GALLERY_GAP) / columns as f32;
-        let rows = (height / (cell + GALLERY_GAP)).ceil() as usize + 1;
-        if columns.saturating_mul(rows) <= VISIBLE_PREVIEW_LIMIT {
-            break;
-        }
-        columns -= 1;
-    }
-    (
-        columns,
-        ((width - (columns - 1) as f32 * GALLERY_GAP) / columns as f32).max(1.0),
-    )
+pub(super) fn columns(width: f32, cell: f32, gap: f32) -> usize {
+    (((width + gap) / (cell + gap)).floor() as usize).max(1)
 }

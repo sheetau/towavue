@@ -1,7 +1,7 @@
 use super::*;
 
 pub(super) const GAP: f32 = 10.0;
-pub(super) const TEXT_GAP: f32 = 25.0;
+pub(super) const TEXT_GAP: f32 = 20.0;
 pub(super) const TEXT_WIDTH: f32 = layout::DIAMETER * 1.5;
 pub(super) const MAX_ROWS: usize = 2;
 

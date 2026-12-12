@@ -52,6 +52,9 @@ pub fn configure_mouse_input<T>(builder: &mut EventLoopBuilder<T>) {
         if message.hwnd.0.is_null() {
             return false;
         }
+        if crate::file_drop_target::dispatch_drag(message.hwnd, message.message) {
+            return true;
+        }
         let (keys, coordinates) = if is_client_button(message.message) {
             (message.wParam, message.lParam)
         } else if matches!(message.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL) {

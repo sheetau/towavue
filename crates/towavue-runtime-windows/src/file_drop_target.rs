@@ -4,7 +4,7 @@ use std::{
     ffi::OsString,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
-    rc::Rc,
+    rc::{Rc, Weak},
     sync::Arc,
 };
 use windows::{
@@ -30,14 +30,15 @@ use windows::{
                 GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
             },
             Shell::{
-                BHID_DataObject, CLSID_DragDropHelper, DefSubclassProc, DragAcceptFiles,
-                DragQueryFileW, HDROP, IDragSourceHelper, IDropTargetHelper, IShellItem,
-                IShellItemImageFactory, RemoveWindowSubclass, SHCreateItemFromParsingName,
-                SHDRAGIMAGE, SHDoDragDrop, SIIGBF_INCACHEONLY, SIIGBF_MEMORYONLY,
-                SetWindowSubclass,
+                BHID_DataObject, CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT,
+                DefSubclassProc, DragAcceptFiles, DragQueryFileW, HDROP, IDragSourceHelper2,
+                IDropTargetHelper, IShellItem, IShellItemImageFactory, RemoveWindowSubclass,
+                SHCreateItemFromParsingName, SHDRAGIMAGE, SHDoDragDrop, SIIGBF_INCACHEONLY,
+                SIIGBF_MEMORYONLY, SetWindowSubclass,
             },
             WindowsAndMessaging::{
-                GWL_EXSTYLE, STYLESTRUCT, WM_NCDESTROY, WM_STYLECHANGING, WS_EX_ACCEPTFILES,
+                GWL_EXSTYLE, PostMessageW, STYLESTRUCT, WM_APP, WM_NCDESTROY, WM_STYLECHANGING,
+                WS_EX_ACCEPTFILES,
             },
         },
     },
@@ -60,6 +61,7 @@ struct Policy {
     video: Cell<bool>,
     hwnd: Option<HWND>,
     helper: Option<IDropTargetHelper>,
+    window: std::sync::Weak<Window>,
 }
 
 pub struct FileDropTarget {
@@ -89,6 +91,7 @@ impl FileDropTarget {
         // SAFETY: the helper is created, used and released on this window's STA.
         let policy = Rc::new(Policy {
             hwnd: Some(hwnd),
+            window: Arc::downgrade(window),
             helper: unsafe {
                 CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
             },
@@ -116,24 +119,35 @@ impl FileDropTarget {
             policy,
         })
     }
-    /// Start a copy-only Shell drag. Call after UI dispatch, without holding UI locks.
-    pub fn drag_file(&self, path: &Path) -> Result<()> {
-        let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
+    /// Queue a copy-only drag on the window STA. Starting OLE inside winit's
+    /// redraw callback would keep its application handler borrowed throughout
+    /// the nested message loop, buffering our own drop feedback until release.
+    pub fn drag_file(
+        &self,
+        path: &Path,
+        finished: impl FnOnce(Option<String>) + 'static,
+    ) -> Result<()> {
         if self.policy.blocked.get() || !drag_button_down() {
             return Ok(());
         }
-        let data = file_data(path)?;
-        // SAFETY: the registration retains the window and STA throughout OLE's
-        // nested loop. Its drop callbacks only post owned events to the host.
-        unsafe {
-            if GetCapture() == hwnd {
-                let _ = ReleaseCapture();
+        let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
+        let pending = Pending {
+            owner: Rc::downgrade(&self.policy),
+            path: path.to_owned(),
+            finished: Box::new(finished),
+        };
+        PENDING.with(|slot| {
+            if slot.borrow().is_some() {
+                return Ok(());
             }
-            if drag_button_down() {
-                SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY)?;
+            // SAFETY: the message is only a wakeup. No pointers or paths cross
+            // the queue and the hook validates the owning HWND before taking it.
+            unsafe {
+                PostMessageW(Some(hwnd), START_DRAG, WPARAM(0), LPARAM(0))?;
             }
-        }
-        Ok(())
+            *slot.borrow_mut() = Some(pending);
+            Ok(())
+        })
     }
 
     pub fn set_policy(&self, blocked: bool, video: bool) {
@@ -141,6 +155,71 @@ impl FileDropTarget {
         self.policy.video.set(video);
     }
 }
+const START_DRAG: u32 = WM_APP + 0x354;
+
+struct Pending {
+    owner: Weak<Policy>,
+    path: PathBuf,
+    finished: Box<dyn FnOnce(Option<String>)>,
+}
+
+thread_local! {
+    static PENDING: std::cell::RefCell<Option<Pending>> = const { std::cell::RefCell::new(None) };
+}
+
+fn take_pending(hwnd: HWND) -> Option<Pending> {
+    PENDING.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot
+            .as_ref()?
+            .owner
+            .upgrade()
+            .is_some_and(|owner| owner.hwnd != Some(hwnd))
+        {
+            return None;
+        }
+        slot.take()
+    })
+}
+
+pub(crate) fn dispatch_drag(hwnd: HWND, message: u32) -> bool {
+    if message != START_DRAG {
+        return false;
+    }
+    let Some(pending) = take_pending(hwnd) else {
+        return false;
+    };
+    if let Some(owner) = pending.owner.upgrade() {
+        let error = run_drag(&owner, hwnd, &pending.path)
+            .err()
+            .map(|e| e.to_string());
+        (pending.finished)(error);
+    }
+    true
+}
+
+fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
+    if owner.blocked.get() || !drag_button_down() {
+        return Ok(());
+    }
+    let Some(window) = owner.window.upgrade() else {
+        return Ok(());
+    };
+    let data = file_data(path)?;
+    // SAFETY: the window, data and apartment stay alive until OLE returns.
+    // No thread-local borrow or winit callback is held while OLE pumps messages.
+    unsafe {
+        if GetCapture() == hwnd {
+            let _ = ReleaseCapture();
+        }
+        if !owner.blocked.get() && drag_button_down() {
+            SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY)?;
+        }
+    }
+    drop(window);
+    Ok(())
+}
+
 fn drag_button_down() -> bool {
     // SAFETY: query the physical button mapped to a primary click.
     unsafe {
@@ -176,8 +255,11 @@ fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
     // takes ownership only on success. Otherwise release our bitmap and allow
     // the Shell to supply its default feedback.
     unsafe {
-        let helper: IDragSourceHelper =
+        let helper: IDragSourceHelper2 =
             CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+        // Opt in before supplying a bitmap. The default suppresses the Shell's
+        // destination-specific description whenever our cached image is used.
+        helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
         let size = SIZE { cx: 96, cy: 96 };
         let bitmap = factory
             .GetImage(size, SIIGBF_INCACHEONLY)
@@ -217,6 +299,7 @@ fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
 impl std::ops::Drop for FileDropTarget {
     fn drop(&mut self) {
         if let Some(hwnd) = crate::tab_cursor::hwnd(&self.window) {
+            let _ = take_pending(hwnd);
             // SAFETY: Rc makes the registration thread-affine and the HWND is retained.
             unsafe {
                 let _ = RevokeDragDrop(hwnd);
@@ -326,6 +409,13 @@ impl IDropTarget_Impl for Handler_Impl {
                 let _ = helper.DragOver(&point(at), *effect);
             }
         }
+        // OLE pumps window messages but not winit's about_to_wait timer.
+        // Let WM_PAINT coalesce motion and refresh the existing insertion UI.
+        if self.has_files.get()
+            && let Some(window) = self.policy.window.upgrade()
+        {
+            window.request_redraw();
+        }
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
@@ -420,6 +510,35 @@ fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn queued_drag_is_window_bound_one_shot_and_rechecks_blocking_before_ole() {
+        let hwnd = HWND(std::ptr::dangling_mut());
+        let owner = Rc::new(Policy {
+            hwnd: Some(hwnd),
+            ..Default::default()
+        });
+        let completed = Rc::new(Cell::new(false));
+        let done = completed.clone();
+        PENDING.with(|slot| {
+            *slot.borrow_mut() = Some(Pending {
+                owner: Rc::downgrade(&owner),
+                path: PathBuf::from("must not be opened"),
+                finished: Box::new(move |err| {
+                    assert!(err.is_none());
+                    assert!(!done.replace(true));
+                    assert!(take_pending(hwnd).is_none());
+                }),
+            });
+        });
+        assert!(!dispatch_drag(HWND::default(), START_DRAG));
+        assert!(!dispatch_drag(hwnd, WM_STYLECHANGING));
+        assert!(!completed.get());
+        owner.blocked.set(true);
+        assert!(dispatch_drag(hwnd, START_DRAG));
+        assert!(completed.get());
+        assert!(!dispatch_drag(hwnd, START_DRAG));
+    }
 
     #[test]
     fn frame_style_changes_cannot_restore_legacy_file_acceptance() -> Result<()> {

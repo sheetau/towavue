@@ -191,10 +191,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(target) = &self.native_file_drop else {
             return;
         };
-        if let Err(error) = target.drag_file(path) {
+        let notify = Arc::clone(&self.notify);
+        if let Err(error) =
+            target.drag_file(path, move |error| notify(AppEvent::FileDragFinished(error)))
+        {
             self.set_status(error.to_string());
         }
-        // OLE consumes the button-up (also on Escape). Release the egui button
+        // OLE will consume the button-up (also on Escape). Release the egui button
         // off the widgets so cancellation cannot activate a card or leave a grab.
         if let Some(context) = &self.ui_context {
             context.stop_dragging();

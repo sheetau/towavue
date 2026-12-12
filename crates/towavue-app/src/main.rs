@@ -406,6 +406,7 @@ enum UiAction {
 
 enum AppEvent {
     NativeFileDrag(Vec<WindowEvent>, Option<(i32, i32)>),
+    FileDragFinished(Option<String>),
     Redraw,
     Language(localization::Language),
     RestartLanguage(localization::Language),
@@ -3672,6 +3673,13 @@ where
             return;
         }
         match event {
+            AppEvent::FileDragFinished(error) => {
+                if let Some(message) = error {
+                    self.set_status(message);
+                }
+                self.refresh_pointer_position();
+                self.request_redraw();
+            }
             AppEvent::NativeFileDrag(..) => {
                 unreachable!("native input routed through window_event")
             }

@@ -243,7 +243,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             );
         }
         assert_eq!(strip.scroll_offset, 0.0);
-        // A drag starting on a grid thumbnail scrolls without tab/window transfer.
+        // Grid thumbnails start a file drag while the button is still held.
         let start = card(&strip, 0).center();
         let end = start - egui::vec2(0.0, 100.0);
         let button = |pos, pressed| egui::Event::PointerButton {
@@ -281,14 +281,13 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             vec![button(end, false)],
         );
         assert!(
-            dragged.0.is_empty() && released.0.is_empty(),
-            "grid swipe must not open or transfer media"
+            matches!(dragged.0.as_slice(), [UiAction::DragFilmstripFile(path,generation)]
+            if path == &snapshot.items[0].path && *generation == snapshot.generation)
         );
-        assert!(strip.scroll_offset > 0.0, "thumbnail swipe scrolls");
-        assert!(
-            strip
-                .active_drag(&context, Some(&snapshot.items[0].path))
-                .is_none()
+        assert!(released.0.is_empty());
+        assert_eq!(
+            strip.scroll_offset, 0.0,
+            "thumbnail drag leaves the grid still"
         );
         let target = card(&strip, 0).center();
         let mut click = vec![egui::Event::PointerMoved(target)];

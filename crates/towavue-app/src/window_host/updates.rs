@@ -250,7 +250,6 @@ impl WindowHost {
                     && app.native_prompt.is_none()
                     && !app.about_open
                     && app.pending_guard.is_none()
-                    && app.pending_window_open.is_none()
                     && app.pending_window_launches.is_empty()
                     && app.update_close.as_ref().is_some_and(|close| {
                         close.token == token && close.approved.as_ref() == Some(&app.edits)

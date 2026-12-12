@@ -474,12 +474,6 @@ fn client_gap(
     }
 }
 
-pub(super) fn over_incoming_client(context: &egui::Context, point: egui::Pos2) -> bool {
-    context
-        .data(|data| data.get_temp::<DropStrip>("incoming-tab-strip".into()))
-        .is_some_and(|layout| incoming_gap(context, &layout.tabs, point).is_some())
-}
-
 pub(super) fn incoming_gap(
     context: &egui::Context,
     tabs: &[TabId],

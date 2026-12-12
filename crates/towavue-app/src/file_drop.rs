@@ -5,6 +5,7 @@ use egui::{Context, Rect, pos2, vec2};
 #[derive(Default)]
 pub(super) struct State {
     pub hovering: bool,
+    pub position: Option<(i32, i32)>,
     pub media: HoverMedia,
     pub batch: Option<Insertion>,
     incoming: Vec<PathBuf>,
@@ -149,6 +150,69 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         false
     }
 
+    pub(super) fn can_drag_filmstrip_file(&self, path: &Path, generation: u64) -> bool {
+        self.filmstrip_open
+            && !self.exit_requested
+            && !(self.current_source_deleted() && self.path.as_deref() == Some(path))
+            && !self.modal_input_blocked()
+            && !self.palette_open
+            && !self
+                .ui_context
+                .as_ref()
+                .is_some_and(egui::Popup::is_any_open)
+            && self.folder_snapshot.as_ref().is_some_and(|snapshot| {
+                snapshot.generation == generation
+                    && snapshot.items.iter().any(|item| item.path == path)
+            })
+    }
+
+    pub(super) fn can_drag_gallery_file(&self, path: &Path, revision: u64) -> bool {
+        self.tabs
+            .gallery()
+            .is_some_and(|id| self.tabs.active_id() == Some(id))
+            && !self.exit_requested
+            && !self.modal_input_blocked()
+            && !self.palette_open
+            && !self
+                .ui_context
+                .as_ref()
+                .is_some_and(egui::Popup::is_any_open)
+            && MediaKind::from_path(path).is_some()
+            && self.gallery_listing.contains(
+                path,
+                revision,
+                &self.gallery_search,
+                self.gallery_filter,
+            )
+            && self.gallery_has_path(path)
+    }
+
+    pub(super) fn drag_file(&mut self, path: &Path) {
+        let Some(target) = &self.native_file_drop else {
+            return;
+        };
+        if let Err(error) = target.drag_file(path) {
+            self.set_status(error.to_string());
+        }
+        // OLE consumes the button-up (also on Escape). Release the egui button
+        // off the widgets so cancellation cannot activate a card or leave a grab.
+        if let Some(context) = &self.ui_context {
+            context.stop_dragging();
+        }
+        if let Some(state) = self.ui_state.as_mut() {
+            let input = state.egui_input_mut();
+            input.events.push(egui::Event::PointerButton {
+                pos: pos2(-1.0, -1.0),
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                modifiers: input.modifiers,
+            });
+            input.events.push(egui::Event::PointerGone);
+        }
+        self.refresh_pointer_position();
+        self.request_redraw();
+    }
+
     pub(super) fn sync_file_drop_policy(&self) {
         if let Some(target) = &self.native_file_drop {
             target.set_policy(
@@ -172,9 +236,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .filter(|_| !self.fullscreen)
                 .and_then(|context| {
                     let point = self
-                        .window
-                        .as_ref()
-                        .and_then(cursor_position_in_window)
+                        .file_drop
+                        .position
+                        .or_else(|| self.window.as_ref().and_then(cursor_position_in_window))
                         .map(|(x, y)| pos2(x as f32, y as f32) / context.pixels_per_point())
                         .or_else(|| context.input(|input| input.pointer.hover_pos()))?;
                     tab_drag::incoming_gap(context, &ids, point)
@@ -569,7 +633,14 @@ mod tests {
             for path in [&first, &last] {
                 tab_transfer::tests::bitmap(path);
             }
+            // Simulate a late cursor move between OLE Drop and dispatch.
+            app.file_drop.position = Some((
+                (point.x * density).round() as i32,
+                (point.y * density).round() as i32,
+            ));
+            frame(&mut app, Some(pos2(1.0, 1.0)));
             app.enqueue_dropped_path(first.clone());
+            app.file_drop.position = None;
             app.enqueue_dropped_path(folder);
             app.enqueue_dropped_path(last.clone());
             let independent = app

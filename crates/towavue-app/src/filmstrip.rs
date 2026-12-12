@@ -34,7 +34,6 @@ fn click_modifiers(response: &egui::Response) -> egui::Modifiers {
 
 #[cfg(test)]
 const STEP: f32 = 128.0;
-const HEIGHT: f32 = 136.0;
 
 type Preview = Result<(TextureHandle, Option<Duration>), String>;
 
@@ -67,8 +66,6 @@ mod indicator;
 mod layout;
 pub(crate) mod swipe;
 
-// Retain the transfer implementation while Gallery gestures scroll the grid.
-const GALLERY_DRAG_OUT: bool = false;
 pub(crate) const GALLERY_GAP: f32 = 48.0;
 const GALLERY_CELL_SIZE: f32 = 136.0;
 const GALLERY_DIAMETER: f32 = layout::DIAMETER;
@@ -144,6 +141,7 @@ impl View {
 }
 
 pub struct RecentGrid {
+    pub thumbnails: Vec<Rect>,
     columns: usize,
     row_height: f32,
     pub visible: Range<usize>,
@@ -381,24 +379,6 @@ impl Filmstrip {
         self.scroll_time = None;
         self.swipe.clear();
         self.drag.cancel(context) | self.recent_drag.cancel(context)
-    }
-
-    pub(crate) fn active_drag(
-        &self,
-        context: &Context,
-        current: Option<&Path>,
-    ) -> Option<(&Path, u64, egui::Pos2)> {
-        self.drag.active_pointer(context, current)
-    }
-
-    pub(crate) fn thumbnail_ghost(&self) -> Option<(u64, Rect, egui::Pos2)> {
-        self.drag
-            .thumbnail()
-            .or_else(|| self.recent_drag.thumbnail())
-    }
-
-    pub(crate) fn active_recent_drag(&self, context: &Context) -> Option<(&Path, u64, egui::Pos2)> {
-        self.recent_drag.recent_pointer(context)
     }
 
     pub fn clear_previews(&mut self) {
@@ -939,8 +919,7 @@ impl Filmstrip {
         };
         self.layout.grid = geometry;
         let columns = self.layout.grid.map_or(1, |grid| grid.columns);
-        self.drag
-            .begin(context, snapshot, current, screen, enabled && !grid);
+        self.drag.begin(context, snapshot, current, screen, enabled);
         let pointer = context.input(|input| input.pointer.hover_pos());
         let pointer_moved = self.window_focused
             && pointer != self.pointer_position
@@ -1291,7 +1270,6 @@ impl Filmstrip {
             }
         }
         let mut wanted = Vec::new();
-        let mut band = None;
         egui::Area::new("filmstrip".into())
             .order(egui::Order::Middle)
             .fade_in(false)
@@ -1566,7 +1544,7 @@ impl Filmstrip {
                             .interact(
                                 rect,
                                 ui.id().with(("filmstrip-item", &item.path)),
-                                if deleted || grid {
+                                if deleted {
                                     egui::Sense::click()
                                 } else {
                                     egui::Sense::click_and_drag()
@@ -1576,7 +1554,7 @@ impl Filmstrip {
                         self.card_paths
                             .push((response.id, item.path.clone(), index));
                         let active = selected == Some(index);
-                        if !deleted && !grid {
+                        if !deleted {
                             let mut drag_response = response.clone();
                             drag_response.rect = presented_rect;
                             self.drag.observe(&drag_response, &item.path);
@@ -1757,28 +1735,19 @@ impl Filmstrip {
                 self.restore_scroll = false;
                 self.restored_grid = None;
                 self.swipe.exclusions.clear();
-                if !grid {
-                    self.swipe
-                        .exclusions
-                        .extend(self.card_paths.iter().filter_map(|(id, _, _)| {
-                            context
-                                .read_response(*id)
-                                .map(|response| response.interact_rect)
-                        }));
-                }
+                self.swipe
+                    .exclusions
+                    .extend(self.card_paths.iter().filter_map(|(id, _, _)| {
+                        context
+                            .read_response(*id)
+                            .map(|response| response.interact_rect)
+                    }));
                 if scrollable {
                     self.swipe.exclusions.push(rail);
                 }
                 if let Some(bar) = context.read_response(output.id.with(0usize)) {
                     self.swipe.exclusions.push(bar.interact_rect);
                 }
-                band = Some(
-                    Rect::from_center_size(
-                        egui::pos2(screen.center().x, output.inner_rect.center().y),
-                        egui::vec2(screen.width(), HEIGHT),
-                    )
-                    .intersect(screen),
-                );
             });
         if editing && snapshot.is_some() {
             // Consume the opening reveal only after laying out the first listing.
@@ -1806,7 +1775,7 @@ impl Filmstrip {
         } else {
             self.pause_preparation();
         }
-        self.drag.finish(context, band, actions);
+        self.drag.finish(context, actions);
     }
 
     #[cfg(test)]
@@ -1838,12 +1807,9 @@ impl Filmstrip {
         policy: PreparationPolicy,
     ) -> RecentGrid {
         let mut hovered_path = None;
-        self.recent_drag.begin_recent(
-            ui.ctx(),
-            revision,
-            Rect::from_min_size(ui.cursor().min, ui.clip_rect().size()),
-            enabled,
-        );
+        let mut thumbnails = Vec::new();
+        self.recent_drag
+            .begin_recent(ui.ctx(), revision, ui.clip_rect(), enabled);
         let mut wanted = Vec::new();
         let origin = ui.cursor().top();
         let width = ui.available_width();
@@ -1941,15 +1907,7 @@ impl Filmstrip {
                         None => gallery_thumbnail(rect, Vec2::splat(1.0), 1.0),
                         Some(Err(_)) => rect,
                     };
-                    let response = ui.interact(
-                        image_rect,
-                        id,
-                        if GALLERY_DRAG_OUT {
-                            egui::Sense::click_and_drag()
-                        } else {
-                            egui::Sense::click()
-                        },
-                    );
+                    let response = ui.interact(image_rect, id, egui::Sense::click_and_drag());
                     let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
                     response.widget_info(|| {
                         egui::WidgetInfo::labeled(
@@ -1986,9 +1944,8 @@ impl Filmstrip {
                     {
                         wanted.push((path.clone(), kind));
                     }
-                    if GALLERY_DRAG_OUT {
-                        self.recent_drag.observe_recent(&response, path, image_rect);
-                    }
+                    thumbnails.push(response.interact_rect);
+                    self.recent_drag.observe(&response, path);
                     match self.previews.get(path) {
                         Some(Ok((texture, duration))) => {
                             let target = if kind == MediaKind::Audio {
@@ -2073,7 +2030,7 @@ impl Filmstrip {
                 }
             }
         });
-        self.recent_drag.finish(ui.ctx(), None, actions);
+        self.recent_drag.finish(ui.ctx(), actions);
         self.focused_card = focused_card;
         self.recent_focus = recent_focus;
         self.gallery_viewport = wanted.iter().map(|(path, _)| path.clone()).collect();
@@ -2115,6 +2072,7 @@ impl Filmstrip {
             self.set_visible_prioritized(wanted, foreground);
         }
         RecentGrid {
+            thumbnails,
             columns,
             row_height,
             hovered: hovered_path,
@@ -3302,8 +3260,10 @@ mod tests {
                         &mut None,
                         &paths,
                         enabled,
-                        |ui, _, _| {
-                            filmstrip.show_recent(ui, &paths, 1, enabled, &mut actions);
+                        |ui, _, _, exclusions| {
+                            *exclusions = filmstrip
+                                .show_recent(ui, &paths, 1, enabled, &mut actions)
+                                .thumbnails;
                             Vec::new()
                         },
                     );

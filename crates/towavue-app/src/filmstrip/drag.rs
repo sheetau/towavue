@@ -22,11 +22,6 @@ struct Drag {
     path: PathBuf,
     widget: egui::Id,
     origin: egui::Pos2,
-    offset: Vec2,
-    crossed: bool,
-    thumbnail: Rect,
-    started: u64,
-    exclusion: Option<Rect>,
 }
 
 #[derive(Default)]
@@ -36,7 +31,6 @@ pub(super) struct State {
     last_frame: u64,
     claimed: Option<u64>,
     eligible: bool,
-    band: Option<Rect>,
 }
 
 impl State {
@@ -44,7 +38,6 @@ impl State {
         self.drag = None;
         self.scope = None;
         self.eligible = false;
-        self.band = None;
     }
 
     pub(super) fn cancel(&mut self, context: &Context) -> bool {
@@ -118,107 +111,22 @@ impl State {
     }
 
     pub(super) fn observe(&mut self, response: &egui::Response, path: &Path) {
-        self.observe_region(response, path, None);
-    }
-
-    pub(super) fn observe_recent(
-        &mut self,
-        response: &egui::Response,
-        path: &Path,
-        thumbnail: Rect,
-    ) {
-        self.observe_region(response, path, Some(thumbnail));
-    }
-
-    fn observe_region(&mut self, response: &egui::Response, path: &Path, exclusion: Option<Rect>) {
         if self.eligible
             && self.drag.is_none()
             && self.claimed != Some(response.ctx.cumulative_frame_nr())
             && let Some(origin) =
                 crate::view_drag_button_positions(response, egui::PointerButton::Primary).0
-            && exclusion.is_none_or(|rect| rect.contains(origin))
         {
             self.drag = Some(Drag {
                 path: path.to_owned(),
                 widget: response.id,
                 origin,
-                offset: origin - response.rect.min,
-                crossed: false,
-                thumbnail: exclusion
-                    .unwrap_or(response.rect)
-                    .intersect(response.interact_rect),
-                started: response.ctx.cumulative_frame_nr(),
-                exclusion,
             });
             self.claimed = Some(response.ctx.cumulative_frame_nr());
         }
     }
 
-    pub(super) fn thumbnail(&self) -> Option<(u64, Rect, egui::Pos2)> {
-        let drag = self.drag.as_ref().filter(|drag| drag.crossed)?;
-        Some((drag.started, drag.thumbnail, drag.origin))
-    }
-
-    pub(super) fn active_pointer(
-        &self,
-        context: &Context,
-        current: Option<&Path>,
-    ) -> Option<(&Path, u64, egui::Pos2)> {
-        let Source::Filmstrip {
-            generation,
-            current: owner,
-            ..
-        } = &self.scope.as_ref()?.source
-        else {
-            return None;
-        };
-        if owner.as_deref() != current {
-            return None;
-        }
-        self.pointer(context)
-            .map(|(path, point)| (path, *generation, point))
-    }
-
-    pub(super) fn recent_pointer(&self, context: &Context) -> Option<(&Path, u64, egui::Pos2)> {
-        let Source::Gallery(revision) = self.scope.as_ref()?.source else {
-            return None;
-        };
-        self.pointer(context)
-            .map(|(path, point)| (path, revision, point))
-    }
-
-    fn pointer(&self, context: &Context) -> Option<(&Path, egui::Pos2)> {
-        let scope = self.scope.as_ref()?;
-        let drag = self.drag.as_ref()?;
-        if !self.eligible
-            || !drag.crossed
-            || scope.screen != context.content_rect()
-            || scope.density != context.pixels_per_point()
-            || context.cumulative_frame_nr() > self.last_frame + 1
-        {
-            return None;
-        }
-        context.input(|input| {
-            (input.focused && input.pointer.primary_down() && !input.key_pressed(egui::Key::Escape))
-                .then(|| {
-                    input
-                        .pointer
-                        .interact_pos()
-                        .filter(|point| self.band.is_some_and(|band| !band.contains(*point)))
-                        .map(|point| (drag.path.as_path(), point))
-                })
-                .flatten()
-        })
-    }
-
-    pub(super) fn finish(
-        &mut self,
-        context: &Context,
-        band: Option<Rect>,
-        actions: &mut Vec<UiAction>,
-    ) {
-        let band = self.drag.as_ref().and_then(|drag| drag.exclusion).or(band);
-        self.band = band;
+    pub(super) fn finish(&mut self, context: &Context, actions: &mut Vec<UiAction>) {
         let (pointer, down, released) = context.input(|input| {
             (
                 input.pointer.interact_pos(),
@@ -226,44 +134,23 @@ impl State {
                 input.pointer.primary_released(),
             )
         });
-        if !down && !released {
+        // OLE must see a held button. A complete gesture delivered in one batch
+        // cannot start a drag and must never turn into a window on release.
+        if released || !down {
             self.drag = None;
         }
-        if let (Some(drag), Some(scope)) = (&mut self.drag, &self.scope) {
-            if let Some(pointer) = pointer {
-                drag.crossed |= band.is_some_and(|band| !band.contains(pointer))
-                    && pointer.distance_sq(drag.origin) > 36.0;
-            }
-            if drag.crossed && down {
-                context.set_dragged_id(drag.widget);
-            }
-            if released
-                && drag.crossed
-                // Leaving the band arms the drag, but returning cancels transfer
-                // eligibility at the live/release position, including batched input.
-                && pointer.is_some_and(|point| band.is_some_and(|band| !band.contains(point)))
-                && pointer.is_some_and(|pointer| {
-                    !scope.screen.contains(pointer)
-                        || crate::tab_drag::over_incoming_client(context, pointer)
-                })
-            {
-                let point = pointer.expect("drop point");
-                actions.push(match &scope.source {
-                    Source::Filmstrip { generation, .. } => {
-                        UiAction::OpenWindow(drag.path.clone(), *generation, point, drag.offset)
-                    }
-                    Source::Gallery(revision) => UiAction::OpenGalleryWindow(
-                        drag.path.clone(),
-                        *revision,
-                        point,
-                        drag.offset,
-                    ),
-                });
-            }
-        }
-        if released {
-            self.drag = None;
+        if let (Some(drag), Some(scope), Some(point)) = (&self.drag, &self.scope, pointer)
+            && point.distance_sq(drag.origin) > 36.0
+        {
+            context.set_dragged_id(drag.widget);
+            let drag = self.drag.take().expect("pending drag");
             self.claimed = Some(context.cumulative_frame_nr());
+            actions.push(match scope.source {
+                Source::Filmstrip { generation, .. } => {
+                    UiAction::DragFilmstripFile(drag.path, generation)
+                }
+                Source::Gallery(revision) => UiAction::DragGalleryFile(drag.path, revision),
+            });
         }
     }
 }

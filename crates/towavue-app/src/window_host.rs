@@ -687,205 +687,6 @@ impl WindowHost {
         self.recover_pending_graphics();
     }
 
-    fn open_pending_windows(&mut self, event_loop: &ActiveEventLoop, visible: bool) {
-        self.open_pending_windows_with(event_loop, visible, Self::window_at_drop);
-    }
-
-    fn open_pending_windows_with(
-        &mut self,
-        event_loop: &ActiveEventLoop,
-        visible: bool,
-        pick: impl Fn(&Self, WindowKey, egui::Pos2) -> Option<(WindowKey, egui::Pos2)>,
-    ) {
-        let display_language = self.language.settings.display;
-        let requests: Vec<_> = self
-            .windows
-            .iter_mut()
-            .filter_map(|(key, app)| {
-                app.pending_window_open
-                    .take()
-                    .map(|request| (*key, request))
-            })
-            .collect();
-        for (source, request) in requests {
-            let target = self
-                .windows
-                .get(&source)
-                .and_then(|app| app.ui_context.as_ref())
-                .filter(|context| context.content_rect().contains(request.point))
-                .map(|_| (source, request.point))
-                .or_else(|| pick(self, source, request.point));
-            let result = if let Some((target, point)) = target {
-                self.open_filmstrip_tab(source, &request, target, point)
-                    .map(|opened| {
-                        if opened
-                            && visible
-                            && let Some(window) = self
-                                .windows
-                                .get(&target)
-                                .and_then(|app| app.window.as_ref())
-                        {
-                            let _ = towavue_runtime_windows::activate_window(window.as_ref());
-                        }
-                    })
-            } else {
-                self.open_filmstrip_window_with(source, &request, visible, |app, device| {
-                    app.start_on_device(event_loop, Some(device), false)
-                        .map_err(|error| {
-                            localization::window_start_error(error.as_ref(), app.language())
-                        })
-                })
-                .map(|_| ())
-            };
-            if let Err(error) = result
-                && let Some(app) = self.windows.get_mut(&source)
-            {
-                app.set_status(
-                    towavue_core::localization::formatted::dragged_media_open_failed(
-                        display_language,
-                        &error.to_string(),
-                    ),
-                );
-            }
-        }
-    }
-
-    fn open_filmstrip_tab(
-        &mut self,
-        source: WindowKey,
-        request: &window_open::Request,
-        target: WindowKey,
-        point: egui::Pos2,
-    ) -> Result<bool, String> {
-        let Some(app) = self
-            .windows
-            .get(&source)
-            .filter(|app| app.window_open_request_is_current(request))
-        else {
-            return Ok(false);
-        };
-        app.validate_transfer_window()?;
-        let source_tab = app.tabs.active().map(|tab| tab.id);
-        let gap = self
-            .windows
-            .get(&target)
-            .and_then(|app| app.incoming_gap(point))
-            .ok_or(
-                localization::Text::TransferAvailableWindow
-                    .in_language(self.language.settings.display),
-            )?;
-        let path = canonical_shell_path(&request.path).map_err(|error| error.to_string())?;
-        if MediaKind::from_path(&path).is_none() {
-            return Err(towavue_core::localization::formatted::unsupported_media(
-                self.language.settings.display,
-                &path.display().to_string(),
-            ));
-        }
-        let app = self.windows.get_mut(&target).expect("destination");
-        let count = app.tabs.tabs().len();
-        app.open_viewed(path, true);
-        if app.tabs.tabs().len() == count {
-            return Err(localization::Text::TransferMediaOpenFailed
-                .in_language(self.language.settings.display)
-                .into());
-        }
-        app.tabs
-            .reorder(app.tabs.active().expect("new tab").id, gap);
-        app.request_redraw();
-        let app = self.windows.get_mut(&source).expect("source");
-        if request.is_gallery() {
-            app.filmstrip.cancel_drag();
-        } else if source == target {
-            // Opening a local tab has already retained the source view. Close only its
-            // saved overlay, without activating it again or copying its edits.
-            if let Some(id) = source_tab {
-                if let Some(saved) = app.retained_images.get_mut(&id) {
-                    saved.filmstrip_open = false;
-                }
-                if let Some(saved) = app.retained_playback.get_mut(&id) {
-                    saved.filmstrip_open = false;
-                }
-            }
-        } else {
-            app.close_filmstrip();
-        }
-        Ok(true)
-    }
-
-    fn open_filmstrip_window_with(
-        &mut self,
-        source: WindowKey,
-        request: &window_open::Request,
-        visible: bool,
-        start: impl FnOnce(
-            &mut WindowApplication,
-            towavue_runtime_windows::GraphicsDevice,
-        ) -> Result<(), String>,
-    ) -> Result<Option<WindowKey>, String> {
-        let Some(app) = self
-            .windows
-            .get(&source)
-            .filter(|app| app.window_open_request_is_current(request))
-        else {
-            return Ok(None);
-        };
-        app.validate_transfer_window()?;
-        let position = self.source_client_position(source, request.point)?;
-        let path = canonical_shell_path(&request.path).map_err(|error| error.to_string())?;
-        if MediaKind::from_path(&path).is_none() {
-            return Err(towavue_core::localization::formatted::unsupported_media(
-                self.language.settings.display,
-                &path.display().to_string(),
-            ));
-        }
-        self.finish_transfer_startup(source)?;
-        let device = self.windows[&source]
-            .renderer
-            .as_ref()
-            .expect("validated renderer")
-            .graphics_device();
-        let destination = self.add_transfer_application().map_err(|error| {
-            localization::window_start_error(error.as_ref(), self.language.settings.display)
-        })?;
-        let app = self.windows.get_mut(&destination).expect("new window");
-        let opened = start(app, device).and_then(|()| {
-            app.position_window_at_drop(position, request.anchor)?;
-            app.open_viewed(path, true);
-            if app.path.is_none() {
-                return Err(app.status_message.as_ref().map_or_else(
-                    || {
-                        localization::Text::TransferMediaOpenFailed
-                            .in_language(self.language.settings.display)
-                            .into()
-                    },
-                    |(text, _)| text.clone(),
-                ));
-            }
-            Ok(())
-        });
-        if let Err(error) = opened {
-            let mut app = self.windows.remove(&destination).expect("new window");
-            if let Some(renderer) = app.renderer.take() {
-                renderer.release_surface();
-            }
-            return Err(error);
-        }
-        // Window startup is acknowledged here. Image/decode errors remain in the
-        // independent child, just as for ordinary Open; no source edits are copied.
-        self.windows[&destination]
-            .window
-            .as_ref()
-            .expect("started window")
-            .set_visible(visible);
-        let app = self.windows.get_mut(&source).expect("source window");
-        if request.is_gallery() {
-            app.filmstrip.cancel_drag();
-        } else {
-            app.close_filmstrip();
-        }
-        Ok(Some(destination))
-    }
-
     fn playback_owner(&self, origin: (WindowKey, u64)) -> Option<(WindowKey, u64)> {
         // The session keeps its immutable callback origin through any number of
         // moves. Resolve against live owners, without forwarding chains or tombstones.
@@ -1081,7 +882,7 @@ impl ApplicationHandler<Event> for WindowHost {
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
-            Event::Window(key, drag @ AppEvent::NativeFileDrag(_)) => {
+            Event::Window(key, drag @ AppEvent::NativeFileDrag(..)) => {
                 if let Some(app) = self.windows.get_mut(&key) {
                     app.user_event(event_loop, drag);
                 }
@@ -1090,7 +891,6 @@ impl ApplicationHandler<Event> for WindowHost {
         }
         self.start_pending(event_loop, true);
         self.open_pending_launches(event_loop, true);
-        self.open_pending_windows(event_loop, true);
         self.update_tab_drops(event_loop, true);
     }
 
@@ -1112,7 +912,6 @@ impl ApplicationHandler<Event> for WindowHost {
             app.window_event(event_loop, window_id, event);
         }
         self.recover_pending_graphics();
-        self.open_pending_windows(event_loop, true);
         self.update_tab_drops(event_loop, true);
     }
 
@@ -1133,7 +932,6 @@ impl ApplicationHandler<Event> for WindowHost {
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         self.start_pending(event_loop, true);
         self.open_pending_launches(event_loop, true);
-        self.open_pending_windows(event_loop, true);
         self.update_tab_drops(event_loop, true);
         event_loop.set_control_flow(self.prepare_wait());
         if self.windows.is_empty()

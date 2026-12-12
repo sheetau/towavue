@@ -2629,7 +2629,10 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
                 true,
                 input(vec![egui::Event::PointerMoved(moved)]),
             );
-            assert!(actions.is_empty());
+            assert!(
+                matches!(actions.as_slice(), [UiAction::DragFilmstripFile(path,generation)]
+                if path == target && *generation == snapshot.generation)
+            );
             let floating = Rect::from_min_size(moved - (origin - rect.min), rect.size());
             assert!(
                 !output
@@ -2640,10 +2643,6 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
                 "no floating card"
             );
             assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture.id() && mesh.calc_bounds().center() == floating.center())), "no preview mesh follows the pointer");
-            assert_eq!(
-                strip.active_drag(&context, Some(source)),
-                Some((target.as_path(), snapshot.generation, moved))
-            );
             frame(
                 &mut strip,
                 &context,
@@ -2663,15 +2662,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
         };
         events.extend([egui::Event::PointerMoved(outside), pointer(outside, false)]);
         let (_, actions) = frame(&mut strip, &context, &snapshot, source, true, input(events));
-        assert!(
-            actions
-                == vec![UiAction::OpenWindow(
-                    target.clone(),
-                    snapshot.generation,
-                    outside,
-                    origin - rect.min,
-                )]
-        );
+        assert!(actions.is_empty());
         assert!(
             frame(&mut strip, &context, &snapshot, source, true, input(vec![]))
                 .1
@@ -2685,80 +2676,9 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
 }
 
 #[test]
-fn filmstrip_window_origin_preserves_the_card_grab_across_sizes_and_densities() {
+fn filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_window_origin_preserves_the_card_grab_across_sizes_and_densities",
-    ) else {
-        return;
-    };
-    for width in [480.0, 960.0, 1440.0] {
-        for density in [1.0, 1.25, 2.0] {
-            let context = crate::fonts::test_context();
-            context.enable_accesskit();
-            context.set_pixels_per_point(density);
-            let snapshot = snapshot(&root);
-            let source = &snapshot.items[0].path;
-            let target = &snapshot.items[1].path;
-            let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-                    .expect("strip");
-            let raw = |events| egui::RawInput {
-                screen_rect: Some(Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(width, 576.0),
-                )),
-                ..input(events)
-            };
-            for _ in 0..3 {
-                frame(&mut strip, &context, &snapshot, source, true, raw(vec![]));
-            }
-            let output = frame(&mut strip, &context, &snapshot, source, true, raw(vec![])).0;
-            let rect = card(&output, "other.png");
-            let offset = egui::vec2(24.0, 20.0);
-            let origin = rect.min + offset;
-            let outside = egui::pos2(width + 120.0, 110.0);
-            frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                source,
-                true,
-                raw(vec![pointer(origin, true)]),
-            );
-            let (_, actions) = frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                source,
-                true,
-                raw(vec![
-                    egui::Event::PointerMoved(outside),
-                    pointer(outside, false),
-                ]),
-            );
-            assert!(
-                actions
-                    == vec![UiAction::OpenWindow(
-                        target.clone(),
-                        snapshot.generation,
-                        outside,
-                        offset,
-                    )],
-                "width {width}, density {density}"
-            );
-            assert!(
-                frame(&mut strip, &context, &snapshot, source, true, raw(vec![]))
-                    .1
-                    .is_empty()
-            );
-        }
-    }
-}
-
-#[test]
-fn filmstrip_window_request_preserves_the_original_tab_and_handles_failure_and_stale_actions() {
-    let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_window_request_preserves_the_original_tab_and_handles_failure_and_stale_actions",
+        "filmstrip::drag_tests::filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions",
     ) else {
         return;
     };
@@ -2781,29 +2701,14 @@ fn filmstrip_window_request_preserves_the_original_tab_and_handles_failure_and_s
     let edits = app.edits.clone();
     let exports = app.export_paths.clone();
     let generation = app.media_generation;
-    app.open_filmstrip_window(target.clone(), 41, |_| panic!("stale launch"));
-    app.open_filmstrip_window(root.join("absent.png"), 42, |_| panic!("foreign path"));
+    assert!(!app.can_drag_filmstrip_file(&target, 41));
+    assert!(!app.can_drag_filmstrip_file(&root.join("absent.png"), 42));
     app.palette_open = true;
-    app.open_filmstrip_window(target.clone(), 42, |_| panic!("covered launch"));
+    assert!(!app.can_drag_filmstrip_file(&target, 42));
     app.palette_open = false;
-    app.open_filmstrip_window(target.clone(), 42, |path| {
-        assert_eq!(path, target);
-        Err(std::io::Error::other("injected start failure"))
-    });
+    assert!(app.can_drag_filmstrip_file(&target, 42));
+    app.handle_ui_action(UiAction::DragFilmstripFile(target, 42));
     assert!(app.filmstrip_open);
-    assert!(
-        app.status_message
-            .as_ref()
-            .expect("diagnostic")
-            .0
-            .contains("injected start failure")
-    );
-    app.open_filmstrip_window(target.clone(), 42, |path| {
-        assert_eq!(path, target);
-        Ok(())
-    });
-    assert!(!app.filmstrip_open);
-    app.open_filmstrip_window(target, 42, |_| panic!("duplicate launch"));
     assert_eq!(app.tabs, tabs);
     assert_eq!(app.edits, edits);
     assert_eq!(app.export_paths, exports);
@@ -2878,9 +2783,11 @@ fn filmstrip_drag_cancels_on_context_changes_without_replaying_the_release() {
             &snapshot,
             &source,
             true,
-            input(vec![egui::Event::PointerMoved(moved)]),
+            input(vec![egui::Event::PointerMoved(
+                origin + egui::vec2(3.0, 0.0),
+            )]),
         );
-        let mut raw = input(vec![]);
+        let mut raw = input(vec![egui::Event::PointerMoved(moved)]);
         let mut enabled = true;
         let mut current = source.clone();
         match case {
@@ -2910,10 +2817,6 @@ fn filmstrip_drag_cancels_on_context_changes_without_replaying_the_release() {
             10 => strip.clear_previews(),
             11 => {
                 assert!(strip.cancel_native_drag(&context));
-                assert!(
-                    strip.active_drag(&context, Some(&source)).is_none(),
-                    "native cancellation clears feedback before redraw"
-                );
             }
             _ => unreachable!(),
         }
@@ -3157,7 +3060,6 @@ fn filmstrip_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_moment
                     actions.is_empty(),
                     "swipe never opens media or closes the overlay"
                 );
-                assert!(strip.active_drag(&context, Some(current)).is_none());
             };
             let origin = egui::pos2(680.0, 100.0);
             for _ in 0..4 {
@@ -3342,7 +3244,6 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
                     }
                 });
                 assert!(actions.is_empty(), "background swipes never activate media");
-                assert!(strip.active_drag(&context, Some(current)).is_none());
             };
             let origin = egui::pos2(680.0, 100.0);
             for _ in 0..4 {
@@ -3497,39 +3398,11 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
 }
 
 #[test]
-fn filmstrip_card_drag_enters_transfer_only_after_leaving_the_band() {
+fn filmstrip_card_drag_starts_inside_and_outside_the_row() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_card_drag_enters_transfer_only_after_leaving_the_band",
+        "filmstrip::drag_tests::filmstrip_card_drag_starts_inside_and_outside_the_row",
     ) else {
         return;
-    };
-    // Render the real incoming layout as the app does. Without it, an internal
-    // release would be rejected independently of the thumbnail-band guard.
-    let frame = |strip: &mut Filmstrip,
-                 context: &Context,
-                 snapshot: &FolderSnapshot,
-                 current: &Path,
-                 enabled: bool,
-                 input: egui::RawInput| {
-        let mut actions = Vec::new();
-        let output = context.run_ui(input, |ui| {
-            crate::tab_drag::incoming(
-                ui,
-                vec![],
-                vec![],
-                Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960.0, 32.0)),
-                None,
-            );
-            strip.show_legacy_horizontal(
-                context,
-                context.content_rect(),
-                Some(snapshot),
-                Some(current),
-                enabled,
-                &mut actions,
-            );
-        });
-        (output, actions)
     };
     for density in [1.0, 1.25, 2.0] {
         let context = crate::fonts::test_context();
@@ -3583,87 +3456,38 @@ fn filmstrip_card_drag_enters_transfer_only_after_leaving_the_band() {
             strip.scroll_offset, before,
             "a batched card drag cannot become a background swipe"
         );
-        for (leave, return_inside, batched) in [
-            (false, false, false),
-            (true, false, false),
-            (true, true, false),
-            (true, true, true),
-        ] {
-            frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                current,
-                true,
-                input(vec![
-                    egui::Event::PointerMoved(origin),
-                    pointer(origin, true),
-                ]),
-            );
-            frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                current,
-                true,
-                input(vec![egui::Event::PointerMoved(inside)]),
-            );
-            assert!(
-                strip.active_drag(&context, Some(current)).is_none(),
-                "horizontal movement inside the band is not a transfer"
-            );
-            assert_eq!(strip.scroll_offset, before, "card drags do not swipe");
-            let end = if leave { outside } else { inside };
-            frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                current,
-                true,
-                input(vec![egui::Event::PointerMoved(end)]),
-            );
-            assert_eq!(strip.active_drag(&context, Some(current)).is_some(), leave);
-            if return_inside && !batched {
+        for end in [inside, outside] {
+            let mut send = |events| {
                 frame(
                     &mut strip,
                     &context,
                     &snapshot,
                     current,
                     true,
-                    input(vec![egui::Event::PointerMoved(inside)]),
-                );
-                assert!(
-                    strip.active_drag(&context, Some(current)).is_none(),
-                    "returning to the band removes live transfer feedback"
-                );
-            }
-            let release = if return_inside { inside } else { end };
-            let events = if return_inside && batched {
-                vec![egui::Event::PointerMoved(inside), pointer(inside, false)]
-            } else {
-                vec![pointer(release, false)]
+                    input(events),
+                )
+                .1
             };
-            let actions = frame(
-                &mut strip,
-                &context,
-                &snapshot,
-                current,
-                true,
-                input(events),
-            )
-            .1;
-            if leave && !return_inside {
-                assert!(
-                    matches!(actions.as_slice(), [UiAction::OpenWindow(path, generation, point, _)]
-                    if path == current && *generation == snapshot.generation && *point == outside)
-                );
-            } else {
-                assert!(
-                    actions.is_empty(),
-                    "release inside the band never opens or navigates"
-                );
-            }
-            assert!(strip.active_drag(&context, Some(current)).is_none());
+            assert!(
+                send(vec![
+                    egui::Event::PointerMoved(origin),
+                    pointer(origin, true)
+                ])
+                .is_empty()
+            );
+            assert!(
+                send(vec![egui::Event::PointerMoved(
+                    origin + egui::vec2(4.0, 0.0)
+                )])
+                .is_empty()
+            );
+            assert!(
+                matches!(send(vec![egui::Event::PointerMoved(end)]).as_slice(),
+                [UiAction::DragFilmstripFile(path, generation)] if path == current && *generation == snapshot.generation)
+            );
+            assert!(send(vec![egui::Event::PointerMoved(outside)]).is_empty());
+            assert!(send(vec![pointer(outside, false)]).is_empty());
+            assert_eq!(strip.scroll_offset, before);
         }
     }
 }

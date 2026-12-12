@@ -71,7 +71,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.image_handoff.is_none()
             && self.state != PlaybackState::Loading
             && self.pending_tab_drop.is_none()
-            && self.pending_window_open.is_none()
             && self.pending_window_launches.is_empty()
             && self.pending_guard.is_none()
     }

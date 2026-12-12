@@ -114,9 +114,9 @@ fn gallery_pointer_holds_keep_visible_loading_but_overlays_pause_it() {
 }
 
 #[test]
-fn gallery_thumbnail_gap_and_gutter_drags_scroll_without_opening_media() {
+fn gallery_thumbnail_drags_files_while_gaps_and_gutters_scroll() {
     let Some(root) = tests::isolated_test_root(
-        "gallery_drag_tests::gallery_thumbnail_gap_and_gutter_drags_scroll_without_opening_media",
+        "gallery_drag_tests::gallery_thumbnail_drags_files_while_gaps_and_gutters_scroll",
     ) else {
         return;
     };
@@ -155,17 +155,29 @@ fn gallery_thumbnail_gap_and_gutter_drags_scroll_without_opening_media() {
                     vec![pointer(end, false)],
                 ]
             };
+            let mut drags = 0;
             for events in batches {
                 let (_, actions) = frame(&mut app, density, events);
-                assert!(actions.is_empty(), "drag must not activate a thumbnail");
-                assert!(app.filmstrip.active_recent_drag(&context).is_none());
+                for action in actions {
+                    let UiAction::DragGalleryFile(path, revision) = action else {
+                        panic!("unexpected card activation");
+                    };
+                    assert_eq!(path, app.gallery_paths[0]);
+                    assert!(app.can_drag_gallery_file(&path, revision));
+                    assert!(!app.can_drag_gallery_file(&path, revision.wrapping_add(1)));
+                    drags += 1;
+                }
             }
+            assert_eq!(drags, usize::from(surface == 0 && !batched));
             let after = card(&frame(&mut app, density, vec![]).0, "item-000.png");
-            assert!(
-                first.top() - after.top() >= 69.0,
-                "surface={surface}, batched={batched}, density={density}: {first:?} -> {after:?}"
-            );
-            assert!(app.pending_window_open.is_none());
+            if surface == 0 {
+                assert_eq!(first.top(), after.top(), "thumbnail must not scroll");
+            } else {
+                assert!(
+                    first.top() - after.top() >= 69.0,
+                    "surface={surface}, batched={batched}, density={density}: {first:?} -> {after:?}"
+                );
+            }
             // Begin a second gesture away from the top. Every motion must add
             // to the stored offset rather than start again from zero.
             let start = egui::pos2(16.0, 360.0);

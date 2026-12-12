@@ -339,7 +339,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                         &mut self.gallery_filter,
                         available,
                         enabled,
-                        |ui, query, filter| {
+                        |ui, query, filter, exclusions| {
                             let today = towavue_runtime_windows::current_local_date();
                             if !*filter_valid
                                 || *old_query != query
@@ -422,7 +422,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                         .unwrap_or(Text::GalleryNoMatchingFiles),
                                 ));
                             }
-                            let grid = self.filmstrip.show_recent_with_policy(
+                            let mut grid = self.filmstrip.show_recent_with_policy(
                                 ui,
                                 filtered,
                                 (
@@ -437,6 +437,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                 actions,
                                 policy,
                             );
+                            *exclusions = std::mem::take(&mut grid.thumbnails);
                             let dates = (history && !grid.visible.is_empty()).then(|| {
                                 // Only the first and last visible records are needed. Focus
                                 // overscan and cached thumbnails do not affect this range.

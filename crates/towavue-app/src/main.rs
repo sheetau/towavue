@@ -377,8 +377,8 @@ enum UiAction {
     OpenFilmstripMedia(PathBuf, bool),
     FilmstripFolder(Option<TabId>, u64, PathBuf, bool),
     OpenFilmstripWindow(PathBuf),
-    OpenWindow(PathBuf, u64, egui::Pos2, egui::Vec2),
-    OpenGalleryWindow(PathBuf, u64, egui::Pos2, egui::Vec2),
+    DragFilmstripFile(PathBuf, u64),
+    DragGalleryFile(PathBuf, u64),
     Seek(MediaTime),
     CommitVideoScrub(MediaTime),
     CommitTimelineScrub(
@@ -404,7 +404,7 @@ enum UiAction {
 }
 
 enum AppEvent {
-    NativeFileDrag(Vec<WindowEvent>),
+    NativeFileDrag(Vec<WindowEvent>, Option<(i32, i32)>),
     Redraw,
     Language(localization::Language),
     RestartLanguage(localization::Language),
@@ -1123,12 +1123,10 @@ struct Application<N> {
     event_loop_proxy: Option<EventLoopProxy<window_host::Event>>,
     window_key: Option<window_host::WindowKey>,
     playback_origin: Option<(window_host::WindowKey, u64)>,
-    pending_window_open: Option<window_open::Request>,
     pending_tab_drop: Option<(tab_transfer::DetachRequest, egui::Pos2, egui::Vec2)>,
     incoming_tab_pointer: Option<egui::Pos2>,
     file_drop: file_drop::State,
     tab_ghost: Option<tab_drag::Ghost>,
-    thumbnail_ghost: Option<tab_drag::Ghost>,
     hosted_graphics: bool,
     graphics_recovery_request: Option<window_host::GraphicsRecoveryRequest>,
     window: Option<Arc<Window>>,
@@ -1459,12 +1457,10 @@ where
             event_loop_proxy: None,
             window_key: None,
             playback_origin: None,
-            pending_window_open: None,
             pending_tab_drop: None,
             incoming_tab_pointer: None,
             file_drop: file_drop::State::default(),
             tab_ghost: None,
-            thumbnail_ghost: None,
             hosted_graphics: false,
             graphics_recovery_request: None,
             window: None,
@@ -1755,7 +1751,7 @@ where
         let native_file_drop = towavue_runtime_windows::FileDropTarget::register(
             &window,
             subtitles::supported,
-            move |events| notify(AppEvent::NativeFileDrag(events)),
+            move |events, at| notify(AppEvent::NativeFileDrag(events, at)),
         )?;
         window_icon::apply(&window, window.scale_factor());
         self.media_cursors = Some(cursor::MediaCursors::new(event_loop, window.scale_factor()));
@@ -3670,7 +3666,9 @@ where
             return;
         }
         match event {
-            AppEvent::NativeFileDrag(_) => unreachable!("native input routed through window_event"),
+            AppEvent::NativeFileDrag(..) => {
+                unreachable!("native input routed through window_event")
+            }
             AppEvent::Redraw => unreachable!("redraw handled before publication deferral"),
             AppEvent::Language(_) | AppEvent::RestartLanguage(_) => {} // Handled by the host.
             AppEvent::VideoExportQualityChanged => self.request_redraw(),
@@ -4796,21 +4794,6 @@ where
             self.image_loading || self.state == PlaybackState::Loading,
             !self.fullscreen,
         );
-        if let Some((gesture, rect, origin)) = self.filmstrip.thumbnail_ghost()
-            && let Some(window) = &self.window
-            && context.input(|i| i.pointer.primary_down())
-        {
-            tab_drag::Ghost::prepare(
-                &mut self.thumbnail_ghost,
-                window,
-                gesture,
-                rect,
-                origin,
-                context.pixels_per_point(),
-            );
-        } else {
-            self.thumbnail_ghost = None;
-        }
         file_drop::draw(
             &context,
             self.modal_input_blocked(),
@@ -7846,11 +7829,15 @@ where
                 self.request_guarded(GuardedAction::CloseTab(id));
             }
             UiAction::DropTab(id, point, anchor) => self.request_tab_drop(id, point, anchor),
-            UiAction::OpenWindow(path, generation, point, anchor) => {
-                self.request_filmstrip_window(path, generation, point, anchor)
+            UiAction::DragFilmstripFile(path, generation) => {
+                if self.can_drag_filmstrip_file(&path, generation) {
+                    self.drag_file(&path);
+                }
             }
-            UiAction::OpenGalleryWindow(path, revision, point, anchor) => {
-                self.request_gallery_window(path, revision, point, anchor)
+            UiAction::DragGalleryFile(path, revision) => {
+                if self.can_drag_gallery_file(&path, revision) {
+                    self.drag_file(&path);
+                }
             }
             UiAction::OpenMedia(path, force_new) => {
                 if force_new {
@@ -10493,28 +10480,6 @@ where
 
     fn close_tab_unchecked(&mut self, id: TabId) {
         self.remove_tab(id, true);
-    }
-
-    fn open_filmstrip_window(
-        &mut self,
-        path: PathBuf,
-        generation: u64,
-        launch: impl FnOnce(&Path) -> std::io::Result<()>,
-    ) {
-        let language = self.language();
-        if !self.can_open_filmstrip_window(&path, generation) {
-            return;
-        }
-        match launch(&path) {
-            Ok(()) => self.close_filmstrip(),
-            Err(error) => {
-                self.set_status(towavue_core::localization::formatted::new_window_failed(
-                    language,
-                    &error.to_string(),
-                ))
-            }
-        }
-        self.request_redraw();
     }
 
     fn remove_tab(&mut self, id: TabId, remember: bool) {
@@ -13606,11 +13571,13 @@ where
     }
 
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
-        if let AppEvent::NativeFileDrag(events) = event {
+        if let AppEvent::NativeFileDrag(events, at) = event {
             if let Some(id) = self.window.as_ref().map(|w| w.id()) {
+                self.file_drop.position = at;
                 for event in events {
                     self.window_event(event_loop, id, event);
                 }
+                self.file_drop.position = None;
             }
         } else {
             self.handle_app_event(event);

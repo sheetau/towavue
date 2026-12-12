@@ -1,17 +1,23 @@
-//! File hover and drop effects for one STA-owned viewer window.
+//! Shell file dragging and drop effects for one STA-owned viewer window.
 use std::{
     cell::{Cell, OnceCell},
     ffi::OsString,
-    os::windows::ffi::OsStringExt,
+    os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
     rc::Rc,
     sync::Arc,
 };
 use windows::{
     Win32::{
-        Foundation::{E_HANDLE, HWND, LPARAM, LRESULT, POINTL, WPARAM},
+        Foundation::{
+            COLORREF, E_HANDLE, E_INVALIDARG, HWND, LPARAM, LRESULT, POINT, POINTL, SIZE, WPARAM,
+        },
+        Graphics::Gdi::{BITMAP, DeleteObject, GetObjectW, ScreenToClient},
         System::{
-            Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL},
+            Com::{
+                CLSCTX_INPROC_SERVER, CoCreateInstance, DVASPECT_CONTENT, FORMATETC, IDataObject,
+                TYMED_HGLOBAL,
+            },
             Ole::{
                 CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget,
                 IDropTarget_Impl, OleInitialize, OleUninitialize, RegisterDragDrop,
@@ -20,8 +26,14 @@ use windows::{
             SystemServices::MODIFIERKEYS_FLAGS,
         },
         UI::{
+            Input::KeyboardAndMouse::{
+                GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
+            },
             Shell::{
-                DefSubclassProc, DragAcceptFiles, DragQueryFileW, HDROP, RemoveWindowSubclass,
+                BHID_DataObject, CLSID_DragDropHelper, DefSubclassProc, DragAcceptFiles,
+                DragQueryFileW, HDROP, IDragSourceHelper, IDropTargetHelper, IShellItem,
+                IShellItemImageFactory, RemoveWindowSubclass, SHCreateItemFromParsingName,
+                SHDRAGIMAGE, SHDoDragDrop, SIIGBF_INCACHEONLY, SIIGBF_MEMORYONLY,
                 SetWindowSubclass,
             },
             WindowsAndMessaging::{
@@ -29,7 +41,7 @@ use windows::{
             },
         },
     },
-    core::{Ref, Result, implement},
+    core::{Interface, PCWSTR, Ref, Result, implement},
 };
 use winit::{event::WindowEvent, window::Window};
 
@@ -46,6 +58,8 @@ thread_local! { static APARTMENT: OnceCell<Apartment> = const { OnceCell::new() 
 struct Policy {
     blocked: Cell<bool>,
     video: Cell<bool>,
+    hwnd: Option<HWND>,
+    helper: Option<IDropTargetHelper>,
 }
 
 pub struct FileDropTarget {
@@ -57,7 +71,7 @@ impl FileDropTarget {
     pub fn register(
         window: &Arc<Window>,
         subtitle: fn(&Path) -> bool,
-        notify: impl Fn(Vec<WindowEvent>) + 'static,
+        notify: impl Fn(Vec<WindowEvent>, Option<(i32, i32)>) + 'static,
     ) -> Result<Self> {
         let hwnd = crate::tab_cursor::hwnd(window).ok_or(E_HANDLE)?;
         // Keep the event-loop STA alive while Shell workers retire after the last HWND.
@@ -72,7 +86,14 @@ impl FileDropTarget {
             }
             Ok(())
         })?;
-        let policy = Rc::new(Policy::default());
+        // SAFETY: the helper is created, used and released on this window's STA.
+        let policy = Rc::new(Policy {
+            hwnd: Some(hwnd),
+            helper: unsafe {
+                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
+            },
+            ..Default::default()
+        });
         let target: IDropTarget = Handler {
             policy: policy.clone(),
             subtitle,
@@ -95,11 +116,104 @@ impl FileDropTarget {
             policy,
         })
     }
+    /// Start a copy-only Shell drag. Call after UI dispatch, without holding UI locks.
+    pub fn drag_file(&self, path: &Path) -> Result<()> {
+        let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
+        if self.policy.blocked.get() || !drag_button_down() {
+            return Ok(());
+        }
+        let data = file_data(path)?;
+        // SAFETY: the registration retains the window and STA throughout OLE's
+        // nested loop. Its drop callbacks only post owned events to the host.
+        unsafe {
+            if GetCapture() == hwnd {
+                let _ = ReleaseCapture();
+            }
+            if drag_button_down() {
+                SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY)?;
+            }
+        }
+        Ok(())
+    }
+
     pub fn set_policy(&self, blocked: bool, video: bool) {
         self.policy.blocked.set(blocked);
         self.policy.video.set(video);
     }
 }
+fn drag_button_down() -> bool {
+    // SAFETY: query the physical button mapped to a primary click.
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
+            VK_RBUTTON
+        } else {
+            VK_LBUTTON
+        };
+        GetAsyncKeyState(key.0 as i32) < 0
+    }
+}
+
+fn file_data(path: &Path) -> Result<IDataObject> {
+    let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
+    if !path.is_absolute() || wide.contains(&0) || !path.is_file() {
+        return Err(E_INVALIDARG.into());
+    }
+    wide.push(0);
+    // SAFETY: the terminated path lives through parsing. The item supplies its
+    // native file formats (including CF_HDROP), never the viewer's edited pixels.
+    unsafe {
+        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
+        let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
+        let _ = attach_drag_image(&item, &data);
+        Ok(data)
+    }
+}
+
+fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
+    let factory: IShellItemImageFactory = item.cast()?;
+    // SAFETY: no synchronous thumbnail extraction on the UI thread. The helper
+    // takes ownership only on success. Otherwise release our bitmap and allow
+    // the Shell to supply its default feedback.
+    unsafe {
+        let helper: IDragSourceHelper =
+            CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER)?;
+        let size = SIZE { cx: 96, cy: 96 };
+        let bitmap = factory
+            .GetImage(size, SIIGBF_INCACHEONLY)
+            .or_else(|_| factory.GetImage(size, SIIGBF_MEMORYONLY))?;
+        let mut info = BITMAP::default();
+        let result = if GetObjectW(
+            bitmap.into(),
+            size_of::<BITMAP>() as i32,
+            Some((&raw mut info).cast()),
+        ) == 0
+        {
+            Err(E_HANDLE.into())
+        } else {
+            helper.InitializeFromBitmap(
+                &SHDRAGIMAGE {
+                    sizeDragImage: SIZE {
+                        cx: info.bmWidth,
+                        cy: info.bmHeight,
+                    },
+                    ptOffset: POINT {
+                        x: info.bmWidth / 2,
+                        y: info.bmHeight / 2,
+                    },
+                    hbmpDragImage: bitmap,
+                    crColorKey: COLORREF(u32::MAX),
+                },
+                data,
+            )
+        };
+        if result.is_err() {
+            let _ = DeleteObject(bitmap.into());
+        }
+        result
+    }
+}
+
 impl std::ops::Drop for FileDropTarget {
     fn drop(&mut self) {
         if let Some(hwnd) = crate::tab_cursor::hwnd(&self.window) {
@@ -144,12 +258,14 @@ unsafe extern "system" fn file_style_proc(
     }
 }
 
+type Notify = dyn Fn(Vec<WindowEvent>, Option<(i32, i32)>);
+
 // The handler and policy are local to the UI STA. Marshal external callers back to it.
 #[implement(IDropTarget, Agile = false)]
 struct Handler {
     policy: Rc<Policy>,
     subtitle: fn(&Path) -> bool,
-    notify: Box<dyn Fn(Vec<WindowEvent>)>,
+    notify: Box<Notify>,
     has_files: Cell<bool>,
     only_subtitles: Cell<bool>,
 }
@@ -179,29 +295,47 @@ impl IDropTarget_Impl for Handler_Impl {
         &self,
         data: Ref<IDataObject>,
         _: MODIFIERKEYS_FLAGS,
-        _: &POINTL,
+        at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let paths = files(data);
+        let paths = files(&data);
         self.classify(&paths);
         // SAFETY: OLE supplies a live in/out effect for the duration of each callback.
         unsafe {
             *effect = self.effect(*effect);
         }
+        if let (Some(hwnd), Some(helper), Some(data)) =
+            (self.policy.hwnd, &self.policy.helper, data.as_ref())
+        {
+            unsafe {
+                let _ = helper.DragEnter(hwnd, data, &point(at), *effect);
+            }
+        }
         if !paths.is_empty() {
-            (self.notify)(paths.into_iter().map(WindowEvent::HoveredFile).collect());
+            (self.notify)(
+                paths.into_iter().map(WindowEvent::HoveredFile).collect(),
+                None,
+            );
         }
         Ok(())
     }
-    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         unsafe {
             *effect = self.effect(*effect);
+            if let Some(helper) = &self.policy.helper {
+                let _ = helper.DragOver(&point(at), *effect);
+            }
         }
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
+        if let Some(helper) = &self.policy.helper {
+            unsafe {
+                let _ = helper.DragLeave();
+            }
+        }
         if self.has_files.replace(false) {
-            (self.notify)(vec![WindowEvent::HoveredFileCancelled]);
+            (self.notify)(vec![WindowEvent::HoveredFileCancelled], None);
         }
         Ok(())
     }
@@ -209,26 +343,46 @@ impl IDropTarget_Impl for Handler_Impl {
         &self,
         data: Ref<IDataObject>,
         _: MODIFIERKEYS_FLAGS,
-        _: &POINTL,
+        at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
-        let paths = files(data);
+        let paths = files(&data);
         self.classify(&paths);
         let result = unsafe { self.effect(*effect) };
         unsafe {
             *effect = result;
         }
-        self.has_files.set(false);
-        (self.notify)(if result == DROPEFFECT_NONE {
-            vec![WindowEvent::HoveredFileCancelled]
-        } else {
-            paths.into_iter().map(WindowEvent::DroppedFile).collect()
+        // Freeze the client position before posting to winit. In particular a
+        // same-window drop can remain queued until the nested drag loop returns.
+        let mut position = point(at);
+        let client = self.policy.hwnd.and_then(|hwnd| unsafe {
+            ScreenToClient(hwnd, &mut position)
+                .as_bool()
+                .then_some((position.x, position.y))
         });
+        if let (Some(helper), Some(data)) = (&self.policy.helper, data.as_ref()) {
+            unsafe {
+                let _ = helper.Drop(data, &point(at), result);
+            }
+        }
+        self.has_files.set(false);
+        (self.notify)(
+            if result == DROPEFFECT_NONE {
+                vec![WindowEvent::HoveredFileCancelled]
+            } else {
+                paths.into_iter().map(WindowEvent::DroppedFile).collect()
+            },
+            client,
+        );
         Ok(())
     }
 }
 
-fn files(data: Ref<IDataObject>) -> Vec<PathBuf> {
+fn point(at: &POINTL) -> POINT {
+    POINT { x: at.x, y: at.y }
+}
+
+fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
     let format = FORMATETC {
         cfFormat: CF_HDROP.0,
         dwAspect: DVASPECT_CONTENT.0,
@@ -265,11 +419,7 @@ fn files(data: Ref<IDataObject>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::{cell::RefCell, os::windows::ffi::OsStrExt};
-    use windows::{
-        Win32::UI::Shell::{BHID_DataObject, IShellItem, SHCreateItemFromParsingName},
-        core::PCWSTR,
-    };
+    use std::cell::RefCell;
 
     #[test]
     fn frame_style_changes_cannot_restore_legacy_file_acceptance() -> Result<()> {
@@ -319,17 +469,16 @@ mod tests {
         }
         let _apartment = Apartment;
         let path = std::env::current_exe()?;
-        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
-        // SAFETY: this existing file supplies a real CF_HDROP on the test STA.
-        let item: IShellItem = unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)? };
-        let data: IDataObject = unsafe { item.BindToHandler(None, &BHID_DataObject)? };
+        assert!(file_data(Path::new("relative.png")).is_err());
+        assert!(file_data(path.parent().expect("directory")).is_err());
+        let data = file_data(&path)?;
         let policy = Rc::new(Policy::default());
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = events.clone();
         let handler = Handler {
             policy: policy.clone(),
             subtitle: |path| path.extension().is_some_and(|ext| ext == "exe"),
-            notify: Box::new(move |batch| sink.borrow_mut().extend(batch)),
+            notify: Box::new(move |batch, _| sink.borrow_mut().extend(batch)),
             has_files: Cell::new(false),
             only_subtitles: Cell::new(false),
         };

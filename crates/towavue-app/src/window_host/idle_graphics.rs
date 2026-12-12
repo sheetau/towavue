@@ -16,7 +16,6 @@ impl WindowHost {
                     && app.retained_images.is_empty()
                     && app.retained_playback.is_empty()
                     && app.initial_path.is_none()
-                    && app.pending_window_open.is_none()
                     && app.pending_folder.is_none()
                     && app.active_export.is_none()
                     && !app.modal_input_blocked()

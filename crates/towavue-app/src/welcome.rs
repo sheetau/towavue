@@ -129,7 +129,12 @@ pub fn show(
     filter: &mut Option<MediaKind>,
     paths: &[std::path::PathBuf],
     enabled: bool,
-    recent: impl FnOnce(&mut egui::Ui, &str, Option<MediaKind>) -> Vec<crate::gallery_rail::Month>,
+    recent: impl FnOnce(
+        &mut egui::Ui,
+        &str,
+        Option<MediaKind>,
+        &mut Vec<egui::Rect>,
+    ) -> Vec<crate::gallery_rail::Month>,
 ) -> Option<CommandId> {
     let previous_filter = *filter;
     let viewport = ui.available_rect_before_wrap();
@@ -164,7 +169,6 @@ pub fn show(
     );
     let swipe_id = ui.make_persistent_id("gallery-swipe");
     let mut swipe = ui.data_mut(|data| data.get_temp::<GallerySwipe>(swipe_id).unwrap_or_default());
-    swipe.gesture.exclusions = vec![rail];
     let background = ui.interact(
         egui::Rect::from_min_max(egui::pos2(viewport.left(), body.top()), viewport.max),
         swipe_id,
@@ -241,7 +245,8 @@ pub fn show(
             |ui| {
                 // Cards use the full media viewport; controls live in the status bar.
                 ui.set_clip_rect(ui.clip_rect().intersect(body));
-                let months = recent(ui, query, *filter);
+                let months = recent(ui, query, *filter, &mut swipe.gesture.exclusions);
+                swipe.gesture.exclusions.push(rail);
                 if !counts.folder && paths.is_empty() {
                     ui.add(
                         egui::Label::new(
@@ -409,7 +414,7 @@ mod tests {
         counts: &mut crate::browser_controls::Counts,
         recent: impl FnOnce(&mut egui::Ui),
     ) -> Option<CommandId> {
-        super::show(ui, counts, "", &mut None, &[], true, |ui, _, _| {
+        super::show(ui, counts, "", &mut None, &[], true, |ui, _, _, _| {
             recent(ui);
             vec![crate::gallery_rail::Month {
                 date: None,

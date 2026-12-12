@@ -1,29 +1,5 @@
 use super::*;
 
-pub(crate) fn assert_thumbnail_feedback(
-    host: &WindowHost,
-    target: Option<(WindowKey, egui::Pos2)>,
-    cursor: egui::CursorIcon,
-) {
-    let feedback = host
-        .tab_drag_feedback(|_, _, _| target)
-        .expect("filmstrip feedback");
-    assert_eq!(
-        feedback.effect,
-        if cursor == egui::CursorIcon::NoDrop {
-            DropCursor::Forbidden
-        } else if feedback.target.is_some() {
-            DropCursor::Move
-        } else {
-            DropCursor::NewWindow
-        },
-    );
-    assert_eq!(
-        feedback.target,
-        target.filter(|_| cursor == egui::CursorIcon::Move)
-    );
-}
-
 #[test]
 fn gallery_drag_reorders_locally_but_rejects_external_targets_and_detach_fallback() {
     let Some(root) = crate::tests::isolated_test_root(
@@ -239,7 +215,6 @@ fn drag_cursor_restores_the_previous_owner_when_feedback_changes_windows() {
                 source,
                 target: None,
                 effect: DropCursor::Move,
-                thumbnail: false,
                 destination: None,
                 point: egui::Pos2::ZERO,
             }),

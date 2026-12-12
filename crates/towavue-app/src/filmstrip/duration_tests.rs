@@ -485,7 +485,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                             &mut None,
                             &paths,
                             true,
-                            |ui, _, _| {
+                            |ui, _, _, _| {
                                 strip.show_recent_with_policy(
                                     ui,
                                     &paths,

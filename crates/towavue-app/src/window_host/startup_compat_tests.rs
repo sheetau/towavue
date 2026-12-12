@@ -237,30 +237,15 @@ fn exercise_filmstrip(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLo
         captured_at: std::time::SystemTime::UNIX_EPOCH,
     });
     app.filmstrip_open = true;
-    app.request_filmstrip_window(
-        path.to_owned(),
-        42,
-        egui::pos2(30.0, 70.0),
-        egui::vec2(10.0, 10.0),
-    );
-    let request = app
-        .pending_window_open
-        .take()
-        .expect("pending filmstrip request");
+    assert!(app.can_drag_filmstrip_file(path, 42));
+    app.enqueue_dropped_path(path.to_owned());
+    app.seal_dropped_paths();
     job.release();
-    let target = host
-        .open_filmstrip_window_with(source, &request, false, |app, device| {
-            assert!(job.matches(&device));
-            app.start_on_device(event_loop, Some(device), false)
-                .map_err(|error| error.to_string())
-        })
-        .expect("new filmstrip window")
-        .expect("current request");
-    assert_eq!(host.windows[&target].path.as_deref(), Some(path));
-    assert!(!host.windows[&source].filmstrip_open);
+    host.finish_transfer_startup(source)
+        .expect("finish source graphics");
+    assert_eq!(host.windows.len(), 1);
     assert_image(&host.windows[&source], id, &original, &history);
     assert_device(&mut host, source, &job);
-    assert_device(&mut host, target, &job);
 }
 
 fn exercise_failure(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLoopProxy<Event>) {

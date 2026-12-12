@@ -10,7 +10,6 @@ struct DragFeedback {
     source: WindowKey,
     target: Option<(WindowKey, egui::Pos2)>,
     effect: DropCursor,
-    thumbnail: bool,
     destination: Option<WindowKey>,
     point: egui::Pos2,
 }
@@ -91,73 +90,35 @@ impl WindowHost {
                     app.graphics_epoch,
                 ),
             );
-            let (point, local_drop, can_detach, thumbnail) = if let Some((tab, point, local_drop)) =
-                tab
-            {
-                if !app.accepts_tab_drop() {
-                    return None;
-                }
-                (
-                    point,
-                    local_drop,
-                    local_drop
-                        || (app.tabs.gallery() != Some(tab) && app.tab_detach_request(tab).is_ok()),
-                    false,
-                )
-            } else {
-                let point = if let Some((path, revision, point)) =
-                    app.filmstrip.active_recent_drag(context)
-                {
-                    if !app.can_open_gallery_window(path, revision) {
-                        return None;
-                    }
-                    point
-                } else {
-                    let (path, generation, point) =
-                        app.filmstrip.active_drag(context, app.path.as_deref())?;
-                    if !app.can_open_filmstrip_window(path, generation) {
-                        return None;
-                    }
-                    point
-                };
-                (
-                    point,
-                    tab_drag::over_incoming_client(context, point),
-                    app.validate_transfer_window().is_ok(),
-                    true,
-                )
-            };
+            let (tab, point, local_drop) = tab?;
+            if !app.accepts_tab_drop() {
+                return None;
+            }
+            let can_detach = local_drop
+                || (app.tabs.gallery() != Some(tab) && app.tab_detach_request(tab).is_ok());
             let mut feedback = DragFeedback {
                 source: *key,
                 target: None,
                 effect: DropCursor::Forbidden,
-                thumbnail,
                 destination: None,
                 point,
             };
             if local_drop {
-                if !thumbnail || (can_detach && app.incoming_gap(point).is_some()) {
+                feedback.effect = DropCursor::Move;
+            } else if let Some((target, point)) = pick(self, *key, point) {
+                feedback.destination = Some(target);
+                if can_detach
+                    && self
+                        .windows
+                        .get(&target)
+                        .and_then(|app| app.incoming_gap(point))
+                        .is_some()
+                {
+                    feedback.target = Some((target, point));
                     feedback.effect = DropCursor::Move;
-                    if thumbnail {
-                        feedback.target = Some((*key, point));
-                    }
                 }
-            } else if !thumbnail || !context.content_rect().contains(point) {
-                if let Some((target, point)) = pick(self, *key, point) {
-                    feedback.destination = Some(target);
-                    if can_detach
-                        && self
-                            .windows
-                            .get(&target)
-                            .and_then(|app| app.incoming_gap(point))
-                            .is_some()
-                    {
-                        feedback.target = Some((target, point));
-                        feedback.effect = DropCursor::Move;
-                    }
-                } else if can_detach && (thumbnail || app.tabs.tab_ids().count() > 1) {
-                    feedback.effect = DropCursor::NewWindow;
-                }
+            } else if can_detach && app.tabs.tab_ids().count() > 1 {
+                feedback.effect = DropCursor::NewWindow;
             }
             Some(feedback)
         })
@@ -327,13 +288,8 @@ impl WindowHost {
         }
         let screen = feedback.and_then(|f| self.source_client_position(f.source, f.point).ok());
         for (key, app) in &mut self.windows {
-            if let Some(f) = feedback.filter(|f| f.source == *key) {
-                let slot = if f.thumbnail {
-                    &mut app.thumbnail_ghost
-                } else {
-                    &mut app.tab_ghost
-                };
-                if let Some(ghost) = slot
+            if feedback.is_some_and(|f| f.source == *key) {
+                if let Some(ghost) = &mut app.tab_ghost
                     && let Some(layer) = &mut ghost.layer
                     && let Some(point) = screen
                 {
@@ -347,9 +303,6 @@ impl WindowHost {
                 }
             } else {
                 app.tab_ghost = None;
-                if let Some(layer) = app.thumbnail_ghost.as_mut().and_then(|g| g.layer.as_mut()) {
-                    layer.hide();
-                }
             }
         }
         self.update_tab_cursor_with(feedback, |app, cursor| {

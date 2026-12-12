@@ -2,8 +2,19 @@ use crate::chrome;
 use crate::localization::{self, Language, Text};
 use towavue_core::localization::formatted;
 
-fn thumb_color() -> egui::Color32 {
-    egui::Color32::from_rgba_unmultiplied(0x1f, 0x1f, 0x1f, 148)
+pub(super) const WIDTH: f32 = 20.0;
+
+// Keep a usable grab target even for very large folders. A short rail
+// still needs room for the thumb to travel from one end to the other.
+fn thumb_length(track: f32, viewport: f32, content: f32) -> f32 {
+    if content <= viewport {
+        return track;
+    }
+    (track * (viewport / content)).clamp(WIDTH.min(track * 0.5), track - 1.0)
+}
+
+pub(super) fn thumb_color() -> egui::Color32 {
+    chrome::MUTED.gamma_multiply(0.6)
 }
 
 #[derive(Clone, Copy)]
@@ -142,11 +153,13 @@ pub(super) fn show_positions<R>(
         ui.data_mut(|data| data.remove::<Motion>(motion_id));
     }
     let pixel = 1.0 / ui.ctx().pixels_per_point();
-    let height = (rect.size()[axis] * output.inner_rect.size()[axis]
-        / output.content_size[axis].max(1.0))
-    .clamp(pixel, rect.size()[axis]);
-    let left = ((rect.min[cross] + rect.size()[cross] * 0.075) / pixel).round() * pixel;
-    let right = ((rect.max[cross] - rect.size()[cross] * 0.075) / pixel).round() * pixel;
+    let height = thumb_length(
+        rect.size()[axis],
+        output.inner_rect.size()[axis],
+        output.content_size[axis],
+    );
+    let left = rect.min[cross];
+    let right = rect.max[cross];
     ui.interact(rect, output.id.with(axis), egui::Sense::hover());
     let response = ui.interact(
         rect,
@@ -321,9 +334,11 @@ pub(super) fn show(
             id.with((month.date, month.offset.to_bits()))
         });
     let pixel = 1.0 / ui.ctx().pixels_per_point();
-    let thumb_height = (rect.height() * output.inner_rect.height()
-        / output.content_size.y.max(1.0))
-    .clamp(pixel, rect.height());
+    let thumb_height = thumb_length(
+        rect.height(),
+        output.inner_rect.height(),
+        output.content_size.y,
+    );
     let travel = rect.top()..=rect.bottom();
     let remembered = ui
         .data(|data| data.get_temp::<Position>(position_id))
@@ -346,8 +361,7 @@ pub(super) fn show(
     let pointer_fraction = |point: egui::Pos2| {
         ((point.y - *travel.start()) / (travel.end() - travel.start()).max(1.0)).clamp(0.0, 1.0)
     };
-    let line_x = ((rect.left() + rect.width() * 0.075) / pixel).round() * pixel
-        ..=((rect.right() - rect.width() * 0.075) / pixel).round() * pixel;
+    let line_x = rect.left()..=rect.right();
     let line = |left: f32, y: f32| {
         // A one-physical-pixel fill needs integer edges, not an integer center.
         let top = (((y - pixel * 0.5) / pixel).round() * pixel).clamp(
@@ -369,7 +383,7 @@ pub(super) fn show(
         ),
         egui::vec2(line_x.end() - line_x.start(), thumb_height),
     );
-    let thumb_background = painter.add(egui::Shape::Noop);
+    painter.rect_filled(thumb, 0.0, thumb_color());
     let mut target = None;
     let mut hover = None;
     let mut hint = None;
@@ -432,7 +446,8 @@ pub(super) fn show(
                 label.filter(|label| bottom - label.size().y >= last_label_bottom.max(rect.top()))
             {
                 let origin = egui::pos2(*line_x.end() - label.size().x, bottom - label.size().y);
-                painter.galley(origin, label, chrome::MUTED);
+                // Four digits can be slightly wider than the hit area at fractional DPI.
+                ui.painter().galley(origin, label, chrome::MUTED);
                 last_label_bottom = bottom + 2.0;
             } else {
                 painter.rect_filled(
@@ -486,17 +501,6 @@ pub(super) fn show(
         }
     } else {
         ui.data_mut(|data| data.remove::<DragAnchor>(anchor_id));
-    }
-    let opacity = ui.ctx().animate_bool_with_time(
-        output.id.with("thumb-hover"),
-        ui.is_enabled() && (thumb_response.hovered() || dragging || ui.rect_contains_pointer(rect)),
-        0.12,
-    );
-    if opacity > 0.0 {
-        painter.set(
-            thumb_background,
-            egui::Shape::rect_filled(thumb, 0.0, thumb_color().gamma_multiply(opacity)),
-        );
     }
     if let Some(target) = target.filter(|_| ui.is_enabled()) {
         let now = ui.input(|input| input.time);

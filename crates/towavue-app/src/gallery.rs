@@ -398,7 +398,23 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                 *filter_valid = true;
                                 *revision = revision.wrapping_add(1);
                             }
-                            if filtered.is_empty() && !available.is_empty() {
+                            if !history && available.is_empty() {
+                                let message = if self.gallery_folder.generation.is_some() {
+                                    Text::LoadingFolderOrderEllipsis
+                                } else {
+                                    Text::GalleryNoMatchingFiles
+                                };
+                                ui.add(
+                                    egui::Label::new(
+                                        egui::RichText::new(crate::localization::text(
+                                            ui.ctx(),
+                                            message,
+                                        ))
+                                        .color(crate::chrome::MUTED),
+                                    )
+                                    .wrap(),
+                                );
+                            } else if !available.is_empty() && filtered.is_empty() {
                                 let expression = towavue_core::FileQuery::new(query, today);
                                 ui.label(crate::localization::text(
                                     ui.ctx(),
@@ -511,6 +527,20 @@ mod tests {
         click(&mut app, "Gallery", egui::accesskit::Role::Button);
         click(&mut app, "Folder", egui::accesskit::Role::CheckBox);
         assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
+        let pending = frame(&mut app, window, vec![]);
+        let has = |output: &egui::FullOutput, message: Text| {
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == message.in_language(Language::English))
+            })
+        };
+        assert!(has(&pending, Text::LoadingFolderOrderEllipsis));
+        assert!(!has(&pending, Text::GalleryNoMatchingFiles));
+        // Compare identical empty listings with and without a pending request.
+        let generation = app.gallery_folder.generation.take();
+        let empty = frame(&mut app, window, vec![]);
+        assert!(!has(&empty, Text::LoadingFolderOrderEllipsis));
+        assert!(has(&empty, Text::GalleryNoMatchingFiles));
+        app.gallery_folder.generation = generation;
         let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
         while app.gallery_folder.generation.is_some() && std::time::Instant::now() < end {
             app.finish_gallery_folder();

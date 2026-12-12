@@ -1326,12 +1326,15 @@ impl Filmstrip {
                 ui.spacing_mut().scroll.bar_width = 5.0;
                 let rail = if grid {
                     Rect::from_min_max(
-                        egui::pos2(padding.right() - 32.0, padding.top()),
+                        egui::pos2(padding.right() - crate::gallery_rail::WIDTH, padding.top()),
                         padding.max,
                     )
                 } else {
                     Rect::from_min_max(
-                        egui::pos2(padding.left(), padding.bottom() - 32.0),
+                        egui::pos2(
+                            padding.left(),
+                            padding.bottom() - crate::gallery_rail::WIDTH,
+                        ),
                         padding.max,
                     )
                 };
@@ -1453,7 +1456,7 @@ impl Filmstrip {
                     // Reserve a stable caption band independent of aspect or filename.
                     // Compact windows elide sooner so the position above stays visible.
                     let caption_rows = if grid {
-                        4
+                        indicator::MAX_ROWS
                     } else {
                         ((ui.clip_rect().height()
                             - layout::DIAMETER
@@ -1463,7 +1466,7 @@ impl Filmstrip {
                             - 4.0)
                             / row_height)
                             .floor()
-                            .clamp(1.0, 4.0) as usize
+                            .clamp(1.0, indicator::MAX_ROWS as f32) as usize
                     };
                     let caption_bottom = if grid {
                         ui.clip_rect().bottom()
@@ -1614,6 +1617,13 @@ impl Filmstrip {
                         let item = &snapshot.items[index];
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
+                        if selected == Some(index) {
+                            ui.painter().rect_filled(
+                                rect.expand(indicator::GAP + 0.5),
+                                0.0,
+                                crate::gallery_rail::thumb_color(),
+                            );
+                        }
                         match self.previews.get(&item.path) {
                             Some(Ok((texture, duration))) => {
                                 let target = if item.kind == MediaKind::Audio {
@@ -1693,14 +1703,8 @@ impl Filmstrip {
                             (format!("{} / {}", index + 1, snapshot.items.len()), false),
                             (display_name(&snapshot.items[index].path), true),
                         ] {
-                            let mut job = egui::text::LayoutJob::simple(
-                                caption,
-                                FontId::proportional(crate::hover_help::TEXT_SIZE),
-                                crate::chrome::FOREGROUND,
-                                indicator::TEXT_WIDTH,
-                            );
-                            job.wrap.max_rows = if below { caption_rows } else { 1 };
-                            let text = ui.painter().layout_job(job);
+                            let rows = if below { caption_rows } else { 1 };
+                            let text = ui.painter().layout_job(indicator::caption(caption, rows));
                             let y = if below {
                                 bounds.bottom() + indicator::TEXT_GAP
                             } else {
@@ -5098,7 +5102,20 @@ mod tests {
                     assert_eq!(titles.len(), 1, "only the focused card has a filename");
                     let (clip, title) = titles[0];
                     assert_eq!(title.galley.text(), *name);
-                    assert!(title.galley.rows.len() <= 4);
+                    assert!(title.galley.rows.len() <= 2);
+                    assert_eq!(title.galley.elided, index != 0);
+                    if index != 0 {
+                        assert_eq!(
+                            title
+                                .galley
+                                .rows
+                                .last()
+                                .and_then(|row| row.glyphs.last())
+                                .expect("visible caption")
+                                .chr,
+                            '…'
+                        );
+                    }
                     assert!(
                         title
                             .galley

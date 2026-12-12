@@ -1,8 +1,8 @@
 use super::*;
 
-/// Filmstrip's original thumbnail diameter and horizontal pitch, arranged in
-/// rows inside Gallery's side gutters. Reserve room for four caption lines.
-pub(super) const ROW_GAP: f32 = 108.0;
+/// Match Gallery's vertical pitch while retaining Filmstrip's end padding.
+const ROW_PITCH: f32 = GALLERY_CELL_SIZE + GALLERY_GAP;
+pub(super) const END_PADDING: f32 = 108.0;
 
 /// Captions and late preview sizes never change the scroll extent.
 #[derive(Clone, Copy, PartialEq)]
@@ -18,7 +18,7 @@ impl Grid {
         let side = gallery_side_inset(screen.width());
         let width = (screen.width() - 2.0 * side).max(1.0);
         let cell = layout::DIAMETER.min(width);
-        let rows = (inset.height() / (cell + ROW_GAP)).ceil() as usize + 2;
+        let rows = (inset.height() / ROW_PITCH).ceil() as usize + 2;
         let columns = (((width + layout::GAP) / (cell + layout::GAP)).floor() as usize)
             .max(1)
             .min((VISIBLE_PREVIEW_LIMIT / rows.max(1)).max(1));
@@ -32,11 +32,11 @@ impl Grid {
     }
 
     pub fn pitch(self) -> f32 {
-        self.cell + ROW_GAP
+        ROW_PITCH
     }
 
     pub fn padding(self) -> f32 {
-        ROW_GAP
+        END_PADDING
     }
 
     pub fn height(self, count: usize) -> f32 {

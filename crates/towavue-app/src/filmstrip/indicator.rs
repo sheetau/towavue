@@ -3,6 +3,22 @@ use super::*;
 pub(super) const GAP: f32 = 10.0;
 pub(super) const TEXT_GAP: f32 = 25.0;
 pub(super) const TEXT_WIDTH: f32 = layout::DIAMETER * 1.5;
+pub(super) const MAX_ROWS: usize = 2;
+
+pub(super) fn caption(text: String, rows: usize) -> egui::text::LayoutJob {
+    let mut job = egui::text::LayoutJob::simple(
+        text,
+        FontId::proportional(crate::hover_help::TEXT_SIZE),
+        crate::chrome::FOREGROUND,
+        TEXT_WIDTH,
+    );
+    // Prefer word and CJK boundaries, then punctuation or a character break
+    // for an unbroken filename. Keep the original text for accessibility.
+    job.wrap.break_anywhere = false;
+    job.wrap.max_rows = rows;
+    job.wrap.overflow_character = Some('…');
+    job
+}
 
 /// One rectangle in content coordinates, independent of keyboard ownership.
 /// Scrolling translates it with the thumbnails; changing selection interpolates

@@ -1413,7 +1413,8 @@ fn gpu_filmstrip_first_frame_matches_subsequent_presentations() {
                         .as_chunks::<4>()
                         .0
                         .iter()
-                        .any(|pixel| *pixel == [24, 48, 72, 255] || *pixel == [128, 128, 128, 255]),
+                        .any(|pixel| *pixel == [24, 48, 72, 255]
+                            || *pixel == Color32::GRAY.to_array()),
                     "source or preview pixels must reach the GPU"
                 );
                 renderer.present_surface().expect("Present");
@@ -1445,7 +1446,11 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
     ) else {
         return;
     };
-    let mut snapshot = snapshot(&root);
+    // Keep config/cache subfolders out of the media directory. Discovering
+    // those children asynchronously would add a breadcrumb chevron mid-trial.
+    let media_folder = root.join("media");
+    std::fs::create_dir_all(&media_folder).expect("owned media folder");
+    let mut snapshot = snapshot(&media_folder);
     let mut bitmap = vec![0_u8; 62];
     bitmap[..2].copy_from_slice(b"BM");
     bitmap[2..6].copy_from_slice(&62_u32.to_le_bytes());
@@ -1553,10 +1558,14 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                     }
                     assert!(app.image_error.is_none());
                     assert_eq!(app.reading_pages.len(), usize::from(reading));
-                    for _ in 0..6 {
+                    // Initial preview delivery changes the square placeholder into
+                    // a landscape image. Let the 55 ms focus interpolation finish
+                    // before measuring whether a refresh moves any pixels.
+                    for _ in 0..36 {
                         draw(&mut app);
                     }
                     let baseline = draw(&mut app);
+                    assert!(draw(&mut app) == baseline, "stable pre-refresh frame");
                     let media = media_bounds.get();
                     assert!(media.is_positive());
                     assert_eq!(
@@ -1623,7 +1632,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                             if !app.image_loading && app.filmstrip.refreshing.is_empty() {
                                 assert!(
                                     pixels == baseline,
-                                    "completed refresh must also restore chrome"
+                                    "completed refresh must also restore chrome: density={density}, reading={reading}, cycle={cycle}"
                                 );
                                 break;
                             }
@@ -1665,9 +1674,9 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
 }
 
 #[test]
-fn filmstrip_highlights_one_target_and_wraps_four_line_names_below_the_preview() {
+fn filmstrip_highlights_one_target_and_limits_names_to_two_lines_below_the_preview() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_highlights_one_target_and_wraps_four_line_names_below_the_preview",
+        "filmstrip::drag_tests::filmstrip_highlights_one_target_and_limits_names_to_two_lines_below_the_preview",
     ) else {
         return;
     };
@@ -1822,7 +1831,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
             _ => None,
         })
         .expect("focused filename");
-    assert_eq!(title.galley.rows.len(), 4);
+    assert_eq!(title.galley.rows.len(), 2);
     assert!(title.galley.elided);
     let thumbnail = card(&output, &name);
     assert!((title.pos.x - thumbnail.left() + indicator::GAP).abs() <= 1.0 / density);
@@ -2228,7 +2237,7 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
     assert!(bounds.x0 >= f64::from(media.left() + 8.0));
     assert!(bounds.x1 <= f64::from(media.right() - 8.0));
     assert!(bounds.y1 <= f64::from(media.bottom() - 8.0));
-    assert!((bounds.height() - 32.0).abs() < 0.01);
+    assert!((bounds.height() - 20.0).abs() < 0.01);
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
         egui::Shape::Rect(rect) if rect.fill == Color32::from_black_alpha(204) && rect.rect == media
     )), "75% dim stays inside the media panel");
@@ -2237,7 +2246,7 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
             egui::Shape::Rect(rect) if rect.rect.top() > media.bottom() - 40.0
                 && rect.fill.a() > 0
                 && rect.rect.bottom() <= media.bottom() - 8.0
-                && rect.rect.width() > 20.0 && rect.rect.height() > 20.0
+                && rect.rect.width() >= 20.0 && (rect.rect.height() - 20.0).abs() < 0.01
         )),
         "visible scrollbar is inset from status/resize edges"
     );
@@ -3670,6 +3679,9 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         .into_iter()
         .enumerate()
     {
+        // Drain this trial's providers after the app drops and before the
+        // test thread enters TLS teardown. Each trial starts new Shell jobs.
+        let _retirement = crate::tests::ShellTestCleanup;
         let folder = root.join(format!("trial-{trial}"));
         let destination = folder.join("destination");
         std::fs::create_dir_all(&destination).expect("owned folders");

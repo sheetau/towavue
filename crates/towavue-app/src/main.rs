@@ -17183,7 +17183,7 @@ mod tests {
         Some(towavue_runtime_windows::ShellLifetimeTrial::new(hold_main))
     }
 
-    struct ShellTestCleanup;
+    pub(super) struct ShellTestCleanup;
 
     impl Drop for ShellTestCleanup {
         fn drop(&mut self) {

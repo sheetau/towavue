@@ -17,7 +17,7 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         let context = crate::fonts::test_context();
         context.set_pixels_per_point(density);
         context.global_style_mut(chrome::style);
-        let rail = egui::Rect::from_min_max(point(600.0, 40.0), point(632.0, 360.0));
+        let rail = egui::Rect::from_min_max(point(600.0, 40.0), point(600.0 + WIDTH, 360.0));
         let mut clock = 0.0;
         let content = std::cell::Cell::new(2400.0);
         let mut frame = |selected, snap, events| {
@@ -123,6 +123,44 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
             settled = frame(7, false, vec![]).1;
         }
         assert!(settled > first && settled < 2400.0);
+        // A minimum-size thumb keeps its grab offset throughout the
+        // remaining travel, independently of the full-length white marker.
+        content.set(320_000.0);
+        let (output, _) = frame(7, true, vec![]);
+        let thumb = lines(&output, thumb_color())[0];
+        assert_eq!(thumb.size()[axis], 20.0);
+        assert_eq!(thumb.size()[cross], 20.0);
+        let mut grab = thumb.center();
+        grab[axis] = thumb.min[axis] + 3.0;
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(7, true, vec![egui::Event::PointerMoved(grab)]);
+        frame(7, true, vec![press(grab, true)]);
+        for fraction in [0.5, 1.0, 0.0] {
+            let mut moved = grab;
+            moved[axis] = rail.min[axis] + 3.0 + fraction * (rail.size()[axis] - WIDTH);
+            frame(7, true, vec![egui::Event::PointerMoved(moved)]);
+            for _ in 0..60 {
+                frame(7, true, vec![]);
+            }
+            let (output, offset) = frame(7, true, vec![]);
+            assert!(
+                (offset - fraction * (content.get() - 320.0)).abs() < 0.1,
+                "{axis} {fraction} {offset}"
+            );
+            assert!((lines(&output, thumb_color())[0].min[axis] - moved[axis] + 3.0).abs() < 0.01);
+            assert!(
+                (lines(&output, chrome::FOREGROUND)[0].center()[axis]
+                    - (rail.min[axis] + fraction * rail.size()[axis]))
+                    .abs()
+                    <= 0.51 / density
+            );
+        }
+        frame(7, true, vec![press(grab, false)]);
         content.set(200.0);
         let (output, _) = frame(7, false, vec![]);
         assert!(lines(&output, chrome::FOREGROUND).is_empty());

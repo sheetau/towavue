@@ -182,7 +182,7 @@ fn month_labels_in_language(language: Language) {
                             * months
                                 .get(index + 1)
                                 .map_or(1.0, |month| fraction_at(output.maximum, month.offset));
-                    let x = rail().right() - rail().width() * 0.075;
+                    let x = rail().right();
                     assert!(
                         output.output.shapes.iter().any(|shape| matches!(
                             &shape.shape,
@@ -307,6 +307,10 @@ fn clicks_interpolate_and_thumb_drag_preserves_grab_offset_with_retargeting() {
         for _ in 0..3 {
             frame(&context, &offsets, true, vec![]);
         }
+        let idle = frame(&context, &offsets, true, vec![]);
+        assert!(idle.output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.fill == thumb_color() && r.rect.width() == rail().width()
+        )));
         let pos = point(0.625);
         frame(
             &context,

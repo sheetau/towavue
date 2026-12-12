@@ -59,6 +59,8 @@ Video-track changes use the `video_tracks_` test filter across the workspace. Ge
 
 Filmstrip grid changes use `filmstrip::grid_tests::`, `gallery_rail::positions_tests::` and the native-host Filmstrip shortcut guard test, plus `ui_reference_tests::media_reference_layouts_reach_the_gpu` for generated full-client readbacks. The explicitly named `show_legacy_horizontal` fixtures retain the original single-row geometry and transfer coverage. The production layout choice uses the same rendering path. Check both orientations, mode changes with a retained selection/tab, grid W/S and thumbnail swipes, and shared horizontal/vertical rail input. Menu/palette choices and the owned preference restart control cover selection and persistence. Review the grid at 100/125/200% density, narrow windows, offscreen keyboard targets, tab restores, marker coincidence and rail dragging.
 
+For shared browser rails, exercise the minimum thumb at both ends and halfway along each axis. Verify that the white marker spans the entire scroll range while the thumb preserves the grab offset. Use the ignored `gpu_filmstrip_first_frame_matches_subsequent_presentations`, `gpu_filmstrip_refresh_completions_preserve_displayed_pixels` and `gallery_grid_reaches_gpu_without_card_backgrounds` controls with `--ignored --nocapture --test-threads=1`. Create the output directory before setting `TOWAVUE_REFERENCE_RENDER_DIR`. Check the current-file backing separately from the moving focus brackets, and check two-line captions against the next row of portrait images.
+
 
 Shared style changes use `chrome::visual_contract_tests::`, `palette::row::tests::`,
 `scroll_style::tests::` and `timeline_view::input_tests::` alongside the full workspace

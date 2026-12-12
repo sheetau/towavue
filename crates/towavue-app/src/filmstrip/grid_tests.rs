@@ -80,6 +80,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             egui::ColorImage::filled([80, 160], Color32::WHITE),
             Default::default(),
         );
+        let current_texture = texture.id();
         strip
             .previews
             .insert(snapshot.items[0].path.clone(), Ok((texture, None)));
@@ -110,7 +111,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         );
         frame(&mut strip, &context, &snapshot, 0.5, vec![]);
         assert_eq!(card(&strip, 0), first, "hover never zooms the frame");
-        frame(
+        let (_, moved) = frame(
             &mut strip,
             &context,
             &snapshot,
@@ -118,6 +119,32 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             vec![key(egui::Key::S)],
         );
         assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[5].path));
+        let backings: Vec<_> = moved
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.fill == crate::gallery_rail::thumb_color()
+                        && rect.rect.width() > crate::gallery_rail::WIDTH =>
+                {
+                    Some(rect.rect)
+                }
+                _ => None,
+            })
+            .collect();
+        // Keyboard navigation scrolls the grid. Compare the backing with the
+        // current file's actual mesh in this frame, independent of focus.
+        let current = moved
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Mesh(mesh) if mesh.texture_id == current_texture => {
+                    Some(mesh.calc_bounds())
+                }
+                _ => None,
+            })
+            .expect("current thumbnail");
+        assert_eq!(backings, [current.expand(indicator::GAP + 0.5)]);
         frame(
             &mut strip,
             &context,
@@ -167,7 +194,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                     egui::Shape::Rect(rect)
                         if rect.fill == crate::chrome::MUTED
                             && rect.rect.left() > 900.0
-                            && rect.rect.width() > 20.0 =>
+                            && rect.rect.width() == crate::gallery_rail::WIDTH =>
                     {
                         Some(rect.rect.center().y)
                     }
@@ -280,7 +307,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         // read_response outside the pass may retain the preceding hit-test rect.
         frame(&mut strip, &context, &snapshot, 3.31, vec![]);
         assert!((card(&strip, index).center().x - 480.0).abs() < 1.0);
-        assert!(horizontal.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::chrome::FOREGROUND && r.rect.bottom() > 530.0 && r.rect.height() > 20.0 && r.rect.width() < 2.0)), "horizontal position rail");
+        assert!(horizontal.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::chrome::FOREGROUND && r.rect.bottom() > 530.0 && r.rect.height() == crate::gallery_rail::WIDTH && r.rect.width() < 2.0)), "horizontal position rail");
         strip.grid_mode = true;
         frame(&mut strip, &context, &snapshot, 3.4, vec![]);
         assert_eq!(strip.scroll_offset, strip.layout.center_offset(index));
@@ -291,7 +318,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
 }
 
 #[test]
-fn grid_cells_keep_fixed_pitch_and_wide_caption_gaps() {
+fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
     for width in [220.0, 480.0, 960.0, 3840.0, 100_000.0] {
         let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 720.0));
         let grid = grid::Grid::new(screen, screen.shrink(8.0));
@@ -301,10 +328,10 @@ fn grid_cells_keep_fixed_pitch_and_wide_caption_gaps() {
             let rect = grid.rect(index, egui::pos2(0.0, -offset), Vec2::splat(1.0));
             let row = index / grid.columns;
             let top = grid.padding() + row as f32 * grid.pitch();
-            assert_eq!(grid.padding(), grid::ROW_GAP);
+            assert_eq!(grid.padding(), grid::END_PADDING);
             assert!((rect.center().y + offset - top - grid.cell * 0.5).abs() < 0.01);
             if index == count - 1 {
-                assert!((grid.height(count) - top - grid.cell - grid::ROW_GAP).abs() < 0.01);
+                assert!((grid.height(count) - top - grid.cell - grid::END_PADDING).abs() < 0.01);
             }
         }
         let available = (width - 2.0 * gallery_side_inset(width)).max(1.0);
@@ -322,6 +349,31 @@ fn grid_cells_keep_fixed_pitch_and_wide_caption_gaps() {
         let b = grid.rect(0, egui::Pos2::ZERO, egui::vec2(20.0, 1.0));
         assert!(a.center().distance(b.center()) < 0.001);
         let next = grid.rect(grid.columns, egui::Pos2::ZERO, egui::vec2(1.0, 20.0));
-        assert!(next.top() - a.bottom() >= grid::ROW_GAP - 0.001);
+        assert!((next.center().y - a.center().y - (GALLERY_CELL_SIZE + GALLERY_GAP)).abs() < 0.001);
+        for density in [1.0, 1.25, 2.0] {
+            let ctx = crate::fonts::test_context();
+            ctx.set_pixels_per_point(density);
+            let _ = ctx.run_ui(Default::default(), |ui| {
+                for name in [
+                    "A long file name with several words ".repeat(4),
+                    "縦長の写真".repeat(10),
+                    "abcdefghij".repeat(10),
+                ] {
+                    let text = ui
+                        .painter()
+                        .layout_job(indicator::caption(name, indicator::MAX_ROWS));
+                    assert_eq!(text.rows.len(), 2);
+                    assert!(text.elided);
+                    let bottom = a.bottom()
+                        + indicator::GAP
+                        + indicator::TEXT_GAP
+                        + text.mesh_bounds.bottom();
+                    assert!(
+                        bottom <= next.top(),
+                        "caption bottom {bottom}, next row {next:?} at {density}"
+                    );
+                }
+            });
+        }
     }
 }

@@ -548,7 +548,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                         .find_map(|shape| match &shape.shape {
                             egui::Shape::Rect(shape)
                                 if shape.fill == crate::chrome::FOREGROUND
-                                    && shape.rect.width() > 20.0
+                                    && shape.rect.width() == crate::gallery_rail::WIDTH
                                     && shape.rect.height() <= 1.01 =>
                             {
                                 Some(shape.rect)

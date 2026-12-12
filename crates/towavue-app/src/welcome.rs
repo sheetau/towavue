@@ -1,7 +1,6 @@
 pub(super) mod filter_menu;
 
 use crate::scroll_style::ScrollAreaStyle;
-use egui::RichText;
 use towavue_core::{CommandId, MediaKind};
 
 use crate::chrome;
@@ -132,7 +131,6 @@ pub fn show(
     enabled: bool,
     recent: impl FnOnce(&mut egui::Ui, &str, Option<MediaKind>) -> Vec<crate::gallery_rail::Month>,
 ) -> Option<CommandId> {
-    let language = localization::language(ui.ctx());
     let previous_filter = *filter;
     let viewport = ui.available_rect_before_wrap();
     let inset = viewport.shrink(8.0);
@@ -161,7 +159,7 @@ pub fn show(
     let body = content_rect;
     let rail_top = inset.top();
     let rail = egui::Rect::from_min_max(
-        egui::pos2(body.right() - 32.0, rail_top),
+        egui::pos2(body.right() - crate::gallery_rail::WIDTH, rail_top),
         egui::pos2(body.right(), inset.bottom()),
     );
     let swipe_id = ui.make_persistent_id("gallery-swipe");
@@ -244,18 +242,11 @@ pub fn show(
                 // Cards use the full media viewport; controls live in the status bar.
                 ui.set_clip_rect(ui.clip_rect().intersect(body));
                 let months = recent(ui, query, *filter);
-                if paths.is_empty() {
+                if !counts.folder && paths.is_empty() {
                     ui.add(
                         egui::Label::new(
-                            RichText::new(
-                                if counts.folder {
-                                    Text::GalleryNoMatchingFiles
-                                } else {
-                                    Text::GalleryDrop
-                                }
-                                .in_language(language),
-                            )
-                            .color(chrome::MUTED),
+                            egui::RichText::new(localization::text(ui.ctx(), Text::GalleryDrop))
+                                .color(chrome::MUTED),
                         )
                         .wrap(),
                     );
@@ -482,7 +473,7 @@ mod tests {
                             if rect.fill == chrome::FOREGROUND
                                 && rect.rect.left() > 400.0
                                 && rect.rect.height() <= 1.01
-                                && rect.rect.width() > 20.0 =>
+                                && rect.rect.width() == crate::gallery_rail::WIDTH =>
                         {
                             Some(rect.rect.center().y)
                         }
@@ -513,6 +504,7 @@ mod tests {
                 (track.top() - 8.0).abs() <= 1.0 / density,
                 "date rail reaches the media top inset"
             );
+            assert!((track.width() - 20.0).abs() <= 1.0 / density);
             assert!((track.right() - 472.0).abs() <= 1.0 / density);
             assert!((track.bottom() - 292.0).abs() <= 1.0 / density);
             let button = |pos, pressed| egui::Event::PointerButton {

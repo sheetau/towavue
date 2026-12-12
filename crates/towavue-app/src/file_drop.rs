@@ -5,6 +5,7 @@ use egui::{Context, Rect, pos2, vec2};
 #[derive(Default)]
 pub(super) struct State {
     pub hovering: bool,
+    pub pointer: DragPointer,
     pub position: Option<(i32, i32)>,
     pub media: HoverMedia,
     pub batch: Option<Insertion>,
@@ -386,17 +387,74 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 }
 
-pub(super) fn insertion_pointer(context: &Context, blocked: bool) -> Option<egui::Pos2> {
-    context.input(|input| {
-        (!blocked
-            && input.raw.hovered_files.iter().any(|file| {
-                file.path
-                    .as_deref()
-                    .is_none_or(|path| !subtitles::supported(path))
-            }))
-        .then(|| input.pointer.hover_pos())
-        .flatten()
-    })
+#[derive(Default)]
+pub(super) enum DragPointer {
+    #[default]
+    Normal,
+    Local(Option<egui::Pos2>),
+}
+
+impl DragPointer {
+    /// OLE owns pointer motion during an outgoing drag. Route the refreshed
+    /// client position only to the tab strip, leaving releases in the input
+    /// stream so the source can clear its grab. Recompute on every frame.
+    pub fn route(&mut self, input: &mut egui::RawInput, local: bool) {
+        if !local {
+            *self = Self::Normal;
+            return;
+        }
+        let mut clear_hover = !self.is_local();
+        let mut point = None;
+        input.events.retain(|event| match event {
+            egui::Event::PointerMoved(pos) => {
+                point = Some(*pos);
+                false
+            }
+            egui::Event::PointerGone => {
+                point = None;
+                false
+            }
+            egui::Event::PointerButton { .. } => {
+                clear_hover = true;
+                true
+            }
+            _ => true,
+        });
+        if clear_hover {
+            input.events.push(egui::Event::PointerGone);
+        }
+        // Only clear this frame's copy. A hovered file would both paint a
+        // second tooltip over the Shell description and force egui to repaint
+        // continuously. Native DragOver already requests redraws.
+        *self = Self::Local(point.filter(|_| !input.hovered_files.is_empty()));
+        input.hovered_files.clear();
+    }
+
+    pub fn is_local(&self) -> bool {
+        matches!(self, Self::Local(_))
+    }
+
+    pub fn insertion_pointer(&self, context: &Context, blocked: bool) -> Option<egui::Pos2> {
+        if blocked {
+            return None;
+        }
+        if let Self::Local(point) = self {
+            return *point;
+        }
+        context.input(|input| {
+            input
+                .raw
+                .hovered_files
+                .iter()
+                .any(|file| {
+                    file.path
+                        .as_deref()
+                        .is_none_or(|path| !subtitles::supported(path))
+                })
+                .then(|| input.pointer.hover_pos())
+                .flatten()
+        })
+    }
 }
 
 pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverMedia, group: bool) {
@@ -622,7 +680,10 @@ mod tests {
             let mut point = tab_drag::tests::drop_point(&context, 2);
             point.y = 250.0; // Whole-client insertion, not just a tabbar hit.
             frame(&mut app, Some(point));
-            assert_eq!(insertion_pointer(&context, false), Some(point));
+            assert_eq!(
+                app.file_drop.pointer.insertion_pointer(&context, false),
+                Some(point)
+            );
             assert_eq!(
                 tab_drag::incoming_gap(&context, &[gallery, left, right], point),
                 Some(2)
@@ -717,6 +778,50 @@ mod tests {
                 "an explicit request supersedes the pending drop batch"
             );
         }
+    }
+
+    #[test]
+    fn local_drag_keeps_the_gap_without_hover_or_a_second_guide_and_restores_external_input() {
+        let context = crate::fonts::test_context();
+        let mut media = HoverMedia::default();
+        media.observe(Path::new("one.png"));
+        let mut pointer = DragPointer::default();
+        for (index, local) in [false, true, true, false].into_iter().enumerate() {
+            let point = pos2(100.0 + 20.0 * index as f32, 75.0);
+            let mut raw = egui::RawInput {
+                hovered_files: vec![egui::HoveredFile {
+                    path: Some("one.png".into()),
+                    ..Default::default()
+                }],
+                events: vec![egui::Event::PointerMoved(point)],
+                ..Default::default()
+            };
+            pointer.route(&mut raw, local);
+            if index == 2 {
+                assert!(
+                    raw.events.is_empty(),
+                    "motion must not sustain a repaint loop"
+                );
+            }
+            let output = context.run_ui(raw, |_| {
+                draw(&context, false, false, &media, false);
+            });
+            assert_eq!(pointer.insertion_pointer(&context, false), Some(point));
+            assert_eq!(pointer.insertion_pointer(&context, true), None);
+            assert_eq!(context.pointer_hover_pos(), (!local).then_some(point));
+            assert_eq!(
+                output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == "Image 1")),
+                !local
+            );
+        }
+
+        let mut leave = egui::RawInput {
+            events: vec![egui::Event::PointerMoved(pos2(40.0, 60.0))],
+            ..Default::default()
+        };
+        pointer.route(&mut leave, true);
+        assert_eq!(pointer.insertion_pointer(&context, false), None);
     }
 
     #[test]

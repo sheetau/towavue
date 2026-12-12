@@ -150,6 +150,12 @@ impl FileDropTarget {
         })
     }
 
+    /// All viewer windows share this STA. Only our own Shell drag pumps
+    /// callbacks inside this scope, including drops on another viewer window.
+    pub fn local_drag_active() -> bool {
+        LOCAL_DRAG.get()
+    }
+
     pub fn set_policy(&self, blocked: bool, video: bool) {
         self.policy.blocked.set(blocked);
         self.policy.video.set(video);
@@ -164,7 +170,19 @@ struct Pending {
 }
 
 thread_local! {
+    static LOCAL_DRAG: Cell<bool> = const { Cell::new(false) };
     static PENDING: std::cell::RefCell<Option<Pending>> = const { std::cell::RefCell::new(None) };
+}
+
+fn during_local_drag<T>(drag: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            LOCAL_DRAG.set(self.0);
+        }
+    }
+    let _restore = Restore(LOCAL_DRAG.replace(true));
+    drag()
 }
 
 fn take_pending(hwnd: HWND) -> Option<Pending> {
@@ -213,7 +231,7 @@ fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
             let _ = ReleaseCapture();
         }
         if !owner.blocked.get() && drag_button_down() {
-            SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY)?;
+            during_local_drag(|| SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY))?;
         }
     }
     drop(window);
@@ -510,6 +528,22 @@ fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
 mod tests {
     use super::*;
     use std::cell::RefCell;
+
+    #[test]
+    fn local_drag_scope_covers_only_the_shell_loop_and_resets_on_failure() {
+        assert!(!FileDropTarget::local_drag_active());
+        let result = during_local_drag(|| {
+            assert!(FileDropTarget::local_drag_active());
+            assert!(
+                !std::thread::spawn(FileDropTarget::local_drag_active)
+                    .join()
+                    .expect("drag state on a separate thread")
+            );
+            Err::<(), _>(E_HANDLE)
+        });
+        assert_eq!(result, Err(E_HANDLE));
+        assert!(!FileDropTarget::local_drag_active());
+    }
 
     #[test]
     fn queued_drag_is_window_bound_one_shot_and_rechecks_blocking_before_ole() {

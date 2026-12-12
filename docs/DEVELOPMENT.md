@@ -112,7 +112,10 @@ uses `external_open::`, `window_host::launch_tests::` and
 `window_host::preference_tests::`; defaults, dirty-document guards and restart
 persistence must remain covered. Gallery/header and directional-menu changes use
 `welcome::` and `logo_menu::` controls. Filmstrip cascades and filtered drag ownership
-use `filmstrip_browser::` and `filmstrip::drag_tests::`. Run the ignored
+use `filmstrip_browser::` and `filmstrip::drag_tests::`. Test outgoing file drags with
+`file_drop_target::` and `file_drop::` as well. Cover local and external hover, tab
+insertion and focus recovery after the drag. Check native Shell imagery and
+destination text separately with physical input. Run the ignored
 `browser_native_navigation_stays_paused_until_explicit_play` control serially for
 changes to Filmstrip autoplay: it uses a hidden app window, generated silent
 audio/video, and the normal D3D11/WASAPI session path. Tab-icon settings use

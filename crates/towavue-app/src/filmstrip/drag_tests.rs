@@ -240,6 +240,58 @@ fn filmstrip_navigation_eases_but_reopening_and_media_handoff_snap() {
 }
 
 #[test]
+fn local_file_drag_keeps_filmstrip_focus_until_normal_pointer_motion_resumes() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "filmstrip::drag_tests::local_file_drag_keeps_filmstrip_focus_until_normal_pointer_motion_resumes",
+    ) else {
+        return;
+    };
+    let snapshot = snapshot(&root);
+    let context = crate::fonts::test_context();
+    context.enable_accesskit();
+    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+        .expect("strip");
+    let mut pointer = crate::file_drop::DragPointer::default();
+    let mut render = |strip: &mut Filmstrip, events, local| {
+        let mut raw = input(events);
+        if local {
+            raw.hovered_files.push(egui::HoveredFile::default());
+        }
+        pointer.route(&mut raw, local);
+        let (output, actions) = frame(
+            strip,
+            &context,
+            &snapshot,
+            &snapshot.items[0].path,
+            true,
+            raw,
+        );
+        assert!(actions.is_empty());
+        output
+    };
+    let mut output = render(&mut strip, vec![], false);
+    for _ in 0..8 {
+        let point = card(&output, "source.png").center();
+        output = render(&mut strip, vec![egui::Event::PointerMoved(point)], false);
+    }
+    let before = context.memory(|memory| memory.focused());
+    for name in ["other.png", "third.png", "other.png"] {
+        let point = card(&output, name).center();
+        output = render(&mut strip, vec![egui::Event::PointerMoved(point)], true);
+        assert_eq!(context.memory(|memory| memory.focused()), before);
+    }
+    let point = card(&output, "other.png").center();
+    render(&mut strip, vec![egui::Event::PointerMoved(point)], false);
+    let after = context.memory(|memory| memory.focused());
+    assert!(
+        strip
+            .card_paths
+            .iter()
+            .any(|(id, _, index)| Some(*id) == after && *index == 1)
+    );
+}
+
+#[test]
 fn filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom() {
     let Some(root) = crate::tests::isolated_test_root(
         "filmstrip::drag_tests::filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom",

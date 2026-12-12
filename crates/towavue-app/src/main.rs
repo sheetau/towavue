@@ -4245,6 +4245,10 @@ where
             .as_mut()
             .expect("UI state exists")
             .take_egui_input(window);
+        self.file_drop.pointer.route(
+            &mut input,
+            towavue_runtime_windows::FileDropTarget::local_drag_active(),
+        );
         if let Some(caption) = &self.native_caption {
             input.safe_area_insets = Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
                 top: caption.top_inset() / (window.scale_factor() as f32 * context.zoom_factor()),
@@ -5850,10 +5854,9 @@ where
             .incoming_tab_pointer
             .filter(|_| self.accepts_tab_drop())
             .or_else(|| {
-                file_drop::insertion_pointer(
-                    root.ctx(),
-                    self.modal_input_blocked() || self.fullscreen,
-                )
+                self.file_drop
+                    .pointer
+                    .insertion_pointer(root.ctx(), self.modal_input_blocked() || self.fullscreen)
             });
         let mut preview_target = None;
         let mut image_preparation_target = None;
@@ -12436,6 +12439,7 @@ where
             if self.modal_input_blocked()
                 || self.palette_open
                 || egui::Popup::is_any_open(context)
+                || self.file_drop.pointer.is_local()
                 || context
                     .input(|input| input.pointer.any_down() || !input.raw.hovered_files.is_empty())
             {
@@ -13973,7 +13977,9 @@ where
                     self.seal_dropped_paths();
                     self.file_drop.media = Default::default();
                 }
-                self.file_drop.media.observe(&path);
+                if !towavue_runtime_windows::FileDropTarget::local_drag_active() {
+                    self.file_drop.media.observe(&path);
+                }
                 self.file_drop.hovering = true;
                 self.refresh_pointer_position();
                 self.request_redraw();

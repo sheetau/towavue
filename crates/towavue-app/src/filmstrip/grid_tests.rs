@@ -126,7 +126,10 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             output.shapes.iter()
             .filter(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)).count()
         };
-        for label in ["item-0.png", "item-6.png", "1 / 100", "7 / 100"] {
+        for label in ["item-0.png", "1 / 100"] {
+            assert_eq!(caption_count(&moved, label), 0, "{label}");
+        }
+        for label in ["item-6.png", "7 / 100"] {
             assert_eq!(caption_count(&moved, label), 1, "{label}");
         }
         let backings: Vec<_> = moved

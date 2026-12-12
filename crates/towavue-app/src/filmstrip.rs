@@ -1712,7 +1712,8 @@ impl Filmstrip {
                         }
                         response.help_text(item.path.display().to_string());
                     }
-                    let captions = |index: usize, bounds: Rect| {
+                    if let Some(index) = selected_index {
+                        let bounds = self.indicator.paint(ui, card_rect(index), origin);
                         for (caption, below) in [
                             (format!("{} / {}", index + 1, snapshot.items.len()), false),
                             (display_name(&snapshot.items[index].path), true),
@@ -1729,17 +1730,6 @@ impl Filmstrip {
                                 text,
                                 crate::chrome::FOREGROUND,
                             );
-                        }
-                    };
-                    // Keep the current file's captions fixed. When focus returns,
-                    // the moving indicator shares that one pair from the switch.
-                    if let Some(index) = selected.filter(|index| range.contains(index)) {
-                        captions(index, card_rect(index).expand(indicator::GAP));
-                    }
-                    if let Some(index) = selected_index {
-                        let bounds = self.indicator.paint(ui, card_rect(index), origin);
-                        if selected != Some(index) || !range.contains(&index) {
-                            captions(index, bounds);
                         }
                     }
                 });

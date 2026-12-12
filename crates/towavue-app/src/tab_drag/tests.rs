@@ -1298,7 +1298,12 @@ fn local_tab_drops_project_client_positions_without_replaying_release() {
         let start = original[2].2.center();
         for batched in [false, true] {
             for y in [start.y, 100.0, size.y - 1.0] {
-                for (x, gap) in [(1.0, 0), (drop_point(&context, 1).x, 1), (size.x - 1.0, 3)] {
+                for (x, gap) in [
+                    (1.0, 0),
+                    (drop_point(&context, 1).x, 1),
+                    (drop_point(&context, 2).x, 2),
+                    (size.x - 1.0, 3),
+                ] {
                     let target = egui::pos2(x, y);
                     let mut events = vec![egui::Event::PointerMoved(start), pointer(start, true)];
                     if !batched {
@@ -1320,7 +1325,16 @@ fn local_tab_drops_project_client_positions_without_replaying_release() {
                         events = vec![];
                     }
                     events.extend([egui::Event::PointerMoved(target), pointer(target, false)]);
-                    let (_, mut actions) = frame(&mut app, size, true, events);
+                    let (output, mut actions) = frame(&mut app, size, true, events);
+                    if y == start.y {
+                        let indicator = output.shapes.iter().any(|shape| {
+                            matches!(&shape.shape,
+                            egui::Shape::LineSegment { points, stroke }
+                            if stroke.color == chrome::FOREGROUND && stroke.width == 2.0
+                                && points[0].x == points[1].x && points[0].y < points[1].y)
+                        });
+                        assert_eq!(indicator, gap < 2, "gap {gap} at {density}");
+                    }
                     if batched {
                         assert!(actions.remove(0) == UiAction::ActivateTab(original[2].0));
                     }

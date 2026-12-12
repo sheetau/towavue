@@ -302,7 +302,13 @@ impl Layout {
                     context.request_repaint();
                 }
             }
-            if let Some((_, x)) = self.gap {
+            // The two gaps touching the source still own the drop locally.
+            // Only suppress their marker, so releasing cannot detach the tab.
+            if let Some((gap, x)) = self.gap
+                && let Some(from) = drag.tabs.iter().position(|(id, _)| *id == drag.tab)
+                && gap != from
+                && gap != from + 1
+            {
                 ui.painter_at(strip).line_segment(
                     [egui::pos2(x, strip.top()), egui::pos2(x, strip.bottom())],
                     egui::Stroke::new(2.0, chrome::FOREGROUND),

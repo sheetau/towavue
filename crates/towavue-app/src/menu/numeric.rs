@@ -63,6 +63,35 @@ impl Default for SeekSettings {
     }
 }
 
+pub(super) fn row_width(ui: &egui::Ui, title: Text, sample: &str) -> f32 {
+    sizing::text_width(ui, text(ui.ctx(), title))
+        + sizing::text_width(ui, sample)
+        + 2.0 * ui.spacing().button_padding.x
+        + 2.0 * ui.spacing().item_spacing.x
+        + 12.0
+}
+
+/// One hit target for the entire row. Keep DragValue's own keyboard editor,
+/// parsing and accessibility actions when the user switches to text input.
+pub(super) fn row(ui: &mut egui::Ui, title: Text, editor: egui::DragValue<'_>) -> egui::Response {
+    let name = text(ui.ctx(), title);
+    let label = egui::RichText::new(name)
+        .text_style(egui::TextStyle::Button)
+        .atom_grow(true)
+        .atom_shrink(true)
+        .atom_align(egui::Align2::LEFT_CENTER);
+    let response = ui
+        .scope(|ui| {
+            ui.style_mut().drag_value_text_style = egui::TextStyle::Button;
+            ui.spacing_mut().interact_size.x = ui.available_width();
+            ui.add(editor.prefix(label))
+        })
+        .inner;
+    ui.ctx()
+        .accesskit_node_builder(response.id, |node| node.set_label(name));
+    response
+}
+
 pub(super) fn seek(
     ui: &mut egui::Ui,
     command: CommandId,
@@ -86,23 +115,19 @@ pub(super) fn seek(
             .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
         let keyboard = (!editing).then(|| MenuKeyboard::begin(ui));
         let back = keyboard.as_ref().is_some_and(|keyboard| keyboard.left);
-        let width = width.min(120.0);
-        ui.set_width(width);
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-        let label = ui.label(text(ui.ctx(), title));
-        crate::chrome::input_style(ui);
+        let sample = format!("{} {}", field.bounds().end(), field.unit());
+        ui.set_width(width.min(row_width(ui, title, &sample)));
         let mut number = i32::from(*value);
-        let response = ui
-            .add_sized(
-                [width, crate::chrome::INPUT_HEIGHT],
-                egui::DragValue::new(&mut number)
-                    .range(field.bounds())
-                    .speed(1.0)
-                    .fixed_decimals(0)
-                    .suffix(format!(" {}", field.unit())),
-            )
-            .labelled_by(label.id)
-            .help_text(text(ui.ctx(), field.hint()));
+        let response = row(
+            ui,
+            title,
+            egui::DragValue::new(&mut number)
+                .range(field.bounds())
+                .speed(1.0)
+                .fixed_decimals(0)
+                .suffix(format!(" {}", field.unit())),
+        )
+        .help_text(text(ui.ctx(), field.hint()));
         ui.data_mut(|data| data.insert_temp(key, response.id));
         if response.changed() && field.bounds().contains(&number) {
             *value = number as u16;
@@ -119,6 +144,46 @@ pub(super) fn seek(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_row_places_label_and_value_on_opposite_edges_of_one_control() {
+        for density in [1.0, 1.25, 2.0] {
+            let context = crate::fonts::test_context();
+            context.set_pixels_per_point(density);
+            context.global_style_mut(crate::chrome::style);
+            let title = Text::SubtitleFontSize;
+            let name = text(&context, title);
+            let mut value = 123;
+            let mut rect = egui::Rect::NOTHING;
+            let mut render = || {
+                context.run_ui(egui::RawInput::default(), |ui| {
+                    crate::chrome::menu(ui);
+                    ui.set_width(300.0);
+                    rect = row(ui, title, egui::DragValue::new(&mut value).suffix(" %")).rect;
+                })
+            };
+            render();
+            let output = render();
+            let texts: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Text(t) => {
+                        Some((t.galley.text(), t.pos, t.galley.size(), t.fallback_color))
+                    }
+                    _ => None,
+                })
+                .collect();
+            let label = texts.iter().find(|t| t.0 == name).expect("name");
+            let number = texts.iter().find(|t| t.0 == "123").expect("number");
+            assert!(
+                label.1.x - rect.left() <= 8.0 && number.1.x > rect.right() - 70.0,
+                "{density}: {rect:?} {texts:?}"
+            );
+            assert!((label.1.y - number.1.y).abs() <= 1.0);
+            assert_eq!(label.3, number.3);
+        }
+    }
 
     #[test]
     fn seek_submenus_drag_the_live_setting_without_dispatching_a_palette_command() {
@@ -206,7 +271,7 @@ mod tests {
                 .bounds()
                 .expect("editor bounds");
             let start = egui::pos2(
-                ((control.x0 + control.x1) * 0.5) as f32,
+                control.x0 as f32 + 10.0,
                 ((control.y0 + control.y1) * 0.5) as f32,
             );
             frame(vec![egui::Event::PointerMoved(start)]);

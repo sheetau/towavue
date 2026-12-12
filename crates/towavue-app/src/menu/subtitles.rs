@@ -68,7 +68,23 @@ pub(super) fn submenu(
                 + ui.spacing().icon_spacing
                 + 2.0 * ui.spacing().button_padding.x
                 + ui.spacing().scroll.bar_width;
-            let width = natural.min(width);
+            let width = natural
+                .max(super::numeric::row_width(
+                    ui,
+                    Text::SubtitleDelay,
+                    "−999.9 s",
+                ))
+                .max(super::numeric::row_width(
+                    ui,
+                    Text::SubtitleFontSize,
+                    "300 %",
+                ))
+                .max(super::numeric::row_width(
+                    ui,
+                    Text::SubtitleVerticalPosition,
+                    "50 %",
+                ))
+                .min(width);
             ui.set_width(width);
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
             let mut command = None;
@@ -107,28 +123,25 @@ pub(super) fn submenu(
                     }
                 }
                 crate::chrome::separator(ui);
-                let label = ui.label(text(ui.ctx(), Text::SubtitleDelay));
                 let mut delay = f64::from(data.subtitle_settings.delay.tenths()) / 10.0;
-                crate::chrome::input_style(ui);
-                let response = ui
-                    .add_sized(
-                        [width.min(120.0), crate::chrome::INPUT_HEIGHT],
-                        egui::DragValue::new(&mut delay)
-                            .range(f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0)
-                            .speed(0.1)
-                            .fixed_decimals(1)
-                            .suffix(" s")
-                            .custom_parser(|text| {
-                                text.trim()
-                                    .trim_end_matches('s')
-                                    .trim()
-                                    .parse::<f64>()
-                                    .ok()
-                                    .filter(|number| number.is_finite())
-                            }),
-                    )
-                    .labelled_by(label.id)
-                    .help_text(text(ui.ctx(), Text::SubtitleDelayHelp));
+                let response = super::numeric::row(
+                    ui,
+                    Text::SubtitleDelay,
+                    egui::DragValue::new(&mut delay)
+                        .range(f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0)
+                        .speed(0.1)
+                        .fixed_decimals(1)
+                        .suffix(" s")
+                        .custom_parser(|text| {
+                            text.trim()
+                                .trim_end_matches('s')
+                                .trim()
+                                .parse::<f64>()
+                                .ok()
+                                .filter(|number| number.is_finite())
+                        }),
+                )
+                .help_text(text(ui.ctx(), Text::SubtitleDelayHelp));
                 ui.data_mut(|data| data.insert_temp(delay_key, response.id));
                 items.push((response.id, response.enabled()));
                 if response.changed() && delay.is_finite() {
@@ -154,7 +167,6 @@ pub(super) fn submenu(
                             data.subtitle_action = Some(Action::Appearance(appearance));
                         }
                     }
-                    let label = ui.label(text(ui.ctx(), label));
                     let mut appearance = data.subtitle_settings.appearance;
                     let mut value = if scale {
                         f64::from(appearance.scale_percent)
@@ -163,15 +175,15 @@ pub(super) fn submenu(
                     };
                     let response = ui
                         .add_enabled_ui(scale || appearance.edge_percent.is_some(), |ui| {
-                            ui.add_sized(
-                                [width.min(120.0), crate::chrome::INPUT_HEIGHT],
+                            super::numeric::row(
+                                ui,
+                                label,
                                 egui::DragValue::new(&mut value)
                                     .range(if scale { 50.0..=300.0 } else { 0.0..=50.0 })
                                     .speed(1.0)
                                     .fixed_decimals(0)
                                     .suffix(" %"),
                             )
-                            .labelled_by(label.id)
                         })
                         .inner;
                     ui.data_mut(|data| data.insert_temp(key, response.id));
@@ -325,23 +337,14 @@ mod tests {
                             "row outside screen {bounds:?}"
                         );
                     }
-                    let delay_label = tree
-                        .nodes
-                        .iter()
-                        .find(|(_, node)| {
-                            let label = text(&context, Text::SubtitleDelay);
-                            node.label() == Some(label) || node.value() == Some(label)
-                        })
-                        .expect("delay label")
-                        .0;
                     let numeric = tree
                         .nodes
                         .iter()
                         .find(|(_, node)| {
-                            node.numeric_value().is_some()
-                                && node.labelled_by().contains(&delay_label)
+                            node.label() == Some(text(&context, Text::SubtitleDelay))
+                                && node.numeric_value().is_some()
                         })
-                        .expect("delay control")
+                        .expect("labelled delay control")
                         .0;
                     frame(vec![click(numeric)]);
                     frame(vec![]);

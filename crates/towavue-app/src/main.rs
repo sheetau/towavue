@@ -377,6 +377,7 @@ enum UiAction {
     OpenFilmstripMedia(PathBuf, bool),
     FilmstripFolder(Option<TabId>, u64, PathBuf, bool),
     OpenFilmstripWindow(PathBuf),
+    SetListingOrder(bool, towavue_core::ListingOrder),
     DragFilmstripFile(PathBuf, u64),
     DragGalleryFile(PathBuf, u64),
     Seek(MediaTime),
@@ -1186,6 +1187,8 @@ struct Application<N> {
     everything_dialogs: bool,
     tab_icons: bool,
     transparency_background: bool,
+    media_order: towavue_core::ListingOrder,
+    directory_order: towavue_core::ListingOrder,
     group_dropped_images: bool,
     filmstrip_grid: bool,
     graphics_epoch: u64,
@@ -1520,6 +1523,8 @@ where
             everything_dialogs: true,
             tab_icons: true,
             transparency_background: false,
+            media_order: Default::default(),
+            directory_order: Default::default(),
             group_dropped_images: true,
             filmstrip_grid: true,
             graphics_epoch: 0,
@@ -3025,6 +3030,7 @@ where
                     FolderSnapshotSource::PersistedShellView => 2,
                     FolderSnapshotSource::NaturalNameFallback => 3,
                     FolderSnapshotSource::DroppedImages => 4,
+                    FolderSnapshotSource::Fixed(_) => 5,
                 },
             ],
         );
@@ -5937,6 +5943,9 @@ where
                             change: None,
                         },
                         choices: menu::Choices {
+                            media_order: self.media_order,
+                            directory_order: self.directory_order,
+                            order_change: None,
                             view_resize: self.view_resize_mode,
                             video_quality: self.video_export_quality(),
                             volume_step: self.volume_step_percent,
@@ -5978,6 +5987,9 @@ where
                             self.media_generation,
                             selection,
                         ));
+                    }
+                    if let Some((folders, order)) = recent.choices.order_change {
+                        actions.push(UiAction::SetListingOrder(folders, order));
                     }
                     if let Some((field, value)) = recent.seek.change {
                         actions.push(UiAction::Number(
@@ -7829,6 +7841,7 @@ where
                 self.request_guarded(GuardedAction::CloseTab(id));
             }
             UiAction::DropTab(id, point, anchor) => self.request_tab_drop(id, point, anchor),
+            UiAction::SetListingOrder(folders, order) => self.set_listing_order(folders, order),
             UiAction::DragFilmstripFile(path, generation) => {
                 if self.can_drag_filmstrip_file(&path, generation) {
                     self.drag_file(&path);
@@ -13542,6 +13555,7 @@ fn format_size(bytes: u64) -> String {
 
 fn snapshot_source(language: localization::Language, source: FolderSnapshotSource) -> &'static str {
     match source {
+        FolderSnapshotSource::Fixed(order) => menu::order_label(order.key).in_language(language),
         FolderSnapshotSource::DroppedImages => {
             localization::Text::DroppedImageOrder.in_language(language)
         }

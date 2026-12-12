@@ -246,7 +246,7 @@ pub fn start_file_recycling(
     source: FileOperationSource,
     notify: impl FnOnce(Result<FileRecycleReport, FileOperationError>) + Send + 'static,
 ) -> io::Result<()> {
-    start_recycling(source, false, notify)
+    start_recycling(source, false, Default::default(), notify)
 }
 
 /// Retain an immutable copy before recycling a file still owned by a document.
@@ -256,12 +256,13 @@ pub fn start_file_recycling_retaining_source(
     source: FileOperationSource,
     notify: impl FnOnce(Result<FileRecycleReport, FileOperationError>) + Send + 'static,
 ) -> io::Result<()> {
-    start_recycling(source, true, notify)
+    start_recycling(source, true, Default::default(), notify)
 }
 
-fn start_recycling(
+pub fn start_recycling(
     source: FileOperationSource,
     retain: bool,
+    media_order: towavue_core::ListingOrder,
     notify: impl FnOnce(Result<FileRecycleReport, FileOperationError>) + Send + 'static,
 ) -> io::Result<()> {
     worker(
@@ -271,6 +272,7 @@ fn start_recycling(
                 .parent()
                 .ok_or(FileOperationError::InvalidName)?;
             let mut order = crate::FolderOrderProvider::new().map_err(io::Error::other)?;
+            order.set_orders(media_order, Default::default());
             let before = order.snapshot(folder).map_err(io::Error::other)?;
             let retained_source = retain
                 .then(|| crate::RetainedSource::capture(&source))

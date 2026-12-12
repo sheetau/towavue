@@ -42,6 +42,11 @@ impl FolderBrowser {
         })
     }
 
+    pub fn set_order(&mut self, order: towavue_core::ListingOrder) {
+        self.request(None);
+        self.worker.set_orders(Default::default(), order);
+    }
+
     pub fn request(&mut self, path: Option<PathBuf>) {
         let mut state = self.state.lock().expect("folder browser state");
         if state.requested == path {

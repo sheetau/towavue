@@ -110,7 +110,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             match towavue_runtime_windows::FolderOrderProvider::with_notify(move || {
                 notify(crate::AppEvent::FolderReady)
             }) {
-                Ok(worker) => source.worker = Some(worker),
+                Ok(worker) => {
+                    worker.set_orders(self.media_order, Default::default());
+                    source.worker = Some(worker);
+                }
                 Err(error) => {
                     self.set_status(error.to_string());
                     return;
@@ -123,6 +126,17 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         });
         self.refresh_title();
         self.request_redraw();
+    }
+
+    pub(super) fn reorder_gallery_folder(&mut self) {
+        let source = &mut self.gallery_folder;
+        if let Some(worker) = &source.worker {
+            let restarted = worker.set_orders(self.media_order, Default::default());
+            if let Some(folder) = &source.path {
+                source.generation =
+                    Some(restarted.unwrap_or_else(|| worker.request(Some(folder.clone()))));
+            }
+        }
     }
 
     pub(super) fn refresh_gallery_folder(&mut self) {

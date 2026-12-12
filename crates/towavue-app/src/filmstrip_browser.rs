@@ -66,6 +66,7 @@ pub(super) struct Browser {
     folder: PathBuf,
     pub query: String,
     pub filter: Option<MediaKind>,
+    order: towavue_core::ListingOrder,
     worker: Option<FolderBrowser>,
     cache: Vec<Arc<FolderListing>>,
     prefetch: prefetch::Prefetch,
@@ -126,6 +127,14 @@ impl Browser {
 
     pub fn adopt_tab(&mut self, tab: towavue_core::TabId, view: View) {
         self.views.insert(tab, view);
+    }
+
+    pub fn set_order(&mut self, order: towavue_core::ListingOrder, context: Option<&Context>) {
+        self.hide(context);
+        self.order = order;
+        if let Some(worker) = &mut self.worker {
+            worker.set_order(order);
+        }
     }
 
     pub fn hide(&mut self, context: Option<&Context>) {
@@ -666,7 +675,10 @@ impl Browser {
         if self.worker.is_none() && !self.worker_failed {
             let context = ui.ctx().clone();
             match FolderBrowser::new(move || context.request_repaint()) {
-                Ok(worker) => self.worker = Some(worker),
+                Ok(mut worker) => {
+                    worker.set_order(self.order);
+                    self.worker = Some(worker);
+                }
                 Err(_) => self.worker_failed = true,
             }
         }

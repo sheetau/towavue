@@ -826,6 +826,9 @@ impl WindowHost {
         self.remove_closed();
         let mut wait = self.update_wait();
         for app in self.windows.values_mut() {
+            if let Some(store) = &self.view_preferences {
+                app.sync_listing_orders(store);
+            }
             wait = earliest_wait(wait, app.schedule());
             app.sync_file_drop_policy();
         }

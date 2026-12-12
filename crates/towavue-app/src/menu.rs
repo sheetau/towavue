@@ -11,7 +11,9 @@ mod image_choices_tests;
 #[cfg(test)]
 mod language_tests;
 mod numeric;
+mod order;
 pub(crate) use numeric::SeekSettings;
+pub(crate) use order::order_label;
 mod sizing;
 mod subtitles;
 mod video_tracks;
@@ -434,6 +436,16 @@ fn show_items(
                 crate::chrome::separator(ui);
             }
             for id in *group {
+                if *id == ReloadFolderOrder {
+                    for folders in [false, true] {
+                        let response =
+                            order::submenu(ui, folders, requested, ancestor, &mut recent.choices);
+                        items.push((response.id, response.enabled()));
+                        if response.gained_focus() {
+                            response.scroll_to_me(None);
+                        }
+                    }
+                }
                 if matches!(id, SeekStep | SeekMultiplier) {
                     let response = numeric::seek(ui, *id, requested, ancestor, &mut recent.seek);
                     items.push((response.id, response.enabled()));

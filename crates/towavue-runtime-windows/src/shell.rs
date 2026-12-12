@@ -11,8 +11,8 @@ use std::time::{Duration, Instant, SystemTime};
 
 use thiserror::Error;
 use towavue_core::{
-    FolderMediaItem, FolderNavigation, FolderSnapshot, FolderSnapshotSource, MediaKind,
-    PropertyKey, ShellIdentity, SortColumn, SortDirection,
+    FolderMediaItem, FolderNavigation, FolderSnapshot, FolderSnapshotSource, ListingOrder,
+    MediaKind, OrderKey, PropertyKey, ShellIdentity, SortColumn, SortDirection,
 };
 use windows::Win32::Foundation::{HANDLE, HWND, PROPERTYKEY, RECT, WAIT_FAILED};
 use windows::Win32::System::Com::{
@@ -41,6 +41,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, PCWSTR, w};
 
+mod fixed;
 mod navigation;
 pub use navigation::{FolderNavigationFailure, FolderNavigationResult};
 mod refresh;
@@ -129,6 +130,7 @@ fn license_guide(executable: &Path) -> std::io::Result<PathBuf> {
     canonical_shell_path(&guide)
 }
 
+#[derive(Clone)]
 struct Request {
     folder: PathBuf,
     refresh: bool,
@@ -148,6 +150,9 @@ enum Completion {
 struct Mailbox {
     generation: u64,
     pending: Option<Request>,
+    outstanding: Option<Request>,
+    media_order: ListingOrder,
+    folder_order: ListingOrder,
     refresh_folder: Option<PathBuf>,
     completed: Option<Completion>,
     closed: bool,
@@ -209,6 +214,37 @@ impl FolderOrderProvider {
         Ok(Self { shared })
     }
 
+    pub fn media_order(&self) -> ListingOrder {
+        self.shared.0.lock().expect("Shell mailbox").media_order
+    }
+
+    /// Change both policies atomically. Repeat any affected asynchronous request
+    /// (including an unread completion) so its original open/navigation intent survives.
+    pub fn set_orders(&self, media: ListingOrder, folders: ListingOrder) -> Option<u64> {
+        let (mutex, ready) = &*self.shared;
+        let mut mailbox = mutex.lock().expect("Shell mailbox");
+        let media_changed = mailbox.media_order != media;
+        let folders_changed = mailbox.folder_order != folders;
+        mailbox.media_order = media;
+        mailbox.folder_order = folders;
+        let request = mailbox.outstanding.as_ref()?;
+        if !(if request.browser || request.navigation.is_some() {
+            folders_changed
+        } else {
+            media_changed
+        }) {
+            return None;
+        }
+        let mut request = request.clone();
+        mailbox.generation = mailbox.generation.wrapping_add(1);
+        request.generation = mailbox.generation;
+        mailbox.completed = None;
+        mailbox.outstanding = Some(request.clone());
+        mailbox.pending = Some(request);
+        ready.signal();
+        Some(mailbox.generation)
+    }
+
     /// Blocking interface for callers outside the UI event loop.
     pub fn snapshot(&mut self, folder: &Path) -> Result<FolderSnapshot, FolderOrderError> {
         let (reply, response) = mpsc::channel();
@@ -263,6 +299,11 @@ impl FolderOrderProvider {
             generation: mailbox.generation,
             reply,
         });
+        mailbox.outstanding = mailbox
+            .pending
+            .as_ref()
+            .filter(|request| request.reply.is_none())
+            .cloned();
         mailbox.completed = None;
         ready.signal();
         mailbox.generation
@@ -277,6 +318,7 @@ impl FolderOrderProvider {
         if !matches!(mailbox.completed, Some(Completion::Browser(_))) {
             return None;
         }
+        mailbox.outstanding = None;
         match mailbox.completed.take()? {
             Completion::Browser(listing) => Some(listing),
             _ => unreachable!("checked under mailbox lock"),
@@ -288,6 +330,7 @@ impl FolderOrderProvider {
         if !matches!(mailbox.completed, Some(Completion::Snapshot(_))) {
             return None;
         }
+        mailbox.outstanding = None;
         match mailbox.completed.take()? {
             Completion::Snapshot(snapshot) => Some(snapshot),
             Completion::Navigation(_) | Completion::Browser(_) => {
@@ -302,6 +345,7 @@ impl FolderOrderProvider {
         if !matches!(mailbox.completed, Some(Completion::Navigation(_))) {
             return None;
         }
+        mailbox.outstanding = None;
         match mailbox.completed.take()? {
             Completion::Navigation(result) => Some(result),
             Completion::Snapshot(_) | Completion::Browser(_) => {
@@ -317,6 +361,11 @@ impl Drop for FolderOrderProvider {
         let mut mailbox = mutex.lock().expect("Shell mailbox");
         mailbox.closed = true;
         mailbox.pending = None;
+        mailbox.outstanding = mailbox
+            .pending
+            .as_ref()
+            .filter(|request| request.reply.is_none())
+            .cloned();
         mailbox.completed = None;
         ready.signal();
         // A Shell extension can block inside COM. The STA finishes and releases its own objects.
@@ -397,19 +446,33 @@ fn shell_worker(shared: Arc<(Mutex<Mailbox>, ShellWake)>, notify: impl Fn()) {
             if !current() {
                 return None;
             }
-            let shell_ready = retry::read(&current, |_| {
-                if !apartment
-                    .as_ref()
-                    .is_some_and(|apartment: &ShellApartment| apartment.0)
-                {
-                    apartment = Some(ShellApartment::new());
+            let order = {
+                let mailbox = current_shared.0.lock().expect("Shell mailbox");
+                if mailbox.generation != generation {
+                    return None;
                 }
-                apartment
-                    .as_ref()
-                    .is_some_and(|apartment| apartment.0)
-                    .then_some(())
-            })
-            .is_some();
+                if browser || direction.is_some() {
+                    mailbox.folder_order
+                } else {
+                    mailbox.media_order
+                }
+            };
+            // Fixed orders bypass apartment initialization, live Explorer lookup,
+            // hidden views, retries and publication-refresh notifications.
+            let shell_ready = order.key == OrderKey::Shell
+                && retry::read(&current, |_| {
+                    if !apartment
+                        .as_ref()
+                        .is_some_and(|apartment: &ShellApartment| apartment.0)
+                    {
+                        apartment = Some(ShellApartment::new());
+                    }
+                    apartment
+                        .as_ref()
+                        .is_some_and(|apartment| apartment.0)
+                        .then_some(())
+                })
+                .is_some();
             if !current() {
                 return None;
             }
@@ -422,6 +485,7 @@ fn shell_worker(shared: Arc<(Mutex<Mailbox>, ShellWake)>, notify: impl Fn()) {
                         shell_ready,
                         &mut false,
                         crate::folder_browser::FOLDER_BROWSER_LIMIT + 1,
+                        order,
                     )
                 })
                 .map(Completion::Browser);
@@ -434,8 +498,13 @@ fn shell_worker(shared: Arc<(Mutex<Mailbox>, ShellWake)>, notify: impl Fn()) {
                     &mut last_live_window,
                     &current,
                     shell_ready,
+                    order,
                 )
                 .map(Completion::Navigation);
+            }
+            if order.key != OrderKey::Shell {
+                return fixed::snapshot(folder, generation, order, &current)
+                    .map(Completion::Snapshot);
             }
             if shell_ready {
                 if let Some(snapshot) =

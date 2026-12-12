@@ -35,7 +35,70 @@ pub struct SortColumn {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum OrderKey {
+    Shell,
+    Name,
+    Created,
+    Modified,
+    Accessed,
+    Size,
+    Extension,
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct ListingOrder {
+    pub key: OrderKey,
+    pub direction: SortDirection,
+}
+
+impl Default for ListingOrder {
+    fn default() -> Self {
+        Self {
+            key: OrderKey::Shell,
+            direction: SortDirection::Ascending,
+        }
+    }
+}
+
+impl ListingOrder {
+    pub const KEYS: [OrderKey; 7] = [
+        OrderKey::Shell,
+        OrderKey::Name,
+        OrderKey::Created,
+        OrderKey::Modified,
+        OrderKey::Accessed,
+        OrderKey::Size,
+        OrderKey::Extension,
+    ];
+
+    pub fn valid_for(key: OrderKey, folders: bool) -> bool {
+        !folders || !matches!(key, OrderKey::Size | OrderKey::Extension)
+    }
+
+    pub fn encode(self) -> u16 {
+        let index = Self::KEYS
+            .iter()
+            .position(|key| *key == self.key)
+            .expect("registered key");
+        2 * index as u16 + u16::from(self.direction == SortDirection::Descending)
+    }
+
+    pub fn decode(value: u16, folders: bool) -> Option<Self> {
+        let key = *Self::KEYS.get(usize::from(value / 2))?;
+        Self::valid_for(key, folders).then_some(Self {
+            key,
+            direction: if value.is_multiple_of(2) {
+                SortDirection::Ascending
+            } else {
+                SortDirection::Descending
+            },
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum FolderSnapshotSource {
+    Fixed(ListingOrder),
     LiveExplorerView,
     PersistedShellView,
     NaturalNameFallback,

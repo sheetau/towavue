@@ -76,7 +76,7 @@ pub(super) unsafe fn filter_folders(browser: &IExplorerBrowser) -> Option<()> {
     }
 }
 
-fn folder_enum_flags() -> u32 {
+pub(super) fn folder_enum_flags() -> u32 {
     let mut settings = SHELLSTATEA::default();
     // SAFETY: writable native settings buffer; false makes this a read only.
     unsafe {
@@ -99,15 +99,18 @@ fn folder_enum_flags() -> u32 {
     flags
 }
 
-fn visible_directory(attributes: u32, flags: u32) -> bool {
+pub(super) fn visible_directory(attributes: u32, flags: u32) -> bool {
     use windows::Win32::Storage::FileSystem::{
-        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_REPARSE_POINT,
-        FILE_ATTRIBUTE_SYSTEM,
+        FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     };
     attributes & FILE_ATTRIBUTE_DIRECTORY.0 != 0
         && attributes & FILE_ATTRIBUTE_REPARSE_POINT.0 == 0
-        && (attributes & FILE_ATTRIBUTE_HIDDEN.0 == 0
-            || flags & SHCONTF_INCLUDEHIDDEN.0 as u32 != 0)
+        && visible_item(attributes, flags)
+}
+
+pub(super) fn visible_item(attributes: u32, flags: u32) -> bool {
+    use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
+    (attributes & FILE_ATTRIBUTE_HIDDEN.0 == 0 || flags & SHCONTF_INCLUDEHIDDEN.0 as u32 != 0)
         && (attributes & FILE_ATTRIBUTE_SYSTEM.0 == 0
             || flags & SHCONTF_INCLUDESUPERHIDDEN.0 as u32 != 0)
 }
@@ -163,6 +166,7 @@ pub(super) fn resolve(
     last_live_window: &mut Option<HWND>,
     current: &impl Fn() -> bool,
     shell_ready: bool,
+    order: ListingOrder,
 ) -> Option<FolderNavigationResult> {
     let origin = canonical_shell_path(origin).unwrap_or_else(|_| origin.to_owned());
     let searched_folder = match direction {
@@ -185,6 +189,7 @@ pub(super) fn resolve(
                     shell_ready,
                     &mut used_name_fallback,
                     usize::MAX,
+                    order,
                 )
                 .ok_or(Unavailable)?,
                 NoChild,
@@ -199,6 +204,7 @@ pub(super) fn resolve(
                     shell_ready,
                     &mut used_name_fallback,
                     usize::MAX,
+                    order,
                 )
                 .ok_or(Unavailable)?;
                 if !paths.contains(&origin) {
@@ -282,7 +288,13 @@ pub(super) fn directories(
     shell_ready: bool,
     used_name_fallback: &mut bool,
     limit: usize,
+    order: ListingOrder,
 ) -> Option<Vec<PathBuf>> {
+    if order.key != OrderKey::Shell {
+        let mut paths = fixed::paths(folder, order, true, current)?;
+        paths.truncate(limit);
+        return Some(paths);
+    }
     if shell_ready
         && let Some(paths) = shell_listing(
             folder,
@@ -476,10 +488,18 @@ mod tests {
         fs::create_dir_all(root.join("only")).expect("fixture");
         fs::write(root.join("only/current.jpg"), b"extension only").expect("fixture");
         let resolve_failure = |origin: &Path, direction| {
-            resolve(origin, direction, 1, &mut None, &|| true, false)
-                .expect("current request")
-                .target
-                .expect_err("no destination")
+            resolve(
+                origin,
+                direction,
+                1,
+                &mut None,
+                &|| true,
+                false,
+                ListingOrder::default(),
+            )
+            .expect("current request")
+            .target
+            .expect_err("no destination")
         };
         use FolderNavigationFailure::*;
         assert_eq!(
@@ -518,7 +538,8 @@ mod tests {
                 2,
                 &mut None,
                 &|| false,
-                false
+                false,
+                ListingOrder::default(),
             )
             .is_none()
         );

@@ -198,7 +198,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if preparation.provider.is_none() {
             let notify = Arc::clone(&self.notify);
             match FolderOrderProvider::with_notify(move || notify(AppEvent::FolderReady)) {
-                Ok(provider) => preparation.provider = Some(provider),
+                Ok(provider) => {
+                    provider.set_orders(self.media_order, Default::default());
+                    preparation.provider = Some(provider);
+                }
                 Err(error) => {
                     towavue_runtime_windows::diagnostic!(
                         "towavue: image tab folder preparation unavailable: {error}"

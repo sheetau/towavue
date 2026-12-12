@@ -1,4 +1,5 @@
 use super::*;
+use towavue_core::ListingOrder;
 use towavue_runtime_windows::{ViewPreference as Key, ViewPreferences};
 
 /// Each tab captures both families once; only an accepted resize changes the seeds.
@@ -164,8 +165,71 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             _ => towavue_runtime_windows::VideoExportQuality::High,
         };
         self.prefer_hardware_encode = store.value(Key::HardwareEncode) != 0;
+        self.sync_listing_orders(&store);
         self.set_gallery_folder(store.gallery_folder());
         self.view_preferences = Some(store);
+    }
+
+    pub(super) fn sync_listing_orders(&mut self, store: &ViewPreferences) {
+        let media = ListingOrder::decode(store.value(Key::MediaOrder), false).unwrap_or_default();
+        let folders = ListingOrder::decode(store.value(Key::FolderOrder), true).unwrap_or_default();
+        self.apply_listing_orders(media, folders);
+    }
+
+    pub(super) fn set_listing_order(&mut self, folders: bool, order: ListingOrder) {
+        if !ListingOrder::valid_for(order.key, folders) {
+            return;
+        }
+        if folders {
+            self.remember_preference(Key::FolderOrder, order.encode());
+            self.apply_listing_orders(self.media_order, order);
+        } else {
+            self.remember_preference(Key::MediaOrder, order.encode());
+            self.apply_listing_orders(order, self.directory_order);
+        }
+    }
+
+    fn apply_listing_orders(&mut self, media: ListingOrder, folders: ListingOrder) {
+        let media_changed = self.media_order != media;
+        if !media_changed && self.directory_order == folders {
+            return;
+        }
+        if self.directory_order != folders {
+            self.filmstrip_browser
+                .set_order(folders, self.ui_context.as_ref());
+            self.directory_order = folders;
+        }
+        self.media_order = media;
+        if let Some(generation) = self.folder_order.set_orders(media, folders)
+            && let Some((pending, _)) = &mut self.pending_folder
+        {
+            *pending = generation;
+        }
+        if media_changed {
+            // Saved tabs refresh on activation. An explicit image selection
+            // always keeps its drop order, independent of the folder settings.
+            for saved in self.retained_images.values_mut() {
+                if !saved
+                    .folder_snapshot
+                    .as_ref()
+                    .is_some_and(FolderSnapshot::is_image_selection)
+                {
+                    saved.folder_snapshot = None;
+                }
+            }
+            for saved in self.retained_playback.values_mut() {
+                saved.folder_snapshot = None;
+            }
+            self.image_tab_preparation = Default::default();
+            for queue in self.audio_queues.values_mut() {
+                queue.set_media_order(media);
+            }
+            self.reorder_gallery_folder();
+            if self.pending_folder.is_none() {
+                self.refresh_folder_snapshot();
+            }
+        }
+        self.request_redraw();
     }
 
     pub(super) fn groups_dropped_images(&self) -> bool {
@@ -370,5 +434,62 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 ),
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+    use towavue_core::{OrderKey, SortDirection};
+
+    #[test]
+    fn media_and_folder_orders_persist_and_sync_independently() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "view_preferences::order_tests::media_and_folder_orders_persist_and_sync_independently",
+        ) else {
+            return;
+        };
+        let open = || {
+            Arc::new(
+                ViewPreferences::open(root.join("orders.conf"), |e| panic!("{e}"))
+                    .expect("open test preferences"),
+            )
+        };
+        let mut first = Application::new(None, |_| {}).expect("create first window");
+        let mut other = Application::new(None, |_| {}).expect("create second window");
+        let store = open();
+        first.restore_view_preferences(Some(store.clone()));
+        assert_eq!(first.media_order, ListingOrder::default());
+        let media = ListingOrder {
+            key: OrderKey::Created,
+            direction: SortDirection::Descending,
+        };
+        let folders = ListingOrder {
+            key: OrderKey::Name,
+            direction: SortDirection::Ascending,
+        };
+        first.handle_ui_action(UiAction::SetListingOrder(false, media));
+        assert_eq!(first.directory_order, ListingOrder::default());
+        first.handle_ui_action(UiAction::SetListingOrder(true, folders));
+        other.sync_listing_orders(&store);
+        assert_eq!(other.folder_order.media_order(), media);
+        assert_eq!(other.directory_order, folders);
+        drop(first);
+        drop(store);
+        let restored = open();
+        assert_eq!(restored.value(Key::MediaOrder), media.encode());
+        assert_eq!(restored.value(Key::FolderOrder), folders.encode());
+        assert!(
+            ListingOrder::decode(
+                ListingOrder {
+                    key: OrderKey::Size,
+                    ..media
+                }
+                .encode(),
+                true
+            )
+            .is_none()
+        );
+        assert!(ListingOrder::decode(u16::MAX, false).is_none());
     }
 }

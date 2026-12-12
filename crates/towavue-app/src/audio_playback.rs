@@ -62,6 +62,15 @@ impl AudioTab {
         }
     }
 
+    pub(super) fn set_media_order(&mut self, order: towavue_core::ListingOrder) {
+        if let Some(provider) = &self.provider {
+            if provider.set_orders(order, Default::default()).is_none() {
+                provider.request(Some(self.folder.clone()));
+            }
+            self.refreshing = true;
+        }
+    }
+
     pub(super) fn refresh_after_relocation(&mut self) {
         self.snapshot = None;
         if let Some(provider) = &self.provider {
@@ -113,8 +122,14 @@ impl AudioTab {
             .filter(|(instance, _)| *instance == old)
             .map(|(_, generation)| (new, generation));
         // Folder completion must wake the new owner even after the old window closes.
+        let media = self
+            .provider
+            .as_ref()
+            .map(FolderOrderProvider::media_order)
+            .unwrap_or_default();
         self.provider = match FolderOrderProvider::with_notify(notify) {
             Ok(provider) => {
+                provider.set_orders(media, Default::default());
                 provider.request(Some(self.folder.clone()));
                 Some(provider)
             }
@@ -228,6 +243,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let provider = match FolderOrderProvider::with_notify(move || notify(AppEvent::FolderReady))
         {
             Ok(provider) => {
+                provider.set_orders(self.media_order, Default::default());
                 provider.request(Some(folder.clone()));
                 Some(provider)
             }

@@ -292,11 +292,12 @@ impl WindowHost {
                     .map_err(Failure::Operation);
                 notify(AppEvent::FileOperationFinished(serial, result));
             };
-            if retain_copy {
-                towavue_runtime_windows::start_file_recycling_retaining_source(source, complete)
-            } else {
-                towavue_runtime_windows::start_file_recycling(source, complete)
-            }
+            towavue_runtime_windows::start_recycling(
+                source,
+                retain_copy,
+                self.windows[&owner].media_order,
+                complete,
+            )
         } else {
             let original = source.clone();
             towavue_runtime_windows::start_file_operation(source, action, move |result| {

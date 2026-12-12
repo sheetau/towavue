@@ -123,13 +123,22 @@ fn related_folder_navigation_uses_saved_shell_directory_order() {
                 &mut live,
                 &current,
                 true,
+                ListingOrder::default(),
             )
             .expect("saved directory order fixture");
             assert_eq!(snapshot.target, Ok(folder.join(target)));
             assert!(!snapshot.used_name_fallback);
         }
         let browser = crate::folder_browser::enumerate(folder.clone(), &current, |path| {
-            navigation::directories(path, &mut live, &current, true, &mut false, 4097)
+            navigation::directories(
+                path,
+                &mut live,
+                &current,
+                true,
+                &mut false,
+                4097,
+                ListingOrder::default(),
+            )
         })
         .expect("ordered breadcrumb directories");
         let names: Vec<_> = browser
@@ -153,6 +162,7 @@ fn related_folder_navigation_uses_saved_shell_directory_order() {
             &mut live,
             &current,
             true,
+            ListingOrder::default(),
         )
         .expect("fallback directory order");
         assert_eq!(fallback.target, Ok(folder.join("folder1")));

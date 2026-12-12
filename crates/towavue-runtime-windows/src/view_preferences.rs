@@ -22,6 +22,8 @@ pub enum ViewPreference {
     Nearest,
     Minification,
     FolderLoop,
+    MediaOrder,
+    FolderOrder,
     ReuseFolderTab,
     GroupDroppedImages,
     AudioRepeat,
@@ -40,7 +42,7 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 24] = [
+    pub const ALL: [Self; 26] = [
         Self::Resize,
         Self::VolumeStep,
         Self::SeekStep,
@@ -50,6 +52,8 @@ impl ViewPreference {
         Self::Nearest,
         Self::Minification,
         Self::FolderLoop,
+        Self::MediaOrder,
+        Self::FolderOrder,
         Self::ReuseFolderTab,
         Self::GroupDroppedImages,
         Self::AudioRepeat,
@@ -77,6 +81,8 @@ impl ViewPreference {
             Self::SubtitleEdge => "subtitle-edge",
             Self::Nearest => "nearest",
             Self::Minification => "minification",
+            Self::MediaOrder => "media-order",
+            Self::FolderOrder => "folder-order",
             Self::FolderLoop => "folder-loop",
             Self::GroupDroppedImages => "group-dropped-images",
             Self::AudioRepeat => "audio-repeat",
@@ -117,6 +123,9 @@ impl ViewPreference {
         match self {
             Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
                 value <= 2
+            }
+            Self::MediaOrder | Self::FolderOrder => {
+                towavue_core::ListingOrder::decode(value, self == Self::FolderOrder).is_some()
             }
             Self::SeekStep => (1..=60).contains(&value),
             Self::SeekMultiplier => (2..=20).contains(&value),

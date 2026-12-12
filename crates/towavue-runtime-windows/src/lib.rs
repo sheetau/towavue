@@ -154,7 +154,7 @@ pub use file_details::{FileDetails, current_local_date};
 pub use file_operation::{
     FileOperationAction, FileOperationError, FileOperationOutcome, FileOperationSource,
     FileRecycleReport, inspect_file_operation_source, start_file_operation, start_file_recycling,
-    start_file_recycling_retaining_source,
+    start_file_recycling_retaining_source, start_recycling,
 };
 pub use file_search::{
     FILE_SEARCH_LIMIT, FileSearch, FileSearchFailure, FileSearchRequest, FileSearchResult,

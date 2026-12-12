@@ -245,7 +245,8 @@ The read-only `folder-navigation-cost` runtime example requires `TOWAVUE_FOLDER_
 The ordinary Shell retry controls inject two transient read failures and three persistent failures on the owning test STA. They verify blocking, asynchronous, refreshed, and related-directory reads against a saved descending fixture order, then assert the labelled natural-name fallback after exhaustion. Run the runtime `shell::` filter and app `folder_navigation::` regressions after retry-policy changes. These controls write only generated fixture view settings; reference folders remain read-only. The 4,096-item enumeration control and saved/live group matrix also exercise native sort-completion waits. Set `TOWAVUE_SHELL_EXPECTED_FIRST` for the Release example to assert a known first filename on every fresh process; source attribution alone is not proof of correct row order.
 
 For fixed listing orders, run the workspace suite including `shell::fixed::`,
-`view_preferences::order_tests::` and `menu::order::tests::`. Exercise media and
+`view_preferences::order_tests::`, `menu::order::tests::` and
+`palette::options::tests::order_options`. Exercise media and
 directory choices separately, including a change during an outstanding request,
 a watcher refresh and a tab switch. For a local comparison, use an ungrouped
 Explorer folder sorted by a single column. Compare every supported path in

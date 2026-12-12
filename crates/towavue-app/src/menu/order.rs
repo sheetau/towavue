@@ -13,6 +13,17 @@ pub(crate) fn order_label(key: OrderKey) -> Text {
     }
 }
 
+pub(crate) fn order_keys(folders: bool) -> impl Iterator<Item = OrderKey> + Clone {
+    ListingOrder::KEYS
+        .into_iter()
+        .filter(move |&key| ListingOrder::valid_for(key, folders))
+}
+
+pub(crate) const ORDER_DIRECTIONS: [(SortDirection, Text); 2] = [
+    (SortDirection::Ascending, Text::OrderAscending),
+    (SortDirection::Descending, Text::OrderDescending),
+];
+
 pub(super) fn submenu(
     ui: &mut egui::Ui,
     folders: bool,
@@ -29,13 +40,8 @@ pub(super) fn submenu(
         let keyboard = MenuKeyboard::begin(ui);
         let back = keyboard.left;
         let mut items = Vec::new();
-        let keys = ListingOrder::KEYS
-            .into_iter()
-            .filter(|&key| ListingOrder::valid_for(key, folders));
-        let directions = [
-            (SortDirection::Ascending, Text::OrderAscending),
-            (SortDirection::Descending, Text::OrderDescending),
-        ];
+        let keys = order_keys(folders);
+        let directions = ORDER_DIRECTIONS;
         let width = keys
             .clone()
             .map(order_label)

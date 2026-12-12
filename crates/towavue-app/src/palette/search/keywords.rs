@@ -93,6 +93,12 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ReverseReadingOrder => {
             "reading direction|right to left|left to right|右開き|左開き|読む順序"
         }
+        MediaOrder => {
+            "media sort order|explorer shell|name created modified accessed size extension|ascending descending|メディア並び順|名前 作成日時 更新日時 アクセス日時 サイズ 拡張子 昇順 降順"
+        }
+        DirectoryOrder => {
+            "folder directory sort order|explorer shell|name created modified accessed|ascending descending|フォルダー並び順|名前 作成日時 更新日時 アクセス日時 昇順 降順"
+        }
         ReloadFolderOrder => "refresh sort|rescan folder|並び順を再読込",
         ReadingLeft => "read left|左へ読む",
         ReadingRight => "read right|右へ読む",

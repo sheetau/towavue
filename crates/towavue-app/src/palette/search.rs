@@ -204,6 +204,8 @@ mod tests {
                 ranked_available("", localization::Language::English, &[], Some(context));
             let visible = |id| rows.iter().any(|row| row.id == id);
             for id in [
+                MediaOrder,
+                DirectoryOrder,
                 SeekStep,
                 SeekMultiplier,
                 SubtitleTextSize,

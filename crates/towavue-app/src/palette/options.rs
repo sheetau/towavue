@@ -4,6 +4,7 @@ use towavue_core::{AudioTrackSelection, TabId};
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
     Command(CommandId),
+    Order(bool, towavue_core::ListingOrder),
     Language(localization::Language),
     Number(numeric_value::Field, i32),
     Audio(AudioTrackSelection),
@@ -29,7 +30,9 @@ pub(super) struct Step {
 pub(crate) fn group(command: CommandId) -> bool {
     matches!(
         command,
-        CommandId::FilmstripGrid
+        CommandId::MediaOrder
+            | CommandId::DirectoryOrder
+            | CommandId::FilmstripGrid
             | CommandId::ToggleReuseFolderTab
             | CommandId::CycleVolumeStep
             | CommandId::CycleAudioRepeat
@@ -71,6 +74,8 @@ pub(super) fn child(command: CommandId) -> bool {
 pub(super) fn title(command: CommandId, language: localization::Language) -> Option<&'static str> {
     Some(
         match command {
+            CommandId::MediaOrder => Text::MediaOrder,
+            CommandId::DirectoryOrder => Text::DirectoryOrder,
             CommandId::FilmstripGrid => Text::FilmstripLayout,
             CommandId::ToggleReuseFolderTab => Text::CommandToggleReuseFolderTab,
             CommandId::CycleVolumeStep => Text::ListeningVolumeStep,
@@ -302,6 +307,32 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                 value: Value::Command(*command),
                 current: *command == selected,
             }));
+        } else if matches!(command, MediaOrder | DirectoryOrder) {
+            let folders = command == DirectoryOrder;
+            let order = if folders {
+                self.directory_order
+            } else {
+                self.media_order
+            };
+            for key in crate::menu::order_keys(folders) {
+                let name = crate::menu::order_label(key).in_language(language);
+                if key == towavue_core::OrderKey::Shell {
+                    rows.push(OptionRow {
+                        label: name.into(),
+                        value: Value::Order(folders, towavue_core::ListingOrder { key, ..order }),
+                        current: order.key == key,
+                    });
+                    continue;
+                }
+                for (direction, label) in crate::menu::ORDER_DIRECTIONS {
+                    let choice = towavue_core::ListingOrder { key, direction };
+                    rows.push(OptionRow {
+                        label: format!("{name} · {}", label.in_language(language)),
+                        value: Value::Order(folders, choice),
+                        current: order == choice,
+                    });
+                }
+            }
         } else if command == DisplayLanguage {
             rows.extend(crate::menu::LANGUAGES.map(|(choice, label)| OptionRow {
                 label: label.in_language(language).into(),
@@ -398,6 +429,53 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn order_options_match_the_menu_and_select_field_and_direction_in_one_step() {
+        use towavue_core::{ListingOrder, OrderKey, SortDirection};
+        let mut app = crate::Application::new(None, |_| {}).expect("app");
+        let context = crate::fonts::test_context();
+        let owner = (app.tabs.active_id(), app.media_generation);
+        for (command, folders, count) in [
+            (CommandId::MediaOrder, false, 13),
+            (CommandId::DirectoryOrder, true, 9),
+        ] {
+            app.dispatch(command);
+            let step = app.palette.step.as_ref().expect("order choices");
+            assert_eq!(step.rows.len(), count);
+            assert_eq!(step.rows.iter().filter(|r| r.current).count(), 1);
+            assert!(step.rows[0].current);
+            assert_eq!(
+                step.rows.iter().any(|r| r.label.contains("Extension")),
+                !folders
+            );
+            let order = ListingOrder {
+                key: OrderKey::Created,
+                direction: SortDirection::Descending,
+            };
+            app.palette.query = "created · descending".into();
+            frame(&context, &mut app.palette, vec![]);
+            assert_eq!(
+                frame(&context, &mut app.palette, vec![key(egui::Key::Enter)]).0,
+                Some(Choice::Option(owner, Value::Order(folders, order)))
+            );
+            app.handle_ui_action(crate::UiAction::SetListingOrder(folders, order));
+            assert!(app.begin_palette_options(command));
+            assert_eq!(
+                app.palette
+                    .step
+                    .as_ref()
+                    .expect("order choices")
+                    .rows
+                    .iter()
+                    .find(|r| r.current)
+                    .expect("selection")
+                    .value,
+                Value::Order(folders, order)
+            );
+            app.cancel_command_overlay();
+        }
+    }
 
     #[test]
     fn filmstrip_layout_options_dispatch_without_shortcut_or_media() {

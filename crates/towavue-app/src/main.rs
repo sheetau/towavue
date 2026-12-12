@@ -7492,6 +7492,9 @@ where
                     }
                     self.cancel_command_overlay();
                     match value {
+                        palette::Value::Order(folders, order) => {
+                            actions.push(UiAction::SetListingOrder(folders, order))
+                        }
                         palette::Value::Command(command) => {
                             actions.push(UiAction::PaletteCommand(command))
                         }
@@ -8156,6 +8159,8 @@ where
             command,
             CommandId::ToggleCommandPalette
                 | CommandId::DisplayLanguage
+                | CommandId::MediaOrder
+                | CommandId::DirectoryOrder
                 | CommandId::SeekStep
                 | CommandId::SeekMultiplier
                 | CommandId::SubtitleTextSize
@@ -8319,6 +8324,8 @@ where
             CommandId::CycleAudioTrack => self.cycle_audio_track(),
             CommandId::CycleVideoTrack => self.cycle_video_track(),
             CommandId::DisplayLanguage
+            | CommandId::MediaOrder
+            | CommandId::DirectoryOrder
             | CommandId::SeekStep
             | CommandId::SeekMultiplier
             | CommandId::SubtitleTextSize

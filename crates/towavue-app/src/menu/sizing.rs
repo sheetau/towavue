@@ -72,7 +72,7 @@ pub(super) fn items(
                     .find(|definition| definition.id == *id)
                     .expect("registered menu command")
                     .title_in(language(ui.ctx())),
-                matches!(id, SeekStep | SeekMultiplier),
+                matches!(id, MediaOrder | DirectoryOrder | SeekStep | SeekMultiplier),
                 shortcuts.label(*id, context),
             )
         };
@@ -81,8 +81,6 @@ pub(super) fn items(
     let extras: &[Text] = match title {
         Text::MenuFile => &[Text::OpenRecent],
         Text::MenuView => &[
-            Text::MediaOrder,
-            Text::DirectoryOrder,
             Text::MenuImageJump,
             Text::MenuVideoSeek,
             Text::DisplayLanguage,

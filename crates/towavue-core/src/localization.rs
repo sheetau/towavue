@@ -133,6 +133,8 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::DecreaseReadingPages => Text::CommandDecreaseReadingPages,
         CommandId::ToggleReadingAxis => Text::CommandToggleReadingAxis,
         CommandId::ReverseReadingOrder => Text::CommandReverseReadingOrder,
+        CommandId::MediaOrder => Text::MediaOrder,
+        CommandId::DirectoryOrder => Text::DirectoryOrder,
         CommandId::ReloadFolderOrder => Text::CommandReloadFolderOrder,
         CommandId::Undo => Text::CommandUndo,
         CommandId::Redo => Text::CommandRedo,

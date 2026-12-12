@@ -10,216 +10,188 @@ pub(super) fn submenu(
     data: &mut MenuData<'_>,
     ancestor: Option<egui::Rect>,
 ) -> (egui::Response, Option<CommandId>) {
-    let root = egui::containers::menu::find_menu_root(ui);
-    let parent = ui.ctx().read_response(root.id).expect("parent menu").rect;
-    let screen = ui.ctx().content_rect();
-    let right = screen.right() - parent.right();
-    let left = parent.left() - screen.left();
-    let side = if ancestor.is_some_and(|root| root.right() <= parent.left()) {
-        right
-    } else {
-        right.max(left)
-    };
-    let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
-    let width = (side - margin - 2.0 - 1.0 / ui.ctx().pixels_per_point()).max(1.0);
-    let egui::InnerResponse {
-        response,
-        inner: contents,
-    } = ui
-        .add_enabled_ui(!context.playback_blocked, |ui| {
-            let category = ui.next_auto_id();
-            if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
-                let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
-                egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
-                egui::containers::menu::MenuState::from_ui(ui, |state, _| {
-                    state.open_item = Some(id)
-                });
+    super::numeric::submenu(
+        ui,
+        Text::Subtitles,
+        !context.playback_blocked,
+        requested,
+        ancestor,
+        |ui, width| {
+            let delay_key = ui.id().with("subtitle-delay-control");
+            let scale_key = ui.id().with("subtitle-scale-control");
+            let offset_key = ui.id().with("subtitle-offset-control");
+            let editing = [delay_key, scale_key, offset_key].iter().any(|key| {
+                ui.data(|data| data.get_temp::<egui::Id>(*key))
+                    .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)))
+            });
+            // Leave text editing's arrows/Tab/IME to the numeric editor.
+            let keyboard = (!editing).then(|| MenuKeyboard::begin(ui));
+            let back = keyboard.as_ref().is_some_and(|keyboard| keyboard.left);
+            let mut rows = vec![(
+                Selection::None,
+                text(ui.ctx(), Text::SubtitleNone).to_owned(),
+            )];
+            if let Some(path) = &data.subtitle_settings.external {
+                rows.push((
+                    Selection::External,
+                    path.file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                ));
             }
-            crate::chrome::menu_button(ui, text(ui.ctx(), Text::Subtitles), |ui| {
-                let delay_key = ui.id().with("subtitle-delay-control");
-                let scale_key = ui.id().with("subtitle-scale-control");
-                let offset_key = ui.id().with("subtitle-offset-control");
-                let editing = [delay_key, scale_key, offset_key].iter().any(|key| {
-                    ui.data(|data| data.get_temp::<egui::Id>(*key))
-                        .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)))
-                });
-                // Leave text editing's arrows/Tab/IME to the numeric editor.
-                let keyboard = (!editing).then(|| MenuKeyboard::begin(ui));
-                let back = keyboard.as_ref().is_some_and(|keyboard| keyboard.left);
-                let mut rows = vec![(
-                    Selection::None,
-                    text(ui.ctx(), Text::SubtitleNone).to_owned(),
-                )];
-                if let Some(path) = &data.subtitle_settings.external {
-                    rows.push((
-                        Selection::External,
-                        path.file_name()
-                            .unwrap_or_default()
-                            .to_string_lossy()
-                            .into_owned(),
-                    ));
-                }
-                if let Some(tracks) = data.subtitle_tracks {
-                    rows.extend(tracks.iter().enumerate().map(|(index, track)| {
-                        (
-                            Selection::Embedded(track.id),
-                            crate::subtitles::track_label(language(ui.ctx()), index, track),
-                        )
-                    }));
-                }
-                let natural = rows
-                    .iter()
-                    .map(|(_, label)| sizing::text_width(ui, label))
-                    .chain(
-                        [
-                            Text::CommandLoadSubtitles,
-                            Text::CommandToggleSubtitles,
-                            Text::SubtitleDelay,
-                            Text::SubtitleFontSize,
-                            Text::SubtitleVerticalPosition,
-                            Text::SubtitleOriginalPosition,
-                        ]
-                        .into_iter()
-                        .map(|label| sizing::text_width(ui, text(ui.ctx(), label))),
+            if let Some(tracks) = data.subtitle_tracks {
+                rows.extend(tracks.iter().enumerate().map(|(index, track)| {
+                    (
+                        Selection::Embedded(track.id),
+                        crate::subtitles::track_label(language(ui.ctx()), index, track),
                     )
-                    .fold(120.0, f32::max)
-                    + ui.spacing().icon_width
-                    + ui.spacing().icon_spacing
-                    + 2.0 * ui.spacing().button_padding.x
-                    + ui.spacing().scroll.bar_width;
-                let width = natural.min(width);
-                ui.set_width(width);
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                let mut command = None;
-                let mut items = Vec::new();
-                let height = sizing::height(ui);
-                crate::logo_menu::drag::scroll(ui, egui::Id::new("subtitles"), height, |ui| {
-                    let response = ui.button(text(ui.ctx(), Text::CommandLoadSubtitles));
+                }));
+            }
+            let natural = rows
+                .iter()
+                .map(|(_, label)| sizing::text_width(ui, label))
+                .chain(
+                    [
+                        Text::CommandLoadSubtitles,
+                        Text::CommandToggleSubtitles,
+                        Text::SubtitleDelay,
+                        Text::SubtitleFontSize,
+                        Text::SubtitleVerticalPosition,
+                        Text::SubtitleOriginalPosition,
+                    ]
+                    .into_iter()
+                    .map(|label| sizing::text_width(ui, text(ui.ctx(), label))),
+                )
+                .fold(120.0, f32::max)
+                + ui.spacing().icon_width
+                + ui.spacing().icon_spacing
+                + 2.0 * ui.spacing().button_padding.x
+                + ui.spacing().scroll.bar_width;
+            let width = natural.min(width);
+            ui.set_width(width);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+            let mut command = None;
+            let mut items = Vec::new();
+            let height = sizing::height(ui);
+            crate::logo_menu::drag::scroll(ui, egui::Id::new("subtitles"), height, |ui| {
+                let response = ui.button(text(ui.ctx(), Text::CommandLoadSubtitles));
+                items.push((response.id, response.enabled()));
+                if crate::logo_menu::drag::clicked(&response) {
+                    command = Some(LoadSubtitles);
+                    ui.close();
+                }
+                let previous_visible = data.subtitle_settings.visible;
+                let response = crate::chrome::menu_checkbox(
+                    ui,
+                    &mut data.subtitle_settings.visible,
+                    text(ui.ctx(), Text::CommandToggleSubtitles),
+                )
+                .help_text(text(ui.ctx(), Text::SubtitleExportHelp));
+                items.push((response.id, response.enabled()));
+                if crate::logo_menu::drag::captured(ui.ctx()) {
+                    data.subtitle_settings.visible = previous_visible;
+                } else if response.changed() {
+                    data.subtitle_action = Some(Action::Show(data.subtitle_settings.visible));
+                }
+                crate::chrome::separator(ui);
+                for (selection, label) in rows {
+                    let selected = data.subtitle_settings.selection == selection;
+                    let response = crate::chrome::menu_radio(ui, selected, &label).help_text(label);
                     items.push((response.id, response.enabled()));
                     if crate::logo_menu::drag::clicked(&response) {
-                        command = Some(LoadSubtitles);
-                        ui.close();
+                        data.subtitle_action = Some(Action::Select(selection));
                     }
-                    let previous_visible = data.subtitle_settings.visible;
-                    let response = crate::chrome::menu_checkbox(
-                        ui,
-                        &mut data.subtitle_settings.visible,
-                        text(ui.ctx(), Text::CommandToggleSubtitles),
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
+                }
+                crate::chrome::separator(ui);
+                let label = ui.label(text(ui.ctx(), Text::SubtitleDelay));
+                let mut delay = f64::from(data.subtitle_settings.delay.tenths()) / 10.0;
+                crate::chrome::input_style(ui);
+                let response = ui
+                    .add_sized(
+                        [width.min(120.0), crate::chrome::INPUT_HEIGHT],
+                        egui::DragValue::new(&mut delay)
+                            .range(f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0)
+                            .speed(0.1)
+                            .fixed_decimals(1)
+                            .suffix(" s")
+                            .custom_parser(|text| {
+                                text.trim()
+                                    .trim_end_matches('s')
+                                    .trim()
+                                    .parse::<f64>()
+                                    .ok()
+                                    .filter(|number| number.is_finite())
+                            }),
                     )
-                    .help_text(text(ui.ctx(), Text::SubtitleExportHelp));
-                    items.push((response.id, response.enabled()));
-                    if crate::logo_menu::drag::captured(ui.ctx()) {
-                        data.subtitle_settings.visible = previous_visible;
-                    } else if response.changed() {
-                        data.subtitle_action = Some(Action::Show(data.subtitle_settings.visible));
-                    }
-                    crate::chrome::separator(ui);
-                    for (selection, label) in rows {
-                        let selected = data.subtitle_settings.selection == selection;
-                        let response =
-                            crate::chrome::menu_radio(ui, selected, &label).help_text(label);
+                    .labelled_by(label.id)
+                    .help_text(text(ui.ctx(), Text::SubtitleDelayHelp));
+                ui.data_mut(|data| data.insert_temp(delay_key, response.id));
+                items.push((response.id, response.enabled()));
+                if response.changed() && delay.is_finite() {
+                    data.subtitle_action = Some(Action::Delay(SubtitleDelay::from_tenths(
+                        (delay * 10.0).round() as i32,
+                    )));
+                }
+                for (label, key, scale) in [
+                    (Text::SubtitleFontSize, scale_key, true),
+                    (Text::SubtitleVerticalPosition, offset_key, false),
+                ] {
+                    if !scale {
+                        let mut original = data.subtitle_settings.appearance.edge_percent.is_none();
+                        let response = crate::chrome::menu_checkbox(
+                            ui,
+                            &mut original,
+                            text(ui.ctx(), Text::SubtitleOriginalPosition),
+                        );
                         items.push((response.id, response.enabled()));
-                        if crate::logo_menu::drag::clicked(&response) {
-                            data.subtitle_action = Some(Action::Select(selection));
-                        }
-                        if response.gained_focus() {
-                            response.scroll_to_me(None);
-                        }
-                    }
-                    crate::chrome::separator(ui);
-                    let label = ui.label(text(ui.ctx(), Text::SubtitleDelay));
-                    let mut delay = f64::from(data.subtitle_settings.delay.tenths()) / 10.0;
-                    crate::chrome::input_style(ui);
-                    let response = ui
-                        .add_sized(
-                            [width.min(120.0), crate::chrome::INPUT_HEIGHT],
-                            egui::DragValue::new(&mut delay)
-                                .range(f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0)
-                                .speed(0.1)
-                                .fixed_decimals(1)
-                                .suffix(" s")
-                                .custom_parser(|text| {
-                                    text.trim()
-                                        .trim_end_matches('s')
-                                        .trim()
-                                        .parse::<f64>()
-                                        .ok()
-                                        .filter(|number| number.is_finite())
-                                }),
-                        )
-                        .labelled_by(label.id)
-                        .help_text(text(ui.ctx(), Text::SubtitleDelayHelp));
-                    ui.data_mut(|data| data.insert_temp(delay_key, response.id));
-                    items.push((response.id, response.enabled()));
-                    if response.changed() && delay.is_finite() {
-                        data.subtitle_action = Some(Action::Delay(SubtitleDelay::from_tenths(
-                            (delay * 10.0).round() as i32,
-                        )));
-                    }
-                    for (label, key, scale) in [
-                        (Text::SubtitleFontSize, scale_key, true),
-                        (Text::SubtitleVerticalPosition, offset_key, false),
-                    ] {
-                        if !scale {
-                            let mut original =
-                                data.subtitle_settings.appearance.edge_percent.is_none();
-                            let response = crate::chrome::menu_checkbox(
-                                ui,
-                                &mut original,
-                                text(ui.ctx(), Text::SubtitleOriginalPosition),
-                            );
-                            items.push((response.id, response.enabled()));
-                            if response.changed() && !crate::logo_menu::drag::captured(ui.ctx()) {
-                                let mut appearance = data.subtitle_settings.appearance;
-                                appearance.edge_percent = (!original).then_some(5);
-                                data.subtitle_action = Some(Action::Appearance(appearance));
-                            }
-                        }
-                        let label = ui.label(text(ui.ctx(), label));
-                        let mut appearance = data.subtitle_settings.appearance;
-                        let mut value = if scale {
-                            f64::from(appearance.scale_percent)
-                        } else {
-                            f64::from(appearance.edge_percent.unwrap_or(0))
-                        };
-                        let response = ui
-                            .add_enabled_ui(scale || appearance.edge_percent.is_some(), |ui| {
-                                ui.add_sized(
-                                    [width.min(120.0), crate::chrome::INPUT_HEIGHT],
-                                    egui::DragValue::new(&mut value)
-                                        .range(if scale { 50.0..=300.0 } else { 0.0..=50.0 })
-                                        .speed(1.0)
-                                        .fixed_decimals(0)
-                                        .suffix(" %"),
-                                )
-                                .labelled_by(label.id)
-                            })
-                            .inner;
-                        ui.data_mut(|data| data.insert_temp(key, response.id));
-                        items.push((response.id, response.enabled()));
-                        if response.changed() && value.is_finite() {
-                            if scale {
-                                appearance.scale_percent = value as u16;
-                            } else {
-                                appearance.edge_percent = Some(value as u16);
-                            }
+                        if response.changed() && !crate::logo_menu::drag::captured(ui.ctx()) {
+                            let mut appearance = data.subtitle_settings.appearance;
+                            appearance.edge_percent = (!original).then_some(5);
                             data.subtitle_action = Some(Action::Appearance(appearance));
                         }
                     }
-                });
-                if let Some(keyboard) = keyboard {
-                    keyboard.finish(ui, items);
+                    let label = ui.label(text(ui.ctx(), label));
+                    let mut appearance = data.subtitle_settings.appearance;
+                    let mut value = if scale {
+                        f64::from(appearance.scale_percent)
+                    } else {
+                        f64::from(appearance.edge_percent.unwrap_or(0))
+                    };
+                    let response = ui
+                        .add_enabled_ui(scale || appearance.edge_percent.is_some(), |ui| {
+                            ui.add_sized(
+                                [width.min(120.0), crate::chrome::INPUT_HEIGHT],
+                                egui::DragValue::new(&mut value)
+                                    .range(if scale { 50.0..=300.0 } else { 0.0..=50.0 })
+                                    .speed(1.0)
+                                    .fixed_decimals(0)
+                                    .suffix(" %"),
+                            )
+                            .labelled_by(label.id)
+                        })
+                        .inner;
+                    ui.data_mut(|data| data.insert_temp(key, response.id));
+                    items.push((response.id, response.enabled()));
+                    if response.changed() && value.is_finite() {
+                        if scale {
+                            appearance.scale_percent = value as u16;
+                        } else {
+                            appearance.edge_percent = Some(value as u16);
+                        }
+                        data.subtitle_action = Some(Action::Appearance(appearance));
+                    }
                 }
-                (command, back)
-            })
-        })
-        .inner;
-    let (command, back) = contents.unwrap_or_default();
-    if back {
-        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = None);
-        response.request_focus();
-    }
-    (response, command)
+            });
+            if let Some(keyboard) = keyboard {
+                keyboard.finish(ui, items);
+            }
+            (command, back)
+        },
+    )
 }
 
 #[cfg(test)]

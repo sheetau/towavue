@@ -343,6 +343,7 @@ enum UiAction {
     Subtitle(Option<TabId>, u64, subtitles::Action),
     KeybindingChange(TabId, keyboard_settings::Change),
     ConfigureKeybinding(CommandId),
+    PreviewRate(TabId, u64, f32),
     StatusPalette(&'static str),
     HoldSpeed(u64, PlaybackGeneration, hold_speed::Action),
     Command(CommandId),
@@ -5238,20 +5239,12 @@ where
         }
     }
 
-    fn volume_wheel(
-        &self,
-        context: &egui::Context,
-        targets: &[egui::Response],
-        actions: &mut Vec<UiAction>,
-    ) {
-        let Some(tab) = self.tabs.active() else {
-            return;
-        };
+    fn status_wheel_available(&self, context: &egui::Context) -> bool {
         if !matches!(self.media_kind, Some(MediaKind::Video | MediaKind::Audio))
             || self.modal_input_blocked()
             || self.filmstrip_open
         {
-            return;
+            return false;
         }
         if context.input(|input| {
             input.pointer.any_down()
@@ -5263,6 +5256,21 @@ where
                     )
                 })
         }) {
+            return false;
+        }
+        true
+    }
+
+    fn volume_wheel(
+        &self,
+        context: &egui::Context,
+        targets: &[egui::Response],
+        actions: &mut Vec<UiAction>,
+    ) {
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
+        if !self.status_wheel_available(context) {
             return;
         }
         let audio_list = (self.media_kind == Some(MediaKind::Audio))
@@ -5940,6 +5948,11 @@ where
                             .map(PlaybackSession::subtitle_tracks),
                         subtitle_settings: self.subtitle_settings(),
                         subtitle_action: None,
+                        seek: menu::SeekSettings {
+                            step: self.seek_step_seconds(),
+                            multiplier: self.seek_multiplier(),
+                            change: None,
+                        },
                         choices: menu::Choices {
                             view_resize: self.view_resize_mode,
                             video_quality: self.video_export_quality(),
@@ -5981,6 +5994,14 @@ where
                             self.displayed_tab,
                             self.media_generation,
                             selection,
+                        ));
+                    }
+                    if let Some((field, value)) = recent.seek.change {
+                        actions.push(UiAction::Number(
+                            self.tabs.active_id(),
+                            self.media_generation,
+                            field,
+                            value,
                         ));
                     }
                     if let Some(action) = recent.subtitle_action {
@@ -7724,6 +7745,14 @@ where
                     self.apply_keybinding_change(change);
                 }
             }
+            UiAction::PreviewRate(tab, generation, rate) => {
+                if self.tabs.active_id() == Some(tab)
+                    && self.media_generation == generation
+                    && !self.modal_input_blocked()
+                {
+                    self.set_preview_rate(rate);
+                }
+            }
             UiAction::StatusPalette(query) => {
                 if !self.modal_input_blocked() {
                     if query == "resize / resample"
@@ -8751,8 +8780,8 @@ where
                 );
                 self.request_redraw();
             }
-            CommandId::RateDown => self.set_preview_rate(self.preview_rate() - 0.25),
-            CommandId::RateUp => self.set_preview_rate(self.preview_rate() + 0.25),
+            CommandId::RateDown => self.set_preview_rate(self.preview_rate() - preview_rate::STEP),
+            CommandId::RateUp => self.set_preview_rate(self.preview_rate() + preview_rate::STEP),
             CommandId::ResetRate => self.set_preview_rate(1.0),
             CommandId::DeleteFile => self.begin_file_relocation(file_operations::Kind::Delete),
             CommandId::RenameFile => self.begin_file_relocation(file_operations::Kind::Rename),

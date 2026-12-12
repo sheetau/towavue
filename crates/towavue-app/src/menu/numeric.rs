@@ -1,0 +1,228 @@
+use super::*;
+use crate::hover_help::HoverHelp;
+use crate::palette::numeric_value::Field;
+
+pub(super) fn submenu(
+    ui: &mut egui::Ui,
+    title: Text,
+    enabled: bool,
+    requested: Option<egui::Id>,
+    ancestor: Option<egui::Rect>,
+    contents: impl FnOnce(&mut egui::Ui, f32) -> (Option<CommandId>, bool),
+) -> (egui::Response, Option<CommandId>) {
+    let root = egui::containers::menu::find_menu_root(ui);
+    let parent = ui.ctx().read_response(root.id).expect("parent menu").rect;
+    let screen = ui.ctx().content_rect();
+    let right = screen.right() - parent.right();
+    let left = parent.left() - screen.left();
+    let side = if ancestor.is_some_and(|root| root.right() <= parent.left()) {
+        right
+    } else {
+        right.max(left)
+    };
+    let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
+    let width = (side - margin - 2.0 - 1.0 / ui.ctx().pixels_per_point()).max(1.0);
+    let egui::InnerResponse {
+        response,
+        inner: contents,
+    } = ui
+        .add_enabled_ui(enabled, |ui| {
+            let category = ui.next_auto_id();
+            if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
+                let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
+                egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
+                egui::containers::menu::MenuState::from_ui(ui, |state, _| {
+                    state.open_item = Some(id)
+                });
+            }
+            crate::chrome::menu_button(ui, text(ui.ctx(), title), |ui| contents(ui, width))
+        })
+        .inner;
+    let (command, back) = contents.unwrap_or_default();
+    if back {
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = None);
+        response.request_focus();
+    }
+    (response, command)
+}
+
+pub(crate) struct SeekSettings {
+    pub step: u16,
+    pub multiplier: u16,
+    pub change: Option<(Field, i32)>,
+}
+
+impl Default for SeekSettings {
+    fn default() -> Self {
+        use towavue_runtime_windows::ViewPreference;
+        Self {
+            step: ViewPreference::SeekStep.default_value(),
+            multiplier: ViewPreference::SeekMultiplier.default_value(),
+            change: None,
+        }
+    }
+}
+
+pub(super) fn seek(
+    ui: &mut egui::Ui,
+    command: CommandId,
+    requested: Option<egui::Id>,
+    ancestor: Option<egui::Rect>,
+    settings: &mut SeekSettings,
+) -> egui::Response {
+    let (field, title, value) = match command {
+        SeekStep => (Field::SeekStep, Text::CommandSeekStep, &mut settings.step),
+        SeekMultiplier => (
+            Field::SeekMultiplier,
+            Text::CommandSeekMultiplier,
+            &mut settings.multiplier,
+        ),
+        _ => unreachable!("seek setting"),
+    };
+    submenu(ui, title, true, requested, ancestor, |ui, width| {
+        let key = ui.id().with("seek-editor");
+        let editing = ui
+            .data(|data| data.get_temp::<egui::Id>(key))
+            .is_some_and(|id| ui.memory(|memory| memory.has_focus(id)));
+        let keyboard = (!editing).then(|| MenuKeyboard::begin(ui));
+        let back = keyboard.as_ref().is_some_and(|keyboard| keyboard.left);
+        let width = width.min(120.0);
+        ui.set_width(width);
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+        let label = ui.label(text(ui.ctx(), title));
+        crate::chrome::input_style(ui);
+        let mut number = i32::from(*value);
+        let response = ui
+            .add_sized(
+                [width, crate::chrome::INPUT_HEIGHT],
+                egui::DragValue::new(&mut number)
+                    .range(field.bounds())
+                    .speed(1.0)
+                    .fixed_decimals(0)
+                    .suffix(format!(" {}", field.unit())),
+            )
+            .labelled_by(label.id)
+            .help_text(text(ui.ctx(), field.hint()));
+        ui.data_mut(|data| data.insert_temp(key, response.id));
+        if response.changed() && field.bounds().contains(&number) {
+            *value = number as u16;
+            settings.change = Some((field, number));
+        }
+        if let Some(keyboard) = keyboard {
+            keyboard.finish(ui, vec![(response.id, response.enabled())]);
+        }
+        (None, back)
+    })
+    .0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn seek_submenus_drag_the_live_setting_without_dispatching_a_palette_command() {
+        for (label, field, initial, max) in [
+            ("Seek interval", Field::SeekStep, 5, 60),
+            ("Long seek multiplier", Field::SeekMultiplier, 2, 20),
+        ] {
+            let context = crate::fonts::test_context();
+            context.enable_accesskit();
+            context.global_style_mut(crate::chrome::style);
+            let shortcuts = crate::shortcuts::defaults();
+            let mut data = MenuData::default();
+            let mut frame = |events| {
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(960.0, 680.0),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        ui.menu_button("Menu", |ui| {
+                            assert!(
+                                show_items(
+                                    ui,
+                                    Text::MenuView,
+                                    CommandContext::default(),
+                                    &shortcuts,
+                                    &mut data,
+                                    None
+                                )
+                                .0
+                                .is_none()
+                            );
+                        });
+                    },
+                );
+                output.platform_output.accesskit_update.expect("menu tree")
+            };
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            // Open with the pointer. Keyboard/accessibility activation focuses
+            // the single DragValue and starts text editing instead of dragging.
+            let menu = egui::pos2(20.0, 12.0);
+            for _ in 0..3 {
+                frame(vec![egui::Event::PointerMoved(menu)]);
+            }
+            frame(vec![button(menu, true)]);
+            frame(vec![button(menu, false)]);
+            for _ in 0..4 {
+                frame(vec![]);
+            }
+            let row = frame(vec![])
+                .nodes
+                .iter()
+                .find(|(_, node)| {
+                    node.label()
+                        .is_some_and(|v| v.trim_end_matches('⏵').trim() == label)
+                })
+                .unwrap_or_else(|| panic!("missing {label}"))
+                .1
+                .bounds()
+                .expect("parent row");
+            let hover = egui::pos2(
+                ((row.x0 + row.x1) * 0.5) as f32,
+                ((row.y0 + row.y1) * 0.5) as f32,
+            );
+            frame(vec![egui::Event::PointerMoved(hover)]);
+            for _ in 0..4 {
+                frame(vec![]);
+            }
+            let tree = frame(vec![]);
+            let control = tree
+                .nodes
+                .iter()
+                .find(|(_, node)| node.numeric_value() == Some(f64::from(initial)))
+                .expect("numeric seek control")
+                .1
+                .bounds()
+                .expect("editor bounds");
+            let start = egui::pos2(
+                ((control.x0 + control.x1) * 0.5) as f32,
+                ((control.y0 + control.y1) * 0.5) as f32,
+            );
+            frame(vec![egui::Event::PointerMoved(start)]);
+            frame(vec![button(start, true)]);
+            for x in [10.0, 40.0, 90.0] {
+                frame(vec![egui::Event::PointerMoved(start + egui::vec2(x, 0.0))]);
+            }
+            frame(vec![button(start + egui::vec2(90.0, 0.0), false)]);
+            assert_eq!(
+                data.seek.change,
+                Some((field, max)),
+                "{label}, editor {control:?}, focus {:?}, popups {}",
+                context.memory(|m| m.focused()),
+                egui::Popup::is_any_open(&context)
+            );
+            assert!(egui::Popup::is_any_open(&context));
+        }
+    }
+}

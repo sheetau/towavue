@@ -791,19 +791,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     rect,
                                     RichText::new(text).size(chrome::TEXT_LG),
                                     action.is_some(),
-                                )
-                                .help_text(&full_info);
-                                if response.clicked()
-                                    && let Some(action) = action
-                                {
-                                    actions.push(match action {
-                                        status_info::Action::Command(command) => {
-                                            UiAction::Command(*command)
-                                        }
-                                        status_info::Action::Palette(query) => {
-                                            UiAction::StatusPalette(query)
-                                        }
+                                );
+                                if matches!(action, Some(status_info::Action::Rate)) {
+                                    self.status_rate_input(&response, actions);
+                                    response.help_ui(|ui| {
+                                        ui.label(&full_info);
+                                        ui.label(
+                                            localization::Text::PlaybackRateHelp
+                                                .in_language(language),
+                                        );
                                     });
+                                } else {
+                                    if response.clicked() {
+                                        match action {
+                                            Some(status_info::Action::Command(command)) => {
+                                                actions.push(UiAction::Command(*command))
+                                            }
+                                            Some(status_info::Action::Palette(query)) => {
+                                                actions.push(UiAction::StatusPalette(query))
+                                            }
+                                            _ => {}
+                                        }
+                                    }
+                                    response.help_text(&full_info);
                                 }
                             }
                         },

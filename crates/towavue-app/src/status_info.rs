@@ -15,6 +15,7 @@ enum Group {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action {
     Command(CommandId),
+    Rate,
     Palette(&'static str),
 }
 
@@ -146,7 +147,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 &value,
                 formatted::status_speed(language, &value),
             );
-            details.action(Action::Palette("playback rate"));
+            details.action(Action::Rate);
         }
         if self
             .tabs

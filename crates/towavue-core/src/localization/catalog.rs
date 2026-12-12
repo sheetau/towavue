@@ -812,6 +812,7 @@ messages! {
     PlaybackUnavailableHelp => ("Playback is unavailable while loading or after an error", "読み込み中、またはエラー発生後は再生できません", "Воспроизведение недоступно во время загрузки или после ошибки"),
     VideoRepeatOn => ("Repeat on", "リピート：オン", "Повтор вкл"),
     VideoRepeatOff => ("Repeat off", "リピート：オフ", "Повтор выкл"),
+    PlaybackRateHelp => ("Playback speed · click to cycle · wheel to adjust (does not change export)", "再生速度 · クリックで順に切り替え · ホイールで調整（書き出しには影響しません）", "Скорость воспроизведения · щелчок для переключения · колесо для настройки (не влияет на экспорт)"),
     PlaybackVolumeHelp => ("Playback volume · wheel to adjust (does not change export)", "再生音量 · ホイールで調整（書き出しには影響しません）", "Громкость воспроизведения · колесо для настройки (не влияет на экспорт)"),
     ReadingMode => ("Reading mode", "読書モード", "Режим чтения"),
     ReadingDragHelp => ("Drag up/down: images per page\nDrag left/right: images on the first page\nRelease to keep; Escape to cancel", "上下にドラッグ：1ページに表示する画像数\n左右にドラッグ：最初のページに表示する画像数\n離すと確定、Escapeでキャンセル", "Перетаскивание вверх/вниз: изображений на странице\nПеретаскивание влево/вправо: изображений на первой странице\nОтпустите, чтобы применить; Escape для отмены"),

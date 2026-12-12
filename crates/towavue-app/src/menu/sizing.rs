@@ -72,7 +72,7 @@ pub(super) fn items(
                     .find(|definition| definition.id == *id)
                     .expect("registered menu command")
                     .title_in(language(ui.ctx())),
-                false,
+                matches!(id, SeekStep | SeekMultiplier),
                 shortcuts.label(*id, context),
             )
         };

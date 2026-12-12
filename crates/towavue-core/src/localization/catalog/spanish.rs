@@ -791,6 +791,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::PlaybackUnavailableHelp => "La reproducción no está disponible mientras carga o tras un error",
         Text::VideoRepeatOn => "Repetir: activado",
         Text::VideoRepeatOff => "Repetir: desactivado",
+        Text::PlaybackRateHelp => "Velocidad de reproducción · clic para alternar · rueda para ajustar (no afecta la exportación)",
         Text::PlaybackVolumeHelp => "Volumen de reproducción · rueda para ajustar (no afecta la exportación)",
         Text::ReadingMode => "Modo de lectura",
         Text::ReadingDragHelp => "Arrastra arriba/abajo: imágenes por página\nArrastra izquierda/derecha: imágenes en la primera página\nSuelta para confirmar; Escape para cancelar",

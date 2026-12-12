@@ -10,6 +10,8 @@ pub(crate) mod choices;
 mod image_choices_tests;
 #[cfg(test)]
 mod language_tests;
+mod numeric;
+pub(crate) use numeric::SeekSettings;
 mod sizing;
 mod subtitles;
 mod video_tracks;
@@ -43,6 +45,7 @@ pub(crate) struct MenuData<'a> {
     pub files: &'a [std::path::PathBuf],
     pub action: Option<RecentAction>,
     pub choices: Choices,
+    pub seek: SeekSettings,
     pub language: crate::localization::Settings,
     pub language_action: Option<crate::localization::Language>,
     pub video_tracks: Option<&'a towavue_core::VideoTrackCatalog>,
@@ -431,6 +434,14 @@ fn show_items(
                 crate::chrome::separator(ui);
             }
             for id in *group {
+                if matches!(id, SeekStep | SeekMultiplier) {
+                    let response = numeric::seek(ui, *id, requested, ancestor, &mut recent.seek);
+                    items.push((response.id, response.enabled()));
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
+                    continue;
+                }
                 if *id == LoadSubtitles {
                     if context.media_kind == Some(towavue_core::MediaKind::Video) {
                         let (response, command) =

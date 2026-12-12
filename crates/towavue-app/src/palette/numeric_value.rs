@@ -41,7 +41,7 @@ impl Field {
         }
     }
 
-    fn bounds(self) -> std::ops::RangeInclusive<i32> {
+    pub(crate) fn bounds(self) -> std::ops::RangeInclusive<i32> {
         match self {
             Self::SeekStep => 1..=60,
             Self::SeekMultiplier => 2..=20,
@@ -113,7 +113,7 @@ impl Field {
         }
     }
 
-    pub(super) fn hint(self) -> Text {
+    pub(crate) fn hint(self) -> Text {
         match self {
             Self::SeekStep => Text::PaletteSeekStepHint,
             Self::SeekMultiplier => Text::PaletteSeekMultiplierHint,
@@ -123,7 +123,7 @@ impl Field {
         }
     }
 
-    pub(super) fn unit(self) -> &'static str {
+    pub(crate) fn unit(self) -> &'static str {
         match self {
             Self::SeekStep | Self::Delay => "s",
             Self::SeekMultiplier => "×",

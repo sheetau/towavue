@@ -183,7 +183,11 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
         Text::MenuView,
         &[
             &[ToggleFullscreen, ResizeViewFit],
-            &[ToggleImageInterpolation, ToggleImageMinification],
+            &[
+                ToggleImageInterpolation,
+                ToggleImageMinification,
+                ToggleTransparencyBackground,
+            ],
             &[TogglePause, SeekBackward, SeekForward],
             &[RateDown, RateUp, ResetRate],
             &[PreviousVideoFrame, NextVideoFrame],
@@ -1479,6 +1483,10 @@ mod tests {
         navigate(egui::Key::ArrowDown, false, "View");
         navigate(egui::Key::ArrowRight, false, "Toggle fullscreen");
         navigate(egui::Key::ArrowDown, false, "On window resize");
+        navigate(egui::Key::ArrowDown, false, "Transparency background");
+        navigate(egui::Key::ArrowRight, false, "Off");
+        navigate(egui::Key::ArrowDown, false, "On");
+        navigate(egui::Key::ArrowLeft, false, "Transparency background");
         navigate(egui::Key::ArrowDown, false, "Listening volume step");
         navigate(egui::Key::ArrowRight, false, "2%");
         navigate(egui::Key::ArrowDown, false, "5%");
@@ -1725,7 +1733,7 @@ mod tests {
             (
                 "View",
                 2,
-                8,
+                9,
                 "step_audio_",
                 StepAudioForward,
                 towavue_core::MediaKind::Audio,
@@ -1950,6 +1958,7 @@ mod tests {
                                 | ToggleImageMinification
                                 | ToggleEverythingDialogs
                                 | ToggleTabIcons
+                                | ToggleTransparencyBackground
                                 | ToggleGroupDroppedImages
                         ) {
                             assert_eq!(rows.len(), 2);

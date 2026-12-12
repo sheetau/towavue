@@ -90,6 +90,7 @@ fn media_reference_layouts_reach_the_gpu() {
             std::fs::create_dir_all(&output).expect("reference output directory");
             for density in [1.0, 1.25, 2.0] {
                 pending_palette_pixels(&mut renderer, density);
+                transparency_pixels(&mut renderer, density);
                 for scene in [
                     "image",
                     "image-deleted",
@@ -660,6 +661,72 @@ fn media_reference_layouts_reach_the_gpu() {
 
 // Keep the worker pending deterministically while rendering with the normal picker
 // and GPU backend. A bright clear exposes even a single missing panel or shadow.
+fn transparency_pixels(renderer: &mut FrameRenderer, density: f32) {
+    let context = fonts::test_context();
+    context.set_pixels_per_point(density);
+    let size = egui::vec2(144.0, 96.0);
+    let width = (size.x * density) as usize;
+    renderer
+        .resize_surface(width as u32, (size.y * density) as u32)
+        .expect("alpha surface");
+    let texture = context.load_texture(
+        "alpha samples",
+        egui::ColorImage::new(
+            [3, 1],
+            vec![
+                Color32::TRANSPARENT,
+                Color32::from_white_alpha(128),
+                Color32::BLACK,
+            ],
+        ),
+        egui::TextureOptions::NEAREST,
+    );
+    for enabled in [false, true, true, false] {
+        transparency::set(&context, enabled);
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                ..Default::default()
+            },
+            |ui| {
+                let uv = egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0));
+                let image =
+                    egui::Rect::from_min_size(egui::pos2(12.0, 12.0), egui::vec2(108.0, 24.0));
+                let card = image.translate(egui::vec2(0.0, 48.0));
+                transparency::behind_image(ui.painter(), image);
+                ui.painter().image(texture.id(), image, uv, Color32::WHITE);
+                media_preview::image(
+                    ui,
+                    texture.id(),
+                    card,
+                    uv,
+                    card.expand2(egui::vec2(10.0, 0.0)),
+                );
+            },
+        );
+        renderer
+            .clear([0.0, 0.0, 0.0, 1.0])
+            .expect("black background");
+        renderer.render_ui(&context, output).expect("alpha draw");
+        let pixels = renderer.verification_surface_rgba().expect("alpha pixels");
+        let pixel =
+            |x: f32, y: f32| pixels[((y * density) as usize * width + (x * density) as usize) * 4];
+        let track = if enabled { chrome::TRACK.r() } else { 0 };
+        let surface = if enabled { chrome::BORDER.r() } else { 0 };
+        for (y, first) in [(18.0, track), (66.0, surface)] {
+            assert_eq!(pixel(6.0, y), 0, "letterbox");
+            assert_eq!(pixel(18.0, y), first, "transparent at {density}");
+            assert_eq!(pixel(30.0, y), surface);
+            assert_eq!(pixel(42.0, y), first);
+            assert!(
+                pixel(54.0, y).abs_diff(128 + surface / 2) <= 1,
+                "half alpha at {density}"
+            );
+            assert_eq!(pixel(102.0, y), 0, "opaque black");
+        }
+    }
+}
+
 fn pending_palette_pixels(renderer: &mut FrameRenderer, density: f32) {
     let context = fonts::test_context();
     context.set_pixels_per_point(density);
@@ -795,6 +862,40 @@ fn fitted_image_meets_the_inside_edges_of_both_chrome_borders() {
                 if stroke.color == chrome::BORDER && (stroke.width * density - 1.0).abs() < 0.01
                     && (points[0].y * density - center).abs() < 0.02 && points[1].x - points[0].x > 870.0
             )), "missing border at {center} with density {density}");
+        }
+        assert!(transparency::restored_tile(&context).is_none());
+        app.dispatch(CommandId::ToggleTransparencyBackground);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(880.0, 320.0),
+            )),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(density);
+        for first in [true, false] {
+            let output = context.run_ui(input.clone(), |ui| app.draw_ui(ui, &mut Vec::new()));
+            let (tile, delta) = transparency::restored_tile(&context).expect("checker tile");
+            assert_eq!(delta.options, egui::TextureOptions::NEAREST_REPEAT);
+            assert_eq!(
+                output.textures_delta.set.iter().any(|(id, _)| *id == tile),
+                first
+            );
+            assert!(
+                output
+                    .shapes
+                    .windows(2)
+                    .any(|pair| matches!((&pair[0].shape, &pair[1].shape),
+                        (egui::Shape::Mesh(background), egui::Shape::Mesh(media))
+                        if background.texture_id == tile && media.texture_id == texture
+                            && background.calc_bounds() == media.calc_bounds()
+                    )),
+                "checker follows the fitted image at {density}"
+            );
         }
     }
 }

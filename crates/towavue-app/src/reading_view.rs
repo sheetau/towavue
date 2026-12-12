@@ -29,6 +29,7 @@ impl ReadingHandoff {
         let painter = ui.painter_at(viewport);
         for ((texture, _), rect) in self.pages.iter().zip(rects) {
             let Some(texture) = texture else { continue };
+            crate::transparency::behind_image(&painter, rect);
             painter.image(
                 *texture,
                 rect,
@@ -320,7 +321,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let painter = ui.painter_at(viewport);
         let shapes: Vec<_> = pages
             .iter()
-            .map(|_| painter.add(egui::Shape::Noop))
+            .map(|_| {
+                (
+                    crate::transparency::reserve(&painter),
+                    painter.add(egui::Shape::Noop),
+                )
+            })
             .collect();
         let enabled = self.view_wheel_allowed(ui.ctx()) && self.view_drag.is_none();
         if !self.fullscreen
@@ -339,8 +345,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.reading_settings.axis,
             self.reading_settings.reversed,
         );
-        for (((texture, _), rect), shape) in pages.into_iter().zip(rects).zip(shapes) {
+        for (((texture, _), rect), (background, shape)) in pages.into_iter().zip(rects).zip(shapes)
+        {
             if let Some(texture) = texture {
+                if let Some(background) = background {
+                    painter.set(
+                        background,
+                        crate::transparency::checkerboard(&painter, rect),
+                    );
+                }
                 painter.set(
                     shape,
                     egui::Shape::image(

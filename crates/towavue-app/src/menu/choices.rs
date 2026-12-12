@@ -9,6 +9,7 @@ pub(crate) struct Choices {
     pub audio_repeat: RepeatMode,
     pub folder_loop: bool,
     pub tab_icons: bool,
+    pub transparency_background: bool,
     pub everything_dialogs: bool,
     pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
@@ -26,6 +27,7 @@ impl Default for Choices {
             audio_repeat: RepeatMode::Off,
             folder_loop: true,
             tab_icons: true,
+            transparency_background: false,
             everything_dialogs: true,
             group_dropped_images: true,
             filmstrip_grid: true,
@@ -90,6 +92,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ToggleTabIcons, Text::ReuseFolderTabOff),
                 (ToggleTabIcons, Text::ReuseFolderTabOn),
+            ],
+        ),
+        ToggleTransparencyBackground => (
+            Text::CommandToggleTransparencyBackground,
+            &[
+                (ToggleTransparencyBackground, Text::ReuseFolderTabOff),
+                (ToggleTransparencyBackground, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleReuseFolderTab => (
@@ -239,6 +248,7 @@ pub(super) fn submenu(
         | ToggleImageMinification
         | ToggleEverythingDialogs
         | ToggleTabIcons
+        | ToggleTransparencyBackground
         | ToggleGroupDroppedImages => command,
         _ => return None,
     };
@@ -248,6 +258,7 @@ pub(super) fn submenu(
             | ToggleImageMinification
             | ToggleEverythingDialogs
             | ToggleTabIcons
+            | ToggleTransparencyBackground
             | ToggleGroupDroppedImages
     );
     let selected = match command {
@@ -260,7 +271,9 @@ pub(super) fn submenu(
         ToggleEverythingDialogs if choices.everything_dialogs => Text::ReuseFolderTabOn,
         ToggleEverythingDialogs => Text::ReuseFolderTabOff,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,
+        ToggleTransparencyBackground if choices.transparency_background => Text::ReuseFolderTabOn,
         ToggleTabIcons => Text::ReuseFolderTabOff,
+        ToggleTransparencyBackground => Text::ReuseFolderTabOff,
         _ => {
             rows.iter()
                 .find(|(id, _)| *id == selected)

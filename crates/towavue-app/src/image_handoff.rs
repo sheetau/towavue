@@ -92,6 +92,7 @@ impl ImageEditView {
             painter.add(mesh);
             return;
         }
+        crate::transparency::behind_image(&painter, rect);
         painter.add(transformed_image_mesh(texture, rect, self.transform));
         if show_bars {
             image_scroll::held_bars(ui, viewport, displayed, view);

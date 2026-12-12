@@ -66,6 +66,7 @@ fn preference_restart_child() {
     if std::env::var("TOWAVUE_PREFERENCE_PHASE").expect("owned preference fixture") == "write" {
         assert!(!path.exists(), "startup does not write defaults");
         assert!(host.windows[&first].shows_tab_icons());
+        assert!(!host.windows[&first].shows_transparency_background());
         assert!(host.windows[&first].filmstrip_is_grid());
         let second = host
             .add_application(None)
@@ -90,6 +91,7 @@ fn preference_restart_child() {
             CommandId::ToggleReuseFolderTab,
             CommandId::ReuseFolderTabSameKind,
             CommandId::ToggleTabIcons,
+            CommandId::ToggleTransparencyBackground,
             CommandId::FilmstripRow,
             CommandId::ToggleReadingMode,
             CommandId::IncreaseReadingPages,
@@ -142,6 +144,7 @@ fn preference_restart_child() {
             (towavue_core::RepeatMode::StopAfterTrack, true)
         );
         assert_eq!(app.view_resize_mode, view_resize::Mode::Fit);
+        assert!(app.shows_transparency_background());
         assert!(
             !app.shows_tab_icons(),
             "existing windows observe the shared choice"
@@ -160,6 +163,7 @@ fn preference_restart_child() {
         // Closing an older window does not write its stale defaults.
         host.windows.remove(&second);
     } else {
+        assert!(host.windows[&first].shows_transparency_background());
         assert!(
             !host.windows[&first].shows_tab_icons(),
             "restart restores tab icons"

@@ -24,6 +24,7 @@ pub enum ViewPreference {
     AudioShuffle,
     EverythingDialogs,
     TabIcons,
+    TransparencyBackground,
     FilmstripGrid,
     ReadingPages,
     ReadingAxis,
@@ -35,7 +36,7 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Resize,
         Self::VolumeStep,
         Self::Nearest,
@@ -47,6 +48,7 @@ impl ViewPreference {
         Self::AudioShuffle,
         Self::EverythingDialogs,
         Self::TabIcons,
+        Self::TransparencyBackground,
         Self::FilmstripGrid,
         Self::ReadingPages,
         Self::ReadingAxis,
@@ -69,6 +71,7 @@ impl ViewPreference {
             Self::AudioShuffle => "audio-shuffle",
             Self::EverythingDialogs => "everything-dialogs",
             Self::TabIcons => "tab-icons",
+            Self::TransparencyBackground => "transparency-background",
             Self::FilmstripGrid => "filmstrip-grid",
             Self::ReuseFolderTab => "reuse-folder-tab",
             Self::ReadingPages => "reading-pages",

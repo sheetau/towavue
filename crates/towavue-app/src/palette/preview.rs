@@ -140,6 +140,7 @@ pub(super) fn paint(
                     egui::vec2(image_rect.width(), image_rect.height() * 0.5),
                 )
             } else {
+                crate::transparency::thumbnail(&painter, image_rect);
                 image_rect
             };
             painter.image(

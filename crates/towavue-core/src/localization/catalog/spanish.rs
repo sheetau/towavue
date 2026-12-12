@@ -1230,6 +1230,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::RenameKeepExtension => "Conserva la extensión del archivo al cambiar el nombre. Usa Guardar como para cambiar el formato.",
         Text::CommandToggleEverythingDialogs => "Usar Everything para los diálogos de archivos",
         Text::CommandToggleTabIcons => "Iconos de pestaña",
+        Text::CommandToggleTransparencyBackground => "Fondo de transparencia",
         Text::CommandToggleReuseFolderTab => "Reutilizar pestañas para archivos de la misma carpeta",
         Text::ReuseFolderTabOff => "Desactivado",
         Text::ReuseFolderTabOn => "Activado",

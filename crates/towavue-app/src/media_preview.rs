@@ -235,6 +235,16 @@ pub fn image_rounded(
                 point + direction * f32::from(radius),
             ))
     });
+    if tint == egui::Color32::WHITE && crate::transparency::enabled(ui.ctx()) {
+        // Match the card silhouette without filling the letterbox or a missing page.
+        if touches_corner {
+            ui.painter()
+                .with_clip_rect(rect)
+                .rect_filled(bounds, corners, crate::chrome::BORDER);
+        } else {
+            ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
+        }
+    }
     if !touches_corner {
         ui.painter().image(texture, rect, uv, tint);
         return;

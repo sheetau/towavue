@@ -124,6 +124,7 @@ mod timeline_menu;
 mod timeline_view;
 mod timeline_waveform_clip;
 mod track_drag;
+mod transparency;
 mod trim;
 #[cfg(test)]
 mod ui_reference_tests;
@@ -1181,6 +1182,7 @@ struct Application<N> {
     reuse_folder_tab: u16,
     everything_dialogs: bool,
     tab_icons: bool,
+    transparency_background: bool,
     group_dropped_images: bool,
     filmstrip_grid: bool,
     graphics_epoch: u64,
@@ -1513,6 +1515,7 @@ where
             reuse_folder_tab: 0,
             everything_dialogs: true,
             tab_icons: true,
+            transparency_background: false,
             group_dropped_images: true,
             filmstrip_grid: true,
             graphics_epoch: 0,
@@ -4491,6 +4494,7 @@ where
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         tab_icons::set(root.ctx(), self.shows_tab_icons());
+        transparency::set(root.ctx(), self.shows_transparency_background());
         self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
             tab,
             instance: self.media_generation,
@@ -4862,12 +4866,13 @@ where
                     viewport.center() + egui::vec2(self.image_view.pan.0, self.image_view.pan.1),
                     egui::vec2(transform.size.0 * scale, transform.size.1 * scale),
                 );
-                ui.painter_at(viewport)
-                    .add(egui::Shape::mesh(transformed_image_mesh(
-                        preview.texture.id(),
-                        rect,
-                        transform,
-                    )));
+                let painter = ui.painter_at(viewport);
+                transparency::behind_image(&painter, rect);
+                painter.add(transformed_image_mesh(
+                    preview.texture.id(),
+                    rect,
+                    transform,
+                ));
             }
             return;
         };
@@ -4917,6 +4922,7 @@ where
             rotation::RotationResponse::Preview => return,
             rotation::RotationResponse::Cancelled => {
                 let painter = ui.painter_at(viewport);
+                transparency::behind_image(&painter, initial_rect);
                 painter.add(transformed_image_mesh(texture, initial_rect, transform));
                 if let Some(selection) = self.image_view.selection {
                     paint_selection(&painter, initial_rect, selection);
@@ -5011,6 +5017,7 @@ where
         let displayed = egui::vec2(transform.size.0 * scale, transform.size.1 * scale);
         let painter = ui.painter_at(viewport);
         // Compute bar input first, but keep the updated image behind the bars.
+        let background = transparency::reserve(&painter);
         let image_shape = painter.add(egui::Shape::Noop);
         if !self.fullscreen
             && image_scroll::bars(
@@ -5026,9 +5033,12 @@ where
         let center = viewport.center() + egui::vec2(self.image_view.pan.0, self.image_view.pan.1);
         let image_rect = egui::Rect::from_center_size(center, displayed);
 
+        if let Some(background) = background {
+            painter.set(background, transparency::checkerboard(&painter, image_rect));
+        }
         painter.set(
             image_shape,
-            egui::Shape::mesh(transformed_image_mesh(texture, image_rect, transform)),
+            transformed_image_mesh(texture, image_rect, transform),
         );
         if let Some(selection) = self.image_view.selection {
             paint_selection(&painter, image_rect, selection);
@@ -5816,6 +5826,7 @@ where
     fn draw_top_bar(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let group_dropped_images = self.groups_dropped_images();
         let show_tab_icons = self.shows_tab_icons();
+        let show_transparency_background = self.shows_transparency_background();
         self.tab_volume_huds
             .retain(|id, _| self.tabs.tab_ids().any(|tab| tab == *id));
         let language = self.language();
@@ -5931,6 +5942,7 @@ where
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             everything_dialogs: self.uses_everything_dialogs(),
                             tab_icons: show_tab_icons,
+                            transparency_background: show_transparency_background,
                             group_dropped_images,
                             filmstrip_grid: self.filmstrip_is_grid(),
                             nearest_images: self.nearest_images,
@@ -8281,6 +8293,10 @@ where
             }
             CommandId::ToggleTabIcons => {
                 self.tab_icons = !self.shows_tab_icons();
+                self.request_redraw();
+            }
+            CommandId::ToggleTransparencyBackground => {
+                self.transparency_background = !self.shows_transparency_background();
                 self.request_redraw();
             }
             CommandId::ToggleReuseFolderTab => {
@@ -11445,6 +11461,7 @@ where
             ));
             textures.extend(image.restored_animation_textures());
         }
+        textures.extend(transparency::restored_tile(context));
         textures.extend(self.image_previews.values().map(|preview| {
             (
                 preview.texture.id(),

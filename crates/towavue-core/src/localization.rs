@@ -50,6 +50,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ToggleGroupDroppedImages => Text::CommandGroupDroppedImages,
         CommandId::ToggleEverythingDialogs => Text::CommandToggleEverythingDialogs,
         CommandId::ToggleTabIcons => Text::CommandToggleTabIcons,
+        CommandId::ToggleTransparencyBackground => Text::CommandToggleTransparencyBackground,
         CommandId::ToggleReuseFolderTab => Text::CommandToggleReuseFolderTab,
         CommandId::ReuseFolderTabOff => Text::ReuseFolderTabOff,
         CommandId::ReuseFolderTabAll => Text::ReuseFolderTabAll,

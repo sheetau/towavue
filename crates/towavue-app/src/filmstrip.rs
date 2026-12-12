@@ -1633,6 +1633,7 @@ impl Filmstrip {
                                         egui::vec2(rect.width(), rect.height() * (2.0 / 3.0)),
                                     )
                                 } else {
+                                    crate::transparency::thumbnail(ui.painter(), rect);
                                     rect
                                 };
                                 ui.painter().image(

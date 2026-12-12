@@ -958,7 +958,6 @@ impl ImagePresentation {
 #[derive(Clone, Copy)]
 enum SelectionDrag {
     New(UnitPoint),
-    OutsideImage(egui::Pos2),
     Left,
     Right,
     Top,
@@ -5585,9 +5584,7 @@ where
                         egui::CursorIcon::ResizeNwSe
                     }
                     SelectionDrag::Corner { .. } => egui::CursorIcon::ResizeNeSw,
-                    SelectionDrag::New(_) | SelectionDrag::OutsideImage(_) => {
-                        egui::CursorIcon::Crosshair
-                    }
+                    SelectionDrag::New(_) => egui::CursorIcon::Crosshair,
                 });
             } else if selection_rect(image_rect, selection).contains(pointer) {
                 response.ctx.set_cursor_icon(egui::CursorIcon::ZoomIn);
@@ -5595,19 +5592,14 @@ where
         }
         if self.view_drag.is_none()
             && let Some(origin) = origin
-            && let Some(mode) = self
+        {
+            let mode = self
                 .image_view
                 .selection
                 .and_then(|selection| selection_edge(origin, image_rect, selection))
-                .or_else(|| {
-                    image_rect
-                        .contains(origin)
-                        .then(|| SelectionDrag::New(unit_point(origin, image_rect)))
-                })
-                .or(Some(SelectionDrag::OutsideImage(origin)))
-        {
+                .unwrap_or_else(|| SelectionDrag::New(unit_point(origin, image_rect)));
             self.forget_pointer_selection_focus(&response.ctx);
-            if matches!(mode, SelectionDrag::New(_) | SelectionDrag::OutsideImage(_)) {
+            if matches!(mode, SelectionDrag::New(_)) {
                 self.image_view.selection = None;
             }
             self.view_drag = Some(ViewDrag::Selection {
@@ -5631,7 +5623,6 @@ where
         // egui's response can describe a later gesture in the same frame. Keep
         // click eligibility with this selection, including earlier held frames.
         let dragging = if let Some(ViewDrag::Selection {
-            mode,
             origin,
             started_at,
             moved,
@@ -5653,12 +5644,6 @@ where
                     }
                     match event {
                         egui::Event::PointerMoved(pos) => {
-                            enter_selection_image(
-                                mode,
-                                *pos,
-                                image_rect.intersect(response.rect),
-                                image_rect,
-                            );
                             *moved |= origin.distance(*pos) > options.max_click_dist;
                         }
                         egui::Event::PointerButton {
@@ -5667,12 +5652,6 @@ where
                             pressed: false,
                             ..
                         } => {
-                            enter_selection_image(
-                                mode,
-                                *pos,
-                                image_rect.intersect(response.rect),
-                                image_rect,
-                            );
                             *moved |= origin.distance(*pos) > options.max_click_dist;
                             break;
                         }
@@ -5688,26 +5667,23 @@ where
             match self.view_drag {
                 Some(ViewDrag::Selection {
                     mode: SelectionDrag::New(start),
+                    origin,
                     ..
                 }) => {
+                    // Both endpoints are clamped independently. Avoid growing a
+                    // Shift-square along the nearest edge from a margin-only drag.
+                    let overlaps = image_rect.contains(origin)
+                        || egui::Rect::from_two_pos(origin, pointer)
+                            .intersect(image_rect)
+                            .is_positive();
                     self.image_view.selection =
-                        Some(UnitRect::from_drag(start, point, image_size, square));
+                        overlaps.then(|| UnitRect::from_drag(start, point, image_size, square));
                 }
                 Some(ViewDrag::Selection { mode, .. }) => {
                     self.resize_selection(mode, point, square, image_size)
                 }
                 _ => {}
             }
-        }
-        if dragging
-            && !matches!(
-                self.view_drag,
-                Some(ViewDrag::Selection {
-                    mode: SelectionDrag::OutsideImage(_),
-                    ..
-                })
-            )
-        {
             self.image_view.selection = self.image_view.selection.and_then(|selection| {
                 PixelCrop::from_selection(selection, image_size, self.media_kind?)
                     .map(|crop| crop.unit_rect(image_size))
@@ -5792,9 +5768,7 @@ where
             SelectionDrag::Right => selection.max.x = point.x.max(selection.min.x),
             SelectionDrag::Top => selection.min.y = point.y.min(selection.max.y),
             SelectionDrag::Bottom => selection.max.y = point.y.max(selection.min.y),
-            SelectionDrag::New(_)
-            | SelectionDrag::OutsideImage(_)
-            | SelectionDrag::Corner { .. } => {
+            SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {
                 return;
             }
         }
@@ -5833,9 +5807,7 @@ where
                     selection.min.x = (center - width * 0.5).max(0.0);
                     selection.max.x = (center + width * 0.5).min(1.0);
                 }
-                SelectionDrag::New(_)
-                | SelectionDrag::OutsideImage(_)
-                | SelectionDrag::Corner { .. } => {}
+                SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {}
             }
         }
         self.image_view.selection = Some(selection);
@@ -9901,7 +9873,6 @@ where
                     SelectionDrag::Top => (right, false),
                     SelectionDrag::Bottom => (right, true),
                     SelectionDrag::Corner { left, top } => (!left, !top),
-                    SelectionDrag::OutsideImage(_) => (false, false),
                 }
             }
             _ => (false, false),
@@ -13274,40 +13245,6 @@ fn unit_point(point: egui::Pos2, image_rect: egui::Rect) -> UnitPoint {
         x: ((point.x - image_rect.left()) / image_rect.width()).clamp(0.0, 1.0),
         y: ((point.y - image_rect.top()) / image_rect.height()).clamp(0.0, 1.0),
     }
-}
-
-// A press in the viewport margin owns a pending gesture. Anchor at its first
-// crossing of the visible media, including a crossing delivered in one frame.
-fn enter_selection_image(
-    mode: &mut SelectionDrag,
-    position: egui::Pos2,
-    visible: egui::Rect,
-    image: egui::Rect,
-) {
-    let SelectionDrag::OutsideImage(previous) = *mode else {
-        return;
-    };
-    let delta = position - previous;
-    let mut enter = 0.0f32;
-    let mut leave = 1.0f32;
-    for axis in 0..2 {
-        if delta[axis].abs() < f32::EPSILON {
-            if previous[axis] < visible.min[axis] || previous[axis] > visible.max[axis] {
-                *mode = SelectionDrag::OutsideImage(position);
-                return;
-            }
-        } else {
-            let a = (visible.min[axis] - previous[axis]) / delta[axis];
-            let b = (visible.max[axis] - previous[axis]) / delta[axis];
-            enter = enter.max(a.min(b));
-            leave = leave.min(a.max(b));
-        }
-    }
-    *mode = if visible.is_positive() && enter <= leave {
-        SelectionDrag::New(unit_point(previous + delta * enter, image))
-    } else {
-        SelectionDrag::OutsideImage(position)
-    };
 }
 
 fn bilinear_uv(corners: [UnitPoint; 4], x: f32, y: f32) -> UnitPoint {
@@ -27937,26 +27874,76 @@ mod tests {
     }
 
     #[test]
-    fn outside_selection_uses_the_first_visible_crossing_of_the_actual_path() {
-        let image = egui::Rect::from_min_max(egui::pos2(50.0, 50.0), egui::pos2(450.0, 450.0));
-        let mut mode = SelectionDrag::OutsideImage(egui::pos2(20.0, 20.0));
-        enter_selection_image(&mut mode, egui::pos2(20.0, 100.0), image, image);
-        assert!(matches!(mode, SelectionDrag::OutsideImage(_)));
-        enter_selection_image(&mut mode, egui::pos2(300.0, 380.0), image, image);
-        let SelectionDrag::New(start) = mode else {
-            panic!("crossing starts selection")
+    fn margin_selection_clips_the_original_drag_rectangle_independent_of_entry() {
+        let Some(_root) = isolated_test_root(
+            "tests::margin_selection_clips_the_original_drag_rectangle_independent_of_entry",
+        ) else {
+            return;
         };
-        assert!(start.x.abs() < 0.0001 && (start.y - 0.2).abs() < 0.0001);
-        enter_selection_image(&mut mode, egui::pos2(480.0, 480.0), image, image);
-        assert!(matches!(mode, SelectionDrag::New(point) if point == start));
-        // A zoomed image can extend beyond the viewport: hidden pixels cannot
-        // become the start of an outside-origin selection.
-        let visible = egui::Rect::from_min_max(egui::pos2(100.0, 100.0), egui::pos2(400.0, 400.0));
-        let mut mode = SelectionDrag::OutsideImage(egui::pos2(20.0, 20.0));
-        enter_selection_image(&mut mode, egui::pos2(300.0, 300.0), visible, image);
-        assert!(
-            matches!(mode, SelectionDrag::New(point) if point == UnitPoint { x: 0.125, y: 0.125 })
-        );
+        let mut app = Application::new(None, |_| {}).expect("headless application");
+        app.media_kind = Some(MediaKind::Image);
+        let image = egui::Rect::from_min_max(egui::pos2(50.0, 50.0), egui::pos2(450.0, 450.0));
+        let screen = image.expand(50.0);
+        for (start, via, end, expected) in [
+            ((20., 20.), (20., 250.), (300., 380.), (0, 0, 250, 330)),
+            (
+                (480., 480.),
+                (150., 480.),
+                (300., 380.),
+                (250, 330, 150, 70),
+            ),
+            ((20., 200.), (20., 100.), (300., 380.), (0, 150, 250, 180)),
+        ] {
+            let context = fonts::test_context();
+            app.image_view.selection = None;
+            let button = |pos, pressed| egui::Event::PointerButton {
+                pos,
+                pressed,
+                button: egui::PointerButton::Primary,
+                modifiers: egui::Modifiers::NONE,
+            };
+            for events in [
+                vec![egui::Event::PointerMoved(start.into())],
+                vec![button(start.into(), true)],
+                vec![egui::Event::PointerMoved(via.into())],
+                vec![
+                    egui::Event::PointerMoved(end.into()),
+                    button(end.into(), false),
+                ],
+            ] {
+                let _ = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let response = ui.interact(
+                            screen,
+                            "selection-test".into(),
+                            egui::Sense::click_and_drag(),
+                        );
+                        app.update_selection(
+                            &response,
+                            image,
+                            (400, 400),
+                            false,
+                            ui.input(|input| input.pointer.hover_pos()),
+                        );
+                    },
+                );
+                if app.view_drag.is_some() {
+                    assert!(app.image_view.selection.is_none());
+                }
+            }
+            let crop = PixelCrop::from_selection(
+                app.image_view.selection.expect("drag intersects image"),
+                (400, 400),
+                MediaKind::Image,
+            )
+            .expect("positive crop");
+            assert_eq!((crop.x, crop.y, crop.width, crop.height), expected);
+        }
     }
 
     #[test]

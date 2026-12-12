@@ -8,9 +8,13 @@ function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile
     if ($receipt.schema_version -ne 1 -or $receipt.repository -cne 'sheetau/towavue' -or
         $receipt.tag -cne ('v' + $receipt.product_version) -or $receipt.source_commit -cnotmatch '^[0-9a-f]{40}\z') { throw 'Invalid release receipt identity.' }
     $expected = @('SHA256SUMS.txt',('towavue-' + $receipt.product_version + '-sources.zip'),('towavue-' + $receipt.product_version + '-windows-x64-setup.exe'),'towavue-update-v1.sig','towavue-update-v1.txt')
+    # Retained releases through 1.0.8 predate the alias. Keep their exact
+    # five-file verification available for offline update trials.
+    $legacy = [version]$receipt.product_version -le [version]'1.0.8' -and 'towavue-setup.exe' -cnotin @($receipt.assets.name)
+    if (-not $legacy) { $expected += 'towavue-setup.exe' }
     $assetsDirectory = Join-Path $Directory 'assets'
     $tree = Get-ReleaseTree $assetsDirectory
-    if ($receipt.assets.Count -ne 5 -or $tree.files.Count -ne 5) { throw 'Release asset coverage differs.' }
+    if ($receipt.assets.Count -ne $expected.Count -or $tree.files.Count -ne $expected.Count) { throw 'Release asset coverage differs.' }
     $records = @{}
     foreach ($record in $receipt.assets) {
         if ($record.name -cnotin $expected -or $records.ContainsKey($record.name) -or
@@ -20,6 +24,8 @@ function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile
     }
     foreach ($record in $tree.files) { if (-not $records.ContainsKey($record.name)) { throw 'Unlisted release asset.' } }
     $setup = $records['towavue-' + $receipt.product_version + '-windows-x64-setup.exe']
+    $alias = $records['towavue-setup.exe']
+    if (-not $legacy -and ($alias.sha256 -cne $setup.sha256 -or $alias.bytes -ne $setup.bytes)) { throw 'Fixed-name Setup differs from versioned Setup.' }
     if ($setup.bytes -gt 512MB) { throw 'Setup exceeds the updater size limit.' }
     $manifest = [IO.File]::ReadAllBytes((Join-Path $assetsDirectory 'towavue-update-v1.txt'))
     $expectedManifest = "towavue-update-v1`n$($receipt.product_version)`nwindows-x64`n$($setup.bytes)`n$($setup.sha256)`n"
@@ -65,9 +71,9 @@ function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile
 
 function Get-TowavueDraftNotes($Artifacts, [string]$Notes) {
     $marker = '<!-- towavue-release ' + $Artifacts.receipt.source_commit + ' ' + $Artifacts.receipt_record.sha256 + ' -->'
-    $setupName = ($Artifacts.receipt.assets | Where-Object { $_.name -clike '*.exe' }).name
+    $setupName = 'towavue-' + $Artifacts.receipt.product_version + '-windows-x64-setup.exe'
     $setupUrl = "https://github.com/$($Artifacts.receipt.repository)/releases/download/$($Artifacts.receipt.tag)/$setupName"
-    $intro = "**[Download towavue for Windows 11 x64]($setupUrl)**`n`nBrowse images, play video and audio, and edit without switching apps."
+    $intro = "**[Download towavue for Windows 11 x64]($setupUrl)**"
     return [pscustomobject]@{
         pending=($marker + "`n`nUpload in progress. Do not publish this draft yet.`n")
         complete=($marker + "`n`n" + $intro + "`n`n" + $Notes.Trim() + "`n")
@@ -76,6 +82,7 @@ function Get-TowavueDraftNotes($Artifacts, [string]$Notes) {
 
 function Get-TowavueDraftPlan($Artifacts, $Release, [string]$TagCommit, $Notes) {
     $receipt = $Artifacts.receipt
+    if ('towavue-setup.exe' -cnotin @($receipt.assets.name)) { throw 'New drafts require the fixed-name Setup.' }
     if ($TagCommit -and $TagCommit -cne $receipt.source_commit) { throw 'Release tag belongs to a different source commit.' }
     $missing = [Collections.Generic.List[object]]::new()
     $incomplete = [Collections.Generic.List[object]]::new()

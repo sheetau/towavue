@@ -78,6 +78,8 @@ if ($setup.setup.bytes -lt 1 -or $setup.setup.bytes -gt 512MB) { throw 'Setup ex
 $assets = Join-Path $OutputDirectory 'assets'
 New-Item -ItemType Directory -Path $assets | Out-Null
 Copy-Item -LiteralPath (Join-Path $setupOutput $setup.setup.name) -Destination $assets
+Copy-Item -LiteralPath (Join-Path $assets $setup.setup.name) -Destination (Join-Path $assets 'towavue-setup.exe')
+Assert-ReleaseFile (Join-Path $assets 'towavue-setup.exe') $setup.setup
 Copy-Item -LiteralPath $companion -Destination $assets
 Assert-ReleaseFile (Join-Path $assets $setup.setup.name) $setup.setup
 Assert-ReleaseFile (Join-Path $assets $materials.source_companion.name) $materials.source_companion

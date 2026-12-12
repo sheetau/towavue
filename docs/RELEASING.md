@@ -29,7 +29,7 @@ Run from PowerShell, replacing the local input paths:
 
 The output must be new, with an existing parent. The command builds the Windows x64 Release application offline, snapshots it, regenerates current Rust notices and exact Git source, verifies/copies native materials and the selected 94-file runtime, creates the source companion, compiles production Setup and runs non-installing package checks. It signs the exact Setup's canonical metadata and writes checksums. `RELEASE.json` is written last; its absence means the attempt is incomplete. Failed attempts are retained for diagnosis; use a fresh output name for a retry.
 
-`assets/` contains Setup, the matching source companion, `towavue-update-v1.txt`, `towavue-update-v1.sig` and `SHA256SUMS.txt`. `application/`, `materials-build/` and `setup-build/` retain the input/output evidence and must not be uploaded wholesale. No private key is staged. Checksums cover the other four assets; the final release receipt also records the checksum file itself.
+`assets/` contains the versioned Setup, its byte-for-byte copy `towavue-setup.exe`, the matching source companion, `towavue-update-v1.txt`, `towavue-update-v1.sig` and `SHA256SUMS.txt`. `application/`, `materials-build/` and `setup-build/` retain the input/output evidence and must not be uploaded wholesale. No private key is staged. Checksums cover the other five assets. The final release receipt also records the checksum file itself.
 
 Optional parameters select an existing Cargo target directory, package/recipe directories, supplemental Rust notice directory and official Rust runtime archive cache. Defaults match the preparation scripts in [DEVELOPMENT](DEVELOPMENT.md). No dependency, source archive, prerequisite or compiler is downloaded by this command. `LIBCLANG_PATH` follows the development build setup.
 
@@ -49,7 +49,9 @@ The builder runs `test-local-setup.ps1 -InputManifest <generated-manifest>` on i
 
 ## Build and upload a draft
 
-After the final qualification gates in the local release record are satisfied, run `scripts/publish-release.ps1` with the same arguments as the builder. The command uses the authenticated GitHub CLI, requires the clean `main` branch and the `sheetau/towavue` origin, builds/verifies the artifacts, pushes the source without force, creates the exact version tag and uploads an unpublished stable draft. The committed notes come from `docs/releases/<version>.md`. It never publishes the release.
+After the final qualification gates in the local release record are satisfied, run `scripts/publish-release.ps1` with the same arguments as the builder. The command uses the authenticated GitHub CLI, requires the clean `main` branch and the `sheetau/towavue` origin, builds/verifies the artifacts, pushes the source without force, creates the exact version tag and uploads an unpublished stable draft. Use only change bullets in `docs/releases/<version>.md`. The publisher prepends a download link for that version's installer, with no promotional text. It never publishes the release.
+
+Once the owner publishes the release as latest, [the stable Setup link](https://github.com/sheetau/towavue/releases/latest/download/towavue-setup.exe) follows the latest release. Keep the versioned filename for the updater and per-release links. Both installers must have identical sizes and SHA-256 digests.
 
 Use `-CheckOnly` to build and perform read-only GitHub preflight without a push, tag or draft change. For an already completed build, use:
 
@@ -63,7 +65,7 @@ The prepared build must match the current clean commit. Retrying that same comma
 
 An incomplete draft says not to publish it. Normal release notes replace that notice only after every asset is verified. `DRAFT.json` is the local receipt for that completed draft; it records the release ID, commit and remote asset digests. The owner then publishes the stable release as latest in GitHub. Installed apps discover it on their next startup, manual or periodic update check; GitHub publication is not an immediate push to running apps.
 
-`test-release-publishing.ps1` exercises ownership, published/prerelease/tag refusal, missing-only retries, unchanged no-ops and empty-upload recovery without GitHub mutations. Add `-ArtifactDirectory <completed-build>` for signature/checksum/source-blob verification and seven actual local tampering/incomplete-asset controls. The production private key is not used by this test.
+`test-release-publishing.ps1` exercises ownership, published/prerelease/tag refusal, missing-only retries, unchanged no-ops and empty-upload recovery without GitHub mutations. Add `-ArtifactDirectory <completed-build>` for signature/checksum/source-blob verification and eight actual local tampering/incomplete-asset controls. Archived builds through 1.0.8 without the alias retain seven offline controls and cannot be used for new drafts. The production private key is not used by this test.
 
 The implementation follows the documented [draft creation options](https://cli.github.com/manual/gh_release_create), [upload behavior](https://cli.github.com/manual/gh_release_upload) and [release asset state/size/digest fields](https://docs.github.com/en/rest/releases/assets?apiVersion=2022-11-28). REST requests select API version 2022-11-28. The publisher finds drafts through authenticated, paginated release listings and rechecks the unique release ID; the tag-release endpoint returns published releases only. The first live upload, safe no-op retry and anonymous draft invisibility have retained evidence in the dashboard archive; pure planner tests remain separate evidence.
 

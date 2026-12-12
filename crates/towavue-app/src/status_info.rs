@@ -1,4 +1,4 @@
-use crate::localization::{Language, Text};
+use crate::localization::Text;
 use crate::*;
 use towavue_core::localization::formatted;
 
@@ -19,76 +19,54 @@ pub(super) enum Action {
     Palette(&'static str),
 }
 
+pub(super) struct Field {
+    group: Group,
+    pub text: String,
+    pub help: String,
+    pub action: Option<Action>,
+}
+
 #[derive(Default)]
 pub(super) struct StatusInfo {
-    language: Language,
-    pub fields: Vec<String>,
-    pub actions: Vec<Option<Action>>,
-    field_groups: Vec<Group>,
+    pub fields: Vec<Field>,
     pub image_position: Option<String>,
-    help: Vec<(Group, String)>,
+    folder_help: String,
 }
 
 impl StatusInfo {
     fn push(&mut self, group: Group, compact: impl Into<String>, help: impl Into<String>) {
-        self.fields.push(compact.into());
-        self.actions.push(None);
-        self.field_groups.push(group);
-        self.help.push((group, help.into()));
+        self.fields.push(Field {
+            group,
+            text: compact.into(),
+            help: help.into(),
+            action: None,
+        });
     }
 
     fn action(&mut self, action: Action) {
-        *self.actions.last_mut().expect("status field") = Some(action);
+        self.fields.last_mut().expect("status field").action = Some(action);
     }
 
-    pub fn folder_tooltip(&self) -> String {
-        self.help
-            .iter()
-            .filter(|(group, _)| *group == Group::Folder)
-            .map(|(_, value)| value.as_str())
-            .collect::<Vec<_>>()
-            .join(" \u{00b7} ")
-    }
-
-    pub fn tooltip(&self) -> String {
-        let language = self.language;
-        [
-            (Group::File, Text::MenuFile.in_language(language)),
-            (Group::Display, Text::StatusDisplay.in_language(language)),
-            (Group::Playback, Text::StatusPlayback.in_language(language)),
-            (Group::Document, Text::StatusEdits.in_language(language)),
-            (Group::Folder, Text::StatusFolder.in_language(language)),
-            (Group::Modified, Text::StatusModified.in_language(language)),
-        ]
-        .into_iter()
-        .filter_map(|(group, label)| {
-            let values: Vec<_> = self
-                .help
-                .iter()
-                .filter(|(kind, _)| *kind == group)
-                .map(|(_, value)| value.as_str())
-                .collect();
-            (!values.is_empty()).then(|| format!("\u{2022} {label}: {}", values.join(" \u{00b7} ")))
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+    pub fn folder_tooltip(&self) -> &str {
+        &self.folder_help
     }
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     #[cfg(test)]
     pub(super) fn status_details(&self) -> Vec<String> {
-        self.status_info().fields
+        self.status_info()
+            .fields
+            .into_iter()
+            .map(|field| field.text)
+            .collect()
     }
 
-    /// Compact fields and grouped explanations share the same cached snapshot.
+    /// Compact fields and their individual explanations share the same cached snapshot.
     /// Drawing performs no filesystem work, including during image handoff.
     pub(super) fn status_info(&self) -> StatusInfo {
         let language = self.language();
-        let mut details = StatusInfo {
-            language,
-            ..Default::default()
-        };
+        let mut details = StatusInfo::default();
         let held = self.image_handoff.as_ref();
         let image = held.map(|held| &held.image).or(self.image.as_ref());
         let file = held.map_or_else(
@@ -202,14 +180,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if details.fields.len() > format_field
             && matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
         {
-            details.actions[format_field] = Some(Action::Palette("resize / resample"));
+            details.fields[format_field].action = Some(Action::Palette("resize / resample"));
         }
         if dimensions.is_some() && details.fields.len() == format_field + 2 {
             let dimensions = details.fields.pop().expect("dimensions field");
-            details.field_groups.pop();
-            details.actions.pop();
-            details.fields[format_field].push(' ');
-            details.fields[format_field].push_str(&dimensions);
+            let format = &mut details.fields[format_field];
+            format.text.push(' ');
+            format.text.push_str(&dimensions.text);
+            format.help.push_str(" · ");
+            format.help.push_str(&dimensions.help);
         }
         if let Some(file) = file {
             let value = format_size(file.bytes);
@@ -263,7 +242,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 } else {
                     Text::StatusItem.in_language(language)
                 };
-                details.push(Group::Folder, &value, format!("{kind} {value}"));
+                details.push(
+                    Group::Folder,
+                    &value,
+                    format!(
+                        "{kind} {value} · {}",
+                        snapshot_source(language, snapshot.source)
+                    ),
+                );
                 details.action(Action::Command(CommandId::ToggleFilmstrip));
                 if self.media_kind == Some(MediaKind::Image) && !self.animation_timeline_visible() {
                     details.image_position = Some(if self.reading_mode {
@@ -313,25 +299,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         }
         if let Some(modified) = file.and_then(|file| file.modified_local.as_ref()) {
-            details.push(Group::Modified, modified, modified);
+            details.push(
+                Group::Modified,
+                modified,
+                format!("{}: {modified}", Text::StatusModified.in_language(language)),
+            );
         }
-        if let Some(snapshot) = &self.folder_snapshot {
-            details.help.push((
-                Group::Folder,
-                snapshot_source(language, snapshot.source).into(),
-            ));
+        if details.image_position.is_some()
+            && let Some(index) = details.fields.iter().position(|f| f.group == Group::Folder)
+        {
+            details.folder_help = details.fields.remove(index).help;
         }
-        let mut fields: Vec<_> = std::mem::take(&mut details.field_groups)
-            .into_iter()
-            .zip(
-                std::mem::take(&mut details.fields)
-                    .into_iter()
-                    .zip(std::mem::take(&mut details.actions)),
-            )
-            .filter(|(group, _)| *group != Group::Folder || details.image_position.is_none())
-            .collect();
-        // Ordering also supplies the compact-width priority; tooltips retain all fields.
-        fields.sort_by_key(|(group, _)| match group {
+        details.fields.sort_by_key(|field| match field.group {
             Group::Display => 0,
             Group::Playback => 1,
             Group::Document => 2,
@@ -339,7 +318,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Group::Folder => 4,
             Group::Modified => 5,
         });
-        (details.fields, details.actions) = fields.into_iter().map(|(_, field)| field).unzip();
         details
     }
 }
@@ -390,8 +368,8 @@ mod tests {
         });
         let info = app.status_info();
         assert_eq!(info.image_position.as_deref(), Some("2 / 6"));
-        assert!(!info.fields.iter().any(|field| field == "2 / 6"));
-        assert!(info.tooltip().contains("2 / 6"));
+        assert!(!info.fields.iter().any(|field| field.text == "2 / 6"));
+        assert!(info.folder_tooltip().contains("2 / 6"));
         assert!(!info.folder_tooltip().contains('\u{2022}'));
         app.reading_mode = true;
         app.reading_settings.first_page_count = 1;
@@ -425,8 +403,12 @@ mod tests {
         app.timeline_open = true;
         let info = app.status_info();
         assert!(info.image_position.is_none());
-        assert!(info.fields.iter().any(|field| field == "2 / 6"));
-        assert!(info.fields.iter().any(|field| field == "PNG 1\u{00d7}1"));
+        assert!(info.fields.iter().any(|field| field.text == "2 / 6"));
+        assert!(
+            info.fields
+                .iter()
+                .any(|field| field.text == "PNG 1\u{00d7}1")
+        );
     }
 
     #[test]

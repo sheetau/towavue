@@ -483,27 +483,31 @@ mod tests {
                 ));
                 for nearest in [false, true] {
                     app.nearest_images = nearest;
-                    let help = app.status_info().tooltip();
-                    let file = help
-                        .lines()
-                        .find(|line| {
-                            line.starts_with(&format!(
-                                "\u{2022} {}:",
-                                Text::MenuFile.in_language(language)
-                            ))
-                        })
-                        .expect("grouped file details");
+                    let info = app.status_info();
+                    let help = info
+                        .fields
+                        .iter()
+                        .map(|field| field.help.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    let format = info
+                        .fields
+                        .iter()
+                        .find(|field| field.text.starts_with("PNG"))
+                        .expect("format and dimensions");
+                    let size = format_size(12_345_678);
                     assert!(
-                        file.contains(&format_size(12_345_678))
-                            && file.contains("PNG")
-                            && file.contains(
+                        format.help.contains("PNG")
+                            && format.help.contains(
                                 &towavue_core::localization::formatted::status_pixels(
                                     language,
                                     "2\u{00d7}4"
                                 )
                             )
                     );
-                    assert!(help.lines().all(|line| line.starts_with("\u{2022} ")));
+                    assert!(!format.help.contains(&size));
+                    assert!(info.fields.iter().any(|field| field.help == size));
+                    assert!(!help.contains('\u{2022}'));
                     assert!(help.contains(if nearest {
                         Text::StatusNearestHelp.in_language(language)
                     } else {
@@ -529,7 +533,6 @@ mod tests {
                         }),
                         frames > 1
                     );
-                    assert!(help.lines().count() <= 5, "compact grouping: {help}");
                 }
                 app.nearest_images = false;
                 let details = app.status_details();
@@ -667,58 +670,71 @@ mod tests {
                         assert_eq!(visible_date, width == 960.0, "{kind:?}, {density}, {width}");
                     }
                     {
-                        let position = output.shapes.iter().find_map(|shape| match &shape.shape {
-                            egui::Shape::Text(text)
-                                if !text.galley.text().is_empty()
-                                    && app
-                                        .status_details()
-                                        .iter()
-                                        .any(|field| field == text.galley.text()) =>
-                            {
+                        let info = app.status_info();
+                        let targets = output
+                            .shapes
+                            .iter()
+                            .filter_map(|shape| {
+                                let egui::Shape::Text(text) = &shape.shape else {
+                                    return None;
+                                };
+                                let field = info
+                                    .fields
+                                    .iter()
+                                    .find(|field| field.text == text.galley.text())?;
                                 assert!(!text.galley.elided, "whole status fields only");
-                                Some(
-                                    text.visual_bounding_rect()
-                                        .intersect(shape.clip_rect)
-                                        .center(),
-                                )
-                            }
-                            _ => None,
-                        });
-                        let Some(position) = position else {
-                            assert!(
-                                width <= 320.0,
-                                "metadata must fit on a normal-width row: {kind:?}/{width}/{density}"
-                            );
-                            continue;
-                        };
+                                let center = text
+                                    .visual_bounding_rect()
+                                    .intersect(shape.clip_rect)
+                                    .center();
+                                Some((field, center))
+                            })
+                            .collect::<Vec<_>>();
+                        assert!(
+                            !targets.is_empty() || width <= 320.0,
+                            "metadata must fit on a normal-width row: {kind:?}/{width}/{density}"
+                        );
                         context.global_style_mut(|style| {
                             style.interaction.tooltip_delay = 0.0;
                             style.interaction.show_tooltips_only_when_still = false;
                         });
-                        let mut copies = 0;
-                        for time in [1.0, 1.1, 1.2] {
-                            let hovered = context.run_ui(
-                                egui::RawInput {
-                                    time: Some(time),
-                                    screen_rect: Some(egui::Rect::from_min_size(
-                                        egui::Pos2::ZERO,
-                                        egui::vec2(width, 320.0),
-                                    )),
-                                    events: vec![egui::Event::PointerMoved(position)],
-                                    ..Default::default()
-                                },
-                                |ui| {
-                                    app.draw_status_bar(ui, &mut Vec::new(), &mut Vec::new());
-                                },
-                            );
-                            copies = hovered.shapes.iter().filter(|shape| matches!(&shape.shape,
+                        for (index, (field, position)) in targets.into_iter().enumerate() {
+                            let mut copies = 0;
+                            let mut found = false;
+                            for time in [1.0, 1.1, 1.2] {
+                                let time = time + index as f64;
+                                let hovered = context.run_ui(
+                                    egui::RawInput {
+                                        time: Some(time),
+                                        screen_rect: Some(egui::Rect::from_min_size(
+                                            egui::Pos2::ZERO,
+                                            egui::vec2(width, 320.0),
+                                        )),
+                                        events: vec![egui::Event::PointerMoved(position)],
+                                        ..Default::default()
+                                    },
+                                    |ui| {
+                                        app.draw_status_bar(ui, &mut Vec::new(), &mut Vec::new());
+                                    },
+                                );
+                                found = hovered.shapes.iter().any(|shape| matches!(&shape.shape,
+                                egui::Shape::Text(text) if text.galley.text() == field.help && text.visual_bounding_rect().center() != position));
+                                copies = hovered.shapes.iter().filter(|shape| matches!(&shape.shape,
                                 egui::Shape::Text(text) if text.galley.text().contains("2024-02-29 12:34:56"))).count();
+                            }
+                            assert_eq!(
+                                copies,
+                                usize::from(visible_date)
+                                    + usize::from(field.text == "2024-02-29 12:34:56"),
+                                "only the date field explains the date: {kind:?}/{width}/{density}/{}",
+                                field.text
+                            );
+                            assert!(
+                                found,
+                                "missing field help: {kind:?}/{width}/{density}/{}",
+                                field.help
+                            );
                         }
-                        assert_eq!(
-                            copies,
-                            1 + usize::from(visible_date),
-                            "one complete tooltip, even when the date is hidden"
-                        );
                     }
                 }
             }
@@ -769,7 +785,13 @@ mod tests {
             .join("\n");
         assert!(text.contains("2024-02-29 12:34:56"));
         assert!(!text.contains("2026-09-14 00:00:00"));
-        let help = app.status_info().tooltip();
+        let help = app
+            .status_info()
+            .fields
+            .into_iter()
+            .map(|field| field.help)
+            .collect::<Vec<_>>()
+            .join("\n");
         assert!(help.contains("2024-02-29 12:34:56"));
         assert!(
             !help.contains("2026-09-14 00:00:00"),

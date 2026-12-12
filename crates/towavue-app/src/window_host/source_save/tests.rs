@@ -641,8 +641,9 @@ fn source_save_native_video_reopens_all_hosted_readers_on_their_retained_origina
                 assert!(app.status_details().iter().any(|field| field == "4 fps"));
                 assert!(
                     app.status_info()
-                        .tooltip()
-                        .contains("Source frame rate: 4 fps")
+                        .fields
+                        .iter()
+                        .any(|field| field.help.contains("Source frame rate: 4 fps"))
                 );
             }
             let app = host.windows.get_mut(&owner).expect("owner");

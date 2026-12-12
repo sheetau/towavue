@@ -188,6 +188,7 @@ fn status_access_uses_commands_and_path_menu_ignores_notifications() {
         .status_info()
         .fields
         .into_iter()
+        .map(|field| field.text)
         .find(|field| field.contains("frames"))
         .expect("frame count");
     let point = target(&output, &frames);

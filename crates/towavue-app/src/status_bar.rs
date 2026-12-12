@@ -523,7 +523,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
                         }
                     }
-                    let full_info = info.tooltip();
                     let remaining = ui.available_width();
                     let budget = if self.active_export.is_some() {
                         (remaining * 0.52).min((remaining - 82.0).max(0.0))
@@ -532,8 +531,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     };
                     let mut fields = Vec::new();
                     let mut info_width = 0.0;
-                    for (text, action) in info.fields.iter().zip(&info.actions) {
-                        let field_width = width(ui, text);
+                    for field in &info.fields {
+                        let field_width = width(ui, &field.text);
                         let next = info_width
                             + field_width
                             + if fields.is_empty() {
@@ -544,7 +543,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         if next > budget && (!fields.is_empty() || next > remaining) {
                             break;
                         }
-                        fields.push((text, action, field_width));
+                        fields.push((field, field_width));
                         info_width = next;
                     }
                     let gap = if fields.is_empty() {
@@ -780,7 +779,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             ui.set_min_width(info_width);
                             ui.spacing_mut().item_spacing.x = chrome::ITEM_GAP;
                             let mut right = info_right;
-                            for (text, action, field_width) in fields.into_iter().rev() {
+                            for (field, field_width) in fields.into_iter().rev() {
+                                let text = &field.text;
+                                let action = &field.action;
                                 let rect = egui::Rect::from_min_size(
                                     egui::pos2(right - field_width, ui.max_rect().top()),
                                     egui::vec2(field_width, 24.0),
@@ -795,7 +796,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 if matches!(action, Some(status_info::Action::Rate)) {
                                     self.status_rate_input(&response, actions);
                                     response.help_ui(|ui| {
-                                        ui.label(&full_info);
+                                        ui.label(&field.help);
                                         ui.label(
                                             localization::Text::PlaybackRateHelp
                                                 .in_language(language),
@@ -813,7 +814,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                             _ => {}
                                         }
                                     }
-                                    response.help_text(&full_info);
+                                    response.help_text(&field.help);
                                 }
                             }
                         },

@@ -263,8 +263,16 @@ impl Browser {
                 }
                 ui.painter().rect_filled(header, 0.0, chrome::BACKGROUND);
                 if show_separator {
-                    ui.painter()
-                        .hline(header.x_range(), header.top() + 0.5, (1.0, chrome::BORDER));
+                    let density = context.pixels_per_point();
+                    ui.set_clip_rect(
+                        header.with_min_y(chrome::lower_border_top(header.top(), density)),
+                    );
+                    chrome::paint_lower_border(
+                        ui,
+                        header,
+                        egui::Stroke::new(1.0 / density, chrome::BORDER),
+                    );
+                    ui.set_clip_rect(header);
                 }
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_LG));
                 let content = header.shrink(3.0);

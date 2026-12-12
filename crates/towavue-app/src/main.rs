@@ -12273,7 +12273,10 @@ where
         let mut projection_changed = false;
         let status = status.unwrap_or_else(|| {
             body.max.y -= chrome::STATUS_HEIGHT;
-            egui::Rect::from_min_max(body.left_bottom(), rect.max)
+            let status = egui::Rect::from_min_max(body.left_bottom(), rect.max);
+            body.max.y =
+                chrome::lower_border_top(status.top(), context.pixels_per_point()).max(body.top());
+            status
         });
         if let Some(folder) = folder {
             self.filmstrip_browser.navigation =

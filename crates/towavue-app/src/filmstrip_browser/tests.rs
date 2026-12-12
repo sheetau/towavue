@@ -1006,6 +1006,29 @@ fn browser_chevrons_center_the_visible_glyph_inside_the_unchanged_hitbox() {
     }
 }
 
+#[test]
+fn separator_uses_the_pixel_above_the_status_row() {
+    for density in [1.0, 1.25, 2.0] {
+        let context = context(1.0);
+        context.data_mut(|data| data.insert_temp("browser-native-dpi".into(), density));
+        let mut browser = Browser::default();
+        let size = egui::vec2(960.0, 221.0);
+        frame(&context, &mut browser, size, vec![]);
+        let (output, _) = frame(&context, &mut browser, size, vec![]);
+        let top = ((size.y - chrome::STATUS_HEIGHT) * density).round() - 1.0;
+        assert!(
+            output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == chrome::BORDER && (stroke.width * density - 1.0).abs() < 0.01
+                    && (points[0].y * density - top - 0.5).abs() < 0.02
+                    && points[1].x - points[0].x > 950.0
+                    && shape.clip_rect.top() * density <= top + 0.01
+            )),
+            "separator at density {density}"
+        );
+    }
+}
+
 fn frame(
     context: &Context,
     browser: &mut Browser,

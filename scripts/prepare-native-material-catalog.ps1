@@ -68,7 +68,11 @@ function Assert-Kit($Tree, $Kit) {
 }
 function Get-Link([string]$Path) { return (($Path.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/') }
 
-$packages = @($audit.packages | Where-Object name -ne $inventory.excluded_package)
+$excluded = @($inventory.excluded_package)
+if ($inventory.release_version -and [version]$inventory.release_version -ge [version]'1.0.9') {
+    $excluded += 'mingw-w64-x86_64-openh264'
+}
+$packages = @($audit.packages | Where-Object name -NotIn $excluded)
 if ($packages.Count -ne $inventory.package_count -or @($packages.package_notices).Count -ne $inventory.package_notice_count) { throw 'Native catalog package coverage mismatch.' }
 $packageInputs = @{}
 foreach ($package in $packages) {

@@ -18,6 +18,11 @@ $features = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/ffmpeg-nat
 $baseline = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-runtime-package-audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $toolchain = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-toolchain-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $media = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-media-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+# The archived package audit describes the pre-1.0.9 runtime.
+$baseline.packages = @($baseline.packages | Where-Object name -ne 'mingw-w64-x86_64-openh264')
+$baseline.runtime = @($baseline.runtime | Where-Object name -ne 'libopenh264-7.dll')
+$codec = $baseline.runtime | Where-Object name -eq 'avcodec-63.dll'
+$codec.imports = @($codec.imports | Where-Object name -ne 'libopenh264-7.dll')
 $staticProfile = if ($SeekOptimized) {
     if (-not $ZvbiPrefix) { throw 'The seek-optimized profile requires the verified ZVBI prefix.' }
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ffmpeg-preroll/static-runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -79,7 +84,9 @@ function Write-Evidence([string]$Name, $Value) {
     [IO.File]::WriteAllText("$BuildDirectory/$Name", ($Value | ConvertTo-Json -Depth 12) + "`n", [Text.UTF8Encoding]::new($false))
 }
 try {
-    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $null, 'Process') }
+    # Some PowerShell versions pass $null as an empty string. An empty
+    # GCC_EXEC_PREFIX prevents gcc from locating cc1 relative to itself.
+    foreach ($name in $saved.Keys) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
     $env:PATH = "$MsysRoot/mingw64/bin;$MsysRoot/usr/bin;" + (Join-Path $env:SystemRoot 'System32')
     $env:PKG_CONFIG_LIBDIR = (@($prefixes | ForEach-Object { "$_/lib/pkgconfig" }) + "$MsysRoot/mingw64/lib/pkgconfig") -join ';'
     $installed = @(& "$MsysRoot/usr/bin/pacman.exe" --config (Join-Path $PSScriptRoot 'fixtures/msys2-smoke/pacman.conf') -Q)
@@ -118,7 +125,7 @@ try {
         $macro = $flag.Substring(9).Replace('-', '_').ToUpperInvariant()
         if ($config -notmatch "(?m)^#define (CONFIG|HAVE)_$macro 1\r?$" ) { throw "Native feature was not enabled: $flag" }
     }
-    foreach ($macro in @('GPL', 'NONFREE', 'GPLV3')) {
+    foreach ($macro in @('GPL', 'NONFREE', 'GPLV3', 'LIBOPENH264')) {
         if ($config -notmatch "(?m)^#define CONFIG_$macro 0\r?$") { throw "Unexpected native license configuration: $macro" }
     }
     if ($config -notmatch '(?m)^#define HAVE_SPIRV_UNIFIED1_SPIRV_H 1\r?$') { throw 'Required SPIR-V headers were not found.' }
@@ -142,7 +149,7 @@ try {
     Write-Output "Building native FFmpeg (8 jobs): $BuildDirectory/build.log"
     Invoke-BuildCommand "cd $buildUnix/build; make -j8" 'build.log'
     if ($ZvbiPrefix) {
-        $dependencies = Get-Content -LiteralPath "$BuildDirectory/build/libavcodec/libzvbi-teletextdec.d" -Raw
+        $dependencies = Get-Content -LiteralPath "$BuildDirectory/build/libavcodec/libzvbi-teletextdec.d" -Raw -Encoding UTF8
         if (-not $dependencies.Contains("$ZvbiPrefix/include/libzvbi.h") -or
             $dependencies -match 'mingw64/include/libzvbi\.h') {
             throw 'FFmpeg did not compile against the verified experimental ZVBI header.'
@@ -201,11 +208,17 @@ try {
         }
     }
     $staged = @(& $inspector -EntryPoints $entryPoints -SearchDirectories "$prefix/bin" -ObjdumpExecutable "$MsysRoot/mingw64/bin/objdump.exe")
+    if ($staged.name -match 'openh264' -or $staged.imports.name -match 'openh264') {
+        throw 'Unexpected OpenH264 module or import.'
+    }
     Write-Evidence 'runtime.json' $staged
     Write-Evidence 'COMPLETE.json' ([ordered]@{ status = 'native-build-and-developer-staging-verified'; runtime_files = $staged.Count; prefix = $prefix; distribution_approved = $false })
     Write-Output "Native FFmpeg developer prefix: $prefix"
     Write-Output 'No package update, WSL, product replacement, publication or complete distribution approval. Separate runtime/media/performance tests remain required.'
 }
 finally {
-    foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+    foreach ($name in $saved.Keys) {
+        if ($null -eq $saved[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+        else { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }
+    }
 }

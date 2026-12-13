@@ -4,18 +4,17 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# Upstream retains month-end builds for two years; daily builds expire after 14.
-# This development-only runtime remains excluded from product distribution.
-$release = 'autobuild-2026-08-31-13-27'
-$asset = 'ffmpeg-n9.0.1-11-ge47273f4d9-win64-lgpl-shared-9.0.zip'
-$expectedSha256 = '83a824f0729a69d143c9865125bb86988a11dd388325f0033711045522068aa0'
+# GPL development/test runtime only. Release builds use the pinned native LGPL kit.
+$release = '9.0.2'
+$asset = "ffmpeg-$release-full_build-shared.zip"
+$expectedSha256 = '8d31e162f1616e37aab3fa2db991b97e1b8dbeb1c8465fd81a81be16ff91b328'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$vendorDirectory = Join-Path $repositoryRoot ('vendor/ffmpeg/' + $release)
+$vendorDirectory = Join-Path $repositoryRoot ('vendor/ffmpeg/gyan-' + $release)
 $archivePath = Join-Path $vendorDirectory $asset
 $distributionName = [IO.Path]::GetFileNameWithoutExtension($asset)
 $distributionRoot = Join-Path $vendorDirectory $distributionName
 $headerPath = Join-Path $distributionRoot 'include\libavcodec\avcodec.h'
-$downloadUri = "https://github.com/BtbN/FFmpeg-Builds/releases/download/$release/$asset"
+$downloadUri = "https://github.com/GyanD/codexffmpeg/releases/download/$release/$asset"
 
 New-Item -ItemType Directory -Path $vendorDirectory -Force | Out-Null
 
@@ -37,6 +36,15 @@ if (-not (Test-Path -LiteralPath $headerPath)) {
 }
 
 $binDirectory = Join-Path $distributionRoot 'bin'
+$cli = Join-Path $binDirectory 'ffmpeg.exe'
+foreach ($list in @('-decoders','-encoders')) {
+    $features = & $cli -hide_banner $list
+    if ($LASTEXITCODE -ne 0 -or $features -match 'openh264' -or
+        ($list -eq '-encoders' -and -not ($features -match '\bh264_mf\b')) -or
+        ($list -eq '-decoders' -and -not ($features -match '\bh264\s'))) {
+        throw "Unsupported development FFmpeg $list."
+    }
+}
 $libclangDirectory = Join-Path $env:ProgramFiles 'LLVM\bin'
 $libclangPath = Join-Path $libclangDirectory 'libclang.dll'
 if (-not (Test-Path -LiteralPath $libclangPath)) {

@@ -71,7 +71,7 @@ fn explicit_audio_tracks_preserve_pcm_formats_offsets_seeks_and_default_selectio
             "-map",
             "2:a",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-c:a",
             codec,
             "-ac",

@@ -269,21 +269,21 @@
   "observed_records": [
     {
       "name": "build-inputs.json",
-      "bytes": 75008,
-      "sha256": "e49ecc9a1ec5d1adbeead4197374d13a4cea4c22f1f594b9cf7ea8926a91b58d"
+      "bytes": 40350,
+      "sha256": "b2068b4965b93127fb4000c38cf129c43a4e54a03e5815081f2769029b0ea261"
     },
     {
       "name": "runtime.json",
-      "bytes": 160273,
-      "sha256": "22b6f89b52e45e14c062fd866762da02f55eab76bc73e3225de6bebdb22687e5"
+      "bytes": 100360,
+      "sha256": "60184a77cd0778fd8a8a0c44e529bb6d2074f441c7846b3c7833c6ad639686d7"
     }
   ],
   "expected_counts": {
     "configure_flags": 87,
-    "packages": 330,
+    "packages": 329,
     "prefixes": 6,
     "prefix_files": 130,
-    "runtime_files": 94
+    "runtime_files": 93
   },
   "repository_materials": [
     {
@@ -308,13 +308,13 @@
     },
     {
       "name": "scripts/build-ffmpeg-native.ps1",
-      "bytes": 12640,
-      "sha256": "f07d447617b4e469aa4e05eb64a14686fc7484a22f00ae4df14caacea2b1ce4f"
+      "bytes": 15945,
+      "sha256": "7fd77fc281dbbb18a8c0629de37b0c7a43d5fe61e5c16b9c8987d26a71e2f352"
     },
     {
       "name": "scripts/test-ffmpeg-native-features.ps1",
-      "bytes": 2748,
-      "sha256": "1f5337158cbdaf948baeb24245cbbb08892cff2e78a1f9f4cb9de07f19da0af0"
+      "bytes": 3048,
+      "sha256": "bece5aa7f74fdc99d4b1c158faa388abba20c6a0107744ce4a80d8a28f356cfa"
     },
     {
       "name": "scripts/get-native-runtime-dependencies.ps1",
@@ -353,8 +353,8 @@
     },
     {
       "name": "docs/ffmpeg-native-features.json",
-      "bytes": 5257,
-      "sha256": "58602622ddc7f9ebe63e7157234c5e9bc58295b5762782f83044f71421f65716"
+      "bytes": 5213,
+      "sha256": "c350707f2e8ab68a057f0325ba32eb9b9d481fcd638d3f06eaf615351cc8aa0d"
     },
     {
       "name": "docs/msys2-toolchain-inputs.json",
@@ -363,8 +363,8 @@
     },
     {
       "name": "docs/msys2-media-inputs.json",
-      "bytes": 53603,
-      "sha256": "df1857c6e04acb20e8ae62f6e4d0ee83696c910f0efc3de7954200accb301e34"
+      "bytes": 53034,
+      "sha256": "660e0c35b401d83524492c726c01770b5cff0287a0b925f2331ee6ab1805465c"
     },
     {
       "name": "docs/native-runtime-package-audit.json",
@@ -378,8 +378,8 @@
     },
     {
       "name": "third-party/FFMPEG-NATIVE-MATERIALS-README.txt",
-      "bytes": 6224,
-      "sha256": "aff631772a786d42ca67d18e4b223607001f7e117d40ac676a5e68f86927e0bf"
+      "bytes": 6290,
+      "sha256": "29cf6f5c2f2eda8b0b85006dbbe31c883194f878447ca4eceaf3bfb374916c09"
     }
   ]
 }

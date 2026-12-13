@@ -1260,7 +1260,7 @@ struct ExportStreams {
     png_image_sequence: bool,
     video: Option<(usize, ffmpeg::Rational)>,
     video_encoding: Option<video_encoding::HighDepth>,
-    parallel_h264: bool,
+    output: video_encoding::VideoOutput,
     video_quality: VideoExportQuality,
     audio: Option<(usize, ffmpeg::Rational)>,
     audio_channels: Option<u16>,
@@ -1278,25 +1278,32 @@ struct ExportStreams {
 impl ExportStreams {
     fn codec_arguments(&self, request: &ExportRequest, hardware: bool) -> Vec<String> {
         let mut arguments = self.video_encoding.as_ref().map_or_else(
-            || codec_arguments(request, hardware, self.video_quality),
+            || codec_arguments_for_output(request, hardware, self.video_quality, self.output),
             |encoding| encoding.arguments(&request.target, self.video_quality),
         );
         if request.kind == MediaKind::Video {
             // Bound random-access preroll by output time, including rate/trim
-            // edits and variable frame rates. OpenH264 otherwise defaults to an
-            // unbounded GOP; every later seek can require decoding from zero.
+            // edits and variable frame rates.
             arguments.extend(["-force_key_frames".into(), "expr:gte(t,n_forced*2)".into()]);
         }
-        if self.parallel_h264
-            && arguments
-                .windows(2)
-                .any(|pair| pair == ["-c:v", "libopenh264"])
-        {
-            // The single-slice default serializes OpenH264. Bound its slice
-            // workers to four, and avoid extra slicing on small edited canvases.
-            arguments.extend(["-threads:v", "4", "-slices", "4"].map(String::from));
-        }
         arguments
+    }
+
+    fn finish_video_filters(&self, chain: &mut Vec<String>, codecs: &[String], hardware: bool) {
+        if !hardware
+            && codecs.iter().any(|codec| codec == "h264_mf")
+            && let Some((pad, _)) = video_encoding::small_h264_canvas(self.output.size)
+        {
+            chain.push(pad);
+        }
+        // AV1 needs positive strides. MF already copies signed source strides
+        // into a contiguous sample, so avoid an extra full-frame copy there.
+        if codecs
+            .iter()
+            .any(|codec| matches!(codec.as_str(), "libsvtav1" | "libaom-av1"))
+        {
+            chain.push("copy".into());
+        }
     }
 
     fn visual_filters(&self, operations: &[EditOperation]) -> Vec<String> {
@@ -1326,16 +1333,30 @@ impl ExportStreams {
                         ffmpeg::codec::context::Context::from_parameters(stream.parameters())?
                             .decoder()
                             .video()?;
-                    let size = video_encoding::edited_size(
-                        (decoder.width(), decoder.height()),
-                        &request.operations,
-                    );
-                    // Only minimum extent matters here; native quarter-turn
-                    // orientation cannot change this eligibility.
+                    let ratio = rotation::sample_aspect(&input, &stream);
+                    let size = (decoder.width(), decoder.height());
+                    let mut output = video_encoding::VideoOutput {
+                        size,
+                        sar: (ratio.num > 0 && ratio.den > 0 && ratio.num != ratio.den)
+                            .then_some((ratio.num, ratio.den)),
+                        compact_avc: decoder.id() == ffmpeg::codec::Id::H264
+                            && video_encoding::compact_source(
+                                size,
+                                decoder.bit_rate(),
+                                stream.avg_frame_rate(),
+                            ),
+                    };
+                    if let Some(matrix) = stream.side_data().find(|data| {
+                        data.kind() == ffmpeg::codec::packet::side_data::Type::DisplayMatrix
+                    }) && crate::VideoOrientation::from_bytes(Some(matrix.data()))
+                        .is_ok_and(|orientation| orientation.swaps_axes())
+                    {
+                        output.transpose();
+                    }
                     Ok::<_, ffmpeg::Error>((
                         stream.index(),
                         stream.time_base(),
-                        size.0 >= 256 && size.1 >= 256,
+                        output.edited(&request.operations),
                     ))
                 })
                 .transpose()?;
@@ -1373,8 +1394,8 @@ impl ExportStreams {
                 png_animation: false,
                 gif_animation: false,
                 png_image_sequence: false,
-                video: video.map(|(index, time_base, _)| (index, time_base)),
-                parallel_h264: video.is_some_and(|(_, _, parallel)| parallel),
+                video: video.map(|(index, time_base, ..)| (index, time_base)),
+                output: video.map(|(_, _, output)| output).unwrap_or_default(),
                 video_encoding: None,
                 video_quality: VideoExportQuality::High,
                 audio: audio.map(|(index, time_base, _)| (index, time_base)),
@@ -1562,14 +1583,7 @@ fn media_arguments(
                 &state,
                 streams.video.map(|(_, time_base)| time_base),
             );
-            if codecs
-                .iter()
-                .any(|codec| matches!(codec.as_str(), "libopenh264" | "libsvtav1" | "libaom-av1"))
-            {
-                // Autorotate/vflip expose negative strides rejected by OpenH264
-                // and capable of crashing the native AOM encoder.
-                video.push("copy".into());
-            }
+            streams.finish_video_filters(&mut video, &codecs, hardware);
             if !video.is_empty() {
                 arguments.extend(["-vf".into(), video.join(",")]);
             }
@@ -1734,13 +1748,11 @@ fn timeline_filters(
     }
     if video == 1 {
         let mut visual = streams.visual_filters(&request.operations);
-        if streams
-            .codec_arguments(request, hardware)
-            .iter()
-            .any(|codec| matches!(codec.as_str(), "libopenh264" | "libsvtav1" | "libaom-av1"))
-        {
-            visual.push("copy".into());
-        }
+        streams.finish_video_filters(
+            &mut visual,
+            &streams.codec_arguments(request, hardware),
+            hardware,
+        );
         if visual.is_empty() {
             visual.push("null".into());
         }
@@ -1749,10 +1761,28 @@ fn timeline_filters(
     filters.join(";")
 }
 
+#[cfg(test)]
 fn codec_arguments(
     request: &ExportRequest,
     hardware: bool,
     quality: VideoExportQuality,
+) -> Vec<String> {
+    codec_arguments_for_output(
+        request,
+        hardware,
+        quality,
+        video_encoding::VideoOutput {
+            size: (1920, 1080),
+            ..Default::default()
+        },
+    )
+}
+
+fn codec_arguments_for_output(
+    request: &ExportRequest,
+    hardware: bool,
+    quality: VideoExportQuality,
+    output: video_encoding::VideoOutput,
 ) -> Vec<String> {
     let extension = request
         .target
@@ -1765,7 +1795,7 @@ fn codec_arguments(
         (MediaKind::Video, "webm", false) => &["-c:v", "libvpx-vp9", "-c:a", "libopus"],
         (MediaKind::Video, "avi", false) => &["-c:v", "mpeg4", "-c:a", "pcm_s16le"],
         (MediaKind::Video, "wmv", false) => &["-c:v", "wmv2", "-c:a", "wmav2"],
-        (MediaKind::Video, _, false) => &["-c:v", "libopenh264", "-c:a", "aac"],
+        (MediaKind::Video, _, false) => &["-c:v", "h264_mf", "-c:a", "aac"],
         (MediaKind::Audio, "mp3", _) => &["-c:a", "libmp3lame"],
         (MediaKind::Audio, "ogg" | "opus", _) => &["-c:a", "libopus"],
         (MediaKind::Audio, "wav", _) => &["-c:a", "pcm_s16le"],
@@ -1782,13 +1812,20 @@ fn codec_arguments(
         (MediaKind::Image, _, _) => &[],
     };
     let mut arguments: Vec<String> = codecs.iter().map(|argument| (*argument).into()).collect();
-    if request.kind == MediaKind::Video {
+    if !hardware && codecs.get(1) == Some(&"h264_mf") {
+        arguments.extend(quality.software_h264(output.size, output.compact_avc));
+    } else if request.kind == MediaKind::Video {
         arguments.extend(
             quality
                 .codec_arguments(codecs[1])
                 .iter()
                 .map(|argument| (*argument).into()),
         );
+    }
+    if codecs.get(1) == Some(&"h264_mf")
+        && let Some(metadata) = output.h264_metadata(hardware)
+    {
+        arguments.extend(["-bsf:v".into(), metadata]);
     }
     arguments
 }
@@ -2056,7 +2093,7 @@ mod tests {
             .args(["-map", "0:v", "-map", "1:v", "-map", "2:a", "-map", "3:a"])
             .args([
                 "-c:v",
-                "libopenh264",
+                "h264_mf",
                 "-c:a",
                 "pcm_s16le",
                 "-disposition",

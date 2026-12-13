@@ -99,18 +99,27 @@ fn video_resize_exports_all_filters_exact_dimensions_sar_and_identity() {
                     output.0, output.1
                 )
             };
+            let filter = match output {
+                (30, 18) | (16, 16) => format!("{filter},pad=48:48:0:0"),
+                _ => filter,
+            };
             run(
                 &executable,
                 &["-v", "error", "-i"],
                 Some(&source),
-                &["-vf", &filter, "-c:v", "libopenh264"]
+                &["-vf", &filter, "-c:v", "h264_mf"]
                     .into_iter()
                     .chain(
                         VideoExportQuality::High
-                            .codec_arguments("libopenh264")
+                            .software_h264(output, false)
                             .iter()
-                            .copied(),
+                            .map(String::as_str),
                     )
+                    .chain(match output {
+                        (30, 18) => vec!["-bsf:v", "h264_metadata=crop_right=18:crop_bottom=30"],
+                        (16, 16) => vec!["-bsf:v", "h264_metadata=crop_right=32:crop_bottom=32"],
+                        _ => vec![],
+                    })
                     .collect::<Vec<_>>(),
                 &reference,
             );
@@ -184,13 +193,13 @@ fn video_resize_composes_with_rotation_crop_and_refuses_stale_or_wrong_media_bef
         &executable,
         &["-v", "error", "-i"],
         Some(&source),
-        &["-vf", filter, "-c:v", "libopenh264"]
+        &["-vf", filter, "-c:v", "h264_mf"]
             .into_iter()
             .chain(
                 VideoExportQuality::High
-                    .codec_arguments("libopenh264")
+                    .software_h264((64, 48), false)
                     .iter()
-                    .copied(),
+                    .map(String::as_str),
             )
             .collect::<Vec<_>>(),
         &reference,
@@ -261,7 +270,7 @@ fn oriented_video_resize_keeps_timing_and_audio_equal_to_the_unresized_export() 
             "-i",
             "sine=frequency=431:sample_rate=48000:duration=1",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-c:a",
             "aac",
         ],

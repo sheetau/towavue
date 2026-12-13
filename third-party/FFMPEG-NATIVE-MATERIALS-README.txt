@@ -9,9 +9,10 @@ notices/ contains selected original notices and attribution-bearing sources;
 the full archives retain all other files, notices and source-only tools/tests.
 INPUTS.json fixes revisions, archive/patch hashes, selected members, builder
 inputs and the source-tree hashes verified against the actual candidate sources.
-BUILD.json records the observed 87 configure flags, 330 installed packages and
-130 selected prefix files. RUNTIME.json identifies the observed 94 candidate
+BUILD.json records the observed 87 configure flags, 329 installed packages and
+130 selected prefix files. RUNTIME.json identifies the observed 93 candidate
 runtime files and imports. Neither document contains machine-specific paths.
+OpenH264 is disabled. H.264 export uses Windows Media Foundation.
 EVIDENCE.json is written last after source replay and live input checks.
 
 The five Git tar files were generated at the recorded commit with:

@@ -104,6 +104,15 @@ jobs:
           key: rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-${{ github.sha }}
           restore-keys: |
             rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
+      - name: Ensure Windows Media Foundation is available for H.264 export tests
+        shell: powershell
+        run: |
+          if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) {
+            $result = Install-WindowsFeature Server-Media-Foundation
+            if (-not $result.Success -or $result.RestartNeeded -eq 'Yes') {
+              throw 'The runner requires a working Windows Media Foundation installation.'
+            }
+          }
       - name: Verify Rust (${{ env.CI_RUST_SCOPE }})
         shell: pwsh
         run: .\scripts\test-ci.ps1 -Phase Rust -RustScope $env:CI_RUST_SCOPE

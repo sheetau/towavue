@@ -126,11 +126,11 @@ def main():
         add(name, "animation", identity, "Eight-frame 10 fps synthetic animation")
 
     videos = [
-        ("video11-h264-1080.mp4", 1920, 1080, "libopenh264", ["-b:v", "8M", "-g", "60"], "yuv420p"),
+        ("video11-h264-1080.mp4", 1920, 1080, "h264_mf", ["-b:v", "8M", "-g", "60"], "yuv420p"),
         ("video12-hevc-4k10.mp4", 3840, 2160, "hevc_nvenc", ["-preset", "p4", "-cq", "24", "-g", "120"], "p010le"),
         ("video13-vp9-1080.webm", 1920, 1080, "libvpx-vp9", ["-deadline", "realtime", "-cpu-used", "6", "-b:v", "6M", "-g", "120"], "yuv420p"),
         ("video14-av1-4k10.mp4", 3840, 2160, "libsvtav1", ["-preset", "12", "-crf", "32", "-g", "120", "-svtav1-params", "lp=4"], "yuv420p10le"),
-        ("video15-h264-long-gop.mp4", 1920, 1080, "libopenh264", ["-b:v", "8M", "-g", "300"], "yuv420p"),
+        ("video15-h264-long-gop.mp4", 1920, 1080, "h264_mf", ["-b:v", "8M", "-g", "300"], "yuv420p"),
     ]
     for identity, (name, width, height, codec, options, pixel) in enumerate(videos, 11):
         source = references / f"source{identity}.png"

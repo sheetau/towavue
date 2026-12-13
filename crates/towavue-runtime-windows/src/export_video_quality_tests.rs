@@ -32,7 +32,11 @@ fn software_h264_quality_is_explicit_and_does_not_change_other_codecs() {
             hardware,
             VideoExportQuality::High,
         );
-        for pair in [["-profile:v", "high"], ["-qmin:v", "1"], ["-qmax:v", "20"]] {
+        for pair in [
+            ["-profile:v", "100"],
+            ["-hw_encoding", "0"],
+            ["-quality", "84"],
+        ] {
             assert_eq!(arguments.windows(2).any(|actual| actual == pair), expected);
         }
     }
@@ -126,7 +130,7 @@ fn edited_1080p_export_preserves_detail_beyond_the_default_bitrate_budget() {
             .expect("source metadata")
             .modified()
             .expect("mtime");
-        // Independent historical encoder control, not the production argument builder.
+        // Control with the Media Foundation default bitrate budget.
         run(
             "ffmpeg.exe",
             &[
@@ -138,7 +142,7 @@ fn edited_1080p_export_preserves_detail_beyond_the_default_bitrate_budget() {
                 "hflip,copy",
                 "-an",
                 "-c:v",
-                "libopenh264",
+                "h264_mf",
                 baseline_text,
             ],
         );
@@ -585,9 +589,10 @@ fn high_depth_gradient_quality_survives_resize_without_an_eight_bit_intermediate
             "-vf",
             &old_filter,
             "-c:v",
-            "libopenh264",
+            "h264_mf",
         ];
-        old_args.extend_from_slice(VideoExportQuality::High.codec_arguments("libopenh264"));
+        let options = VideoExportQuality::High.software_h264((160, 96), false);
+        old_args.extend(options.iter().map(String::as_str));
         old_args.push(baseline.to_str().expect("path"));
         run("ffmpeg.exe", &old_args);
         export_media(&ExportRequest {
@@ -915,13 +920,15 @@ fn reference_high_depth_minute_trim_matches_independent_frames_and_reports_quali
             reference.to_str().expect("reference path"),
             "-an",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-profile:v",
-            "high",
-            "-qmin:v",
-            "1",
-            "-qmax:v",
-            "20",
+            "100",
+            "-hw_encoding",
+            "0",
+            "-rate_control",
+            "quality",
+            "-quality",
+            "94",
             baseline.to_str().expect("baseline path"),
         ],
     );
@@ -1201,6 +1208,107 @@ fn high_depth_trim_preserves_declared_chroma_location() {
 mod presets;
 
 #[test]
+fn avc_quality_uses_known_hd_stream_rates_and_the_edited_canvas() {
+    use video_encoding::compact_source;
+    let hd = (1920, 1080);
+    let fps = ffmpeg::Rational(30, 1);
+    assert!(compact_source(hd, 3_000_000, fps));
+    assert!(!compact_source(hd, 8_000_000, fps));
+    assert!(!compact_source(hd, 0, fps));
+    assert!(!compact_source(hd, 1, ffmpeg::Rational(0, 1)));
+    assert!(!compact_source(hd, 1, ffmpeg::Rational(30, 0)));
+    assert!(!compact_source((640, 360), 1, fps));
+    for (size, compact, expected) in [
+        (hd, true, ["75", "60", "49"]),
+        (hd, false, ["84", "45", "34"]),
+        ((640, 360), true, ["88", "72", "55"]),
+        ((16, 32), false, ["98", "84", "56"]),
+    ] {
+        for (preset, value) in [
+            VideoExportQuality::High,
+            VideoExportQuality::Balanced,
+            VideoExportQuality::Smaller,
+        ]
+        .into_iter()
+        .zip(expected)
+        {
+            let args = preset.software_h264(size, compact);
+            assert!(args.windows(2).any(|pair| pair == ["-quality", value]));
+            assert!(
+                args.windows(2)
+                    .any(|pair| pair == ["-compression_level:v", "70"])
+            );
+        }
+    }
+}
+
+#[test]
+fn edited_avc_retains_visible_edges_and_non_square_pixels_after_transpose() {
+    let root = depth_directory();
+    let source = root.join("aspect.mkv");
+    run(
+        "ffmpeg.exe",
+        &[
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc2=size=128x96:rate=4:duration=1,setsar=2",
+            "-c:v",
+            "ffv1",
+            source.to_str().expect("fixture source"),
+        ],
+    );
+    for (w, h, extension) in [
+        (2, 2, "mp4"),
+        (32, 38, "mkv"),
+        (38, 32, "mov"),
+        (34, 34, "mp4"),
+    ] {
+        let request = ExportRequest {
+            source: source.clone(),
+            target: root.join(format!("{w}x{h}.{extension}")),
+            kind: MediaKind::Video,
+            operations: vec![
+                EditOperation::Crop(towavue_core::PixelCrop {
+                    x: 0,
+                    y: 0,
+                    width: w,
+                    height: h,
+                }),
+                EditOperation::RotateClockwise,
+                EditOperation::FlipVertical,
+            ],
+            hardware_encode: false,
+            video_track: None,
+        };
+        export_media(&request).expect("small AVC export");
+        assert_video_fields(
+            &request.target,
+            &[
+                "codec_name=h264",
+                "nb_read_frames=4",
+                &format!("width={h}"),
+                &format!("height={w}"),
+            ],
+        );
+        let mut count = 0;
+        crate::decode::decode_file(&request.target, |output| {
+            if let crate::DecodeOutput::Video(frame) = output {
+                assert_eq!((frame.width, frame.height), (h, w));
+                assert_eq!(frame.pixel_aspect, 0.5);
+                count += 1;
+            }
+            true
+        })
+        .expect("decode AVC");
+        assert_eq!(count, 4);
+    }
+    fs::remove_dir_all(root).expect("owned fixture cleanup");
+}
+
+#[test]
 fn edited_video_exports_have_periodic_random_access_without_changing_timing() {
     let root = depth_directory();
     for (index, (rate, pixel, extension, size)) in [
@@ -1242,7 +1350,12 @@ fn edited_video_exports_have_periodic_random_access_without_changing_timing() {
             video_track: None,
         };
         let streams = ExportStreams::probe(&request).expect("encoding geometry");
-        assert_eq!(streams.parallel_h264, size == "320x256");
+        assert!(
+            streams
+                .codec_arguments(&request, false)
+                .iter()
+                .all(|arg| arg != "-bsf:v")
+        );
         if size == "320x256" {
             let mut cropped = request.clone();
             cropped
@@ -1254,18 +1367,18 @@ fn edited_video_exports_have_periodic_random_access_without_changing_timing() {
                     height: 32,
                 }));
             let small = ExportStreams::probe(&cropped).expect("cropped geometry");
-            assert!(!small.parallel_h264, "use the edited canvas extent");
+            assert_eq!(small.output.size, (32, 32));
             assert!(
-                streams
-                    .codec_arguments(&request, false)
+                small
+                    .codec_arguments(&cropped, false)
                     .windows(2)
-                    .any(|pair| pair == ["-slices", "4"])
+                    .any(|pair| pair == ["-bsf:v", "h264_metadata=crop_right=16:crop_bottom=16"])
             );
-            assert!(
-                !streams
-                    .codec_arguments(&request, true)
-                    .iter()
-                    .any(|argument| argument == "-slices")
+            cropped.target = root.join("tiny-crop.mp4");
+            export_media(&cropped).expect("tiny crop export");
+            assert_video_fields(
+                &cropped.target,
+                &["width=32", "height=32", "nb_read_frames=175"],
             );
         }
         export_media(&request).expect("edited export");

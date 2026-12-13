@@ -20,7 +20,7 @@ def main():
     destination.mkdir()  # Never overwrite a prepared corpus or another folder.
     repo = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
-    env["PATH"] = str(next((repo / "vendor/ffmpeg/autobuild-2026-08-31-13-27").glob("*/bin"))) + os.pathsep + env["PATH"]
+    env["PATH"] = str(next((repo / "vendor/ffmpeg/gyan-9.0.2").glob("*/bin"))) + os.pathsep + env["PATH"]
     probe = repo / "target/release/examples/folder-order-dump.exe"
     groups = []
     for corpus in (args.navigation.resolve(), args.interaction.resolve()):

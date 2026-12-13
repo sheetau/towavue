@@ -24,7 +24,7 @@ def main():
     (root/'logs').mkdir()
     repo = Path(__file__).resolve().parents[2]
     exe = repo/'target/release/examples/waveform-fixture-cost.exe'
-    bins = next((repo/'vendor/ffmpeg/autobuild-2026-08-31-13-27').glob('*/bin'))
+    bins = next((repo/'vendor/ffmpeg/gyan-9.0.2').glob('*/bin'))
     env = os.environ.copy()
     env['PATH'] = str(bins)+os.pathsep+env['PATH']
     files = [f for f in json.loads((corpus/'manifest.json').read_text(encoding='utf-8'))['files']

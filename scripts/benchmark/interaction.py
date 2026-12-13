@@ -88,7 +88,7 @@ class Session:
                 "towavue window placement v1\n70\n70\n886\n728\n96\nnormal\n", encoding="utf-8")
             (settings / "playback-volume.conf").write_text(
                 f"towavue playback volume v1\n1\n{volume}\n{volume or 0.5}\n", encoding="utf-8")
-            bins = list((Path(__file__).resolve().parents[2] / "vendor/ffmpeg/autobuild-2026-08-31-13-27").glob("*/bin"))
+            bins = list((Path(__file__).resolve().parents[2] / "vendor/ffmpeg/gyan-9.0.2").glob("*/bin"))
             env["PATH"] = str(bins[0]) + os.pathsep + env["PATH"]
         self.command = [str(app["exe"]), *app["args"], str(path),
                         *[arg.replace("{zoom}", str(zoom)) for arg in app["after"]]]

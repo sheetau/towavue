@@ -80,7 +80,8 @@ $audit = Get-Content -LiteralPath (Join-Path $CatalogDirectory 'native-runtime-p
 $catalog = Get-Content -LiteralPath (Join-Path $CatalogDirectory 'CATALOG.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 Assert-File $Executable $app.candidate
 $runtimeFiles = Get-Files $RuntimeDirectory
-if ($runtime.Count -ne 94 -or $runtimeFiles.Count -ne 94) { throw 'Candidate runtime coverage mismatch.' }
+Assert-TowavueCodecPolicy $manifest.release_version $runtime
+if ($runtime.Count -ne (Get-TowavueRuntimeCount $manifest.release_version) -or $runtimeFiles.Count -ne $runtime.Count) { throw 'Candidate runtime coverage mismatch.' }
 $ffmpegNames = @('ffmpeg.exe','ffprobe.exe','avcodec-63.dll','avdevice-63.dll','avfilter-12.dll','avformat-63.dll','avutil-61.dll','swresample-7.dll','swscale-10.dll')
 $bindings = [Collections.Generic.List[object]]::new()
 $bindings.Add([ordered]@{name=$app.candidate.name;bytes=$app.candidate.bytes;sha256=$app.candidate.sha256;material='catalog/materials/app-materials-v2/README.txt';source=$manifest.application_source.name;source_commit=$manifest.application_source_commit})
@@ -103,7 +104,7 @@ foreach ($file in $runtime) {
     if (-not (Test-Path -LiteralPath (Join-Path $CatalogDirectory $material.Substring(8)) -PathType Leaf)) { throw 'Missing candidate material binding.' }
     $bindings.Add([ordered]@{name=$file.name;bytes=$file.bytes;sha256=$file.sha256;material=$material;imports=$file.imports})
 }
-if ($packageCount -ne 84 -or @($runtimeNames.Keys | Where-Object { $_ -in $ffmpegNames }).Count -ne 9 -or
+if ($packageCount -ne ($runtime.Count - 10) -or @($runtimeNames.Keys | Where-Object { $_ -in $ffmpegNames }).Count -ne 9 -or
     -not $runtimeNames.ContainsKey('libzvbi-0.dll')) { throw 'Candidate replacement coverage mismatch.' }
 foreach ($file in $runtime) {
     foreach ($import in $file.imports) {
@@ -146,7 +147,7 @@ foreach ($kit in $catalog.kits) {
 $page += @('</ul>',
     '<p>Read the component README, then its INPUTS.json (SCOPED-INPUTS.json for scoped ZVBI) for original archives, patches and build instructions. <a href="catalog/PACKAGES.md">Package records and notices</a> and <a href="catalog/README.md">catalog scope</a> are also retained. Recipe links below identify package provenance, not complete linked-dependency or license classifications.</p>',
     '<p>Compatible FFmpeg DLL replacement is not blocked by this material binding: these hashes identify the evaluated candidate and are not an application startup allowlist. Microsoft Visual C++ prerequisites and Windows components are not included here. Installation, supported-Windows lifecycle, final quality, owner acceptance and same-release public delivery remain unverified.</p>',
-    '<h2>Evaluated executable and runtime files</h2><p>84 package-matched DLLs, nine rebuilt FFmpeg files and scoped ZVBI. Historical baseline manifests inside the catalog do not replace this list. Runtime import records describe the observed PE closure, not every dynamic load or static dependency.</p>',
+    ('<h2>Evaluated executable and runtime files</h2><p>' + $packageCount + ' package-matched DLLs, nine rebuilt FFmpeg files and scoped ZVBI. Historical baseline manifests inside the catalog do not replace this list. Runtime import records describe the observed PE closure, not every dynamic load or static dependency.</p>'),
     '<table><tr><th>File / bytes</th><th>SHA256</th><th>Materials</th></tr>')
 foreach ($binding in $bindings) { $page += '<tr><td>' + (Html $binding.name) + '<br>' + $binding.bytes + '</td><td><code>' + $binding.sha256 + '</code></td><td><a href="' + (Link $binding.material) + '">Originals / guide</a></td></tr>' }
 $page += '</table></html>'
@@ -166,4 +167,4 @@ if ($manifest.release_version) { $binding.release_version = $manifest.release_ve
 # Written last so a failed copy cannot be mistaken for completed candidate materials.
 Copy-Item -LiteralPath $manifestPath -Destination (Join-Path $OutputDirectory 'INPUTS.json')
 Write-Output "Candidate materials: $OutputDirectory"
-Write-Output '95 actual binaries verified; source snapshot and exact catalog copied. Open START-HERE.html. No binaries copied or release approved.'
+Write-Output "$($bindings.Count) actual binaries verified; source snapshot and exact catalog copied. Open START-HERE.html. No binaries copied or release approved."

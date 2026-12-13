@@ -23,7 +23,20 @@ if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Executable).ProductVersion -c
 $executableRecord = Get-ReleaseRecord $Executable 'towavue.exe'
 $catalogInput = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-material-catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($catalogInput.kits.Count -ne 13) { throw 'Unexpected native material kit coverage.' }
-# Verify every unchanged native kit against its committed digest before staging.
+if ([version]$identity.version -ge [version]'1.0.9') {
+    $current = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-release-1.0.9.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+    $catalogInput.package_count = $current.package_count
+    $catalogInput.package_notice_count = $current.package_notice_count
+    foreach ($replacement in $current.kits) {
+        $kit = @($catalogInput.kits | Where-Object name -ceq $replacement.name)
+        if ($kit.Count -ne 1) { throw 'Unexpected native kit replacement.' }
+        foreach ($field in @('files','bytes','tree_sha256')) { $kit[0].$field = $replacement.$field }
+    }
+    if (Get-ChildItem -LiteralPath (Join-Path $FfmpegPrefix 'bin') -Force -Filter '*openh264*') {
+        throw 'OpenH264 in the selected FFmpeg prefix.'
+    }
+}
+# Verify every native kit against its committed digest before staging.
 $nativeTrees = @{}
 foreach ($kit in $catalogInput.kits) {
     if ($kit.name -eq 'app-materials-v2') { continue }
@@ -33,7 +46,8 @@ foreach ($kit in $catalogInput.kits) {
     $nativeTrees.Add($kit.name,$tree)
 }
 $runtime = Get-Content -LiteralPath (Join-Path $NativeMaterialsDirectory 'native-ffmpeg-materials-v1/RUNTIME.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($runtime.Count -ne 94) { throw 'Unexpected selected runtime coverage.' }
+Assert-TowavueCodecPolicy $identity.version $runtime
+if ($runtime.Count -ne (Get-TowavueRuntimeCount $identity.version)) { throw 'Unexpected selected runtime coverage.' }
 foreach ($record in $runtime) { Assert-ReleaseName $record.name; if ($record.name.Contains('/')) { throw 'Runtime files must be adjacent.' }; Assert-ReleaseFile (Join-Path $FfmpegPrefix ('bin/' + $record.name)) $record }
 
 New-Item -ItemType Directory -Path $OutputDirectory | Out-Null
@@ -105,7 +119,7 @@ $companion = & (Join-Path $PSScriptRoot 'pack-candidate-materials.ps1') -Materia
 Assert-ReleaseFile $Executable $executableRecord
 $finalIdentity = Get-ReleaseSourceIdentity $repositoryRoot
 if ($finalIdentity.commit -cne $identity.commit) { throw 'Committed source changed during release assembly.' }
-$setupManifest = [ordered]@{schema_version=2;distribution_approved=$false;release_version=$identity.version;source_commit=$identity.commit;binary_files=95;companion_files=$companion.files;companion=(Get-ReleaseRecord $companionPath $companionName);binding=(Get-ReleaseRecord (Join-Path $candidate 'BINDING.json') 'BINDING.json')}
+$setupManifest = [ordered]@{schema_version=2;distribution_approved=$false;release_version=$identity.version;source_commit=$identity.commit;binary_files=($runtime.Count+1);companion_files=$companion.files;companion=(Get-ReleaseRecord $companionPath $companionName);binding=(Get-ReleaseRecord (Join-Path $candidate 'BINDING.json') 'BINDING.json')}
 Write-ReleaseJson (Join-Path $OutputDirectory 'release-setup-inputs.json') $setupManifest
 $result = [ordered]@{schema_version=1;scope='Exact source/material assembly; no installation, signature or publication.';product_version=$identity.version;source_commit=$identity.commit;source_files=$sourceFiles;executable=$executableRecord;source_companion=$setupManifest.companion;native_kits=$nativeTrees.Count;rust_packages=$app.dependency_count;runtime_files=$runtime.Count}
 Write-ReleaseJson (Join-Path $OutputDirectory 'MATERIALS.json') $result

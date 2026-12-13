@@ -11,12 +11,14 @@ Preserve the directory layout when extracting into a fresh local directory.
 
 From that directory, run Windows PowerShell with the following external inputs:
 
-  .\scripts\build-local-setup.ps1 -Executable 'path/to/towavue.exe' -RuntimeDirectory 'path/to/exact-94-file-runtime' -SourceCompanion 'path/to/matching-companion.zip' -VcRedist 'path/to/vc_redist.x64.exe' -NsisArchive 'path/to/nsis-3.12.zip' -OutputDirectory 'path/to/fresh-output'
+  .\scripts\build-local-setup.ps1 -Executable 'path/to/towavue.exe' -RuntimeDirectory 'path/to/exact-bound-runtime' -SourceCompanion 'path/to/matching-companion.zip' -VcRedist 'path/to/vc_redist.x64.exe' -NsisArchive 'path/to/nsis-3.12.zip' -OutputDirectory 'path/to/fresh-output'
 
 docs/setup-inputs.json pins the application/native source companion and its
 binary binding. Extract that companion separately to read BINDING.json and
 the application/native build instructions. Supply the matching executable and
-the exact 94 runtime files; do not use a whole compiler prefix/bin directory.
+the exact runtime files in BINDING.json (93 from 1.0.9). Do not use a whole
+compiler prefix/bin directory. Starting with 1.0.9, Setup excludes OpenH264
+and never downloads a codec.
 docs/nsis-inputs.json and docs/vc-redist-inputs.json identify the original
 portable compiler and Microsoft prerequisite package by size/hash/version.
 Those external binaries and archives are not included in this source ZIP.

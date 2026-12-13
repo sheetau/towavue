@@ -1,4 +1,5 @@
 . (Join-Path $PSScriptRoot 'release-materials.ps1')
+. (Join-Path $PSScriptRoot 'application-license.ps1')
 
 function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile, [string]$Repository = (Split-Path -Parent $PSScriptRoot)) {
     $Directory = Resolve-ReleasePath $Directory
@@ -52,8 +53,9 @@ function Read-TowavueReleaseArtifacts([string]$Directory, [string]$PublicKeyFile
         if ($bindingEntries.Count -ne 1 -or $bindingEntries[0].Length -gt 4MB) { throw 'Invalid source companion binding.' }
         $reader = [IO.StreamReader]::new($bindingEntries[0].Open(),[Text.Encoding]::UTF8)
         try { $binding = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
+        Assert-TowavueCodecPolicy $receipt.product_version $binding.files
         $app = @($binding.files | Where-Object name -ceq 'towavue.exe')
-        if ($binding.release_version -cne $receipt.product_version -or $binding.application_source_commit -cne $receipt.source_commit -or $binding.files.Count -ne 95 -or
+        if ($binding.release_version -cne $receipt.product_version -or $binding.application_source_commit -cne $receipt.source_commit -or $binding.files.Count -ne (1 + (Get-TowavueRuntimeCount $receipt.product_version)) -or
             $app.Count -ne 1 -or $app[0].sha256 -cne $receipt.executable.sha256 -or $app[0].bytes -ne $receipt.executable.bytes -or
             $app[0].source_commit -cne $receipt.source_commit -or $app[0].source -cne ('towavue-' + $receipt.product_version + '-source.zip')) { throw 'Source companion and release receipt differ.' }
         $sourceEntries = @($zip.Entries | Where-Object FullName -ceq $app[0].source)

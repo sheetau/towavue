@@ -16,7 +16,7 @@ The project chose a Windows-native route to simplify debugging and maintenance. 
 
 ## Isolated CI relink probe
 
-The manual workflow `.github/workflows/ffmpeg-relink-probe.yml` pins the build image and verifies source archive hashes. Its script rebuilds the GNU-target static Chromaprint and gives the new prefix precedence when relinking FFmpeg. It checks effective flags and link inputs. The intended container runs without network, capabilities or elevated privileges, with read-only source, scripts and root filesystem and a writable temporary work area.
+The original manual workflow used the historical BtbN image and its enabled codec set. It was retired in 1.0.9 to exclude all OpenH264 acquisition routes. Use the [native builder](NATIVE_FFMPEG_BUILD.md) for current checks.
 
 Run `34176348521` verified the source inputs but stopped on `manifest unknown` while pulling the image. The manifest request returned 404. Saved manifest and configuration digests matched and all 17 layer HEAD requests returned the expected sizes. No container build or reconstruction of those layers was verified.
 

@@ -274,13 +274,11 @@ pub(super) fn arguments(
                 &state,
                 Some(base),
             );
-            if streams
-                .codec_arguments(request, hardware)
-                .iter()
-                .any(|codec| matches!(codec.as_str(), "libopenh264" | "libsvtav1" | "libaom-av1"))
-            {
-                chain.push("copy".into());
-            }
+            streams.finish_video_filters(
+                &mut chain,
+                &streams.codec_arguments(request, hardware),
+                hardware,
+            );
             if chain.is_empty() {
                 chain.push("null".into());
             }

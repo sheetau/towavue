@@ -123,7 +123,7 @@ fn measure_retained_surface(name: &str) {
             "-i",
             "testsrc2=size=1920x1080:rate=30:duration=1",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-b:v",
             "4M",
             "-an",

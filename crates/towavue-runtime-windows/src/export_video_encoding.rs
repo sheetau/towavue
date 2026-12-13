@@ -1,19 +1,85 @@
 use super::*;
 use ffmpeg::format::Pixel;
 
-pub(super) fn edited_size(mut size: (u32, u32), operations: &[EditOperation]) -> (u32, u32) {
-    for operation in operations {
-        match *operation {
-            EditOperation::Crop(crop) => size = (crop.width, crop.height),
-            EditOperation::ResizeVideo(resize) => size = resize.size(),
-            EditOperation::RotateVideo(rotation) => size = rotation.size(),
-            EditOperation::RotateClockwise | EditOperation::RotateCounterclockwise => {
-                size = (size.1, size.0);
-            }
-            _ => {}
-        }
+#[derive(Clone, Copy, Default)]
+pub(super) struct VideoOutput {
+    pub size: (u32, u32),
+    pub sar: Option<(i32, i32)>,
+    pub compact_avc: bool,
+}
+
+impl VideoOutput {
+    pub(super) fn transpose(&mut self) {
+        self.size = (self.size.1, self.size.0);
+        self.sar = self.sar.map(|(n, d)| (d, n));
     }
-    size
+
+    pub(super) fn edited(mut self, operations: &[EditOperation]) -> Self {
+        for operation in operations {
+            match *operation {
+                EditOperation::Crop(crop) => self.size = (crop.width, crop.height),
+                EditOperation::ResizeVideo(resize) if !resize.is_identity() => {
+                    self.size = resize.size();
+                    self.sar = None;
+                }
+                EditOperation::RotateVideo(rotation) if rotation.tenths() != 0 => {
+                    self.size = rotation.size();
+                    self.sar = None;
+                }
+                EditOperation::RotateClockwise | EditOperation::RotateCounterclockwise => {
+                    self.transpose()
+                }
+                _ => {}
+            }
+        }
+        self
+    }
+
+    // MF can write SAR only to the container. FFmpeg decoders also need
+    // the stream value in the SPS when returning decoded frames.
+    pub(super) fn h264_metadata(self, hardware: bool) -> Option<String> {
+        let mut fields = Vec::new();
+        if !hardware && let Some((_, crop)) = small_h264_canvas(self.size) {
+            fields.push(crop);
+        }
+        if let Some((n, d)) = self.sar {
+            fields.push(format!("sample_aspect_ratio={n}/{d}"));
+        }
+        (!fields.is_empty()).then(|| format!("h264_metadata={}", fields.join(":")))
+    }
+}
+
+// Low-bitrate HD AVC needs less headroom at High, but more at Smaller
+// to avoid discarding detail a second time. Only use reported stream data.
+// A missing rate or frame count estimate must not trigger another input scan.
+pub(super) fn compact_source((w, h): (u32, u32), bits: usize, fps: ffmpeg::Rational) -> bool {
+    let pixels = u64::from(w) * u64::from(h);
+    pixels >= 1280 * 720
+        && bits > 0
+        && fps.0 > 0
+        && fps.1 > 0
+        && (bits as f64) * f64::from(fps.1) <= 0.08 * pixels as f64 * f64::from(fps.0)
+}
+
+// The Windows software encoder rejects sides smaller than 34 pixels.
+// Pad only those sides to a macroblock boundary and signal the exact visible
+// rectangle in the SPS. Leave any other side's native encoder crop intact.
+pub(super) fn small_h264_canvas((w, h): (u32, u32)) -> Option<(String, String)> {
+    if w == 0 || h == 0 || (w >= 34 && h >= 34) {
+        return None;
+    }
+    let mut crop = Vec::new();
+    let mut width = "iw";
+    let mut height = "ih";
+    if w < 34 {
+        width = "48";
+        crop.push(format!("crop_right={}", 48 - w));
+    }
+    if h < 34 {
+        height = "48";
+        crop.push(format!("crop_bottom={}", 48 - h));
+    }
+    Some((format!("pad={width}:{height}:0:0"), crop.join(":")))
 }
 
 /// Compression presets preserve the requested geometry, timing and sample depth.
@@ -51,38 +117,46 @@ impl VideoExportQuality {
         }
     }
 
+    // MF's quality scale is resolution-sensitive. Use the edited pixel count,
+    // so a small crop of a large source also retains the small-frame detail.
+    pub(super) fn software_h264(self, size: (u32, u32), compact_avc: bool) -> Vec<String> {
+        let pixels = u64::from(size.0) * u64::from(size.1);
+        let [high, balanced, smaller] = if pixels <= 400 * 240 {
+            ["98", "84", "56"]
+        } else if pixels <= 720 * 576 {
+            ["88", "72", "55"]
+        } else if compact_avc && pixels >= 1280 * 720 {
+            ["75", "60", "49"]
+        } else {
+            ["84", "45", "34"]
+        };
+        let quality = match self {
+            Self::High => high,
+            Self::Balanced => balanced,
+            Self::Smaller => smaller,
+        };
+        // MF accepts numeric AVC profiles. Keep the two-second time-based
+        // keyframe schedule instead of forcing an extra I frame every second.
+        [
+            "-hw_encoding",
+            "0",
+            "-profile:v",
+            "100",
+            "-g",
+            "300",
+            "-compression_level:v",
+            "70",
+            "-rate_control",
+            "quality",
+            "-quality",
+            quality,
+        ]
+        .map(String::from)
+        .to_vec()
+    }
+
     pub(super) fn codec_arguments(self, codec: &str) -> &'static [&'static str] {
         match (codec, self) {
-            ("libopenh264", Self::High) => &[
-                "-profile:v",
-                "high",
-                "-rc_mode",
-                "quality",
-                "-qmin:v",
-                "1",
-                "-qmax:v",
-                "20",
-            ],
-            ("libopenh264", Self::Balanced) => &[
-                "-profile:v",
-                "high",
-                "-rc_mode",
-                "quality",
-                "-qmin:v",
-                "18",
-                "-qmax:v",
-                "32",
-            ],
-            ("libopenh264", Self::Smaller) => &[
-                "-profile:v",
-                "high",
-                "-rc_mode",
-                "quality",
-                "-qmin:v",
-                "28",
-                "-qmax:v",
-                "42",
-            ],
             ("libvpx-vp9", Self::High) => &["-crf", "18", "-b:v", "0"],
             ("libvpx-vp9", Self::Balanced) => &["-crf", "30", "-b:v", "0"],
             ("libvpx-vp9", Self::Smaller) => &["-crf", "42", "-b:v", "0"],
@@ -186,7 +260,12 @@ impl HighDepth {
         if orientation.swaps_axes() {
             size = (size.1, size.0);
         }
-        size = edited_size(size, &request.operations);
+        size = VideoOutput {
+            size,
+            ..Default::default()
+        }
+        .edited(&request.operations)
+        .size;
         // SVT requires even dimensions of at least 64. AOM covers small/odd
         // canvases and other supported chroma/depth layouts without padding or
         // silently reducing sample depth. Both encoders are already bundled.

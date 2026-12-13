@@ -68,7 +68,7 @@ def trial(name, app, case, corpus, root, identifier, timeout, recorder):
         settings.mkdir(exist_ok=True)
         (settings / "video-resume.txt").unlink(missing_ok=True)
         (settings / "playback-volume.conf").write_text("towavue playback volume v1\n1\n0.2\n0.2\n", encoding="utf-8")
-        candidates = list((Path(__file__).resolve().parents[2] / "vendor/ffmpeg/autobuild-2026-08-31-13-27").glob("*/bin"))
+        candidates = list((Path(__file__).resolve().parents[2] / "vendor/ffmpeg/gyan-9.0.2").glob("*/bin"))
         env["FFMPEG_DIR"] = str(candidates[0].parent)
         env["PATH"] = str(candidates[0]) + os.pathsep + env["PATH"]
     command = [str(app["exe"]), *app["args"], str(path), *app["after"]]

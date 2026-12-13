@@ -1,5 +1,7 @@
 # Native package notice review
 
+For 1.0.9 and later, OpenH264 is excluded. The records below document the earlier package set. See [Releasing](RELEASING.md) for the current selection.
+
 2026-09-08: read and hash-check the original notices of the 35 runtime owners outside the existing 32-owner supplement and separate Chromaprint, OpenAL, GCC, scoped-ZVBI and MinGW material work. This is a **notice-level review**, not a complete linked-code inventory or distribution approval. An ordinary root license is not evidence that every embedded file has that license.
 
 The exact versions, original paths and hashes are in [native-runtime-package-audit.json](native-runtime-package-audit.json), SHA256 `085583aceda22c85c0a4f8d5f8d63c35e2e825e349cfe396fa5b8037a630abb1`. The [catalog](NATIVE_MATERIAL_CATALOG.md) retains the unchanged texts under `packages/<package>/mingw64/share/licenses/`. Table names omit `mingw-w64-x86_64-`. Do not replace these originals with this summary or rewrite historical package metadata to match it.

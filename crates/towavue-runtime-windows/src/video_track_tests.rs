@@ -38,7 +38,7 @@ fn video_tracks_keep_decode_previews_frame_steps_and_exports_on_the_selected_str
             "-map",
             "2:v",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-threads",
             "1",
             "-c:a",

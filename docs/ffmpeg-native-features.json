@@ -61,7 +61,7 @@
     "--enable-liboapv",
     "--enable-libopencore-amrnb",
     "--enable-libopencore-amrwb",
-    "--enable-libopenh264",
+    "--disable-libopenh264",
     "--enable-libopenjpeg",
     "--enable-libopenmpt",
     "--enable-librav1e",
@@ -207,9 +207,6 @@
     ],
     "libopencore-amrwb": [
       "opencore-amr"
-    ],
-    "libopenh264": [
-      "openh264"
     ],
     "libopenjpeg": [
       "openjpeg2"

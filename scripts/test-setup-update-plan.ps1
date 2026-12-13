@@ -28,7 +28,7 @@ function New-Pair([string]$Name) {
         $old = $directory -eq $installed
         Write-Trial (Join-Path $directory 'towavue.exe') $(if ($old) { 'old fixture, never executed' } else { 'new fixture, never executed' })
         Write-Trial (Join-Path $directory 'keep.dll') 'unchanged fixture'
-        Write-Trial (Join-Path $directory $(if ($old) { 'remove.dll' } else { 'added.dll' })) 'version-specific fixture'
+        Write-Trial (Join-Path $directory $(if ($old) { 'libopenh264-7.dll' } else { 'added.dll' })) 'version-specific fixture'
         $records = @(Get-ChildItem -LiteralPath $directory -File | ForEach-Object { [pscustomobject]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()} })
         $identity = Set-Inventory $directory $records
         if ($old) { Set-Marker $directory $identity; Write-Trial (Join-Path $directory 'Uninstall.exe') 'uninstaller fixture, never executed' }
@@ -81,7 +81,7 @@ Write-Output 'PASS: transient reopened readers retire before exclusive planning 
 $pair = New-Pair 'baseline'
 $before = Get-Snapshot $pair
 $plan = & $planner @pair | ConvertFrom-Json
-foreach ($case in @(@('towavue.exe','replace'),@('keep.dll','keep'),@('remove.dll','remove'),@('added.dll','add'),@('licenses/INSTALLED-FILES.json','replace'))) {
+foreach ($case in @(@('towavue.exe','replace'),@('keep.dll','keep'),@('libopenh264-7.dll','remove'),@('added.dll','add'),@('licenses/INSTALLED-FILES.json','replace'))) {
     $action = @($plan.actions | Where-Object { $_.name -eq $case[0] })
     Assert-True ($action.Count -eq 1 -and $action[0].action -eq $case[1]) 'Wrong planned file action.'
 }

@@ -17,7 +17,7 @@ $inputs = Get-Content -LiteralPath (Join-Path $BuildDirectory 'build-inputs.json
 $runtime = Get-Content -LiteralPath (Join-Path $BuildDirectory 'runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $complete = Get-Content -LiteralPath (Join-Path $BuildDirectory 'COMPLETE.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $seekOptimized = $inputs.profile -eq 'seek-optimized-v1'
-$expectedCount = if ($seekOptimized) { 29 } else { 94 }
+$expectedCount = if ($seekOptimized) { 29 } else { 93 }
 if ($complete.runtime_files -ne $expectedCount -or $complete.distribution_approved -ne $false) { throw 'Unexpected native build completion record.' }
 $testDirectory = Join-Path $repositoryRoot ('target/tmp/native-ffmpeg-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null
@@ -54,6 +54,14 @@ try {
                 }
                 $sets[$variant] = @($lines | ForEach-Object { if ($_ -match $pattern) { $Matches[1] } } | Sort-Object -Unique)
                 if ($sets[$variant].Count -eq 0) { throw "Empty feature enumeration: $mode" }
+            }
+            if ($mode -in @('decoders','encoders')) {
+                if ($sets.candidate -match 'openh264') { throw "Unexpected OpenH264 in $mode." }
+                $sets.reference = @($sets.reference | Where-Object { $_ -ne 'libopenh264' })
+            }
+            if (($mode -eq 'decoders' -and 'h264' -cnotin $sets.candidate) -or
+                ($mode -eq 'encoders' -and 'h264_mf' -cnotin $sets.candidate)) {
+                throw "Required H.264 path missing in $mode."
             }
             if (@(Compare-Object $sets.reference $sets.candidate).Count) { throw "Native $mode differ from the reference." }
             Write-Output "Matched ${mode}: $($sets.candidate.Count)"

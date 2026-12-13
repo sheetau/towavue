@@ -129,7 +129,7 @@ fn single_use_audio_discards_other_streams_without_changing_selected_pcm_or_time
             "-map",
             "2:a",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-c:a",
             "aac",
             "-aac_pns",

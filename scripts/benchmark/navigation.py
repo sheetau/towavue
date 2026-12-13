@@ -36,7 +36,7 @@ def main():
     if args.groups:groups=[g for g in groups if g['id'] in args.groups.split(',')]
     probe=Path(__file__).resolve().parents[2]/'target/release/examples/folder-order-dump.exe'
     probe_env=os.environ.copy()
-    bins=list((Path(__file__).resolve().parents[2]/'vendor/ffmpeg/autobuild-2026-08-31-13-27').glob('*/bin'))
+    bins=list((Path(__file__).resolve().parents[2]/'vendor/ffmpeg/gyan-9.0.2').glob('*/bin'))
     probe_env['PATH']=str(bins[0])+os.pathsep+probe_env['PATH']
     for g in groups:
         source=corpus/g['files'][0]['path']

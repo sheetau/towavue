@@ -50,6 +50,8 @@ If towavue has become your everyday viewer, [give it a star](https://github.com/
 
 Download the latest `windows-x64-setup.exe` from [Releases](https://github.com/sheetau/towavue/releases/latest) and run it. Setup installs for the current user and includes the Visual C++ prerequisite if needed. **Windows 11 x64** is required. The EXE and Setup are currently unsigned, so Windows may show an unknown-publisher warning.
 
+H.264 export in 1.0.9 and later uses Windows Media Foundation. If the Windows encoder is unavailable, you can export to WebM instead. H.264 playback uses the included FFmpeg decoder.
+
 Open a file or folder, or drag media from Explorer. To make towavue your default viewer, use **Settings > Apps > Default apps > towavue**, or **Open with > Choose another app > Always**. Files open in new tabs in the last active window; **Show more options > Open in new towavue window** opens a separate window.
 
 Updates are checked automatically, or through **Help > Check for updates**. After download and signature verification, choose **Install now** or **Install on next launch**. Close towavue before running Setup manually.

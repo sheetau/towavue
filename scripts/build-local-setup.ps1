@@ -17,7 +17,7 @@ $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | Convert
 $nsis = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/nsis-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $production = $manifest.schema_version -eq 2
 if ($manifest.schema_version -notin @(1,2) -or $manifest.distribution_approved -ne $false -or
-    $manifest.binary_files -ne 95 -or $manifest.companion_files -lt 1 -or
+    $manifest.binary_files -ne (1 + (Get-TowavueRuntimeCount $manifest.release_version)) -or $manifest.companion_files -lt 1 -or
     (-not $production -and $manifest.companion_files -ne 2879)) { throw 'Invalid Setup manifest.' }
 if ($production) {
     if ($manifest.release_version -cnotmatch '^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\z' -or
@@ -77,6 +77,7 @@ try {
     try { $binding = $reader.ReadToEnd() | ConvertFrom-Json } finally { $reader.Dispose() }
     if ($binding.files.Count -ne $manifest.binary_files -or $binding.distribution_approved -ne $false) { throw 'Invalid candidate binary binding.' }
     if ($production -and ($binding.release_version -cne $manifest.release_version -or $binding.application_source_commit -cne $manifest.source_commit)) { throw 'Production source binding differs.' }
+    Assert-TowavueCodecPolicy $manifest.release_version $binding.files
     $binaries = @{}
     foreach ($file in $binding.files) {
         Assert-Name $file.name
@@ -86,7 +87,7 @@ try {
         $binaries.Add($file.name,$path)
     }
     $runtimeItems = @(Get-ChildItem -LiteralPath $RuntimeDirectory -Force)
-    if (-not $binaries.ContainsKey('towavue.exe') -or $runtimeItems.Count -ne 94) { throw 'Setup runtime coverage mismatch.' }
+    if (-not $binaries.ContainsKey('towavue.exe') -or $runtimeItems.Count -ne ($manifest.binary_files - 1)) { throw 'Setup runtime coverage mismatch.' }
     foreach ($item in $runtimeItems) {
         if ($item.PSIsContainer -or -not $binaries.ContainsKey($item.Name)) { throw 'Unexpected Setup runtime entry.' }
     }

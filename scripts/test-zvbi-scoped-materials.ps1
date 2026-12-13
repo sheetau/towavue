@@ -106,7 +106,7 @@ foreach ($path in $checkedPaths) {
     [IO.File]::WriteAllBytes($path, $corrupt)
     $corruptHash = (Get-FileHash -LiteralPath $path).Hash
     try {
-        if ($path -eq $recordPath) { Assert-Rejected '*Invalid JSON*' }
+        if ($path -eq $recordPath) { Assert-Rejected '*JSON*' }
         else { Assert-Rejected 'Scoped ZVBI checksum mismatch:*' }
         if ((Get-FileHash -LiteralPath $path).Hash -ne $corruptHash) { throw 'Corrupt input was modified.' }
     }

@@ -20,7 +20,7 @@ def main():
     repo=Path(__file__).resolve().parents[2];corpus=args.corpus.resolve();apps=prepare_apps(root,repo)
     groups=json.loads((corpus/'manifest.json').read_text(encoding='utf-8'))['groups']
     probe=repo/'target/release/examples/folder-order-dump.exe'
-    env=os.environ.copy();env['PATH']=str(next((repo/'vendor/ffmpeg/autobuild-2026-08-31-13-27').glob('*/bin')))+os.pathsep+env['PATH']
+    env=os.environ.copy();env['PATH']=str(next((repo/'vendor/ffmpeg/gyan-9.0.2').glob('*/bin')))+os.pathsep+env['PATH']
     first={}
     for group in groups:
         folder=(corpus/group['files'][0]['path']).parent

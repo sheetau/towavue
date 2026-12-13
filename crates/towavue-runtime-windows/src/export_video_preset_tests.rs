@@ -223,10 +223,10 @@ fn video_presets_keep_audio_independent_and_tune_hardware_with_software_fallback
         hardware_encode: true,
         video_track: None,
     };
-    for (quality, hardware_quality, software_qmax) in [
-        (VideoExportQuality::High, "95", "20"),
-        (VideoExportQuality::Balanced, "75", "32"),
-        (VideoExportQuality::Smaller, "50", "42"),
+    for (quality, hardware_quality, software_quality) in [
+        (VideoExportQuality::High, "95", "84"),
+        (VideoExportQuality::Balanced, "75", "45"),
+        (VideoExportQuality::Smaller, "50", "34"),
     ] {
         let video = request(MediaKind::Video, "out.mp4");
         let hardware = codec_arguments(&video, true, quality);
@@ -244,7 +244,7 @@ fn video_presets_keep_audio_independent_and_tune_hardware_with_software_fallback
         assert!(
             fallback
                 .windows(2)
-                .any(|pair| pair == ["-qmax:v", software_qmax])
+                .any(|pair| pair == ["-quality", software_quality])
         );
         for args in [hardware, fallback] {
             assert!(args.windows(2).any(|pair| pair == ["-c:a", "aac"]));

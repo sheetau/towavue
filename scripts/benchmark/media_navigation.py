@@ -60,7 +60,7 @@ def main():
     groups = [g for g in json.loads((corpus / 'manifest.json').read_text(encoding='utf-8'))['groups']
               if g['id'] in args.groups.split(',')]
     env = os.environ.copy()
-    env['PATH'] = str(next((repo / 'vendor/ffmpeg/autobuild-2026-08-31-13-27').glob('*/bin'))) + os.pathsep + env['PATH']
+    env['PATH'] = str(next((repo / 'vendor/ffmpeg/gyan-9.0.2').glob('*/bin'))) + os.pathsep + env['PATH']
     for group in groups:
         folder = (corpus / group['files'][0]['path']).parent
         probe = subprocess.run([str(repo / 'target/release/examples/folder-order-dump.exe'), str(folder)],

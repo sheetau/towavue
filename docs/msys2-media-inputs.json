@@ -47,7 +47,6 @@
     "mingw-w64-x86_64-opencl-headers",
     "mingw-w64-x86_64-opencl-icd",
     "mingw-w64-x86_64-opencore-amr",
-    "mingw-w64-x86_64-openh264",
     "mingw-w64-x86_64-openjpeg2",
     "mingw-w64-x86_64-opus",
     "mingw-w64-x86_64-rav1e",
@@ -1116,19 +1115,6 @@
       "signature": {
         "bytes": 566,
         "sha256": "f334f3730d0d9063a4c62a39a95e90b34c9e216b13a9eee37434c043ad533999",
-        "primary_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
-      }
-    },
-    {
-      "repository": "mingw64",
-      "name": "mingw-w64-x86_64-openh264",
-      "version": "2.6.0-2",
-      "bytes": 571837,
-      "sha256": "899345fa055b672f444aa950077db08a980136b5a168e4268135ee65bf2d88a2",
-      "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-openh264-2.6.0-2-any.pkg.tar.zst",
-      "signature": {
-        "bytes": 566,
-        "sha256": "36c8fe6b896014b641182d73e0ad48b21c1d021d4e90d2fe4105b1e84ac19335",
         "primary_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
       }
     },

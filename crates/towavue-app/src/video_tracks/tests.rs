@@ -52,7 +52,7 @@ fn video_tracks_guard_edits_and_keep_selection_through_paused_playback_and_trans
         "-map",
         "1:v",
         "-c:v",
-        "libopenh264",
+        "h264_mf",
         "-threads",
         "1",
         "-disposition:v:0",

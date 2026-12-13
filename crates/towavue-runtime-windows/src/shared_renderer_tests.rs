@@ -456,7 +456,7 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
                 "-i",
                 "testsrc2=size=160x96:rate=30:duration=1",
                 "-c:v",
-                "libopenh264",
+                "h264_mf",
                 "-b:v",
                 "250k",
                 "-an",

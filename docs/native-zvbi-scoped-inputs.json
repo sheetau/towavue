@@ -8,7 +8,7 @@
     {"name": "scripts/build-zvbi-native-experiment.ps1", "bytes": 5273, "sha256": "b323a8aa4474888df6302784075f856cc3402cef4aaf06b6a13652bbcce9a4d7"},
     {"name": "docs/native-zvbi-inputs.json", "bytes": 3585, "sha256": "96d282e77467264e5de0f68a8236e92cf016b3c428f407cae4829d93b31353e5"},
     {"name": "docs/msys2-toolchain-inputs.json", "bytes": 73521, "sha256": "1ab74df3062e33acd0edaf5faf98438c21df43ccb144b858d21ee85872e3306d"},
-    {"name": "docs/msys2-media-inputs.json", "bytes": 53603, "sha256": "df1857c6e04acb20e8ae62f6e4d0ee83696c910f0efc3de7954200accb301e34"},
+    {"name": "docs/msys2-media-inputs.json", "bytes": 53034, "sha256": "660e0c35b401d83524492c726c01770b5cff0287a0b925f2331ee6ab1805465c"},
     {"name": "third-party/patches/zvbi-no-program-id.patch", "bytes": 8709, "sha256": "9ef31d7e15655f7ceecabb1516a663ecd01ceec0dc104b4d7aec656923a83874"}
   ],
   "prefix_files": [

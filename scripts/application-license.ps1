@@ -12,6 +12,21 @@ function Get-TowavueLicenseProfile([string]$ReleaseVersion) {
     return [pscustomobject]@{id='MIT OR Apache-2.0';materials=@('LICENSE-MIT','LICENSE-APACHE')}
 }
 
+# Setup archives include this helper. Preserve verification of earlier manifests.
+function Get-TowavueRuntimeCount([string]$ReleaseVersion) {
+    if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.9') { return 93 }
+    return 94
+}
+
+function Assert-TowavueCodecPolicy([string]$ReleaseVersion, $Files) {
+    if (-not $ReleaseVersion -or [version]$ReleaseVersion -lt [version]'1.0.9') { return }
+    foreach ($file in $Files) {
+        if ($file.name -match 'openh264' -or $file.imports.name -match 'openh264') {
+            throw 'OpenH264 is prohibited in the runtime and its imports.'
+        }
+    }
+}
+
 function Resolve-TowavueLicenseMaterial([string]$RepositoryRoot, [string]$Name) {
     if ($Name -eq 'LICENSE-MIT') {
         return Join-Path $RepositoryRoot 'third-party/towavue-legacy/LICENSE-MIT'
@@ -46,5 +61,5 @@ function Get-TowavueLicenseLinks([string]$ReleaseVersion, [hashtable]$Links) {
 function Get-TowavueCodecPatentGuide([hashtable]$Links) {
     if (-not $Links.ContainsKey('CODEC-PATENTS.txt')) { return }
     $url = [Net.WebUtility]::HtmlEncode($Links['CODEC-PATENTS.txt'])
-    return '<h2>Codec patents</h2><p>Our <a href="' + $url + '">codec patent position</a> is that third-party codec patents do not apply to our free distribution of towavue for Windows.</p>'
+    return '<h2>Codec patents</h2><p>Our <a href="' + $url + '">codec patent position</a> is that third-party codec patents do not apply to our free distribution of towavue for Windows.</p><p>H.264 playback uses FFmpeg. H.264 export uses Windows Media Foundation. No OpenH264 module is bundled or downloaded.</p>'
 }

@@ -56,11 +56,11 @@ def main():
             proc.stdin.write(image.tobytes())
         proc.stdin.close()
         if proc.wait()!=0:raise RuntimeError('Master encode failed')
-    variants=[('h264-1080.mp4','libopenh264',['-b:v','8M','-g','60'],'yuv420p',False),
+    variants=[('h264-1080.mp4','h264_mf',['-b:v','8M','-g','60'],'yuv420p',False),
               ('hevc-4k10.mp4','hevc_nvenc',['-preset','p4','-cq','24','-g','120'],'p010le',True),
               ('vp9-1080.webm','libvpx-vp9',['-deadline','realtime','-cpu-used','6','-b:v','6M','-g','120'],'yuv420p',False),
               ('av1-4k10.mp4','libsvtav1',['-preset','12','-crf','32','-g','120','-svtav1-params','lp=4'],'yuv420p10le',True),
-              ('h264-long-gop.mp4','libopenh264',['-b:v','8M','-g','300'],'yuv420p',False)]
+              ('h264-long-gop.mp4','h264_mf',['-b:v','8M','-g','300'],'yuv420p',False)]
     for name,codec,options,pixel,upscale in variants:
         path=root/name
         run(['-i',master,*(['-vf','scale=3840:2160'] if upscale else []),'-c:v',codec,*options,'-pix_fmt',pixel,'-c:a','libopus' if name.endswith('webm') else 'aac','-b:a','128k','-threads','4',path]);add(path,'video')

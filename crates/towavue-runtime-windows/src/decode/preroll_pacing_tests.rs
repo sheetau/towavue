@@ -36,7 +36,7 @@ fn hardware_preroll_pacing_preserves_targets_eof_and_cancelled_input_reuse() {
             "-i",
             "testsrc2=size=320x192:rate=30:duration=6",
             "-c:v",
-            "libopenh264",
+            "h264_mf",
             "-g",
             "180",
             "-bf",

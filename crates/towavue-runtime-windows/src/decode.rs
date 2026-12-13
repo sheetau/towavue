@@ -3438,8 +3438,8 @@ mod tests {
             std::path::PathBuf::from(std::env::var_os("FFMPEG_DIR").expect("fixed FFmpeg"))
                 .join("bin/ffmpeg.exe");
         for (codec, gop, b_frames) in [
-            ("libopenh264", 30, 0),
-            ("libopenh264", 120, 0),
+            ("h264_mf", 30, 0),
+            ("h264_mf", 120, 0),
             ("mpeg2video", 30, 2),
         ] {
             let path =
@@ -4197,7 +4197,7 @@ mod tests {
         let ffmpeg =
             std::path::PathBuf::from(std::env::var_os("FFMPEG_DIR").expect("fixed FFmpeg"))
                 .join("bin/ffmpeg.exe");
-        for (extension, codec) in [("mkv", "ffv1"), ("mp4", "libopenh264")] {
+        for (extension, codec) in [("mkv", "ffv1"), ("mp4", "h264_mf")] {
             for (video_seconds, audio_seconds) in [(1, 4), (4, 1)] {
                 let path = std::env::temp_dir().join(format!(
                     "towavue-terminal-{unique}-{video_seconds}-{audio_seconds}.{extension}"

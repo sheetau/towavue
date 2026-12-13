@@ -195,11 +195,11 @@ fn trial(long: bool) {
             // The lossless control changes codec, so H.264-only options must not
             // be passed to FFV1. The public-export comparison below retains them.
             for option in VideoExportQuality::High
-                .codec_arguments("libopenh264")
+                .software_h264(streams.output.size, streams.output.compact_avc)
                 .as_chunks::<2>()
                 .0
             {
-                if let Some(index) = args.iter().position(|argument| argument == option[0]) {
+                if let Some(index) = args.iter().position(|argument| *argument == option[0]) {
                     args.drain(index..index + 2);
                 }
             }

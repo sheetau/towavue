@@ -57,7 +57,8 @@ Assert-True ($bindingEntry.Count -eq 1) 'Missing original candidate binding.'
 $bindingPath = Join-Path $licenses $bindingEntry[0].installed
 Assert-File $bindingPath $pins.binding
 $binding = Get-Content -LiteralPath $bindingPath -Raw -Encoding UTF8 | ConvertFrom-Json
-Assert-True ($binding.files.Count -eq 95) 'Wrong binary count.'
+Assert-TowavueCodecPolicy $pins.release_version $binding.files
+Assert-True ($binding.files.Count -eq (1 + (Get-TowavueRuntimeCount $pins.release_version))) 'Wrong binary count.'
 foreach ($file in $binding.files) { Assert-File (Join-Path $payload $file.name) $file }
 
 Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
@@ -272,6 +273,6 @@ Assert-True ([IO.File]::ReadAllText($extra) -eq 'Preserve this extra file.') 'Re
 foreach ($file in $binding.files) { Assert-File (Join-Path $payload $file.name) $file }
 Assert-File $setup $build.setup
 Assert-File $SourceCompanion $pins.companion
-Write-Output "PASS: 95 binary hashes, $($selected.Count) original mappings/bytes, $($links.Count) guide links (local targets and exact source URL, no network fetch), $($names.Count) explicit install/delete paths, eight input rejections, five non-installing Setup probes and read-only packaged prerequisite inspection. Evidence: $trialRoot"
+Write-Output "PASS: $($binding.files.Count) binary hashes, $($selected.Count) original mappings/bytes, $($links.Count) guide links (local targets and exact source URL, no network fetch), $($names.Count) explicit install/delete paths, eight input rejections, five non-installing Setup probes and read-only packaged prerequisite inspection. Evidence: $trialRoot"
 Write-Output "PASS: $($inventory.build_sources.Count) exact installer source files, source manifest, installed archive link/hash and four archive mutation refusals."
 Write-Output 'SKIP: actual application installation, native prerequisite UI/UAC/reboot and self-copy uninstall require an isolated supported-Windows environment. No application or redistributable was installed.'

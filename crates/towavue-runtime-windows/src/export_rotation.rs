@@ -4,6 +4,21 @@ use super::*;
 #[path = "export_resize_tests.rs"]
 mod resize_tests;
 
+pub(super) fn sample_aspect(
+    input: &ffmpeg::format::context::Input,
+    stream: &ffmpeg::Stream<'_>,
+) -> ffmpeg::ffi::AVRational {
+    // SAFETY: The owned input and its borrowed stream stay alive on this export worker.
+    // FFmpeg only reads their SAR fields; null frame selects the codec-parameter fallback.
+    unsafe {
+        ffmpeg::ffi::av_guess_sample_aspect_ratio(
+            input.as_ptr().cast_mut(),
+            stream.as_ptr().cast_mut(),
+            std::ptr::null_mut(),
+        )
+    }
+}
+
 pub(super) fn validate(request: &ExportRequest) -> Result<(), ExportError> {
     if !request.operations.iter().any(|operation| match operation {
         EditOperation::RotateVideo(rotation) => rotation.tenths() != 0,
@@ -28,15 +43,7 @@ pub(super) fn validate(request: &ExportRequest) -> Result<(), ExportError> {
             .and_then(|context| context.decoder().video())
             .map_err(|error| ExportError::Failed(error.to_string()))?;
         let mut size = (decoder.width(), decoder.height());
-        // The owned input and its borrowed stream stay alive on this export worker.
-        // FFmpeg only reads their SAR fields; null frame selects the codec-parameter fallback.
-        let ratio = unsafe {
-            ffmpeg::ffi::av_guess_sample_aspect_ratio(
-                input.as_ptr().cast_mut(),
-                stream.as_ptr().cast_mut(),
-                std::ptr::null_mut(),
-            )
-        };
+        let ratio = sample_aspect(&input, &stream);
         let mut aspect = if ratio.num > 0 && ratio.den > 0 {
             ratio.num as f32 / ratio.den as f32
         } else {
@@ -171,7 +178,9 @@ mod tests {
                 "-i",
                 "anullsrc=r=48000:cl=mono:d=1",
                 "-c:v",
-                "libopenh264",
+                "h264_mf",
+                "-bsf:v",
+                "h264_metadata=sample_aspect_ratio=2/1",
                 "-c:a",
                 "aac",
             ],
@@ -322,13 +331,13 @@ mod tests {
                 &executable,
                 &["-v", "error", "-i"],
                 Some(&source),
-                &["-vf", &filter, "-c:v", "libopenh264"]
+                &["-vf", &filter, "-c:v", "h264_mf"]
                     .into_iter()
                     .chain(
                         VideoExportQuality::High
-                            .codec_arguments("libopenh264")
+                            .software_h264((64, 48), false)
                             .iter()
-                            .copied(),
+                            .map(String::as_str),
                     )
                     .collect::<Vec<_>>(),
                 &reference,
@@ -464,13 +473,13 @@ mod tests {
             &executable,
             &["-v", "error", "-i"],
             Some(&source),
-            &["-vf", filter, "-c:v", "libopenh264"]
+            &["-vf", filter, "-c:v", "h264_mf"]
                 .into_iter()
                 .chain(
                     VideoExportQuality::High
-                        .codec_arguments("libopenh264")
+                        .software_h264((64, 48), false)
                         .iter()
-                        .copied(),
+                        .map(String::as_str),
                 )
                 .collect::<Vec<_>>(),
             &reference,

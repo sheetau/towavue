@@ -4,6 +4,8 @@ For production asset assembly and publication, see [Releasing](RELEASING.md). Th
 
 ## Production identity and version transitions
 
+From 1.0.9, bind 93 runtime files plus the executable. Setup must exclude OpenH264. An update removes the obsolete owned DLL through the normal inventory transaction. Keep the rollback copy until commit, preserve unknown files and reject modified owned files according to the existing update rules. Never obtain a replacement codec from Cisco. The installed codec statement describes FFmpeg playback and Windows Media Foundation export.
+
 Interactive production Setup offers **Launch towavue**, checked by default, on Finish. It launches once only when the checked Finish action is accepted. The option is hidden after restoration or prerequisite result 3010; silent Setup never launches the app, because the authenticated updater owns restart. Historical evaluation/fixture installers retain their no-launch behavior.
 
 The release branch of `setup.nsi` requires `TOWAVUE_SETUP_APPLICATION`, `TOWAVUE_SETUP_RELEASE` and a canonical `PRODUCT_VERSION`. It emits `towavue-<version>-windows-x64-setup.exe` with matching PE version resources, defaults to LocalApplicationData/Programs/towavue and uses the per-user Registry64 uninstall key `Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue` and `towavue.lnk`. The native architecture must be AMD64, the Windows build at least 22000, and the OS must not be a Server edition. Evaluation identity remains separate; neither ownership prefix can take over the other's registration or payload.

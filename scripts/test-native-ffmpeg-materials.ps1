@@ -52,10 +52,10 @@ foreach ($name in $hashes.Keys) { if ($hashes[$name] -ne $repeated[$name]) { thr
 $build = Get-Content -LiteralPath "$first/BUILD.json" -Raw | ConvertFrom-Json
 $runtime = Get-Content -LiteralPath "$first/RUNTIME.json" -Raw | ConvertFrom-Json
 $evidence = Get-Content -LiteralPath "$first/EVIDENCE.json" -Raw | ConvertFrom-Json
-if ($build.configure_flags.Count -ne 87 -or $build.packages.Count -ne 330 -or @($build.source_prefixes.files).Count -ne 130 -or
-    $runtime.Count -ne 94 -or $evidence.distribution_approved -ne $false -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 12509) { throw 'Incomplete portable FFmpeg evidence.' }
+if ($build.configure_flags.Count -ne 87 -or $build.packages.Count -ne 329 -or @($build.source_prefixes.files).Count -ne 130 -or
+    $runtime.Count -ne 93 -or $evidence.distribution_approved -ne $false -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 12509) { throw 'Incomplete portable FFmpeg evidence.' }
 foreach ($name in @('BUILD.json','RUNTIME.json','INPUTS.json','EVIDENCE.json')) {
-    if ((Get-Content -LiteralPath (Join-Path $first $name) -Raw) -match '(?<![A-Za-z])[A-Za-z]:[/\\]') { throw 'Machine path leaked into material evidence.' }
+    if ((Get-Content -LiteralPath (Join-Path $first $name) -Raw -Encoding UTF8) -match '(?<![A-Za-z])[A-Za-z]:[/\\]') { throw 'Machine path leaked into material evidence.' }
 }
 if (@(Get-ChildItem -LiteralPath $first -Recurse -File | Where-Object Extension -in @('.dll','.exe','.a','.lib')).Count) { throw 'Native binary copied into FFmpeg materials.' }
 $arguments.OutputDirectory = $first
@@ -119,7 +119,7 @@ foreach ($case in @('path','duplicate','count','tree','notice')) {
     $message = switch ($case) {
         'path' { $changed.sources[0].root = '../outside'; 'Invalid FFmpeg material path.' }
         'duplicate' { $changed.sources[1].archive = $changed.sources[0].archive; 'Duplicate FFmpeg material destination.' }
-        'count' { $changed.expected_counts.runtime_files = 93; 'FFmpeg observed input coverage mismatch.' }
+        'count' { $changed.expected_counts.runtime_files++; 'FFmpeg observed input coverage mismatch.' }
         'tree' { $changed.sources[0].patched_tree_sha256 = '0' * 64; 'FFmpeg patched source tree mismatch.' }
         'notice' { $changed.sources[0].notices[0].sha256 = '0' * 64; 'FFmpeg material checksum mismatch:*' }
     }

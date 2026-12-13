@@ -93,7 +93,7 @@ $runtimeJson = ConvertTo-Json -InputObject $portableRuntime -Depth 8
 if ($buildJson -match '[A-Za-z]:[/\\]' -or $runtimeJson -match '[A-Za-z]:[/\\]') { throw 'Unnormalized machine path in FFmpeg materials.' }
 
 # Replay exact archives/patches in isolated repositories; never modify build sources.
-$scratch = Join-Path $repositoryRoot ('target/tmp/ffmpeg-material-replay-' + [Guid]::NewGuid().ToString('N'))
+$scratch = Join-Path $repositoryRoot ('target/tmp/ff-replay-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratch | Out-Null
 $tar = Join-Path $env:SystemRoot 'System32/tar.exe'
 $sourceEvidence = @(foreach ($source in $manifest.sources) {
@@ -124,10 +124,10 @@ $sourceEvidence = @(foreach ($source in $manifest.sources) {
         $copies[$destination] = @{path=$preserved;record=$notice}
     }
     if ($source.patches.Count) {
-        & git -C $root -c core.autocrlf=false init --quiet
+        & git -C $root -c core.longpaths=true -c core.autocrlf=false init --quiet
         if ($LASTEXITCODE -ne 0) { throw 'Cannot isolate FFmpeg dependency patch replay.' }
         foreach ($patch in $source.patches) {
-            & git -C $root -c core.autocrlf=false apply --unidiff-zero (Join-Path $SourceDirectory $patch.name)
+            & git -C $root -c core.longpaths=true -c core.autocrlf=false apply --unidiff-zero (Join-Path $SourceDirectory $patch.name)
             if ($LASTEXITCODE -ne 0) { throw 'FFmpeg dependency patch replay failed.' }
         }
     }
@@ -155,4 +155,4 @@ $evidence = [ordered]@{schema_version=1;sources=$sourceEvidence;source_check_sco
 # Last file: no partial source/notice copy is marked complete.
 [IO.File]::WriteAllText("$OutputDirectory/EVIDENCE.json", ($evidence | ConvertTo-Json -Depth 8) + "`n", $utf8)
 Write-Output "Verified FFmpeg source materials: $OutputDirectory"
-Write-Output 'Six archives, six patches, 12509 original source files; 130 prefix inputs and 94 runtime hashes checked. No binaries copied or distribution approved.'
+Write-Output 'Six archives, six patches, 12509 original source files; 130 prefix inputs and 93 runtime hashes checked. No binaries copied or distribution approved.'

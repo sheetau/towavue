@@ -50,8 +50,8 @@ function Assert-Codec {
     }
 }
 
-New-Fixture -Path $mp4 -VideoCodec 'libopenh264' -AudioCodec 'aac' -VideoOptions @('-b:v', '250k')
-New-Fixture -Path $mkv -VideoCodec 'libkvazaar' -AudioCodec 'aac' -VideoOptions @('-preset', 'ultrafast', '-b:v', '250k')
+New-Fixture -Path $mp4 -VideoCodec 'h264_mf' -AudioCodec 'aac' -VideoOptions @('-b:v', '250k')
+New-Fixture -Path $mkv -VideoCodec 'libx265' -AudioCodec 'aac' -VideoOptions @('-preset', 'ultrafast', '-x265-params', 'pools=2:frame-threads=1:log-level=error', '-b:v', '250k')
 New-Fixture -Path $webm -VideoCodec 'libvpx-vp9' -AudioCodec 'libopus' -VideoOptions @('-deadline', 'realtime', '-cpu-used', '8', '-b:v', '250k')
 
 Assert-Codec -Path $mp4 -ExpectedVideo 'h264' -ExpectedAudio 'aac'

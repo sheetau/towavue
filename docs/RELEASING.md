@@ -17,13 +17,13 @@ After changing license packaging, run `scripts/test-application-license.ps1 -Pre
 [CODEC-PATENTS.txt](../CODEC-PATENTS.txt) states the project's position on its distribution of towavue for Windows. Keep it separate from LICENSE-APACHE, NOTICE and the original third-party terms.
 
 1. Check the DLLs in the actual Setup payload and their imports against the FFmpeg build flags and playback/export paths, including software fallbacks. Use the [package audit](native-runtime-package-audit.json) for package origins and the [link audit](native-lcms-link-audit.json) for the rebuilt avcodec candidate. Revisit the statement if the implementation, supplier, delivery method, distribution territories or activities change.
-2. Verify the OpenH264 supplier, delivery method and corresponding notice. For the bundled MSYS2 package, preserve the original BSD notice. If the supplier or delivery method changes, review the terms for the selected binary.
+2. Require `--disable-libopenh264`, the native H.264 decoder and `h264_mf`. Reject OpenH264 in runtime files, imports or enabled codecs. Never retrieve it from Cisco or another provider. Verify that updating from the previous version removes the obsolete owned DLL while preserving unrelated files.
 3. Run the material fixtures above and `scripts/test-release-publishing.ps1` offline. The completed release notes link to the statement at the exact source commit. Keep historical release notes and inputs intact.
 4. During assembly, `test-local-setup.ps1` checks the links in both START-HERE.html guides and the exact statement in the installed records, source companion and INSTALLER-SOURCES.zip. During the normal release walkthrough, open **Help > Show licenses and sources** and follow **Codec patents** offline.
 
 ## Build exact local assets
 
-Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. The BtbN development runtime is excluded. Preserve the twelve native source/notice kits from the accepted catalog; the old application kit is not reused.
+Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. Exclude all development runtimes. From 1.0.9, use the [replacement kit digests](native-release-1.0.9.json) for FFmpeg and scoped ZVBI, plus the ten other native kits from the [baseline catalog](native-material-catalog.json). Rebuild the app kit for each release. The selected runtime has 93 files including 83 package DLLs from 70 owners, scoped ZVBI and nine FFmpeg files. The older package audit and recipes retain historical evidence. Check the selected files in RUNTIME.json and BINDING.json.
 
 The existing signing key must be available to the current Windows user. Assembly reads it from LocalApplicationData/towavue-release/update-signing-key.dpapi and checks it against the public key in the checkout. It never generates or replaces that identity. Keep private files outside the checkout and release output.
 
@@ -35,7 +35,7 @@ Run from PowerShell, replacing the local input paths:
   -NativeMaterialsDirectory 'path/to/retained-native-materials' `
   -VcRedist 'path/to/vc_redist.x64.exe' `
   -NsisArchive 'path/to/nsis-3.12.zip' `
-  -OutputDirectory 'target/release-1.0.8-attempt1'
+  -OutputDirectory 'target/release-1.0.9-attempt1'
 ```
 
 The output must be new, with an existing parent. The command builds the Windows x64 Release application offline, snapshots it, regenerates current Rust notices and exact Git source, verifies/copies native materials and the selected 94-file runtime, creates the source companion, compiles production Setup and runs non-installing package checks. It signs the exact Setup's canonical metadata and writes checksums. `RELEASE.json` is written last; its absence means the attempt is incomplete. Failed attempts are retained for diagnosis; use a fresh output name for a retry.
@@ -82,9 +82,9 @@ Once the owner publishes the release as latest, [the stable Setup link](https://
 Use `-CheckOnly` to build and perform read-only GitHub preflight without a push, tag or draft change. For an already completed build, use:
 
 ```powershell
-.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.8-attempt1' -CheckOnly
+.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.9-attempt1' -CheckOnly
 # After qualification, upload the same verified build:
-.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.8-attempt1'
+.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.9-attempt1'
 ```
 
 The prepared build must match the current clean commit. Retrying that same command verifies the existing draft's source tag, ownership marker, stable channel, exact asset names, sizes and server SHA-256 digests. It uploads only missing assets. Identical uploaded files are kept; different files, unrelated/edited drafts and all published releases are refused. A known empty GitHub `starter` placeholder can be removed and retried only on the matching draft. There is no `--clobber`, forced tag update or published-asset replacement. If code or notes change, create and qualify a new build before attempting another draft; the command does not silently retarget an existing version.

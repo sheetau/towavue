@@ -5,6 +5,8 @@ $ErrorActionPreference = 'Stop'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $getter = Join-Path $PSScriptRoot 'get-native-runtime-recipes.ps1'
 $inventory = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-runtime-recipes.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$inventory.recipes = @($inventory.recipes | Where-Object package -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-zvbi'))
+if ($inventory.recipes.Count -ne 70) { throw 'Unexpected runtime recipe count.' }
 $cache = Join-Path $repositoryRoot 'vendor/msys2/runtime-recipes-20260908'
 $testDirectory = Join-Path $repositoryRoot ('target/tmp/runtime-recipes-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null

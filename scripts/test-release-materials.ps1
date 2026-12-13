@@ -16,6 +16,13 @@ function Assert-Refused([scriptblock]$Action, [string]$Expected) {
     }
     throw "Expected refusal: $Expected"
 }
+. (Join-Path $PSScriptRoot 'application-license.ps1')
+$obsolete = [pscustomobject]@{name='libOpenH264-7.dll'}
+$linked = [pscustomobject]@{name='avcodec-63.dll';imports=@($obsolete)}
+Assert-TowavueCodecPolicy '1.0.8' @($obsolete,$linked)
+if ((Get-TowavueRuntimeCount '1.0.8') -ne 94 -or (Get-TowavueRuntimeCount '1.0.9') -ne 93) { throw 'Runtime profile mismatch.' }
+Assert-Refused { Assert-TowavueCodecPolicy '1.0.9' @($obsolete) } 'OpenH264 is prohibited'
+Assert-Refused { Assert-TowavueCodecPolicy '1.1.0' @($linked) } 'OpenH264 is prohibited'
 foreach ($version in @('0.0.0','1.0.0','65535.65535.65535')) { Assert-ReleaseVersion $version }
 foreach ($version in @('01.0.0','1.2','1.2.3.4','1.0.0-beta','65536.0.0','1/2/3',"1.0.0`n")) {
     Assert-Refused { Assert-ReleaseVersion $version } 'Release version must'

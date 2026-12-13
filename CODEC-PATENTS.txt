@@ -3,6 +3,10 @@ towavue | Codec patents
 We distribute towavue for Windows free of charge as open-source software.
 Users choose their own media and play, edit and export it on their PCs.
 
+Starting with version 1.0.9, H.264 playback uses FFmpeg's native decoder.
+H.264 export uses Windows Media Foundation. We neither include nor
+download OpenH264.
+
 Our position is that third-party codec patents do not apply to this
 distribution and that no additional codec patent license is required.
 

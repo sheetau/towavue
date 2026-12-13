@@ -21,7 +21,9 @@ function Assert-Recipe([string]$Path, $Record) {
     }
 }
 
-foreach ($recipe in $inventory.recipes) {
+# The audit preserves historical provenance. Never fetch excluded recipes.
+$selected = @($inventory.recipes | Where-Object package -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-zvbi'))
+foreach ($recipe in $selected) {
     $path = Join-Path $CacheDirectory $recipe.name
     if ($Download -and -not (Test-Path -LiteralPath $path)) {
         New-Item -ItemType Directory -Path $CacheDirectory -Force | Out-Null
@@ -36,5 +38,5 @@ foreach ($recipe in $inventory.recipes) {
     }
     Assert-Recipe $path $recipe
 }
-Write-Output "Verified $($inventory.recipes.Count) package-build-matched recipes: $CacheDirectory"
+Write-Output "Verified $($selected.Count) package-build-matched recipes: $CacheDirectory"
 Write-Output 'No recipe, package build, source retrieval or license approval was performed.'

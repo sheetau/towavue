@@ -1611,7 +1611,7 @@ impl Filmstrip {
                         let rect = response.rect;
                         if selected == Some(index) {
                             ui.painter().rect_stroke(
-                                rect.expand(2.0 / ui.ctx().pixels_per_point()),
+                                rect.expand(3.0 / ui.ctx().pixels_per_point()),
                                 0.0,
                                 egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
                                 egui::StrokeKind::Outside,

@@ -162,7 +162,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 _ => None,
             })
             .expect("current thumbnail");
-        assert_eq!(outlines, [current.expand(2.0 / density)]);
+        assert_eq!(outlines, [current.expand(3.0 / density)]);
         let (_, returning) = frame(
             &mut strip,
             &context,

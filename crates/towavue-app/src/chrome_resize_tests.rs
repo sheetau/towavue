@@ -415,7 +415,7 @@ fn tabs_shrink_before_scrollbars_and_caption_follows_actual_content() {
                     );
                     let mut actions = Vec::new();
                     for pressed in [true, false] {
-                        let _ = context.run_ui(
+                        let pointer = context.run_ui(
                             egui::RawInput {
                                 screen_rect: Some(egui::Rect::from_min_size(
                                     egui::Pos2::ZERO,
@@ -434,6 +434,22 @@ fn tabs_shrink_before_scrollbars_and_caption_follows_actual_content() {
                             },
                             |ui| app.draw_top_bar(ui, &mut actions),
                         );
+                        assert_eq!(
+                            pointer.platform_output.cursor_icon,
+                            egui::CursorIcon::PointingHand
+                        );
+                        let icon = pointer
+                            .shapes
+                            .iter()
+                            .find_map(|shape| {
+                                fluent::painted(&context, &shape.shape, fluent::Kind::Add)
+                            })
+                            .expect("add icon")
+                            .calc_bounds()
+                            * density;
+                        for edge in [icon.left(), icon.top(), icon.right(), icon.bottom()] {
+                            assert!((edge - edge.round()).abs() < 0.001);
+                        }
                     }
                     assert!(matches!(
                         actions.as_slice(),

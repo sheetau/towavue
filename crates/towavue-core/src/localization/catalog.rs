@@ -1179,7 +1179,7 @@ messages! {
     AudioOptionsLifetime => ("Settings last while this file stays in this tab. Apply does not export a file.", "設定は、このファイルをこのタブで開いている間だけ有効です。適用してもファイルは書き出しません。", "Параметры действуют, пока файл открыт в этой вкладке. «Применить» не экспортирует файл."),
     WaitExportForAudioOptions => ("Wait for the current export or cancel it before changing export options.", "書き出し設定を変更するには、現在の書き出しの完了を待つかキャンセルしてください。", "Дождитесь завершения текущего экспорта или отмените его перед изменением параметров экспорта."),
     AudioOptionsSourceChanged => ("Audio export options cancelled because the source changed.", "元のファイルが変わったため、音声の書き出し設定をキャンセルしました。", "Параметры экспорта аудио отменены: источник изменился."),
-    MenuCommands => ("Commands", "コマンド", "Команды"),
+    MenuSearch => ("Search", "検索", "Поиск"),
     MenuFile => ("File", "ファイル", "Файл"),
     MenuEdit => ("Edit", "編集", "Правка"),
     MenuView => ("View", "表示", "Вид"),

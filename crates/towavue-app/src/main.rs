@@ -6700,6 +6700,7 @@ where
                         egui::Vec2::splat(layout.tab_height),
                         egui::Sense::click(),
                     );
+                    let add = chrome::tab_response(add);
                     let title = localization::Text::CommandGoToFile.in_language(language);
                     add.widget_info(|| {
                         egui::WidgetInfo::labeled(egui::WidgetType::Button, add.enabled(), title)
@@ -14980,10 +14981,8 @@ mod tests {
                 let tree = invoke(&mut app, "towavue menu");
                 let focused = tree.nodes.iter().find(|(id, _)| *id == tree.focus);
                 assert!(
-                    focused.is_some_and(|(_, node)| node
-                        .label()
-                        .is_some_and(|name| name.starts_with("Commands"))),
-                    "reopened menu starts at Commands: {focused:?}"
+                    focused.is_some_and(|(_, node)| node.label() == Some("Search")),
+                    "reopened menu starts at Search: {focused:?}"
                 );
                 frame(
                     &mut app,

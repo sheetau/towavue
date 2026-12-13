@@ -44,6 +44,14 @@ pub(crate) enum Kind {
     Move,
 }
 
+// The Add path has one-unit arms centered at (8, 8). Center odd-width
+// strokes on texels and even-width strokes between them.
+fn add_offset(size: u32) -> f32 {
+    let width = (size as f32 / 16.0).round().max(1.0);
+    let edge = (size as f32 - width) * 0.5;
+    edge.round() - edge
+}
+
 /// Shared, pinned SVG geometry for UI glyphs and the native taskbar transport.
 /// White premultiplied texels allow UI tinting without another rasterization.
 pub(crate) fn render(kind: Kind, size: u32, logical_size: f32) -> Option<Pixmap> {
@@ -62,7 +70,14 @@ pub(crate) fn render(kind: Kind, size: u32, logical_size: f32) -> Option<Pixmap>
         _ => (0.0, 16.0),
     };
     let scale = size as f32 / extent;
-    let transform = Transform::from_scale(scale, scale).pre_translate(-origin, -origin);
+    let mut transform = Transform::from_scale(scale, scale).pre_translate(-origin, -origin);
+    if kind == Kind::Add {
+        let offset = add_offset(size);
+        transform = transform.post_translate(offset, offset);
+        // At fractional DPI, sample the thin arms at pixel centers so the
+        // stroke occupies whole pixels. Keep rounded caps at integral scales.
+        paint.anti_alias = scale.fract() == 0.0;
+    }
     fill(&mut image, kind, &paint, transform);
     Some(image)
 }
@@ -124,7 +139,11 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
             .data_mut(|data| data.insert_temp(id, (size, texture.clone())));
         texture
     };
-    let origin = (rect.center() * density - egui::Vec2::splat(size as f32 * 0.5)).round() / density;
+    let mut center = size as f32 * 0.5;
+    if kind == Kind::Add {
+        center += add_offset(size);
+    }
+    let origin = (rect.center() * density - egui::Vec2::splat(center)).round() / density;
     let bounds = Rect::from_min_size(origin, egui::Vec2::splat(size as f32 / density));
     ui.painter().image(
         texture.id(),
@@ -153,6 +172,39 @@ pub(crate) fn painted<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn add_arms_are_centered_on_whole_pixels() {
+        for (size, width) in [
+            (16, 1),
+            (18, 1),
+            (20, 1),
+            (24, 2),
+            (28, 2),
+            (32, 2),
+            (48, 3),
+        ] {
+            let icon = render(Kind::Add, size, 16.0).expect("add");
+            let edge = (size - width).div_ceil(2);
+            for i in 0..size {
+                let alpha = if (edge..edge + width).contains(&i) {
+                    255
+                } else {
+                    0
+                };
+                assert_eq!(
+                    icon.pixel(i, size / 4).expect("vertical").alpha(),
+                    alpha,
+                    "size={size}, x={i}"
+                );
+                assert_eq!(
+                    icon.pixel(size / 4, i).expect("horizontal").alpha(),
+                    alpha,
+                    "size={size}, y={i}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn tab_artwork_reaches_pixel_edges_and_retains_the_regular_dismiss_stroke() {

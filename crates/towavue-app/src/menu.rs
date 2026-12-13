@@ -366,7 +366,7 @@ pub(crate) fn show_section_with_recent(
         .then(|| ui.memory(|memory| memory.focused()))
         .flatten();
     let icon = egui::Id::new("commands-icon");
-    let row = egui::Button::new(text(ui.ctx(), Text::MenuCommands))
+    let row = egui::Button::new(text(ui.ctx(), Text::MenuSearch))
         .right_text(egui::Atom::custom(
             icon,
             egui::Vec2::splat(crate::chrome::ICON_SIZE),
@@ -1562,7 +1562,7 @@ mod tests {
         );
         assert!(text_position(&frame(vec![]).0, "File").is_none());
         assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
-        // Commands -> Help -> View.
+        // Search -> Help -> View.
         frame(vec![key(egui::Key::ArrowUp, false)]);
         frame(vec![key(egui::Key::ArrowUp, false)]);
         frame(vec![key(egui::Key::ArrowRight, false)]);
@@ -1704,10 +1704,10 @@ mod tests {
         frame(vec![]);
         click(&mut frame, egui::pos2(20.0, 15.0));
         let (output, _) = frame(vec![]);
-        let commands = text_position(&output, "Commands").expect("root commands");
-        assert!(commands.y < text_position(&output, "File").expect("File").y);
-        assert_eq!(click(&mut frame, commands), [ToggleCommandPalette]);
-        assert!(text_position(&frame(vec![]).0, "Commands").is_none());
+        let search = text_position(&output, "Search").expect("root search");
+        assert!(search.y < text_position(&output, "File").expect("File").y);
+        assert_eq!(click(&mut frame, search), [ToggleCommandPalette]);
+        assert!(text_position(&frame(vec![]).0, "Search").is_none());
     }
 
     fn text_position(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
@@ -1908,7 +1908,7 @@ mod tests {
             }
             assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
             frame(vec![]);
-            // The first Down selects Commands above the section list.
+            // The first Down selects Search above the section list.
             frame(vec![key(egui::Key::ArrowDown)]);
             for _ in 0..=steps {
                 frame(vec![key(egui::Key::ArrowDown)]);

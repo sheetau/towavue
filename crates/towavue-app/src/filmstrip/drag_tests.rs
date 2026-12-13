@@ -1795,7 +1795,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     .0;
     let rect = card(&output, &name);
     let current_card = card(&output, "source.png");
-    let outline = current_card.expand(2.0 / density);
+    let outline = current_card.expand(3.0 / density);
     let brackets = current_card.expand(indicator::GAP);
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
         egui::Shape::Rect(r) if r.rect == outline && r.fill == Color32::TRANSPARENT
@@ -1865,7 +1865,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
             .iter()
             .any(|(_, node)| node.label() == Some("source.png"));
         if materialized {
-            assert_eq!(outlines, [card(output, "source.png").expand(2.0 / density)]);
+            assert_eq!(outlines, [card(output, "source.png").expand(3.0 / density)]);
         } else {
             assert!(outlines.is_empty(), "focus never adds an outline");
         }

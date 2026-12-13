@@ -1158,7 +1158,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::AudioOptionsLifetime => "La configuración dura mientras este archivo permanezca en esta pestaña. Aplicar no exporta un archivo.",
         Text::WaitExportForAudioOptions => "Espera a que termine la exportación actual o cancélala antes de cambiar las opciones de exportación.",
         Text::AudioOptionsSourceChanged => "Opciones de exportación de audio canceladas porque el origen cambió.",
-        Text::MenuCommands => "Comandos",
+        Text::MenuSearch => "Buscar",
         Text::MenuFile => "Archivo",
         Text::MenuEdit => "Editar",
         Text::MenuView => "Ver",

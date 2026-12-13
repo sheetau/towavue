@@ -128,18 +128,18 @@ pub(super) fn paint(
     match texture {
         Some(Ok(texture)) => {
             let size = texture.size_vec2();
-            let scale = rect.height().min(crate::media_preview::SIZE.y) / size.y;
-            // Share the hover thumbnail height budget; keep aspect-ratio width
-            // free to grow under the palette clip.
-
+            let height = rect.height().min(crate::media_preview::SIZE.y);
             let kind = MediaKind::from_path(path);
-            let image_rect = egui::Rect::from_center_size(rect.center(), size * scale);
             let target = if kind == Some(MediaKind::Audio) {
+                let waveform = size * (height / size.y);
                 egui::Rect::from_center_size(
-                    image_rect.center(),
-                    egui::vec2(image_rect.width(), image_rect.height() * 0.5),
+                    rect.center(),
+                    egui::vec2(waveform.x, waveform.y * 0.5),
                 )
             } else {
+                let width = rect.width().min(height * 1.6);
+                let scale = (width / size.x).min(height / size.y);
+                let image_rect = egui::Rect::from_center_size(rect.center(), size * scale);
                 crate::transparency::thumbnail(&painter, image_rect);
                 image_rect
             };
@@ -172,8 +172,16 @@ mod tests {
     use std::time::{Duration, Instant};
 
     #[test]
-    fn preview_matches_hover_thumbnail_height_with_variable_width_and_half_height_audio() {
-        for (kind, dimensions) in [("png", [40, 80]), ("mp4", [160, 90]), ("wav", [240, 80])] {
+    fn preview_limits_wide_images_and_videos_but_preserves_waveform_geometry() {
+        for (kind, dimensions, slot_size, expected) in [
+            ("png", [40, 80], [300.0, 160.0], [54.0, 108.0]),
+            ("png", [160, 100], [300.0, 160.0], [172.8, 108.0]),
+            ("mp4", [160, 90], [300.0, 160.0], [172.8, 97.2]),
+            ("png", [400, 40], [300.0, 160.0], [172.8, 17.28]),
+            ("png", [400, 40], [100.0, 108.0], [100.0, 10.0]),
+            ("png", [400, 40], [300.0, 60.0], [96.0, 9.6]),
+            ("wav", [240, 80], [300.0, 160.0], [324.0, 54.0]),
+        ] {
             let context = crate::fonts::test_context();
             let texture = context.load_texture(
                 "preview-height",
@@ -182,7 +190,8 @@ mod tests {
             );
             let mut slot = egui::Rect::NOTHING;
             let output = context.run_ui(Default::default(), |ui| {
-                let area = ui.allocate_exact_size(egui::vec2(300.0, 160.0), egui::Sense::hover());
+                let area =
+                    ui.allocate_exact_size(egui::Vec2::from(slot_size), egui::Sense::hover());
                 slot = area.0;
                 paint(
                     ui,
@@ -201,16 +210,12 @@ mod tests {
                     _ => None,
                 })
                 .expect("preview pixels");
-            let height = crate::media_preview::SIZE.y;
-            assert!(
-                (bounds.height() - if kind == "wav" { height * 0.5 } else { height }).abs() < 0.01
-            );
-            assert!(
-                (bounds.width() - dimensions[0] as f32 / dimensions[1] as f32 * height).abs()
-                    < 0.01
-            );
+            assert!((bounds.size() - egui::Vec2::from(expected)).length() < 0.01);
+            if kind != "wav" {
+                assert!(slot.expand(0.01).contains_rect(bounds));
+            }
             assert_eq!(clip, slot);
-            assert_eq!(bounds.center(), slot.center());
+            assert!(bounds.center().distance(slot.center()) < 0.01);
         }
     }
 

@@ -2,6 +2,8 @@
 
 Production releases target Windows 11 x64. EXE and Setup currently have no Authenticode signature by owner decision; update metadata is independently signed with the retained RSA-4096 key. This guide covers subsequent releases as well as the initial assembly. Verify publication state against GitHub before a release. The publisher creates a draft; the owner publishes it.
 
+Before publishing, verify the [full local checks](DEVELOPMENT.md) and a successful **CI → Run workflow** run on the exact release commit. Automatic pushes to main use the shorter Rust scope, which omits execution of the app test harness. The manual workflow runs the full workspace, materials and installer checks. Verify the run's commit even when the release changes only documentation.
+
 ## Application license from 1.0.2
 
 Releases from 1.0.2 onward use Apache-2.0 for towavue's own code. When updating the workspace version, refresh Cargo.lock and its SHA-256 in `docs/rust-license-inputs.json`. Review any changed vendored files against their recorded hashes and run `scripts/test-rust-notices.ps1` to verify the notice inputs. The assembler checks the license against the release version. Existing releases and pinned historical material manifests retain their original MIT OR Apache-2.0 terms.

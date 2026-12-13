@@ -5,12 +5,16 @@ on:
     branches: [main]
     paths-ignore:
       - 'README.md'
+      - 'README.ja.md'
+      - 'AGENTS.md'
       - 'CONTRIBUTING.md'
       - 'docs/**/*.md'
       - 'docs/images/**'
   pull_request:
     paths-ignore:
       - 'README.md'
+      - 'README.ja.md'
+      - 'AGENTS.md'
       - 'CONTRIBUTING.md'
       - 'docs/**/*.md'
       - 'docs/images/**'
@@ -72,7 +76,9 @@ jobs:
   rust:
     name: Rust checks
     runs-on: windows-2022
-    timeout-minutes: 45
+    timeout-minutes: ${{ github.event_name == 'push' && 45 || 75 }}
+    env:
+      CI_RUST_SCOPE: ${{ github.event_name == 'push' && 'Push' || 'Full' }}
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,9 +101,9 @@ jobs:
         with:
           path: target/ci-cargo
           # Never reuse across native inputs, profile/toolchain or hosted image changes.
-          key: rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-${{ github.sha }}
+          key: rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-${{ github.sha }}
           restore-keys: |
-            rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
-      - name: Verify formatting, vendored renderers, Clippy and workspace tests
+            rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
+      - name: Verify Rust (${{ env.CI_RUST_SCOPE }})
         shell: pwsh
-        run: .\scripts\test-ci.ps1 -Phase Rust
+        run: .\scripts\test-ci.ps1 -Phase Rust -RustScope $env:CI_RUST_SCOPE

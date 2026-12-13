@@ -1,10 +1,14 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Rust', 'Materials', 'Installer')][string]$Phase,
-    [string]$NsisArchive
+    [string]$NsisArchive,
+    [ValidateSet('Full', 'Push')][string]$RustScope = 'Full'
 )
 
 $ErrorActionPreference = 'Stop'
+if ($Phase -ne 'Rust' -and $PSBoundParameters.ContainsKey('RustScope')) {
+    throw '-RustScope applies only to the Rust phase.'
+}
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $powerShell = (Get-Process -Id $PID).Path
 Set-Location -LiteralPath $repositoryRoot
@@ -12,7 +16,7 @@ $logDirectory = Join-Path $repositoryRoot ('target/tmp/ci-' + $Phase.ToLowerInva
 New-Item -ItemType Directory -Path $logDirectory | Out-Null
 Write-Output "CI logs: $logDirectory"
 
-# Keep local and hosted commands identical, including profile and concurrency.
+# A local phase defaults to the full pre-push gate, independent of the environment.
 # Each console child owns redirected pipes and cannot open a terminal window.
 function Invoke-Check([string]$Name, [string]$File, [string]$Arguments) {
     Write-Output "Starting $Name"
@@ -66,6 +70,7 @@ if ($Phase -ne 'Installer') {
 
 switch ($Phase) {
     'Rust' {
+        Write-Output "Rust scope: $RustScope"
         # Separate development FFmpeg artifacts from production packaging builds.
         $env:CARGO_TARGET_DIR = Join-Path $repositoryRoot 'target/ci-cargo'
         $env:CARGO_INCREMENTAL = '0'
@@ -80,7 +85,17 @@ switch ($Phase) {
         Invoke-Check 'webp' 'cargo' 'test --manifest-path vendor/image-webp/Cargo.toml --lib --locked -- --test-threads=4'
         Invoke-Check 'webp-format' 'cargo' 'fmt --manifest-path vendor/image-webp/Cargo.toml --check'
         Invoke-Check 'clippy' 'cargo' 'clippy --workspace --all-targets --locked -- -D warnings'
-        Invoke-Check 'workspace' 'cargo' 'test --workspace --all-targets --locked --no-fail-fast -- --nocapture --test-threads=4'
+        if ($RustScope -eq 'Push') {
+            # Clippy above checks the app test code. Link the actual binary without
+            # generating a second copy of the large app test harness on every push.
+            Invoke-Check 'app-link' 'cargo' 'build -p towavue-app --bin towavue --profile test --locked'
+            Invoke-Check 'native-tests' 'cargo' 'test --workspace --exclude towavue-app --all-targets --locked --no-fail-fast -- --nocapture --test-threads=4'
+        }
+        else {
+            # Report compilation separately even when the hosted job times out during tests.
+            Invoke-Check 'workspace-build' 'cargo' 'test --workspace --all-targets --locked --no-run'
+            Invoke-Check 'workspace' 'cargo' 'test --workspace --all-targets --locked --no-fail-fast -- --nocapture --test-threads=4'
+        }
     }
     'Materials' {
         Invoke-Check 'fetch' 'cargo' 'fetch --locked'

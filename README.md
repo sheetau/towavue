@@ -12,13 +12,19 @@
   <a href="README.ja.md">日本語</a>
 </p>
 
+<div align="center">
+
+|               | Windows 11 x64                                                                                     |
+| ------------- | -------------------------------------------------------------------------------------------------- |
+| **Installer** | [towavue-setup.exe](https://github.com/sheetau/towavue/releases/latest/download/towavue-setup.exe) |
+
+</div>
+
 <h1></h1>
 
 **All your media. The fastest, beautifully minimal Windows app.**
 
 Browse images, watch videos, and listen to music in a single, fluid workspace. Built in Rust with native GPU rendering, towavue brings speed, a modern tabbed interface, and non-destructive editing together, with your files in the same order as Explorer.
-
-**[Download for Windows 11 x64](https://github.com/sheetau/towavue/releases/latest)**
 
 ## Features
 
@@ -56,9 +62,10 @@ Images include PNG, APNG, JPEG, GIF, WebP, BMP, TIFF, and AVIF, including suppor
 
 | Action                                                                 | Shortcut                                                                  |
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
-| Show command palette / go to file / open recent folder                 | Ctrl+Shift+P / Ctrl+P / Ctrl+Shift+F                                      |
+| Show command palette / search files and folders / search folders       | Ctrl+Shift+P / Ctrl+P or Ctrl+T / Ctrl+Shift+F                            |
+| Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
 | Toggle filmstrip / reading mode / timeline                             | F / B / T                                                                 |
-| Open gallery                                                           | Ctrl+T                                                                    |
+| Open gallery                                                           | Ctrl+E                                                                    |
 | Previous / next file in the folder, across media types                 | Shift+Tab / Tab                                                           |
 | Back / forward in this tab's path history                              | Alt+Left / Alt+Right                                                      |
 | Previous / next file of the same media type                            | Ctrl+Left / Ctrl+Right                                                    |

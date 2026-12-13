@@ -66,10 +66,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         PreviousSameKind => "previous same type|前の同じ種類",
         NextSameKind => "next same type|次の同じ種類",
         FilmstripGrid => {
-            "filmstrip layout grid columns rows horizontal single row filenames|フィルムストリップ グリッド 格子 横 一列 配置 ファイル名"
-        }
-        FilmstripNames => {
-            "filmstrip layout grid with filenames|フィルムストリップ ファイル名付きグリッド"
+            "filmstrip layout grid columns rows horizontal single row|フィルムストリップ グリッド 格子 横 一列 配置"
         }
         FilmstripRow => {
             "filmstrip layout horizontal single row strip|フィルムストリップ 横 一列 配置"

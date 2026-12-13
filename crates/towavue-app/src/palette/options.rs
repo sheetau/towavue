@@ -54,7 +54,6 @@ pub(super) fn child(command: CommandId) -> bool {
     matches!(
         command,
         CommandId::FilmstripRow
-            | CommandId::FilmstripNames
             | CommandId::ReuseFolderTabOff
             | CommandId::ReuseFolderTabAll
             | CommandId::ReuseFolderTabSameKind
@@ -272,7 +271,13 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
         let mut rows = Vec::new();
         if let Some((_, options)) = crate::menu::choices::options(command) {
             let selected = match command {
-                FilmstripGrid => self.filmstrip_mode().command(),
+                FilmstripGrid => {
+                    if self.filmstrip_is_grid() {
+                        FilmstripGrid
+                    } else {
+                        FilmstripRow
+                    }
+                }
                 CycleVolumeStep => match self.volume_step_percent {
                     5 => VolumeStepFive,
                     10 => VolumeStepTen,
@@ -478,13 +483,12 @@ mod tests {
         for (command, grid) in [
             (CommandId::FilmstripGrid, true),
             (CommandId::FilmstripRow, false),
-            (CommandId::FilmstripNames, true),
         ] {
             app.dispatch(command);
-            assert_eq!(app.filmstrip_mode().is_grid(), grid);
+            assert_eq!(app.filmstrip_is_grid(), grid);
             assert!(app.begin_palette_options(CommandId::FilmstripGrid));
             let step = app.palette.step.as_ref().expect("layout choices");
-            assert_eq!(step.rows.len(), 3);
+            assert_eq!(step.rows.len(), 2);
             let selected = step
                 .rows
                 .iter()

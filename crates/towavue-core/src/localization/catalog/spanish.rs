@@ -1335,8 +1335,6 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::FilmstripLayout => "Disposición de Filmstrip",
         Text::FilmstripGrid => "Cuadrícula",
         Text::FilmstripRow => "Fila única",
-        Text::FilmstripNames => "Cuadrícula con nombres de archivo",
-        Text::CommandFilmstripNames => "Disposición de Filmstrip: cuadrícula con nombres de archivo",
         Text::CommandFilmstripGrid => "Disposición de Filmstrip: cuadrícula",
         Text::CommandFilmstripRow => "Disposición de Filmstrip: fila única",
         Text::CommandToggleFilmstrip => "Alternar filmstrip",

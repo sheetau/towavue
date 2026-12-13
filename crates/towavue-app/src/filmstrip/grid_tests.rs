@@ -1,23 +1,5 @@
 use super::*;
 
-impl Filmstrip {
-    pub(crate) fn seed_grid_preview(
-        &mut self,
-        context: &Context,
-        path: &Path,
-        size: [usize; 2],
-        duration: Option<Duration>,
-    ) {
-        let texture = context.load_texture(
-            "grid fixture",
-            egui::ColorImage::filled(size, Color32::from_rgb(64, 150, 210)),
-            Default::default(),
-        );
-        self.previews
-            .insert(path.to_owned(), Ok((texture, duration)));
-    }
-}
-
 fn frame(
     strip: &mut Filmstrip,
     context: &Context,
@@ -335,7 +317,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         );
         let selected = strip.selection.clone();
         let saved = strip.take_view();
-        strip.mode = Mode::Row;
+        strip.grid_mode = false;
         strip.restore_view(saved);
         let (_, horizontal) = frame(&mut strip, &context, &snapshot, 3.3, vec![]);
         assert_eq!(strip.selection, selected);
@@ -349,175 +331,20 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         frame(&mut strip, &context, &snapshot, 3.31, vec![]);
         assert!((card(&strip, index).center().x - 480.0).abs() < 1.0);
         assert!(horizontal.shapes.iter().any(|s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::chrome::FOREGROUND && r.rect.bottom() > 530.0 && r.rect.height() == crate::gallery_rail::WIDTH && r.rect.width() < 2.0)), "horizontal position rail");
-        strip.mode = Mode::Grid;
+        strip.grid_mode = true;
         frame(&mut strip, &context, &snapshot, 3.4, vec![]);
         assert_eq!(strip.scroll_offset, strip.layout.center_offset(index));
         frame(&mut strip, &context, &snapshot, 3.41, vec![]);
         assert_eq!(strip.selection, selected);
         assert!((card(&strip, index).center().y - 288.0).abs() < 1.0);
-        let saved = strip.take_view();
-        strip.mode = Mode::Names;
-        strip.restore_view(saved);
-        frame(&mut strip, &context, &snapshot, 3.5, vec![]);
-        assert_eq!(strip.selection, selected);
-        assert_eq!(strip.scroll_offset, strip.layout.center_offset(index));
-        frame(
-            &mut strip,
-            &context,
-            &snapshot,
-            3.51,
-            vec![key(egui::Key::W)],
-        );
-        assert_eq!(
-            strip.selection.as_ref(),
-            Some(&snapshot.items[index - strip.layout.grid.expect("filename grid").columns].path)
-        );
-    }
-}
-
-#[test]
-fn filename_grid_fits_mixed_aspects_and_keeps_all_captions_on_hover() {
-    let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::grid_tests::filename_grid_fits_mixed_aspects_and_keeps_all_captions_on_hover",
-    ) else {
-        return;
-    };
-    let names = [
-        "縦長の写真と非常に長い日本語のファイル名".repeat(4) + ".png",
-        "wide.mp4".into(),
-        "square.png".into(),
-        "horizontal_unbroken_filename".repeat(4) + ".png",
-    ];
-    let snapshot = FolderSnapshot {
-        folder_identity: towavue_core::ShellIdentity::new(vec![]),
-        folder_path: root.clone(),
-        items: names
-            .iter()
-            .map(|name| towavue_core::FolderMediaItem {
-                identity: towavue_core::ShellIdentity::new(vec![]),
-                path: root.join(name),
-                kind: MediaKind::from_path(Path::new(name)).expect("fixture media"),
-            })
-            .collect(),
-        sort_columns: vec![],
-        source: towavue_core::FolderSnapshotSource::NaturalNameFallback,
-        generation: 1,
-        captured_at: std::time::SystemTime::now(),
-    };
-    for density in [1.0, 1.25, 2.0] {
-        let context = crate::fonts::test_context();
-        context.set_pixels_per_point(density);
-        let mut strip = Filmstrip::new(
-            PreviewCache::new(root.join(format!("cache-{density}"))).expect("cache"),
-            || {},
-        )
-        .expect("strip");
-        strip.mode = Mode::Names;
-        for (index, size) in [[40, 80], [160, 40], [80, 80], [150, 100]]
-            .into_iter()
-            .enumerate()
-        {
-            strip.seed_grid_preview(
-                &context,
-                &snapshot.items[index].path,
-                size,
-                (index == 1).then_some(Duration::from_secs(61)),
-            );
-        }
-        for step in 0..3 {
-            frame(&mut strip, &context, &snapshot, step as f64 / 60.0, vec![]);
-        }
-        let grid = strip.layout.grid.expect("filename grid");
-        assert_eq!(
-            (grid.columns, grid.cell, grid.image_height()),
-            (5, 120.0, 80.0)
-        );
-        assert_eq!(grid.padding(), GALLERY_GAP);
-        let cards: Vec<_> = strip
-            .card_paths
-            .iter()
-            .map(|(id, _, _)| context.read_response(*id).expect("card").rect)
-            .collect();
-        let (_, output) = frame(
-            &mut strip,
-            &context,
-            &snapshot,
-            0.2,
-            vec![egui::Event::PointerMoved(cards[1].center())],
-        );
-        assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[1].path));
-        let text: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::Text(t) => Some(t),
-                _ => None,
-            })
-            .collect();
-        for (index, expected) in [(40.0, 80.0), (120.0, 30.0), (80.0, 80.0), (120.0, 80.0)]
-            .into_iter()
-            .enumerate()
-        {
-            let card = cards[index];
-            assert!((card.size() - egui::vec2(expected.0, expected.1)).length() < 0.01);
-            assert!((card.center().x - 200.0 - 140.0 * index as f32).abs() < 0.01);
-            let labels: Vec<_> = text
-                .iter()
-                .filter(|t| t.galley.text() == names[index])
-                .collect();
-            assert_eq!(labels.len(), 1);
-            let label = labels[0];
-            assert!((label.pos.x - card.center().x).abs() < 1.0);
-            assert!((label.pos.y - card.bottom() - indicator::GAP).abs() < 1.0);
-            assert_eq!(label.galley.job.halign, egui::Align::Center);
-            assert!(label.galley.size().x <= grid.cell + 1.0);
-            if index == 0 || index == 3 {
-                assert_eq!(label.galley.rows.len(), 3);
-                assert!(label.galley.elided);
-                assert!(label.galley.rows[1].pos.y - label.galley.rows[0].pos.y >= 16.0);
-            }
-        }
-        assert!(text.iter().any(|t| t.galley.text()
-            == format_time(media_time(Duration::from_secs(61)))
-            && cards[1].contains(t.pos)));
-        assert!(!text.iter().any(|t| t.galley.text().contains(" / ")));
-        assert!(
-            !output
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape, egui::Shape::Path(p) if p.points.len() == 3))
-        );
-        let outlines: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|s| match &s.shape {
-                egui::Shape::Rect(r) if r.stroke.color == crate::chrome::FOREGROUND => Some(r.rect),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(outlines, [cards[0].expand(3.0 / density)]);
     }
 }
 
 #[test]
 fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
-    for width in [96.0, 220.0, 480.0, 960.0, 3840.0, 100_000.0] {
+    for width in [220.0, 480.0, 960.0, 3840.0, 100_000.0] {
         let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 720.0));
-        let grid = grid::Grid::new(screen, screen.shrink(8.0), false);
-        let names = grid::Grid::new(screen, screen.shrink(8.0), true);
-        let size = egui::vec2(15.0, 10.0);
-        let first = names.rect(0, egui::Pos2::ZERO, size);
-        let next = names.rect(names.columns, egui::Pos2::ZERO, size);
-        assert!((next.top() - first.bottom() - 90.0).abs() < 0.01);
-        if names.columns > 1 {
-            let right = names.rect(1, egui::Pos2::ZERO, size);
-            assert!((right.left() - first.right() - 20.0).abs() < 0.01);
-        }
-        let last = names.rect(96, egui::Pos2::ZERO, egui::vec2(15.0, 10.0));
-        assert!((last.width() - grid.cell).abs() < 0.01);
-        assert!((last.height() - grid.cell * 10.0 / 15.0).abs() < 0.01);
-        let caption_bottom = last.bottom() + indicator::GAP + 3.0 * 17.0;
-        assert!((names.height(97) - caption_bottom - GALLERY_GAP).abs() < 0.01);
+        let grid = grid::Grid::new(screen, screen.shrink(8.0));
         let count = 97;
         for index in [0, count - 1] {
             let offset = grid.offset(index, count);

@@ -120,42 +120,9 @@ pub(crate) mod drag_tests;
 #[cfg(test)]
 mod duration_tests;
 
-// Keep the original filmstrip-grid preference values for existing profiles.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u16)]
-pub(crate) enum Mode {
-    Row = 0,
-    #[default]
-    Grid = 1,
-    Names = 2,
-}
-
-impl Mode {
-    pub(crate) fn decode(value: u16) -> Self {
-        match value {
-            0 => Self::Row,
-            2 => Self::Names,
-            _ => Self::Grid,
-        }
-    }
-
-    pub(crate) fn is_grid(self) -> bool {
-        self != Self::Row
-    }
-
-    pub(crate) fn command(self) -> towavue_core::CommandId {
-        use towavue_core::CommandId;
-        match self {
-            Self::Row => CommandId::FilmstripRow,
-            Self::Grid => CommandId::FilmstripGrid,
-            Self::Names => CommandId::FilmstripNames,
-        }
-    }
-}
-
 #[derive(Default)]
 pub struct View {
-    mode: Mode,
+    grid: bool,
     focus: Option<PathBuf>,
     selection: Option<PathBuf>,
     offset: f32,
@@ -188,8 +155,8 @@ impl RecentGrid {
 }
 
 pub struct Filmstrip {
-    pub(crate) mode: Mode,
-    restored_mode: Option<Mode>,
+    pub(crate) grid_mode: bool,
+    restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
     loader: PreviewLoader,
     generation: u64,
@@ -295,8 +262,8 @@ impl Filmstrip {
             wheel_reset_frame: None,
             restore_scroll: false,
             layout: layout::Layout::default(),
-            mode: Mode::default(),
-            restored_mode: None,
+            grid_mode: true,
+            restored_grid: None,
             drag: drag::State::default(),
             recent_drag: drag::State::default(),
             swipe: swipe::State::default(),
@@ -514,7 +481,7 @@ impl Filmstrip {
             self.layout.center_offset(target)
         });
         let view = View {
-            mode: self.layout.mode(),
+            grid: self.layout.grid.is_some(),
             focus: self.focus.take(),
             selection: self.selection.take(),
             offset,
@@ -533,7 +500,7 @@ impl Filmstrip {
         self.card_paths.clear();
         self.scroll_offset = view.offset;
         self.restore_scroll = true;
-        self.restored_mode = Some(view.mode);
+        self.restored_grid = Some(view.grid);
     }
 
     pub fn focus_current(&mut self) {
@@ -873,15 +840,7 @@ impl Filmstrip {
         actions: &mut Vec<UiAction>,
     ) {
         self.show_layout_with_header(
-            context,
-            media_rect,
-            snapshot,
-            current,
-            enabled,
-            actions,
-            0.0,
-            media_rect,
-            Mode::Row,
+            context, media_rect, snapshot, current, enabled, actions, 0.0, media_rect, false,
         );
     }
 
@@ -906,7 +865,7 @@ impl Filmstrip {
             actions,
             header_height,
             backdrop,
-            self.mode,
+            self.grid_mode,
         );
     }
 
@@ -921,10 +880,8 @@ impl Filmstrip {
         actions: &mut Vec<UiAction>,
         header_height: f32,
         backdrop: Rect,
-        mode: Mode,
+        grid: bool,
     ) {
-        let grid = mode.is_grid();
-        let names = mode == Mode::Names;
         let language = localization::language(context);
         let screen = media_rect.intersect(context.content_rect());
         let padding = screen.shrink(8.0_f32.min(screen.size().min_elem().max(0.0) * 0.25));
@@ -936,8 +893,7 @@ impl Filmstrip {
         } else {
             padding
         };
-        let geometry = grid.then(|| grid::Grid::new(screen, inset, names));
-        let name_grid = geometry.filter(|grid| grid.names);
+        let geometry = grid.then(|| grid::Grid::new(screen, inset));
         let reflow_anchor = self
             .layout
             .grid
@@ -954,8 +910,7 @@ impl Filmstrip {
                     .filter(|index| index / old.columns == nearest / old.columns)
                     .unwrap_or(nearest)
             });
-        let reflow_anchor = if self.layout.mode() != mode {
-            self.indicator = Default::default();
+        let reflow_anchor = if self.layout.grid.is_some() != grid {
             self.selection
                 .as_deref()
                 .and_then(|path| self.layout.index(path))
@@ -1005,7 +960,7 @@ impl Filmstrip {
         });
         self.selection =
             selection.and_then(|index| snapshot.map(|folder| folder.items[index].path.clone()));
-        if self.restore_scroll && self.restored_mode.is_some_and(|saved| saved != mode) {
+        if self.restore_scroll && self.restored_grid.is_some_and(|saved| saved != grid) {
             self.scroll_offset = self.layout.center_offset(selection.unwrap_or(0));
             self.indicator = Default::default();
         }
@@ -1533,11 +1488,7 @@ impl Filmstrip {
                         {
                             Rect::from_center_size(
                                 rect.center(),
-                                Vec2::splat(if let Some(grid) = name_grid {
-                                    grid.image_height()
-                                } else {
-                                    rect.size().length() / std::f32::consts::SQRT_2
-                                }),
+                                Vec2::splat(rect.size().length() / std::f32::consts::SQRT_2),
                             )
                         } else {
                             rect
@@ -1718,9 +1669,6 @@ impl Filmstrip {
                                 ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
                             }
                         }
-                        if let Some(grid) = name_grid {
-                            grid.paint_name(ui, rect, &item.path);
-                        }
                         if !deleted {
                             crate::thumbnail_menu::show(
                                 ui,
@@ -1743,7 +1691,7 @@ impl Filmstrip {
                         }
                         response.help_path(&item.path);
                     }
-                    if !names && let Some(index) = selected_index {
+                    if let Some(index) = selected_index {
                         let bounds = self.indicator.paint(ui, card_rect(index), origin);
                         for (caption, below) in [
                             (format!("{} / {}", index + 1, snapshot.items.len()), false),
@@ -1786,7 +1734,7 @@ impl Filmstrip {
                     output.state.offset.x
                 };
                 self.restore_scroll = false;
-                self.restored_mode = None;
+                self.restored_grid = None;
                 self.swipe.exclusions.clear();
                 self.swipe
                     .exclusions

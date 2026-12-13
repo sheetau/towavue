@@ -121,11 +121,9 @@ impl ViewPreference {
 
     fn valid(self, value: u16) -> bool {
         match self {
-            Self::Resize
-            | Self::VideoQuality
-            | Self::ReuseFolderTab
-            | Self::AudioRepeat
-            | Self::FilmstripGrid => value <= 2,
+            Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
+                value <= 2
+            }
             Self::MediaOrder | Self::FolderOrder => {
                 towavue_core::ListingOrder::decode(value, self == Self::FolderOrder).is_some()
             }
@@ -345,7 +343,11 @@ fn read(path: &Path) -> io::Result<Records> {
                 .into_iter()
                 .find(|key| key.key() == fields[0])
                 .ok_or_else(invalid)?;
-            let value = fields[2].parse().map_err(|_| invalid())?;
+            let mut value = fields[2].parse().map_err(|_| invalid())?;
+            // A development build briefly wrote 2. Keep the rest of the profile usable.
+            if key == ViewPreference::FilmstripGrid && value == 2 {
+                value = key.default_value();
+            }
             if !key.valid(value) {
                 return Err(invalid());
             }

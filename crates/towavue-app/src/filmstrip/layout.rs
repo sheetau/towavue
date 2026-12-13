@@ -18,14 +18,6 @@ pub(super) fn size(source: Vec2) -> Vec2 {
 }
 
 impl Layout {
-    pub fn mode(&self) -> Mode {
-        match self.grid {
-            None => Mode::Row,
-            Some(grid) if grid.names => Mode::Names,
-            Some(_) => Mode::Grid,
-        }
-    }
-
     pub fn index(&self, path: &Path) -> Option<usize> {
         self.indices.get(path).copied()
     }

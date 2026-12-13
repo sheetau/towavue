@@ -102,7 +102,6 @@ fn media_reference_layouts_reach_the_gpu() {
                     "image-languages",
                     "image-filmstrip",
                     "image-filmstrip-row",
-                    "image-filmstrip-names",
                     "image-filmstrip-search",
                     "image-gallery",
                     "image-gallery-search",
@@ -151,24 +150,7 @@ fn media_reference_layouts_reach_the_gpu() {
                     }
                     if scene.starts_with("image-filmstrip") {
                         app.filmstrip_open = true;
-                        app.filmstrip_mode = match scene {
-                            "image-filmstrip-row" => filmstrip::Mode::Row,
-                            "image-filmstrip-names" => {
-                                let listing = app.folder_snapshot.as_ref().expect("listing");
-                                for (item, size) in listing.items.iter().zip([
-                                    [150, 100],
-                                    [40, 80],
-                                    [80, 80],
-                                    [160, 40],
-                                    [120, 90],
-                                ]) {
-                                    app.filmstrip
-                                        .seed_grid_preview(&context, &item.path, size, None);
-                                }
-                                filmstrip::Mode::Names
-                            }
-                            _ => filmstrip::Mode::Grid,
-                        };
+                        app.filmstrip_grid = scene != "image-filmstrip-row";
                     } else if scene.starts_with("image-gallery") {
                         app.gallery_paths = app
                             .folder_snapshot
@@ -562,30 +544,6 @@ fn media_reference_layouts_reach_the_gpu() {
                             row.iter().filter(|p| p[0] > 64).count() > 20,
                             "browser status controls reach GPU: {scene}/{density}"
                         );
-                        if scene == "image-filmstrip-names" {
-                            // The first two 120 by 80 cells contain a full landscape and a fitted portrait.
-                            for (center, half_width) in [(194.0, 60.0), (334.0, 20.0)] {
-                                for side in [-1.0, 1.0] {
-                                    assert_eq!(
-                                        at(center + side * (half_width - 2.0), 120.0),
-                                        [64, 150, 210, 255]
-                                    );
-                                    assert_ne!(
-                                        at(center + side * (half_width + 2.0), 120.0),
-                                        [64, 150, 210, 255]
-                                    );
-                                }
-                            }
-                            for line in 0..3 {
-                                let top = 170 + 17 * line;
-                                assert!(
-                                    (top..top + 17).any(
-                                        |y| (134..254).any(|x| at(x as f32, y as f32)[0] > 100)
-                                    ),
-                                    "filename line {line} at {density}"
-                                );
-                            }
-                        }
                         if scene.ends_with("-search") {
                             assert!(
                                 context.text_edit_focused(),
@@ -961,11 +919,7 @@ fn fixture(root: &Path, context: &egui::Context, scene: &str) -> Application<fn(
         ]
     } else if kind == MediaKind::Image {
         [
-            if scene == "image-filmstrip-names" {
-                "A long landscape filename that needs three lines and ends with an ellipsis.png"
-            } else {
-                "Landscape.png"
-            },
+            "Landscape.png",
             if scene == "image-modal-color" {
                 "Color sample.png"
             } else {

@@ -1356,8 +1356,6 @@ messages! {
     FilmstripLayout => ("Filmstrip layout", "Filmstripのレイアウト", "Макет ленты"),
     FilmstripGrid => ("Grid", "グリッド", "Сетка"),
     FilmstripRow => ("Single row", "一列", "Ряд"),
-    FilmstripNames => ("Grid with filenames", "ファイル名付きグリッド", "Сетка с именами файлов"),
-    CommandFilmstripNames => ("Filmstrip layout: grid with filenames", "Filmstripのレイアウト：ファイル名付きグリッド", "Лента: сетка с именами файлов"),
     CommandFilmstripGrid => ("Filmstrip layout: grid", "Filmstripのレイアウト：グリッド", "Лента: сетка"),
     CommandFilmstripRow => ("Filmstrip layout: single row", "Filmstripのレイアウト：一列", "Лента: ряд"),
     CommandToggleFilmstrip => ("Toggle filmstrip", "フィルムストリップを切り替え", "Лента миниатюр"),

@@ -15,7 +15,7 @@ pub(crate) struct Choices {
     pub transparency_background: bool,
     pub everything_dialogs: bool,
     pub group_dropped_images: bool,
-    pub filmstrip_mode: crate::filmstrip::Mode,
+    pub filmstrip_grid: bool,
     pub reuse_folder_tab: u16,
     pub nearest_images: bool,
     pub high_quality_minification: bool,
@@ -36,7 +36,7 @@ impl Default for Choices {
             transparency_background: false,
             everything_dialogs: true,
             group_dropped_images: true,
-            filmstrip_mode: Default::default(),
+            filmstrip_grid: true,
             reuse_folder_tab: 0,
             nearest_images: false,
             high_quality_minification: true,
@@ -53,7 +53,6 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (FilmstripGrid, Text::FilmstripGrid),
                 (FilmstripRow, Text::FilmstripRow),
-                (FilmstripNames, Text::FilmstripNames),
             ],
         ),
         ResizeViewFit => (
@@ -232,7 +231,13 @@ pub(super) fn submenu(
             RepeatMode::One => AudioRepeatOne,
             RepeatMode::StopAfterTrack => AudioStopAfterTrack,
         },
-        FilmstripGrid => choices.filmstrip_mode.command(),
+        FilmstripGrid => {
+            if choices.filmstrip_grid {
+                FilmstripGrid
+            } else {
+                FilmstripRow
+            }
+        }
         FolderNavigationStop => {
             if choices.folder_loop {
                 FolderNavigationLoop

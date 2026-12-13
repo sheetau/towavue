@@ -52,10 +52,6 @@ fn shutdown_drains_latest_choices_and_defaults_do_not_create_a_file() {
     store
         .remember(ViewPreference::VolumeStep, 10)
         .expect("owned preference fixture");
-    store
-        .remember(ViewPreference::FilmstripGrid, 2)
-        .expect("filename grid");
-    assert!(store.remember(ViewPreference::FilmstripGrid, 3).is_err());
     let folder = fixture.0.join("Folder with spaces あ");
     store.remember_gallery_folder(Some(folder.clone()));
     drop(store);
@@ -65,7 +61,6 @@ fn shutdown_drains_latest_choices_and_defaults_do_not_create_a_file() {
     reopened.remember_gallery_folder(None);
     assert_eq!(reopened.value(ViewPreference::Resize), 1);
     assert_eq!(reopened.value(ViewPreference::VolumeStep), 10);
-    assert_eq!(reopened.value(ViewPreference::FilmstripGrid), 2);
     drop(reopened);
     assert_eq!(
         ViewPreferences::open(fixture.path(), |_| {})
@@ -107,6 +102,19 @@ fn concurrent_owners_merge_only_changed_keys_and_reject_delayed_older_values() {
     assert_eq!(reopened.value(ViewPreference::Resize), 2);
     assert_eq!(reopened.value(ViewPreference::VolumeStep), 5);
     drop(reopened);
+}
+
+#[test]
+fn retired_filmstrip_value_falls_back_without_resetting_other_preferences() {
+    let fixture = Fixture::new();
+    let text = format!("{HEADER}\nfilmstrip-grid 1 2\nvolume-step 2 5\n");
+    fs::write(fixture.path(), &text).expect("development profile");
+    let store = ViewPreferences::open(fixture.path(), |error| panic!("{error}")).expect("open");
+    assert_eq!(store.value(ViewPreference::FilmstripGrid), 1);
+    assert_eq!(store.value(ViewPreference::VolumeStep), 5);
+    assert!(store.remember(ViewPreference::FilmstripGrid, 2).is_err());
+    drop(store);
+    assert_eq!(fs::read_to_string(fixture.path()).expect("unchanged"), text);
 }
 
 #[test]

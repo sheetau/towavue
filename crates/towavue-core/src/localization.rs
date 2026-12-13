@@ -113,7 +113,6 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ToggleFilmstrip => Text::CommandToggleFilmstrip,
         CommandId::FilmstripGrid => Text::CommandFilmstripGrid,
         CommandId::FilmstripRow => Text::CommandFilmstripRow,
-        CommandId::FilmstripNames => Text::CommandFilmstripNames,
         CommandId::ToggleCommandPalette => Text::CommandToggleCommandPalette,
         CommandId::OpenKeyboardSettings => Text::CommandOpenKeyboardSettings,
         CommandId::ReloadShortcuts => Text::CommandReloadShortcuts,

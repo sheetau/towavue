@@ -67,7 +67,7 @@ fn preference_restart_child() {
         assert!(!path.exists(), "startup does not write defaults");
         assert!(host.windows[&first].shows_tab_icons());
         assert!(!host.windows[&first].shows_transparency_background());
-        assert_eq!(host.windows[&first].filmstrip_mode(), filmstrip::Mode::Grid);
+        assert!(host.windows[&first].filmstrip_is_grid());
         let second = host
             .add_application(None)
             .expect("owned preference fixture");
@@ -158,7 +158,7 @@ fn preference_restart_child() {
             "existing windows observe the shared choice"
         );
         assert!(
-            app.filmstrip_mode() == filmstrip::Mode::Row,
+            !app.filmstrip_is_grid(),
             "existing windows share the layout choice"
         );
         app.dispatch(CommandId::CycleVolumeStep);
@@ -219,7 +219,7 @@ fn verify(app: &WindowApplication) {
     assert_eq!(app.subtitle_settings().appearance.scale_percent, 145);
     assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
     assert!(
-        app.filmstrip_mode() == filmstrip::Mode::Row,
+        !app.filmstrip_is_grid(),
         "single-row choice survives restart/new window"
     );
     assert_eq!(app.view_resize_mode, view_resize::Mode::KeepScale);

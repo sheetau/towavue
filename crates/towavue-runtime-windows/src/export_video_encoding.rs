@@ -126,7 +126,11 @@ impl VideoExportQuality {
         } else if pixels <= 720 * 576 {
             ["88", "72", "55"]
         } else if compact_avc && pixels >= 1280 * 720 {
-            ["75", "60", "49"]
+            ["72", "60", "48"]
+        } else if pixels >= 3200 * 1800 {
+            ["80", "37", "8"]
+        } else if pixels >= 1600 * 900 {
+            ["84", "39", "22"]
         } else {
             ["84", "45", "34"]
         };

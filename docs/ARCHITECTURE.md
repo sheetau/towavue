@@ -502,7 +502,16 @@ H.264 playback keeps FFmpeg's native decoder with D3D11VA and software fallback.
 
 Preserve the edited display size and sample aspect ratio (SAR) through crop, native orientation, transpose, rotation and resize. For non-square pixels, set SAR in the H.264 sequence parameter set as well as the container. For software output with a side below 34 pixels, pad only that axis to 48 internally and signal the visible crop in the same parameter set. Keep any encoder crop on the other axis. Reopen the output in the app to verify the decoded frame dimensions and SAR.
 
-Software AVC uses High profile, quality mode and compression level 70. High, Balanced and Smaller use 98/84/56 up to 96,000 edited pixels, 88/72/55 up to 414,720 and 84/45/34 above that. For AVC sources and outputs of at least 921,600 pixels with a known source rate up to 0.08 bits per pixel per frame, use 75/60/49 to limit growth at High and preserve detail on recompression at lower presets. Use existing stream metadata without scanning the file. Hardware retains 95/75/50.
+Software AVC uses High profile, quality mode and compression level 70. Use the first matching row. The low-bitrate AVC rule limits growth at High and preserves detail on recompression at lower presets. Use existing stream metadata without scanning the file. Hardware retains 95/75/50.
+
+| Software output condition | High | Balanced | Smaller |
+| --- | ---: | ---: | ---: |
+| Up to 96,000 pixels | 98 | 84 | 56 |
+| Up to 414,720 pixels | 88 | 72 | 55 |
+| AVC input and edited output both at least 921,600 pixels, known input rate at most 0.08 bits per pixel per frame | 72 | 60 | 48 |
+| At least 5,760,000 pixels | 80 | 37 | 8 |
+| At least 1,440,000 pixels | 84 | 39 | 22 |
+| Other sizes | 84 | 45 | 34 |
 
 Help > About uses an owner-modal Windows TaskDialog on a retained-owner STA worker, with version/license information, a linked author in its introduction, GitHub/Website links and a local licenses/sources action. The embedded application icon (resource 1) appears in the native caption only, not the About body. Native callback buffers and shared icon handles stay inside runtime; only fixed link identifiers and completion values reach the app. Contain callback panics at the FFI boundary. About blocks leaving, new dialogs and update approval until completion. Coordinated publication follows the existing native-dialog refusal before replacing any files; errors release the modal hold without losing edits. A deferred export continuation is re-evaluated afterward. Licenses closes About before using the existing local guide action. Export failures and save/discard confirmations use owner-modal native prompts on the normal rendering path and during graphics recovery. File-backed Save as opens in the logical source directory when available. Untitled documents use the Shell default. Native prompts and About suppress underlying custom dialogs until they return; asynchronous errors remain queued. Arbitrary input never becomes a Shell URL or command.
 

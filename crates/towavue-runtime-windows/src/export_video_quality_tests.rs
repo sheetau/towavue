@@ -1219,8 +1219,10 @@ fn avc_quality_uses_known_hd_stream_rates_and_the_edited_canvas() {
     assert!(!compact_source(hd, 1, ffmpeg::Rational(30, 0)));
     assert!(!compact_source((640, 360), 1, fps));
     for (size, compact, expected) in [
-        (hd, true, ["75", "60", "49"]),
-        (hd, false, ["84", "45", "34"]),
+        (hd, true, ["72", "60", "48"]),
+        (hd, false, ["84", "39", "22"]),
+        ((3840, 2160), false, ["80", "37", "8"]),
+        ((1280, 720), false, ["84", "45", "34"]),
         ((640, 360), true, ["88", "72", "55"]),
         ((16, 32), false, ["98", "84", "56"]),
     ] {

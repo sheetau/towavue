@@ -225,8 +225,8 @@ fn video_presets_keep_audio_independent_and_tune_hardware_with_software_fallback
     };
     for (quality, hardware_quality, software_quality) in [
         (VideoExportQuality::High, "95", "84"),
-        (VideoExportQuality::Balanced, "75", "45"),
-        (VideoExportQuality::Smaller, "50", "34"),
+        (VideoExportQuality::Balanced, "75", "39"),
+        (VideoExportQuality::Smaller, "50", "22"),
     ] {
         let video = request(MediaKind::Video, "out.mp4");
         let hardware = codec_arguments(&video, true, quality);

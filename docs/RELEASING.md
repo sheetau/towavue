@@ -47,6 +47,21 @@ The installed guide links directly to the matching companion on the versioned Gi
 
 The builder runs `test-local-setup.ps1 -InputManifest <generated-manifest>` on its exact production result. This checks all payload and source bytes, original notice mappings, links, install/delete paths, source-archive mutations, invalid input refusal and read-only Setup/prerequisite/registration entry points. It does not install the application or VC runtime. Actual installed update/recovery and final media behavior require separate evidence. For the initial release, the owner selected verification on the existing Windows 11 x64 PC only; report unavailable clean-machine/VC-absent conditions explicitly rather than counting synthetic fixtures as passes. No GitHub draft is created by the local assembly command.
 
+### Quick Setup check before publication
+
+Scan the final versioned Setup with [Microsoft Defender](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus) after assembly. Use the same bytes as the signed update manifest. The fixed-name copy shares the result only when its SHA-256 matches.
+
+```powershell
+$setup = (Resolve-Path -LiteralPath 'path/to/versioned-setup.exe').Path
+Get-FileHash -LiteralPath $setup -Algorithm SHA256
+Get-MpComputerStatus | Select-Object AntivirusEnabled, AntivirusSignatureVersion, AntivirusSignatureLastUpdated
+$scanner = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform\CurrentVersion\MpCmdRun.exe'
+& $scanner -Scan -ScanType 3 -File $setup -DisableRemediation
+Write-Output "Defender exit code $LASTEXITCODE"
+```
+
+Check the scan output and exit code together. Record unavailable or failed scans separately. For a reported detection, compare the exact digest, engine, label and analysis date with the release record. Review the signed manifest, payload inventory and any findings before publication. Keep unpublished files private. Follow [VirusTotal's vendor review guidance](https://docs.virustotal.com/docs/false-positive) for disputed verdicts. A clean scan alone cannot establish a false positive.
+
 ## Build and upload a draft
 
 After the final qualification gates in the local release record are satisfied, run `scripts/publish-release.ps1` with the same arguments as the builder. The command uses the authenticated GitHub CLI, requires the clean `main` branch and the `sheetau/towavue` origin, builds/verifies the artifacts, pushes the source without force, creates the exact version tag and uploads an unpublished stable draft. Use only change bullets in `docs/releases/<version>.md`. The publisher prepends a download link for that version's installer, with no promotional text. It never publishes the release.

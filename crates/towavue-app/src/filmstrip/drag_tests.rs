@@ -1794,6 +1794,21 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     )
     .0;
     let rect = card(&output, &name);
+    let outline = card(&output, "source.png").expand(indicator::GAP);
+    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+        egui::Shape::Rect(r) if r.rect == outline && r.fill == Color32::TRANSPARENT
+            && r.stroke == egui::Stroke::new(1.0, Color32::from_gray(0x75))
+            && r.stroke_kind == egui::StrokeKind::Middle)));
+    for corner in [
+        outline.left_top(),
+        outline.right_top(),
+        outline.left_bottom(),
+        outline.right_bottom(),
+    ] {
+        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Path(path) if path.points.len() == 3 && path.points[1].distance(corner) < 0.01)),
+            "the current outline and the resting brackets share each corner");
+    }
     assert_eq!(context.pixels_per_point(), density);
     for _ in 0..2 {
         frame(

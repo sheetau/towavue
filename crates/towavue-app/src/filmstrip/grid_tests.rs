@@ -132,21 +132,26 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         for label in ["item-6.png", "7 / 100"] {
             assert_eq!(caption_count(&moved, label), 1, "{label}");
         }
-        let backings: Vec<_> = moved
+        // The current file keeps its outline as keyboard focus moves and the grid scrolls.
+        let outlines: Vec<_> = moved
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Rect(rect)
-                    if rect.fill == crate::gallery_rail::thumb_color()
+                    if rect.stroke.color == Color32::from_gray(0x75)
                         && rect.rect.width() > crate::gallery_rail::WIDTH =>
                 {
+                    assert_eq!(rect.fill, Color32::TRANSPARENT);
+                    assert_eq!(rect.stroke.width, 1.0);
+                    assert_eq!(rect.stroke_kind, egui::StrokeKind::Middle);
                     Some(rect.rect)
                 }
                 _ => None,
             })
             .collect();
-        // Keyboard navigation scrolls the grid. Compare the backing with the
-        // current file's actual mesh in this frame, independent of focus.
+        assert!(!moved.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Rect(r) if r.fill == crate::gallery_rail::thumb_color()
+                && r.rect.width() > crate::gallery_rail::WIDTH)));
         let current = moved
             .shapes
             .iter()
@@ -157,7 +162,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 _ => None,
             })
             .expect("current thumbnail");
-        assert_eq!(backings, [current.expand(indicator::GAP + 0.5)]);
+        assert_eq!(outlines, [current.expand(indicator::GAP)]);
         let (_, returning) = frame(
             &mut strip,
             &context,

@@ -1610,10 +1610,11 @@ impl Filmstrip {
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
                         if selected == Some(index) {
-                            ui.painter().rect_filled(
-                                rect.expand(indicator::GAP + 0.5),
+                            ui.painter().rect_stroke(
+                                rect.expand(indicator::GAP),
                                 0.0,
-                                crate::gallery_rail::thumb_color(),
+                                egui::Stroke::new(1.0, crate::chrome::MUTED),
+                                egui::StrokeKind::Middle,
                             );
                         }
                         match self.previews.get(&item.path) {

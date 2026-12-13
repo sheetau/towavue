@@ -1,9 +1,13 @@
 towavue application licenses and Rust notices
 
-For towavue 1.0.3 and later, LICENSE-APACHE and NOTICE apply to the application.
+For towavue 1.0.2 and later, LICENSE-APACHE and NOTICE apply to the application.
 Earlier versions retain their MIT OR Apache-2.0 terms; their application kit
 contains both license texts. Third-party components retain their own terms
 and original notices, independently of the application's license selection.
+
+From 1.0.9, CODEC-PATENTS.txt in this kit explains the project's position
+on codec patents for its distribution of towavue for Windows. The
+statement leaves all licenses and their patent grants unchanged.
 
 RUST-THIRD-PARTY-NOTICES.txt contains the exact Windows x64 normal/build
 dependency closure recorded in docs/rust-license-inputs.json and Cargo.lock,

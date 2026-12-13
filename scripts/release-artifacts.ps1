@@ -74,6 +74,9 @@ function Get-TowavueDraftNotes($Artifacts, [string]$Notes) {
     $setupName = 'towavue-' + $Artifacts.receipt.product_version + '-windows-x64-setup.exe'
     $setupUrl = "https://github.com/$($Artifacts.receipt.repository)/releases/download/$($Artifacts.receipt.tag)/$setupName"
     $intro = "**[Download towavue for Windows 11 x64]($setupUrl)**"
+    if ([version]$Artifacts.receipt.product_version -ge [version]'1.0.9') {
+        $intro += " | [Codec patent position](https://github.com/$($Artifacts.receipt.repository)/blob/$($Artifacts.receipt.source_commit)/CODEC-PATENTS.txt)"
+    }
     return [pscustomobject]@{
         pending=($marker + "`n`nUpload in progress. Do not publish this draft yet.`n")
         complete=($marker + "`n`n" + $intro + "`n`n" + $Notes.Trim() + "`n")

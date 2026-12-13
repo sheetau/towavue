@@ -2,6 +2,8 @@ towavue Setup sources
 
 This archive contains the exact installer build sources and input manifests
 recorded in SOURCES.json, plus LICENSE-APACHE and NOTICE for these sources.
+From release 1.0.9, CODEC-PATENTS.txt describes the project's position on
+the bundled codecs. The installed guide links to the same text offline.
 The historical MIT text under third-party/towavue-legacy/ is retained only
 for earlier application payloads; see that directory's README.md.
 It is not the application's Rust source archive or an approved public release.

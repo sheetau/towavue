@@ -110,8 +110,15 @@ foreach ($mutation in @('missing','changed','duplicate','manifest')) {
     try { Assert-SourceArchive $changedArchive } catch { $rejected = $true }
     Assert-True $rejected "Invalid installer source archive accepted: $mutation"
 }
+$profile = Get-TowavueLicenseProfile $pins.release_version
+$policyName = 'catalog/materials/app-materials-v2/CODEC-PATENTS.txt'
 $archive = [IO.Compression.ZipFile]::OpenRead($SourceCompanion)
 try {
+    if ('CODEC-PATENTS.txt' -in $profile.materials) {
+        $reader = [IO.StreamReader]::new($archive.GetEntry('START-HERE.html').Open(),[Text.Encoding]::UTF8)
+        try { $guide = $reader.ReadToEnd() } finally { $reader.Dispose() }
+        Assert-True ($guide.Contains('href="' + $policyName + '">codec patent position</a>')) 'Source guide omits the codec patent position.'
+    }
     $selected = @{}
     foreach ($entry in $archive.Entries) {
         if (($entry.FullName -eq 'BINDING.json' -or $entry.FullName.StartsWith('catalog/')) -and
@@ -133,12 +140,17 @@ try {
 }
 finally { $archive.Dispose() }
 $html = Get-Content -LiteralPath (Join-Path $licenses 'START-HERE.html') -Raw -Encoding UTF8
-$profile = Get-TowavueLicenseProfile $pins.release_version
 foreach ($name in $profile.materials) {
     $original = 'catalog/materials/app-materials-v2/' + $name
     Assert-True ($originalNames.ContainsKey($original)) "Required application license material was omitted: $name"
     $mapping = @($inventory.companion_entries | Where-Object companion -ceq $original)[0]
     Assert-True ($html.Contains('href="' + $mapping.installed + '"')) "Application license material has no guide link: $name"
+    if ($original -ceq $policyName) {
+        Assert-True ($html.Contains('href="' + $mapping.installed + '">codec patent position</a>')) 'Installed guide omits the codec patent position.'
+        $policy = @($inventory.build_sources | Where-Object name -ceq $name)
+        Assert-True ($policy.Count -eq 1) 'Installer sources must contain one codec patent statement.'
+        Assert-File (Join-Path $licenses $mapping.installed) $policy[0]
+    }
 }
 if ($profile.id -eq 'Apache-2.0') {
     Assert-True (-not $originalNames.ContainsKey('catalog/materials/app-materials-v2/LICENSE-MIT')) 'Current application kit includes the historical MIT option.'
@@ -210,7 +222,7 @@ foreach ($relative in @('System32','SysWOW64')) {
     $process = Start-Process -FilePath $powershell -ArgumentList $registrationArguments -WorkingDirectory $trialRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $registrationOutput -RedirectStandardError (Join-Path $trialRoot "$relative-registration-error.txt")
     [void]$process.Handle
     if (-not $process.WaitForExit(15000)) { throw "Read-only registration still running; do not restart: PID $($process.Id), start UTC $($process.StartTime.ToUniversalTime().ToString('o'))." }
-    if ($process.ExitCode -eq 20 -and (Get-Content -LiteralPath $registrationOutput -Raw).Contains('existing registration or shortcut')) {
+    if ($process.ExitCode -eq 20 -and (Get-Content -LiteralPath $registrationOutput -Raw -Encoding UTF8).Contains('existing registration or shortcut')) {
         Write-Output 'SKIP: the real per-user registration destination is occupied; its read-only refusal is expected. No registration was changed.'
     }
     else { Assert-True ($process.ExitCode -eq 0) 'Packaged read-only registration preflight failed.' }

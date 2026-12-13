@@ -35,11 +35,11 @@ Assert-Refused { Assert-TowavueReleaseLicense $repositoryRoot '1.0.1' } 'Applica
 
 # Reuse verified notice/runtime bytes and a historical EXE as a material-only
 # fixture. These version labels do not produce or qualify a release executable.
-foreach ($version in @('1.0.1','1.0.2','1.1.0')) {
+foreach ($version in @('1.0.1','1.0.2','1.0.8','1.0.9','1.1.0')) {
     $manifest = Get-Content -LiteralPath (Join-Path $materials 'app-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $manifest.release_version = $version
     $manifest.candidate = Get-ReleaseRecord $executable 'towavue.exe'
-    $manifest.repository_materials = @($manifest.repository_materials | Where-Object { $_.name -notin @('LICENSE-MIT','LICENSE-APACHE','NOTICE') } | ForEach-Object {
+    $manifest.repository_materials = @($manifest.repository_materials | Where-Object { $_.name -notin @('LICENSE-MIT','LICENSE-APACHE','NOTICE','CODEC-PATENTS.txt') } | ForEach-Object {
         Get-ReleaseRecord (Join-Path $repositoryRoot $_.name) $_.name
     })
     $expected = if ($version -eq '1.0.1') { 'MIT OR Apache-2.0' } else { 'Apache-2.0' }
@@ -58,17 +58,36 @@ foreach ($version in @('1.0.1','1.0.2','1.1.0')) {
     }
     $html = Get-TowavueLicenseLinks $version $links
     Assert-True ($html.Contains('href="LICENSE-APACHE"')) 'Apache link missing.'
+    $guide = Get-TowavueCodecPatentGuide $links
+    if ([version]$version -ge [version]'1.0.9') {
+        Assert-True ($guide -and $guide.Contains('href="CODEC-PATENTS.txt">codec patent position</a>')) 'Codec patent position link missing.'
+        $missingLink = $links.Clone()
+        $missingLink.Remove('CODEC-PATENTS.txt')
+        Assert-Refused { Get-TowavueLicenseLinks $version $missingLink } 'Missing application license link: CODEC-PATENTS.txt'
+    } else {
+        Assert-True (-not $guide -and -not $links.ContainsKey('CODEC-PATENTS.txt')) 'Historical kit acquired a new patent statement.'
+    }
     if ($version -ne '1.0.1') {
         Assert-True ($html.Contains('href="NOTICE"') -and -not $html.Contains('href="LICENSE-MIT"')) 'Current links offer a stale license or omit NOTICE.'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $arguments.OutputDirectory 'LICENSE-MIT'))) 'Current kit includes historical MIT.'
     }
-    if ($version -eq '1.0.2') {
+    if ($version -in @('1.0.2','1.0.9')) {
         $links.Remove('NOTICE')
         Assert-Refused { Get-TowavueLicenseLinks $version $links } 'Missing application license link: NOTICE'
         $original = $manifest | ConvertTo-Json -Depth 12
-        foreach ($mutation in @('missing-notice','corrupt-notice','stale-mit')) {
+        $mutations = @('missing-notice','corrupt-notice','stale-mit')
+        if ($version -eq '1.0.9') { $mutations += @('missing-policy','corrupt-policy') }
+        foreach ($mutation in $mutations) {
             $changed = $original | ConvertFrom-Json
             $message = switch ($mutation) {
+                'missing-policy' {
+                    $changed.repository_materials = @($changed.repository_materials | Where-Object name -ne 'CODEC-PATENTS.txt')
+                    'Missing application license material: CODEC-PATENTS.txt'
+                }
+                'corrupt-policy' {
+                    @($changed.repository_materials | Where-Object name -eq 'CODEC-PATENTS.txt')[0].sha256 = '0' * 64
+                    'Application material checksum mismatch:'
+                }
                 'missing-notice' {
                     $changed.repository_materials = @($changed.repository_materials | Where-Object name -ne 'NOTICE')
                     'Missing application license material: NOTICE'
@@ -82,11 +101,12 @@ foreach ($version in @('1.0.1','1.0.2','1.1.0')) {
                     'Current application materials must not offer the historical MIT license.'
                 }
             }
-            $arguments.OutputDirectory = Join-Path $testRoot $mutation
+            $arguments.OutputDirectory = Join-Path $testRoot "$version-$mutation"
+            $arguments.InputManifest = Join-Path $testRoot "$version-$mutation.json"
             Write-ReleaseJson $arguments.InputManifest $changed
             Assert-Refused { & $generator @arguments } $message
             Assert-True (-not (Test-Path -LiteralPath $arguments.OutputDirectory)) 'Rejected manifest created output.'
         }
     }
 }
-Write-Output "PASS: legacy/evaluation and 1.0.2+ license selection, exact material copies, guide links, missing/corrupt NOTICE and stale MIT refusals. Material-only fixtures, not release qualification. Evidence: $testRoot"
+Write-Output "PASS: 1.0.2 license and 1.0.9 codec patent boundaries, exact copies, guide links, missing/corrupt notices and stale MIT refusals. Material-only fixtures, not release qualification. Evidence: $testRoot"

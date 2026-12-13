@@ -5,7 +5,9 @@ function Get-TowavueLicenseProfile([string]$ReleaseVersion) {
         throw 'Invalid application license release version.'
     }
     if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.2') {
-        return [pscustomobject]@{id='Apache-2.0';materials=@('LICENSE-APACHE','NOTICE')}
+        $materials = @('LICENSE-APACHE','NOTICE')
+        if ([version]$ReleaseVersion -ge [version]'1.0.9') { $materials += 'CODEC-PATENTS.txt' }
+        return [pscustomobject]@{id='Apache-2.0';materials=$materials}
     }
     return [pscustomobject]@{id='MIT OR Apache-2.0';materials=@('LICENSE-MIT','LICENSE-APACHE')}
 }
@@ -38,4 +40,11 @@ function Get-TowavueLicenseLinks([string]$ReleaseVersion, [hashtable]$Links) {
         return $apache + ' &middot; <a href="' + [Net.WebUtility]::HtmlEncode($Links['NOTICE']) + '">NOTICE</a>'
     }
     return '<a href="' + [Net.WebUtility]::HtmlEncode($Links['LICENSE-MIT']) + '">MIT</a> OR ' + $apache
+}
+
+# Keep the project statement separate from the links to the license terms.
+function Get-TowavueCodecPatentGuide([hashtable]$Links) {
+    if (-not $Links.ContainsKey('CODEC-PATENTS.txt')) { return }
+    $url = [Net.WebUtility]::HtmlEncode($Links['CODEC-PATENTS.txt'])
+    return '<h2>Codec patents</h2><p>Our <a href="' + $url + '">codec patent position</a> is that third-party codec patents do not apply to our free distribution of towavue for Windows.</p>'
 }

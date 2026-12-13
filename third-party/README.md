@@ -1,5 +1,7 @@
 # Third-party license material
 
+The [project's codec patent position](../CODEC-PATENTS.txt) concerns its distribution of towavue for Windows. Each component retains its original license and patent grants.
+
 The application source includes the original notices for the UI font, icons, cursors and the Monapad tab-drag mask. See [Figtree](../crates/towavue-app/assets/fonts/README.md), [Fluent System Icons](../crates/towavue-app/assets/fluent/README.md), [Chromium cursors](../crates/towavue-app/assets/cursors/README.md) and the [Monapad license](monapad/LICENSE-MIT).
 
 `licenses/WTFPL.txt` is the unmodified SPDX standard license text from

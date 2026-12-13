@@ -137,8 +137,9 @@ $page = @('<!doctype html>','<html lang="en"><meta charset="utf-8"><title>towavu
     '<p>Local evaluation candidate &#8212; not a published or approved release. This directory contains source and notice materials, not an installer or the application binaries.</p>',
     '<h2>Application</h2>',
     ('<p><a href="' + (Link $manifest.application_source.name) + '">Application source ZIP</a> &middot; commit <code>' + $manifest.application_source_commit + '</code>. This is the source snapshot recorded for the evaluated executable, not a claim of a bit-for-bit reproducible build. It includes Cargo.lock and the pinned toolchain; dependency downloads and the separately supplied native build inputs are needed to rebuild.</p>'),
-    ('<p>towavue license: ' + (Get-TowavueLicenseLinks $manifest.release_version $licenseLinks) + '. Third-party code, fonts and data retain their own notices and original alternatives.</p>'),
-    '<h2>Component sources and notices</h2><ul>')
+    ('<p>towavue license: ' + (Get-TowavueLicenseLinks $manifest.release_version $licenseLinks) + '. Third-party code, fonts and data retain their own notices and original alternatives.</p>'))
+if ($licenseLinks.ContainsKey('CODEC-PATENTS.txt')) { $page += Get-TowavueCodecPatentGuide $licenseLinks }
+$page += '<h2>Component sources and notices</h2><ul>'
 foreach ($kit in $catalog.kits) {
     $page += '<li><a href="' + (Link ('catalog/materials/' + $kit.name + '/README.txt')) + '">' + (Html $kit.title) + '</a> &#8212; ' + (Html $kit.description) + '</li>'
 }

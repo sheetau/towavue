@@ -12,6 +12,15 @@ The generated application kit contains LICENSE-APACHE and NOTICE; the installed 
 
 After changing license packaging, run `scripts/test-application-license.ps1 -PreparedDirectory <retained-release-build>` for material-only fixtures, then `test-local-setup.ps1` on the exact new Setup during release qualification. The latter checks the installed NOTICE, guide links and installer-source coverage. Material fixtures do not qualify a new release executable.
 
+## Codec patent statement from 1.0.9
+
+[CODEC-PATENTS.txt](../CODEC-PATENTS.txt) states the project's position on its distribution of towavue for Windows. Keep it separate from LICENSE-APACHE, NOTICE and the original third-party terms.
+
+1. Check the DLLs in the actual Setup payload and their imports against the FFmpeg build flags and playback/export paths, including software fallbacks. Use the [package audit](native-runtime-package-audit.json) for package origins and the [link audit](native-lcms-link-audit.json) for the rebuilt avcodec candidate. Revisit the statement if the implementation, supplier, delivery method, distribution territories or activities change.
+2. Verify the OpenH264 supplier, delivery method and corresponding notice. For the bundled MSYS2 package, preserve the original BSD notice. If the supplier or delivery method changes, review the terms for the selected binary.
+3. Run the material fixtures above and `scripts/test-release-publishing.ps1` offline. The completed release notes link to the statement at the exact source commit. Keep historical release notes and inputs intact.
+4. During assembly, `test-local-setup.ps1` checks the links in both START-HERE.html guides and the exact statement in the installed records, source companion and INSTALLER-SOURCES.zip. During the normal release walkthrough, open **Help > Show licenses and sources** and follow **Codec patents** offline.
+
 ## Build exact local assets
 
 Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. The BtbN development runtime is excluded. Preserve the twelve native source/notice kits from the accepted catalog; the old application kit is not reused.

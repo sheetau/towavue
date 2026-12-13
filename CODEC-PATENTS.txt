@@ -1,0 +1,9 @@
+towavue | Codec patents
+
+We distribute towavue for Windows free of charge as open-source software.
+Users choose their own media and play, edit and export it on their PCs.
+
+Our position is that third-party codec patents do not apply to this
+distribution and that no additional codec patent license is required.
+
+The licenses for towavue and its third-party components remain unchanged.

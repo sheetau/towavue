@@ -143,7 +143,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.transparency_background = store.value(Key::TransparencyBackground) != 0;
-        self.filmstrip_grid = store.value(Key::FilmstripGrid) != 0;
+        self.filmstrip_mode = filmstrip::Mode::decode(store.value(Key::FilmstripGrid));
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
         let pages = store.value(Key::ReadingPages);
         self.reading_settings = ReadingSettings {
@@ -248,11 +248,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             })
     }
 
-    pub(super) fn filmstrip_is_grid(&self) -> bool {
+    pub(super) fn filmstrip_mode(&self) -> filmstrip::Mode {
         self.view_preferences
             .as_ref()
-            .map_or(self.filmstrip_grid, |store| {
-                store.value(Key::FilmstripGrid) != 0
+            .map_or(self.filmstrip_mode, |store| {
+                filmstrip::Mode::decode(store.value(Key::FilmstripGrid))
             })
     }
 
@@ -381,7 +381,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Key::TransparencyBackground,
                 u16::from(self.transparency_background),
             ),
-            FilmstripGrid | FilmstripRow => (Key::FilmstripGrid, u16::from(self.filmstrip_grid)),
+            FilmstripGrid | FilmstripRow | FilmstripNames => {
+                (Key::FilmstripGrid, self.filmstrip_mode as u16)
+            }
             ToggleReuseFolderTab
             | ReuseFolderTabOff
             | ReuseFolderTabAll

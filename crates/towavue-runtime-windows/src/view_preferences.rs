@@ -121,9 +121,11 @@ impl ViewPreference {
 
     fn valid(self, value: u16) -> bool {
         match self {
-            Self::Resize | Self::VideoQuality | Self::ReuseFolderTab | Self::AudioRepeat => {
-                value <= 2
-            }
+            Self::Resize
+            | Self::VideoQuality
+            | Self::ReuseFolderTab
+            | Self::AudioRepeat
+            | Self::FilmstripGrid => value <= 2,
             Self::MediaOrder | Self::FolderOrder => {
                 towavue_core::ListingOrder::decode(value, self == Self::FolderOrder).is_some()
             }

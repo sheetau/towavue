@@ -52,6 +52,10 @@ fn shutdown_drains_latest_choices_and_defaults_do_not_create_a_file() {
     store
         .remember(ViewPreference::VolumeStep, 10)
         .expect("owned preference fixture");
+    store
+        .remember(ViewPreference::FilmstripGrid, 2)
+        .expect("filename grid");
+    assert!(store.remember(ViewPreference::FilmstripGrid, 3).is_err());
     let folder = fixture.0.join("Folder with spaces あ");
     store.remember_gallery_folder(Some(folder.clone()));
     drop(store);
@@ -61,6 +65,7 @@ fn shutdown_drains_latest_choices_and_defaults_do_not_create_a_file() {
     reopened.remember_gallery_folder(None);
     assert_eq!(reopened.value(ViewPreference::Resize), 1);
     assert_eq!(reopened.value(ViewPreference::VolumeStep), 10);
+    assert_eq!(reopened.value(ViewPreference::FilmstripGrid), 2);
     drop(reopened);
     assert_eq!(
         ViewPreferences::open(fixture.path(), |_| {})

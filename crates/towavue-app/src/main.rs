@@ -1191,7 +1191,7 @@ struct Application<N> {
     media_order: towavue_core::ListingOrder,
     directory_order: towavue_core::ListingOrder,
     group_dropped_images: bool,
-    filmstrip_grid: bool,
+    filmstrip_mode: filmstrip::Mode,
     graphics_epoch: u64,
     idle_graphics_frame: Option<(u64, u64)>,
     restored_reading_pages: bool,
@@ -1527,7 +1527,7 @@ where
             media_order: Default::default(),
             directory_order: Default::default(),
             group_dropped_images: true,
-            filmstrip_grid: true,
+            filmstrip_mode: Default::default(),
             graphics_epoch: 0,
             idle_graphics_frame: None,
             restored_reading_pages: false,
@@ -5967,7 +5967,7 @@ where
                             tab_icons: show_tab_icons,
                             transparency_background: show_transparency_background,
                             group_dropped_images,
-                            filmstrip_grid: self.filmstrip_is_grid(),
+                            filmstrip_mode: self.filmstrip_mode(),
                             nearest_images: self.nearest_images,
                             high_quality_minification: self.high_quality_minification,
                         },
@@ -8387,8 +8387,12 @@ where
                 self.set_audio_repeat(towavue_core::RepeatMode::StopAfterTrack)
             }
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
-            CommandId::FilmstripGrid | CommandId::FilmstripRow => {
-                self.filmstrip_grid = command == CommandId::FilmstripGrid;
+            CommandId::FilmstripGrid | CommandId::FilmstripRow | CommandId::FilmstripNames => {
+                self.filmstrip_mode = match command {
+                    CommandId::FilmstripRow => filmstrip::Mode::Row,
+                    CommandId::FilmstripNames => filmstrip::Mode::Names,
+                    _ => filmstrip::Mode::Grid,
+                };
                 self.request_redraw();
             }
             CommandId::ToggleGroupDroppedImages => {
@@ -12440,7 +12444,7 @@ where
         if changed || projection_changed {
             self.filmstrip.filter_changed();
         }
-        self.filmstrip.grid_mode = self.filmstrip_is_grid();
+        self.filmstrip.mode = self.filmstrip_mode();
         self.filmstrip.show_with_header(
             context,
             body,
@@ -12548,7 +12552,7 @@ where
                     | Key::PageUp
                     | Key::PageDown
                     | Key::Character('A' | 'D' | 'a' | 'd')
-            ) || (self.filmstrip_is_grid()
+            ) || (self.filmstrip_mode().is_grid()
                 && matches!(stroke.key, Key::Character('W' | 'w' | 'S' | 's'))))
     }
 

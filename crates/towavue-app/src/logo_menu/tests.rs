@@ -342,7 +342,7 @@ fn check_menu_geometry(root: &Path, density: f32, size: egui::Vec2) {
         first_focused, [false; 5],
         "pointer opening must not pin a keyboard highlight"
     );
-    for (steps, direct) in [(0, 1), (1, 2), (2, 3)] {
+    for (steps, direct) in [(1, 1), (2, 2), (3, 3)] {
         for _ in 0..4 {
             frame(&mut app, size, vec![]);
         }

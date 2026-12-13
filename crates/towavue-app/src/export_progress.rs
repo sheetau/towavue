@@ -140,10 +140,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         FileSearchScope::Everything | FileSearchScope::EverythingSubtitles => {
                             Text::SearchingEverything
                         }
-                        FileSearchScope::CurrentFiles | FileSearchScope::CurrentFolders => {
+                        FileSearchScope::CurrentEntries | FileSearchScope::CurrentFolders => {
                             Text::SearchingCurrentFolder
                         }
-                        FileSearchScope::RecursiveFiles => Text::SearchingSubfolders,
+                        FileSearchScope::RecursiveEntries | FileSearchScope::RecursiveFolders => {
+                            Text::SearchingSubfolders
+                        }
                     };
                     (LoadingOwner::Search(revision), label.in_language(language))
                 })

@@ -365,7 +365,26 @@ pub(crate) fn show_section_with_recent(
         .right
         .then(|| ui.memory(|memory| memory.focused()))
         .flatten();
-    let mut categories = Vec::new();
+    let icon = egui::Id::new("commands-icon");
+    let row = egui::Button::new(text(ui.ctx(), Text::MenuCommands))
+        .right_text(egui::Atom::custom(
+            icon,
+            egui::Vec2::splat(crate::chrome::ICON_SIZE),
+        ))
+        .atom_ui(ui);
+    if let Some(rect) = row.rect(icon) {
+        crate::fluent::paint(
+            ui,
+            rect,
+            crate::fluent::Kind::KeyCommand,
+            ui.style().interact(&row.response).fg_stroke.color,
+        );
+    }
+    if crate::logo_menu::drag::clicked(&row.response) {
+        chosen = Some(ToggleCommandPalette);
+        ui.close();
+    }
+    let mut categories = vec![(row.response.id, true)];
     for (title, _) in MENUS
         .iter()
         .filter(|(title, _)| !matches!(*title, Text::MenuImageJump | Text::MenuVideoSeek))
@@ -1488,12 +1507,13 @@ mod tests {
                 "pointer motion keeps the keyboard selection on {label}"
             );
         };
+        navigate(egui::Key::ArrowDown, false, "File");
         navigate(egui::Key::ArrowRight, false, "Open file");
         navigate(egui::Key::ArrowDown, false, "Open folder");
         navigate(egui::Key::ArrowDown, false, "Open Gallery");
         // Empty Open Recent is skipped by keyboard navigation.
-        navigate(egui::Key::ArrowDown, false, "Go to File");
-        navigate(egui::Key::ArrowDown, false, "Open Recent Folder");
+        navigate(egui::Key::ArrowDown, false, "Search Files and Folders");
+        navigate(egui::Key::ArrowDown, false, "Search Folders");
         navigate(egui::Key::ArrowDown, false, "Search Everything");
         navigate(egui::Key::ArrowDown, false, "Close tab");
         navigate(egui::Key::ArrowDown, false, "Reopen closed tab");
@@ -1542,7 +1562,7 @@ mod tests {
         );
         assert!(text_position(&frame(vec![]).0, "File").is_none());
         assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
-        // File -> Help -> View.
+        // Commands -> Help -> View.
         frame(vec![key(egui::Key::ArrowUp, false)]);
         frame(vec![key(egui::Key::ArrowUp, false)]);
         frame(vec![key(egui::Key::ArrowRight, false)]);
@@ -1681,6 +1701,13 @@ mod tests {
             .expect("scroll exposes last View command");
         assert!(last.y < 300.0);
         assert_eq!(click(&mut frame, last), [ToggleCommandPalette]);
+        frame(vec![]);
+        click(&mut frame, egui::pos2(20.0, 15.0));
+        let (output, _) = frame(vec![]);
+        let commands = text_position(&output, "Commands").expect("root commands");
+        assert!(commands.y < text_position(&output, "File").expect("File").y);
+        assert_eq!(click(&mut frame, commands), [ToggleCommandPalette]);
+        assert!(text_position(&frame(vec![]).0, "Commands").is_none());
     }
 
     fn text_position(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {
@@ -1881,6 +1908,8 @@ mod tests {
             }
             assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
             frame(vec![]);
+            // The first Down selects Commands above the section list.
+            frame(vec![key(egui::Key::ArrowDown)]);
             for _ in 0..=steps {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }

@@ -660,6 +660,70 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        Kind::KeyCommand => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(6.0, 4.0);
+            path.line_to(6.0, 5.0);
+            path.line_to(10.0, 5.0);
+            path.line_to(10.0, 4.0);
+            path.cubic_to(10.0, 2.89543, 10.8954, 2.0, 12.0, 2.0);
+            path.cubic_to(13.1046, 2.0, 14.0, 2.89543, 14.0, 4.0);
+            path.cubic_to(14.0, 5.10457, 13.1046, 6.0, 12.0, 6.0);
+            path.line_to(11.0, 6.0);
+            path.line_to(11.0, 10.0);
+            path.line_to(12.0, 10.0);
+            path.cubic_to(13.1046, 10.0, 14.0, 10.8954, 14.0, 12.0);
+            path.cubic_to(14.0, 13.1046, 13.1046, 14.0, 12.0, 14.0);
+            path.cubic_to(10.8954, 14.0, 10.0, 13.1046, 10.0, 12.0);
+            path.line_to(10.0, 11.0);
+            path.line_to(6.0, 11.0);
+            path.line_to(6.0, 12.0);
+            path.cubic_to(6.0, 13.1046, 5.10457, 14.0, 4.0, 14.0);
+            path.cubic_to(2.89543, 14.0, 2.0, 13.1046, 2.0, 12.0);
+            path.cubic_to(2.0, 10.8954, 2.89543, 10.0, 4.0, 10.0);
+            path.line_to(5.0, 10.0);
+            path.line_to(5.0, 6.0);
+            path.line_to(4.0, 6.0);
+            path.cubic_to(2.89543, 6.0, 2.0, 5.10457, 2.0, 4.0);
+            path.cubic_to(2.0, 2.89543, 2.89543, 2.0, 4.0, 2.0);
+            path.cubic_to(5.10457, 2.0, 6.0, 2.89543, 6.0, 4.0);
+            path.close();
+            path.move_to(5.0, 5.0);
+            path.line_to(5.0, 4.0);
+            path.cubic_to(5.0, 3.44772, 4.55228, 3.0, 4.0, 3.0);
+            path.cubic_to(3.44772, 3.0, 3.0, 3.44772, 3.0, 4.0);
+            path.cubic_to(3.0, 4.55228, 3.44772, 5.0, 4.0, 5.0);
+            path.line_to(5.0, 5.0);
+            path.close();
+            path.move_to(10.0, 10.0);
+            path.line_to(10.0, 6.0);
+            path.line_to(6.0, 6.0);
+            path.line_to(6.0, 10.0);
+            path.line_to(10.0, 10.0);
+            path.close();
+            path.move_to(11.0, 11.0);
+            path.line_to(11.0, 12.0);
+            path.cubic_to(11.0, 12.5523, 11.4477, 13.0, 12.0, 13.0);
+            path.cubic_to(12.5523, 13.0, 13.0, 12.5523, 13.0, 12.0);
+            path.cubic_to(13.0, 11.4477, 12.5523, 11.0, 12.0, 11.0);
+            path.line_to(11.0, 11.0);
+            path.close();
+            path.move_to(12.0, 5.0);
+            path.cubic_to(12.5523, 5.0, 13.0, 4.55228, 13.0, 4.0);
+            path.cubic_to(13.0, 3.44772, 12.5523, 3.0, 12.0, 3.0);
+            path.cubic_to(11.4477, 3.0, 11.0, 3.44772, 11.0, 4.0);
+            path.line_to(11.0, 5.0);
+            path.line_to(12.0, 5.0);
+            path.close();
+            path.move_to(5.0, 11.0);
+            path.line_to(4.0, 11.0);
+            path.cubic_to(3.44772, 11.0, 3.0, 11.4477, 3.0, 12.0);
+            path.cubic_to(3.0, 12.5523, 3.44772, 13.0, 4.0, 13.0);
+            path.cubic_to(4.55228, 13.0, 5.0, 12.5523, 5.0, 12.0);
+            path.line_to(5.0, 11.0);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
         Kind::Keyboard => vec![{
             let mut path = PathBuilder::new();
             path.move_to(3.0, 10.5);

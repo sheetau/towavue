@@ -19,8 +19,9 @@ const REPARSE_POINT: u32 = 0x400;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum FileSearchScope {
-    RecursiveFiles,
-    CurrentFiles,
+    RecursiveEntries,
+    RecursiveFolders,
+    CurrentEntries,
     CurrentFolders,
     Everything,
     EverythingSubtitles,
@@ -160,10 +161,16 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
         }
         return (!cancellation.is_cancelled()).then_some(result);
     }
+    let recursive = matches!(
+        scope,
+        FileSearchScope::RecursiveEntries | FileSearchScope::RecursiveFolders
+    );
+    let folders_only = matches!(
+        scope,
+        FileSearchScope::CurrentFolders | FileSearchScope::RecursiveFolders
+    );
     let expression = FileQuery::new(&result.request.query, None);
-    if !result.request.root.is_absolute()
-        || scope == FileSearchScope::RecursiveFiles && result.request.query.trim().is_empty()
-    {
+    if !result.request.root.is_absolute() || recursive && result.request.query.trim().is_empty() {
         result.error = Some(FileSearchFailure::InvalidRequest);
         return Some(result);
     }
@@ -182,7 +189,9 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
     // Depth-first enumeration retains at most DEPTH_LIMIT native iterators,
     // not an unbounded queue of discovered directories or matching paths.
     let mut stack = vec![root];
-    let mut best = BinaryHeap::new();
+    // A directory match must never evict or reorder a media match.
+    let mut files = BinaryHeap::new();
+    let mut folders = BinaryHeap::new();
     while let Some(entries) = stack.last_mut() {
         if cancellation.is_cancelled() {
             return None;
@@ -203,7 +212,7 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
             result.skipped += 1;
             continue;
         }
-        if metadata.is_dir() && scope == FileSearchScope::RecursiveFiles {
+        if metadata.is_dir() && recursive {
             if stack.len() >= DEPTH_LIMIT {
                 result.skipped += 1;
             } else if let Ok(entries) = fs::read_dir(entry.path()) {
@@ -211,20 +220,16 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
             } else {
                 result.skipped += 1;
             }
-            continue;
-        }
-        if !(if scope == FileSearchScope::CurrentFolders {
-            metadata.is_dir()
-        } else {
-            metadata.is_file()
-        }) {
-            continue;
         }
         let path = entry.path();
-        if scope != FileSearchScope::CurrentFolders && MediaKind::from_path(&path).is_none() {
+        let (best, score) = if metadata.is_dir() {
+            (&mut folders, expression.folder_score(&path))
+        } else if !folders_only && metadata.is_file() && MediaKind::from_path(&path).is_some() {
+            (&mut files, expression.score(&path))
+        } else {
             continue;
-        }
-        let Some(score) = expression.score(&path) else {
+        };
+        let Some(score) = score else {
             continue;
         };
         result.matches += 1;
@@ -239,11 +244,15 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
     if cancellation.is_cancelled() {
         return None;
     }
-    result.paths = best
+    result.paths = files
         .into_sorted_vec()
         .into_iter()
         .map(|(_, _, path)| path)
         .collect();
+    for (_, _, path) in folders.into_sorted_vec() {
+        result.folders.insert(path.clone());
+        result.paths.push(path);
+    }
     Some(result)
 }
 
@@ -263,15 +272,16 @@ mod tests {
         fs::write(child.join("nested.png"), []).expect("nested file");
         for (scope, query, expected) in [
             (
-                FileSearchScope::CurrentFiles,
+                FileSearchScope::CurrentEntries,
                 "",
-                vec![root.join("alpha.png")],
+                vec![root.join("alpha.png"), child.clone()],
             ),
             (FileSearchScope::CurrentFolders, "", vec![child.clone()]),
             (FileSearchScope::CurrentFolders, "ch", vec![child.clone()]),
-            (FileSearchScope::CurrentFiles, "nested", vec![]),
+            (FileSearchScope::RecursiveFolders, "ch", vec![child.clone()]),
+            (FileSearchScope::CurrentEntries, "nested", vec![]),
             (
-                FileSearchScope::RecursiveFiles,
+                FileSearchScope::RecursiveEntries,
                 "nested",
                 vec![child.join("nested.png")],
             ),
@@ -287,6 +297,10 @@ mod tests {
             .expect("scan");
             assert!(result.error.is_none());
             assert_eq!(result.paths, expected);
+            assert_eq!(
+                result.folders.contains(&child),
+                result.paths.contains(&child)
+            );
         }
         fs::remove_dir_all(root).expect("owned fixture cleanup");
     }
@@ -302,31 +316,35 @@ mod tests {
         fs::write(child.join("nested.png"), []).expect("owned nested file");
         for (scope, query, expected) in [
             (
-                FileSearchScope::CurrentFiles,
+                FileSearchScope::CurrentEntries,
                 "alpha image:|video:".into(),
                 vec![root.join("alpha cat.png"), root.join("alpha dog.mp4")],
             ),
             (
-                FileSearchScope::CurrentFiles,
+                FileSearchScope::CurrentEntries,
                 "!<alpha image:>".into(),
-                vec![root.join("alpha dog.mp4"), root.join("beta.wav")],
+                vec![
+                    root.join("alpha dog.mp4"),
+                    root.join("beta.wav"),
+                    child.clone(),
+                ],
             ),
             (
-                FileSearchScope::CurrentFiles,
+                FileSearchScope::CurrentEntries,
                 format!("folder:\"{}\" ext:png", root.display()),
                 vec![root.join("alpha cat.png")],
             ),
             (
-                FileSearchScope::RecursiveFiles,
+                FileSearchScope::RecursiveEntries,
                 "folder:child *.png".into(),
                 vec![child.join("nested.png")],
             ),
             (
-                FileSearchScope::CurrentFiles,
+                FileSearchScope::CurrentEntries,
                 "\"alpha cat\"".into(),
                 vec![root.join("alpha cat.png")],
             ),
-            (FileSearchScope::RecursiveFiles, "ext:".into(), vec![]),
+            (FileSearchScope::RecursiveEntries, "ext:".into(), vec![]),
         ] {
             let result = scan(
                 FileSearchRequest {
@@ -373,7 +391,7 @@ mod tests {
                 }
             }));
             let original = FileSearchRequest {
-                scope: FileSearchScope::RecursiveFiles,
+                scope: FileSearchScope::RecursiveEntries,
                 root: root.clone(),
                 query: "alpha".into(),
             };
@@ -389,18 +407,18 @@ mod tests {
                     scope: FileSearchScope::CurrentFolders,
                 }),
                 0 => Some(FileSearchRequest {
-                    scope: FileSearchScope::RecursiveFiles,
+                    scope: FileSearchScope::RecursiveEntries,
                     root: root.clone(),
                     query: "beta".into(),
                 }),
                 1 => Some(FileSearchRequest {
-                    scope: FileSearchScope::RecursiveFiles,
+                    scope: FileSearchScope::RecursiveEntries,
                     root: other.clone(),
                     query: "alpha".into(),
                 }),
                 2 => {
                     worker.update(Some(FileSearchRequest {
-                        scope: FileSearchScope::RecursiveFiles,
+                        scope: FileSearchScope::RecursiveEntries,
                         root: other.clone(),
                         query: "beta".into(),
                     }));
@@ -476,7 +494,7 @@ mod tests {
         std::os::windows::fs::symlink_dir(&inside, &cycle).expect("create owned cycle symlink");
         let result = scan(
             FileSearchRequest {
-                scope: FileSearchScope::RecursiveFiles,
+                scope: FileSearchScope::RecursiveEntries,
                 root: inside.clone(),
                 query: "image".into(),
             },
@@ -487,7 +505,7 @@ mod tests {
         assert_eq!(result.skipped, 2);
         let explicit = scan(
             FileSearchRequest {
-                scope: FileSearchScope::RecursiveFiles,
+                scope: FileSearchScope::RecursiveEntries,
                 root: escape.clone(),
                 query: "image".into(),
             },
@@ -515,14 +533,18 @@ mod tests {
         for index in 0..FILE_SEARCH_LIMIT + 10 {
             fs::write(root.join(format!("image-{index:04}.jpg")), []).expect("empty media fixture");
         }
+        let directory = root.join("image");
+        fs::create_dir(&directory).expect("matching directory");
         let request = FileSearchRequest {
-            scope: FileSearchScope::RecursiveFiles,
+            scope: FileSearchScope::RecursiveEntries,
             root: root.clone(),
             query: "image".into(),
         };
         let result = scan(request, &Cancellation::default()).expect("scan");
-        assert_eq!(result.matches, FILE_SEARCH_LIMIT as u64 + 11);
-        assert_eq!(result.paths.len(), FILE_SEARCH_LIMIT);
+        assert_eq!(result.matches, FILE_SEARCH_LIMIT as u64 + 12);
+        assert_eq!(result.paths.len(), FILE_SEARCH_LIMIT + 1);
+        assert_eq!(result.paths.last(), Some(&directory));
+        assert!(result.folders.contains(&directory));
         assert_eq!(result.paths[0], best);
         assert_eq!(result.skipped, 0);
         assert!(result.error.is_none());
@@ -540,7 +562,7 @@ mod tests {
         })
         .expect("worker");
         let request = FileSearchRequest {
-            scope: FileSearchScope::RecursiveFiles,
+            scope: FileSearchScope::RecursiveEntries,
             root: root.clone(),
             query: "alpha".into(),
         };
@@ -557,7 +579,7 @@ mod tests {
             &worker.result().expect("shared result")
         ));
         let missing = FileSearchRequest {
-            scope: FileSearchScope::RecursiveFiles,
+            scope: FileSearchScope::RecursiveEntries,
             root: root.join("missing"),
             query: "alpha".into(),
         };
@@ -580,7 +602,7 @@ mod tests {
         );
         let invalid = scan(
             FileSearchRequest {
-                scope: FileSearchScope::RecursiveFiles,
+                scope: FileSearchScope::RecursiveEntries,
                 root: PathBuf::from("relative"),
                 query: "image".into(),
             },

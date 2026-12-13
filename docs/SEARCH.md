@@ -4,8 +4,29 @@ Gallery, Filmstrip and the file picker share an expression syntax based on
 [Everything](https://www.voidtools.com/support/everything/search_syntax/).
 Search filters the current surface; it does not add folders to the library or
 change the filesystem. Gallery searches recorded visits or the selected folder. Filmstrip searches the
-current folder or the images grouped in the current tab. Ctrl+G searches immediate
-files and Ctrl+P searches recent files and the current folder hierarchy.
+current folder or the images grouped in the current tab.
+
+## Search files and folders
+
+Click **+** after the last tab or press Ctrl+P or Ctrl+T. An empty search shows
+recent files and folders. Type a name to include the current folder hierarchy.
+Files come first. Within each group recent matches precede other matches.
+
+| Shortcut | Editable prefix | Search scope |
+|---|---|---|
+| Ctrl+P or Ctrl+T | None | Recent items and the current folder hierarchy |
+| Ctrl+Shift+F | `folder:` | Folders only |
+| Ctrl+G | `@` | Immediate files and subfolders, without history |
+| Ctrl+Shift+G | `@ folder:` | Direct subfolders, without history |
+| Ctrl+Shift+P | `>` | Commands |
+
+Leave a space after `folder:` before entering a name. For example, `folder: beach`
+finds folders named like “beach”. Both `@ folder: beach` and `folder: @beach`
+limit those results to direct subfolders. The older `:beach` form still works.
+Remove the prefixes to return to ordinary search. Quote a literal leading
+symbol, as in `"@home"`.
+
+## Search Everything
 
 The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File, Open Folder and Save As use the index when available. Turn off **File > Use Everything for file dialogs** to open Windows dialogs by default. The icons beside the search field also open the corresponding Windows dialogs. In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
 
@@ -41,8 +62,8 @@ picker retains fuzzy ranking for a single unquoted plain term; expressions and
 quoted phrases use strict matching. Gallery and Filmstrip retain their display
 order instead of ranking results.
 
-`folder:` is a towavue adaptation: it filters files inside a folder, whereas
-Everything uses that name to select folder items. A full folder path respects
+An attached value such as `folder:beach` filters entries by their parent path.
+The standalone `folder:` picker prefix selects directories. A full folder path respects
 directory boundaries (`C:/Media` does not include `C:/Media2`). A folder-name
 fragment searches parent paths. No filesystem traversal is added to Gallery or
 Filmstrip by this function.

@@ -80,7 +80,7 @@ impl FileQuery {
     }
 
     pub fn matches_path(&self, path: &Path, full_path: bool) -> bool {
-        !self.gallery && self.matches(path, full_path, None)
+        !self.gallery && self.matches(path, full_path, None, false)
     }
 
     pub fn uses_gallery_date(&self) -> bool {
@@ -88,7 +88,7 @@ impl FileQuery {
     }
 
     pub fn matches_gallery(&self, path: &Path, date: Option<SearchDate>) -> bool {
-        self.matches(path, true, Some(date))
+        self.matches(path, true, Some(date), false)
     }
 
     /// Preserve the picker's existing fuzzy ranking for one unquoted plain term.
@@ -103,7 +103,21 @@ impl FileQuery {
         self.matches_path(path, false).then_some(0)
     }
 
-    fn matches(&self, path: &Path, full_path: bool, date: Option<Option<SearchDate>>) -> bool {
+    /// Directories can have media-like suffixes but never satisfy a media kind or extension.
+    pub fn folder_score(&self, path: &Path) -> Option<usize> {
+        if self.plain.is_some() {
+            return self.score(path);
+        }
+        (!self.gallery && self.matches(path, false, None, true)).then_some(0)
+    }
+
+    fn matches(
+        &self,
+        path: &Path,
+        full_path: bool,
+        date: Option<Option<SearchDate>>,
+        directory: bool,
+    ) -> bool {
         let Ok(expression) = &self.expression else {
             return false;
         };
@@ -114,6 +128,7 @@ impl FileQuery {
             folder,
             name,
             full_path,
+            directory,
             date,
         })
     }
@@ -124,6 +139,7 @@ struct Candidate<'a> {
     folder: &'a str,
     name: &'a str,
     full_path: bool,
+    directory: bool,
     // Outer None means this surface has no Gallery date, even for unknown searches.
     date: Option<Option<SearchDate>>,
 }
@@ -142,8 +158,11 @@ impl Expression {
             Self::All(terms) => terms.iter().all(|term| term.matches(item)),
             Self::Any(terms) => terms.iter().any(|term| term.matches(item)),
             Self::Not(term) => !term.matches(item),
-            Self::Kind(kind) => MediaKind::from_path(Path::new(item.name)) == Some(*kind),
+            Self::Kind(kind) => {
+                !item.directory && MediaKind::from_path(Path::new(item.name)) == Some(*kind)
+            }
             Self::Date(range) => item.date.is_some_and(|date| range.matches(date)),
+            Self::Text(Field::Extension, _) if item.directory => false,
             Self::Text(field, pattern) => {
                 let text = match field {
                     Field::Default

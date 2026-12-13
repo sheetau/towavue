@@ -1794,20 +1794,22 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     )
     .0;
     let rect = card(&output, &name);
-    let outline = card(&output, "source.png").expand(indicator::GAP);
+    let current_card = card(&output, "source.png");
+    let outline = current_card.expand(2.0 / density);
+    let brackets = current_card.expand(indicator::GAP);
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
         egui::Shape::Rect(r) if r.rect == outline && r.fill == Color32::TRANSPARENT
-            && r.stroke == egui::Stroke::new(1.0, Color32::from_gray(0x75))
-            && r.stroke_kind == egui::StrokeKind::Middle)));
+            && r.stroke == egui::Stroke::new(1.0, crate::chrome::FOREGROUND)
+            && r.stroke_kind == egui::StrokeKind::Outside)));
     for corner in [
-        outline.left_top(),
-        outline.right_top(),
-        outline.left_bottom(),
-        outline.right_bottom(),
+        brackets.left_top(),
+        brackets.right_top(),
+        brackets.left_bottom(),
+        brackets.right_bottom(),
     ] {
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Path(path) if path.points.len() == 3 && path.points[1].distance(corner) < 0.01)),
-            "the current outline and the resting brackets share each corner");
+            "resting brackets retain their original inset");
     }
     assert_eq!(context.pixels_per_point(), density);
     for _ in 0..2 {
@@ -1839,8 +1841,8 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
         input(vec![]),
     )
     .0;
-    let outlines = |output: &egui::FullOutput| {
-        output
+    let check_outline = |output: &egui::FullOutput| {
+        let outlines = output
             .shapes
             .iter()
             .filter_map(|shape| match &shape.shape {
@@ -1852,12 +1854,23 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
                 }
                 _ => None,
             })
-            .collect::<Vec<_>>()
+            .collect::<Vec<_>>();
+        // The current file moves with the strip and may be virtualized away.
+        let materialized = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("tree")
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("source.png"));
+        if materialized {
+            assert_eq!(outlines, [card(output, "source.png").expand(2.0 / density)]);
+        } else {
+            assert!(outlines.is_empty(), "focus never adds an outline");
+        }
     };
-    assert!(
-        outlines(&output).is_empty(),
-        "focus does not paint an outline"
-    );
+    check_outline(&output);
     assert!(card(&output, &name).center().distance(rect.center()) < 0.01);
     let enter = || egui::Event::Key {
         key: egui::Key::Enter,
@@ -1939,7 +1952,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
         )]),
     )
     .0;
-    assert!(outlines(&output).is_empty());
+    check_outline(&output);
     assert_eq!(
         output
             .platform_output
@@ -2023,7 +2036,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
         input(vec![]),
     )
     .0;
-    assert!(outlines(&output).is_empty());
+    check_outline(&output);
     context.memory_mut(|memory| {
         if let Some(id) = memory.focused() {
             memory.surrender_focus(id);
@@ -2039,7 +2052,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
         input(vec![]),
     )
     .0;
-    assert!(outlines(&reopened).is_empty());
+    check_outline(&reopened);
     assert!(card(&reopened, "source.png").is_positive());
     strip.focus_current();
     frame(
@@ -2083,7 +2096,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
             output = settled;
         }
         let selected = card(&output, &display_name(&snapshot.items[target].path));
-        assert!(outlines(&output).is_empty());
+        check_outline(&output);
         assert!(selected.left() >= 8.0 && selected.right() <= 312.0);
     }
 }

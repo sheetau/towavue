@@ -987,7 +987,7 @@ fn gallery_retains_dirty_image_state_and_preserves_close_guards() {
     let texture = app.image.as_ref().expect("image").texture.id();
     let view = app.image_view;
     let edits = app.edits[&image].clone();
-    app.process_shortcut("Ctrl+T".parse().expect("Gallery shortcut"));
+    app.process_shortcut("Ctrl+E".parse().expect("Gallery shortcut"));
     assert_eq!(app.tabs.active_id(), Some(gallery));
     assert_eq!(app.gallery_search, "retained search");
     assert!(app.path.is_none() && app.image.is_none() && !app.filmstrip_open);

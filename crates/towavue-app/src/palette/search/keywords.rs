@@ -22,8 +22,12 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ToggleTabIcons => "tab file type icons|タブアイコン|種類表示",
         ToggleTransparencyBackground => "transparent alpha checkerboard|透明|透過背景|市松模様",
         SearchEverything => "global index|all drives|everything search|全ドライブ",
-        GoToFile => "open file by name|jump to file|番号で移動|ファイル名で移動",
-        OpenRecentFolder => "folder history|recent directories|最近のフォルダー",
+        GoToFile => {
+            "go to file|open file by name|jump to file|ファイルへ移動|番号で移動|ファイル名で移動"
+        }
+        OpenRecentFolder => {
+            "open recent folder|folder history|recent directories|最近使ったフォルダーを開く|最近のフォルダー"
+        }
         FocusSearch => "find in gallery|search history|検索欄|履歴検索",
         SearchCurrentFiles => "find files|filter files|ファイル検索|絞り込み",
         SearchCurrentFolders => "find folders|filter directories|フォルダー検索",

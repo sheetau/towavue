@@ -9,7 +9,8 @@ use towavue_core::{CommandId, KeySequence, ShortcutBindings};
 mod editor;
 pub use editor::save_command;
 
-const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v19";
+const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v20";
+const SEARCH_EVERYTHING_BINDING_HEADER: &str = "# towavue shortcuts v19";
 const UNBOUND_SEARCH_HEADER: &str = "# towavue shortcuts v18";
 const PORTABLE_BINDING_HEADER: &str = "# towavue shortcuts v17";
 const SAME_KIND_BINDING_HEADER: &str = "# towavue shortcuts v16";
@@ -73,7 +74,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::DuplicateTab, "Ctrl+D"),
         (CommandId::ReopenClosedTab, "Ctrl+Shift+T"),
         (CommandId::NextTab, "Ctrl+Tab"),
-        (CommandId::OpenGallery, "Ctrl+T"),
+        (CommandId::OpenGallery, "Ctrl+E"),
         (CommandId::PreviousTab, "Ctrl+Shift+Tab"),
         (CommandId::TogglePause, "Space"),
         (CommandId::PlayTimeSelection, "Shift+Space"),
@@ -200,6 +201,7 @@ pub fn defaults() -> ShortcutBindings {
         );
     }
     for (command, key) in [
+        (CommandId::GoToFile, "Ctrl+T"),
         (CommandId::PreviousSameKind, "Shift+P"),
         (CommandId::NextSameKind, "Shift+N"),
         (CommandId::ClearSelection, "Ctrl+Shift+A"),
@@ -231,9 +233,13 @@ pub fn defaults() -> ShortcutBindings {
 
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
-    let current_bindings = text
+    let add_tab_bindings = text
         .lines()
         .any(|line| line.trim() == CURRENT_BINDING_HEADER);
+    let current_bindings = add_tab_bindings
+        || text
+            .lines()
+            .any(|line| line.trim() == SEARCH_EVERYTHING_BINDING_HEADER);
     let unbound_search = text
         .lines()
         .any(|line| line.trim() == UNBOUND_SEARCH_HEADER);
@@ -379,6 +385,17 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
             .map(|part| part.trim().parse::<KeySequence>())
             .collect::<Result<Vec<_>, _>>()
             .map_err(|_| Error::InvalidShortcut { line: index + 1 })?;
+        if !add_tab_bindings
+            && !legacy
+            && sequences.len() == 1
+            && matches!(
+                (command, sequences[0].to_string().as_str()),
+                (CommandId::OpenGallery, "Ctrl+T") | (CommandId::GoToFile, "Ctrl+P")
+            )
+        {
+            sequences = standard.all(command).to_vec();
+            declared.remove(&command);
+        }
         if !focus_search_bindings
             && command == CommandId::OpenRecentFolder
             && sequences.len() == 1
@@ -614,6 +631,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                         | CommandId::ToggleVideoRepeat
                         | CommandId::SearchEverything
                         | CommandId::GoToFile
+                        | CommandId::OpenGallery
                         | CommandId::OpenRecentFolder
                         | CommandId::FocusSearch
                         | CommandId::SearchCurrentFiles
@@ -2580,6 +2598,38 @@ mod tests {
     }
 
     #[test]
+    fn add_tab_defaults_migrate_without_claiming_custom_keys_or_prefixes() {
+        let old = "# towavue shortcuts v19\ngo_to_file = Ctrl+P\nopen_gallery = Ctrl+T\n";
+        let migrated = parse(old, defaults()).expect("previous defaults");
+        assert_eq!(migrated, defaults());
+        let occupied = parse(
+            &format!("{old}open_file = Ctrl+E\nopen_folder = Ctrl+T X\n"),
+            defaults(),
+        )
+        .expect("custom keys");
+        assert!(occupied.all(CommandId::OpenGallery).is_empty());
+        assert_eq!(
+            occupied.all(CommandId::GoToFile),
+            &defaults().all(CommandId::GoToFile)[..1]
+        );
+        for text in [
+            old.replace("v19", "v20"),
+            old.replace("Ctrl+T", "").replace("Ctrl+P", "Alt+Q"),
+        ] {
+            let custom = parse(&text, defaults()).expect("custom keys");
+            assert_eq!(custom.all(CommandId::GoToFile).len(), 1);
+            assert_eq!(
+                custom.get(CommandId::OpenGallery).is_some(),
+                text.contains("Ctrl+T")
+            );
+            assert_eq!(
+                parse(&serialize(&custom), defaults()).expect("round trip"),
+                custom
+            );
+        }
+    }
+
+    #[test]
     fn quick_open_defaults_do_not_shadow_existing_custom_keys_or_prefixes() {
         for (text, removed) in [
             ("open_file = Ctrl+P\n", CommandId::GoToFile),
@@ -2590,11 +2640,19 @@ mod tests {
             ("toggle_audio_shuffle = Ctrl+P\n", CommandId::GoToFile),
         ] {
             let bindings = parse(text, defaults()).expect("existing custom binding");
-            assert!(bindings.get(removed).is_none(), "do not shadow {text}");
+            assert!(
+                bindings
+                    .all(removed)
+                    .iter()
+                    .all(|key| !text.contains(&key.to_string())),
+                "do not shadow {text}"
+            );
         }
         let bindings = defaults();
         for (keys, command) in [
             ("Ctrl+P", CommandId::GoToFile),
+            ("Ctrl+T", CommandId::GoToFile),
+            ("Ctrl+E", CommandId::OpenGallery),
             ("Ctrl+Shift+F", CommandId::OpenRecentFolder),
         ] {
             assert_eq!(

@@ -2,6 +2,122 @@ use super::tests::{key, open_frame_at, picker_text};
 use super::*;
 
 #[test]
+fn picker_operators_are_editable_and_preserve_file_expressions() {
+    use FileSearchScope::*;
+    let mut palette = CommandPalette::default();
+    palette.open_files(true);
+    assert_eq!(palette.query, "folder: ");
+    assert_eq!(palette.file_query(), None);
+    palette.open_current(true);
+    assert_eq!(palette.query, "@ folder: ");
+    for (query, scope, terms) in [
+        ("", RecursiveEntries, None),
+        ("folder:", RecursiveFolders, None),
+        ("Folder: Cats", RecursiveFolders, Some("cats")),
+        ("@ folder: ", CurrentFolders, Some("")),
+        ("folder: @cats", CurrentFolders, Some("cats")),
+        ("@folder: cats", CurrentFolders, Some("cats")),
+        (":cats", CurrentFolders, Some("cats")),
+        ("@cats", CurrentEntries, Some("cats")),
+        ("@ folder:cats", CurrentEntries, Some("folder:cats")),
+        ("folder:cats", RecursiveEntries, Some("folder:cats")),
+        ("C:/media", RecursiveEntries, Some("c:/media")),
+        ("\"@cats\"", RecursiveEntries, Some("\"@cats\"")),
+        (
+            "\"folder: cats\"",
+            RecursiveEntries,
+            Some("\"folder: cats\""),
+        ),
+        (">open", RecursiveEntries, None),
+    ] {
+        palette.query = query.into();
+        assert_eq!(palette.search_scope(), scope, "{query}");
+        assert_eq!(palette.file_query().as_deref(), terms, "{query}");
+    }
+    palette.open_everything(false);
+    palette.query = "folder: @Cats".into();
+    assert_eq!(palette.file_query().as_deref(), Some("folder: @Cats"));
+    assert_eq!(palette.search_scope(), Everything);
+}
+
+#[test]
+fn mixed_results_keep_file_order_then_deduplicate_and_open_folders() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult};
+    let context = crate::fonts::test_context();
+    context.enable_accesskit();
+    let paths = [
+        "C:/media/cat.png",
+        "C:/media/cat.wav",
+        "C:/media/cat-old",
+        "C:/media/cat.jpg",
+    ]
+    .map(PathBuf::from);
+    let result = FileSearchResult {
+        request: FileSearchRequest {
+            root: "C:/media".into(),
+            query: "cat".into(),
+            scope: FileSearchScope::RecursiveEntries,
+        },
+        paths: paths.to_vec(),
+        folders: paths[2..].iter().cloned().collect(),
+        matches: 4,
+        skipped: 0,
+        error: None,
+    };
+    let mut palette = CommandPalette::default();
+    palette.open_files(false);
+    let frame = |palette: &mut CommandPalette, events| {
+        open_frame_at(
+            &context,
+            palette,
+            OpenSources {
+                files: &paths[..1],
+                folders: &paths[2..3],
+                search: Some(&result),
+                ..Default::default()
+            },
+            events,
+            (egui::vec2(800.0, 600.0), 0.0, 1.0),
+        )
+    };
+    for _ in 0..3 {
+        frame(&mut palette, vec![]);
+    }
+    assert_eq!(palette.selected_path.as_ref(), Some(&paths[0]));
+    frame(
+        &mut palette,
+        vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+    );
+    assert_eq!(palette.selected_path.as_ref(), Some(&paths[2]));
+    palette.open_files(false);
+    palette.query = "cat".into();
+    for _ in 0..3 {
+        frame(&mut palette, vec![]);
+    }
+    for (index, path) in paths.iter().enumerate() {
+        if index > 0 {
+            frame(
+                &mut palette,
+                vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+            );
+        }
+        assert_eq!(palette.selected_path.as_ref(), Some(path));
+    }
+    assert_eq!(
+        frame(
+            &mut palette,
+            vec![key(egui::Key::Enter, egui::Modifiers::ALT)]
+        )
+        .1,
+        [Choice::Open(RecentAction::Open(
+            paths[3].clone(),
+            RecentKind::Folder,
+            OpenTarget::Replace
+        ))]
+    );
+}
+
+#[test]
 fn file_expressions_keep_recent_priority_and_enter_uses_the_filtered_path() {
     let context = crate::fonts::test_context();
     context.enable_accesskit();
@@ -63,21 +179,53 @@ fn file_expressions_keep_recent_priority_and_enter_uses_the_filtered_path() {
 }
 
 #[test]
-fn recent_file_icons_follow_the_setting_without_changing_folder_or_command_rows() {
+fn file_icons_follow_the_setting_and_folder_icons_are_always_visible() {
+    use towavue_runtime_windows::{FileSearchRequest, FileSearchResult, FileSearchScope};
     for enabled in [false, true] {
-        for folders in [false, true] {
+        for (folders, scope) in [
+            (false, None),
+            (true, None),
+            (false, Some(FileSearchScope::RecursiveEntries)),
+            (false, Some(FileSearchScope::CurrentEntries)),
+            (true, Some(FileSearchScope::CurrentFolders)),
+        ] {
             let context = crate::fonts::test_context();
             context.enable_accesskit();
             context.global_style_mut(crate::chrome::style);
             crate::tab_icons::set(&context, enabled);
             let files = [PathBuf::from("C:/media/first.png")];
-            let sources = OpenSources {
-                files: &files,
-                folders: &files,
-                ..Default::default()
-            };
             let mut palette = CommandPalette::default();
             palette.open_files(folders);
+            let search = scope.map(|scope| {
+                if scope == FileSearchScope::RecursiveEntries {
+                    palette.query = "first".into();
+                } else {
+                    palette.open_current(folders);
+                }
+                FileSearchResult {
+                    request: FileSearchRequest {
+                        root: "C:/media".into(),
+                        query: palette.file_query().expect("search"),
+                        scope,
+                    },
+                    paths: files.to_vec(),
+                    folders: Default::default(),
+                    matches: 1,
+                    skipped: 0,
+                    error: None,
+                }
+            });
+            let history = if search.is_some() {
+                &[][..]
+            } else {
+                &files[..]
+            };
+            let sources = OpenSources {
+                files: history,
+                folders: history,
+                search: search.as_ref(),
+                ..Default::default()
+            };
             let mut output = egui::FullOutput::default();
             for _ in 0..4 {
                 output = open_frame_at(
@@ -102,7 +250,11 @@ fn recent_file_icons_follow_the_setting_without_changing_folder_or_command_rows(
                 }
                 _ => None,
             });
-            assert_eq!(icon.is_some(), enabled && !folders);
+            assert_eq!(
+                icon.is_some(),
+                enabled || folders,
+                "folders={folders} scope={scope:?}"
+            );
             if let Some(icon) = icon {
                 assert!(icon.calc_bounds().right() < text.pos.x);
                 let row = output
@@ -126,6 +278,9 @@ fn recent_file_icons_follow_the_setting_without_changing_folder_or_command_rows(
                         < 1.0,
                     "icon shares the ordinary label inset"
                 );
+                if folders {
+                    continue;
+                }
                 let color = egui::Color32::from_rgb(0x14, 0x7e, 0xff);
                 let color = color.gamma_multiply(f32::from(icon.vertices[0].color.a()) / 255.0);
                 assert!(
@@ -229,7 +384,7 @@ fn only_the_enter_target_has_selected_text_while_another_row_is_hovered() {
 fn current_prefixes_exclude_history_and_stale_scopes_and_keep_open_modifiers() {
     use towavue_runtime_windows::{FileSearchRequest, FileSearchResult, FileSearchScope};
     for (prefix, scope, kind) in [
-        ('@', FileSearchScope::CurrentFiles, RecentKind::File),
+        ('@', FileSearchScope::CurrentEntries, RecentKind::File),
         (':', FileSearchScope::CurrentFolders, RecentKind::Folder),
     ] {
         let context = crate::fonts::test_context();
@@ -243,7 +398,7 @@ fn current_prefixes_exclude_history_and_stale_scopes_and_keep_open_modifiers() {
             request: FileSearchRequest {
                 root: "C:/media".into(),
                 query: String::new(),
-                scope: FileSearchScope::RecursiveFiles,
+                scope: FileSearchScope::RecursiveEntries,
             },
             paths: vec![PathBuf::from("C:/media/current.png")],
             matches: 1,
@@ -321,9 +476,9 @@ fn japanese_file_search_preserves_paths_modifiers_and_remove_targets() {
                 }
                 let output = frame(&mut palette, vec![]).0;
                 let search_label = if folders {
-                    "最近開いたフォルダーを検索"
+                    "フォルダーを検索"
                 } else {
-                    "ファイルを検索"
+                    "ファイルとフォルダーを検索"
                 };
                 let tree = output
                     .platform_output
@@ -611,7 +766,7 @@ fn search_result_dismissal_is_query_local_and_recent_results_stay_deduplicated()
     let result = towavue_runtime_windows::FileSearchResult {
         folders: Default::default(),
         request: towavue_runtime_windows::FileSearchRequest {
-            scope: towavue_runtime_windows::FileSearchScope::RecursiveFiles,
+            scope: towavue_runtime_windows::FileSearchScope::RecursiveEntries,
             root: "C:/media".into(),
             query: "image".into(),
         },
@@ -657,12 +812,9 @@ fn search_result_dismissal_is_query_local_and_recent_results_stay_deduplicated()
         &mut palette,
         vec![egui::Event::PointerMoved(pos), press(true)],
     );
-    assert_eq!(
-        frame(&mut palette, vec![press(false)]).1,
-        [Choice::Open(RecentAction::Remove(
-            result.paths[1].clone(),
-            RecentKind::File
-        ))]
+    assert!(
+        frame(&mut palette, vec![press(false)]).1.is_empty(),
+        "dismissing a scan hit must not request history removal"
     );
     for _ in 0..4 {
         frame(&mut palette, vec![]);
@@ -1103,7 +1255,7 @@ fn current_search_status_replaces_one_category_with_shared_heading_style() {
                     scope: if folders {
                         FileSearchScope::CurrentFolders
                     } else {
-                        FileSearchScope::CurrentFiles
+                        FileSearchScope::CurrentEntries
                     },
                 },
                 paths: vec![PathBuf::from("C:/media/example.png")],

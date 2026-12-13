@@ -127,7 +127,20 @@ fn japanese_search_sort_and_recording_keep_persisted_command_and_key_names() {
         rows.iter()
             .map(|row| row.command.id)
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from([CommandId::OpenFolder, CommandId::OpenRecentFolder]),
+        std::collections::BTreeSet::from([CommandId::OpenFolder]),
+    );
+    settings.query = "フォルダーを検索".into();
+    assert_eq!(
+        settings
+            .rows_in(&bindings, Language::Japanese)
+            .iter()
+            .map(|row| row.command.id)
+            .collect::<std::collections::BTreeSet<_>>(),
+        std::collections::BTreeSet::from([
+            CommandId::GoToFile,
+            CommandId::OpenRecentFolder,
+            CommandId::SearchCurrentFolders,
+        ]),
     );
     assert!(settings.rows_in(&bindings, Language::English).is_empty());
     settings.query.clear();

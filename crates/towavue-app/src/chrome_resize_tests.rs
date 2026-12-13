@@ -389,10 +389,56 @@ fn tabs_shrink_before_scrollbars_and_caption_follows_actual_content() {
                 if bars != usize::from(overflow) {
                     failures.push(format!("bars={bars} density={density} window={window_width} count={count} tab={tab_width} strip={strip:?} content={content:?}"));
                 }
-                if !overflow
-                    && (caption.left() - (strip.left() + expected_content)).abs() > 1.0 / density
+                let label = localization::Text::CommandGoToFile.in_language(app.language());
+                let add = tree
+                    .nodes
+                    .iter()
+                    .find_map(|(_, node)| {
+                        (node.role() == egui::accesskit::Role::Button
+                            && node.label() == Some(label))
+                        .then(|| node.bounds())
+                        .flatten()
+                    })
+                    .expect("file picker button");
+                let left = strip.left() + expected_content.min(strip.width()) + gap;
+                if (add.x0 as f32 - left).abs() > 1.0 / density
+                    || (add.width() - add.height()).abs() > 0.01
+                    || (caption.left() - add.x1 as f32).abs() > 0.01
+                    || caption.width() < 50.0
                 {
-                    failures.push(format!("caption must follow final tab: density={density} window={window_width} count={count} tab={tab_width} strip={strip:?} content={content:?} caption={caption:?}"));
+                    failures.push(format!("add button must follow visible tabs: density={density} window={window_width} count={count} tab={tab_width} strip={strip:?} content={content:?} add={add:?} caption={caption:?}"));
+                }
+                if window_width == 640.0 && matches!(count, 1 | 20) {
+                    let pos = egui::pos2(
+                        (add.x0 + add.x1) as f32 * 0.5,
+                        (add.y0 + add.y1) as f32 * 0.5,
+                    );
+                    let mut actions = Vec::new();
+                    for pressed in [true, false] {
+                        let _ = context.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(egui::Rect::from_min_size(
+                                    egui::Pos2::ZERO,
+                                    egui::vec2(window_width, 300.0),
+                                )),
+                                events: vec![
+                                    egui::Event::PointerMoved(pos),
+                                    egui::Event::PointerButton {
+                                        pos,
+                                        button: egui::PointerButton::Primary,
+                                        pressed,
+                                        modifiers: egui::Modifiers::NONE,
+                                    },
+                                ],
+                                ..Default::default()
+                            },
+                            |ui| app.draw_top_bar(ui, &mut actions),
+                        );
+                    }
+                    assert!(matches!(
+                        actions.as_slice(),
+                        [UiAction::Command(CommandId::GoToFile)]
+                    ));
                 }
             }
         }

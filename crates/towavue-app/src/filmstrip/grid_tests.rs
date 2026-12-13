@@ -138,12 +138,12 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             .iter()
             .filter_map(|shape| match &shape.shape {
                 egui::Shape::Rect(rect)
-                    if rect.stroke.color == Color32::from_gray(0x75)
+                    if rect.stroke.color == crate::chrome::FOREGROUND
                         && rect.rect.width() > crate::gallery_rail::WIDTH =>
                 {
                     assert_eq!(rect.fill, Color32::TRANSPARENT);
                     assert_eq!(rect.stroke.width, 1.0);
-                    assert_eq!(rect.stroke_kind, egui::StrokeKind::Middle);
+                    assert_eq!(rect.stroke_kind, egui::StrokeKind::Outside);
                     Some(rect.rect)
                 }
                 _ => None,
@@ -162,7 +162,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 _ => None,
             })
             .expect("current thumbnail");
-        assert_eq!(outlines, [current.expand(indicator::GAP)]);
+        assert_eq!(outlines, [current.expand(2.0 / density)]);
         let (_, returning) = frame(
             &mut strip,
             &context,

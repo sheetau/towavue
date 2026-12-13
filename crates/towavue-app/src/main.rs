@@ -6042,7 +6042,10 @@ where
                     menu.response
                         .help_text(localization::Text::MainMenuDragHelp.in_language(language));
 
-                    let strip_width = (ui.available_width() - controls_width - 56.0).max(80.0);
+                    let add_width = layout.tab_height + ui.spacing().item_spacing.x;
+                    let strip_width = ((ui.available_width() - controls_width - 56.0).max(80.0)
+                        - add_width)
+                        .max(1.0);
 
                     ui.style_mut().always_scroll_the_only_direction = true;
                     scroll_style::control_style(ui.style_mut());
@@ -6693,6 +6696,25 @@ where
                     {
                         tab_focus::observe_pointer_control(&response, "tab-strip-scrollbar");
                     }
+                    let (add_rect, add) = ui.allocate_exact_size(
+                        egui::Vec2::splat(layout.tab_height),
+                        egui::Sense::click(),
+                    );
+                    let title = localization::Text::CommandGoToFile.in_language(language);
+                    add.widget_info(|| {
+                        egui::WidgetInfo::labeled(egui::WidgetType::Button, add.enabled(), title)
+                    });
+                    tab_focus::observe_pointer_control(&add, "tab-add");
+                    fluent::paint(
+                        ui,
+                        add_rect,
+                        fluent::Kind::Add,
+                        ui.style().interact(&add).fg_stroke.color,
+                    );
+                    if add.clicked() {
+                        actions.push(UiAction::Command(CommandId::GoToFile));
+                    }
+                    add.help_text(self.command_hint(CommandId::GoToFile, title));
                     let (mut drag_rect, _) = ui.allocate_exact_size(
                         egui::vec2(
                             (ui.available_width() - controls_width).max(20.0),
@@ -6702,7 +6724,7 @@ where
                     );
                     // The empty caption also owns the space above the inset tab row.
                     // Native hit testing still gives normal-window resize edges priority.
-                    drag_rect.min.x = strip_rect.left() + visible_width;
+                    drag_rect.min.x = add_rect.right();
                     drag_rect.min.y = layout.drag_top;
                     #[cfg(test)]
                     ui.ctx().data_mut(|data| {
@@ -14960,8 +14982,12 @@ mod tests {
                 assert!(
                     focused.is_some_and(|(_, node)| node
                         .label()
-                        .is_some_and(|name| name.starts_with("File"))),
-                    "reopened menu starts at File: {focused:?}"
+                        .is_some_and(|name| name.starts_with("Commands"))),
+                    "reopened menu starts at Commands: {focused:?}"
+                );
+                frame(
+                    &mut app,
+                    vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
                 );
                 frame(
                     &mut app,
@@ -14988,6 +15014,10 @@ mod tests {
                             || node.value() == Some("Edit added (source unchanged)"))
                             && node.role() != egui::accesskit::Role::Button
                     }));
+                    frame(
+                        &mut app,
+                        vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+                    );
                     frame(
                         &mut app,
                         vec![key(egui::Key::ArrowRight, egui::Modifiers::NONE)],

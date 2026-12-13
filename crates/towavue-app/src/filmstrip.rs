@@ -1609,15 +1609,30 @@ impl Filmstrip {
                         let item = &snapshot.items[index];
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
+                        let preview = self.previews.get(&item.path);
                         if selected == Some(index) {
+                            let density = ui.ctx().pixels_per_point();
+                            let bounds = if item.kind != MediaKind::Audio
+                                && matches!(preview, Some(Ok(_)))
+                            {
+                                // Unlike filled rectangles, texture meshes include a pixel center
+                                // on the leading edge and exclude it on the trailing edge. Match
+                                // that coverage at half pixels without rescaling the image.
+                                let edge = |p: egui::Pos2| {
+                                    (p * density - Vec2::splat(0.5)).ceil() / density
+                                };
+                                Rect::from_min_max(edge(rect.min), edge(rect.max))
+                            } else {
+                                rect
+                            };
                             ui.painter().rect_stroke(
-                                rect.expand(3.0 / ui.ctx().pixels_per_point()),
+                                bounds.expand(3.0 / density),
                                 0.0,
                                 egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
                                 egui::StrokeKind::Outside,
                             );
                         }
-                        match self.previews.get(&item.path) {
+                        match preview {
                             Some(Ok((texture, duration))) => {
                                 let target = if item.kind == MediaKind::Audio {
                                     ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);

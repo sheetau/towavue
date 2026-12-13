@@ -148,6 +148,11 @@ fn media_reference_layouts_reach_the_gpu() {
                             },
                         );
                     }
+                    let check_outline = matches!(scene, "image-filmstrip" | "image-filmstrip-row");
+                    if check_outline {
+                        app.filmstrip
+                            .seed_outline_fixture(&context, app.path.as_deref().expect("current"));
+                    }
                     if scene.starts_with("image-filmstrip") {
                         app.filmstrip_open = true;
                         app.filmstrip_grid = scene != "image-filmstrip-row";
@@ -249,7 +254,9 @@ fn media_reference_layouts_reach_the_gpu() {
                             assert!(session.advance_pending());
                         }
                     }
-                    let width = (1228.0 * density) as u32;
+                    // Odd viewport widths put both edges of the current image on half pixels.
+                    let view_width = if check_outline { 1229.0 } else { 1228.0 };
+                    let width = (view_width * density) as u32;
                     let height = (708.0 * density) as u32;
                     renderer
                         .resize_surface(width, height)
@@ -282,7 +289,7 @@ fn media_reference_layouts_reach_the_gpu() {
                             max_texture_side: Some(renderer.max_texture_side()),
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
-                                egui::vec2(1228.0, 708.0),
+                                egui::vec2(view_width, 708.0),
                             )),
                             ..Default::default()
                         };
@@ -544,6 +551,28 @@ fn media_reference_layouts_reach_the_gpu() {
                             row.iter().filter(|p| p[0] > 64).count() > 20,
                             "browser status controls reach GPU: {scene}/{density}"
                         );
+                        if check_outline {
+                            let mut bounds = egui::Rect::NOTHING;
+                            for (i, pixel) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                                if *pixel == [64, 150, 210, 255] {
+                                    bounds.extend_with(egui::pos2(
+                                        (i % width as usize) as f32,
+                                        (i / width as usize) as f32,
+                                    ));
+                                }
+                            }
+                            assert!(bounds.is_positive(), "current thumbnail");
+                            let center = bounds.center();
+                            let start = center.y as isize * width as isize + center.x as isize;
+                            let gaps = [-1, 1, -(width as isize), width as isize].map(|step| {
+                                let red = |n| pixels[(start + step * n) as usize * 4];
+                                let edge = (0..110).find(|&n| red(n) != 64).expect("image edge");
+                                let stroke =
+                                    (edge..edge + 8).find(|&n| red(n) > 100).expect("outline");
+                                stroke - edge
+                            });
+                            assert_eq!(gaps, [3; 4], "{scene} at {density}");
+                        }
                         if scene.ends_with("-search") {
                             assert!(
                                 context.text_edit_focused(),

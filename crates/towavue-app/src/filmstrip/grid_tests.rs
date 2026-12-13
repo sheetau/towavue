@@ -1,5 +1,16 @@
 use super::*;
 
+impl Filmstrip {
+    pub(crate) fn seed_outline_fixture(&mut self, context: &Context, path: &Path) {
+        let texture = context.load_texture(
+            "outline fixture",
+            egui::ColorImage::filled([72, 96], Color32::from_rgb(64, 150, 210)),
+            Default::default(),
+        );
+        self.previews.insert(path.to_owned(), Ok((texture, None)));
+    }
+}
+
 fn frame(
     strip: &mut Filmstrip,
     context: &Context,
@@ -162,7 +173,17 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 _ => None,
             })
             .expect("current thumbnail");
-        assert_eq!(outlines, [current.expand(3.0 / density)]);
+        assert_eq!(outlines.len(), 1);
+        let outline = outlines[0];
+        for (painted, frame, direction) in [
+            (current.left(), outline.left(), -1.0),
+            (current.right(), outline.right(), 1.0),
+            (current.top(), outline.top(), -1.0),
+            (current.bottom(), outline.bottom(), 1.0),
+        ] {
+            let covered = (painted * density - 0.5).ceil();
+            assert_eq!((frame * density).round() - covered, 3.0 * direction);
+        }
         let (_, returning) = frame(
             &mut strip,
             &context,

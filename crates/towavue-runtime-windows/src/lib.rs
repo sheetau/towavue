@@ -57,6 +57,8 @@ mod file_search;
 mod folder_browser;
 pub use folder_browser::{BrowserFolder, FolderBrowser, FolderListing};
 mod fonts;
+mod text_breaks;
+pub use text_breaks::{TextBreaks, text_breaks};
 mod image;
 mod image_clipboard;
 mod image_color;

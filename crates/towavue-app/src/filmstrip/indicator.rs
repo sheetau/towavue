@@ -5,8 +5,18 @@ pub(super) const TEXT_GAP: f32 = 20.0;
 pub(super) const TEXT_WIDTH: f32 = layout::DIAMETER * 1.5;
 pub(super) const MAX_ROWS: usize = 2;
 
-pub(super) fn caption(text: String, rows: usize) -> egui::text::LayoutJob {
-    crate::hover_help::filename_job(text, crate::chrome::FOREGROUND, TEXT_WIDTH, rows)
+pub(super) fn caption_width(left: f32, rail_left: f32) -> f32 {
+    // The bracket follows the actual thumbnail, so tall images leave less room.
+    (rail_left - 4.0 - left).clamp(1.0, TEXT_WIDTH)
+}
+
+pub(super) fn caption(
+    ui: &egui::Ui,
+    text: String,
+    width: f32,
+    rows: usize,
+) -> std::sync::Arc<egui::Galley> {
+    crate::hover_help::filename_galley(ui, text, crate::chrome::FOREGROUND, width, rows)
 }
 
 /// One rectangle in content coordinates, independent of keyboard ownership.

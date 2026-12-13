@@ -1708,12 +1708,17 @@ impl Filmstrip {
                     }
                     if let Some(index) = selected_index {
                         let bounds = self.indicator.paint(ui, card_rect(index), origin);
+                        let width = if grid {
+                            indicator::caption_width(bounds.left(), rail.left())
+                        } else {
+                            indicator::TEXT_WIDTH
+                        };
                         for (caption, below) in [
                             (format!("{} / {}", index + 1, snapshot.items.len()), false),
                             (display_name(&snapshot.items[index].path), true),
                         ] {
                             let rows = if below { caption_rows } else { 1 };
-                            let text = ui.painter().layout_job(indicator::caption(caption, rows));
+                            let text = indicator::caption(ui, caption, width, rows);
                             let y = if below {
                                 bounds.bottom() + indicator::TEXT_GAP
                             } else {

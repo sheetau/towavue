@@ -99,7 +99,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             frame(&mut strip, &context, &snapshot, step as f64 / 60.0, vec![]);
         }
         let geometry = strip.layout.grid.expect("production grid");
-        assert_eq!(geometry.columns, 6);
+        assert_eq!(geometry.columns, 5);
         let card = |strip: &Filmstrip, index| {
             let id = strip
                 .card_paths
@@ -111,7 +111,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         };
         let first = card(&strip, 0);
         assert!((first.size().length() - layout::DIAMETER).abs() < 0.001);
-        assert!((first.center().x - 155.0).abs() < 0.001);
+        assert!((first.center().x - 200.0).abs() < 0.001);
         assert!((first.center().y - 152.0).abs() < 0.001);
         frame(
             &mut strip,
@@ -140,7 +140,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         for label in ["item-0.png", "1 / 100"] {
             assert_eq!(caption_count(&moved, label), 0, "{label}");
         }
-        for label in ["item-6.png", "7 / 100"] {
+        for label in ["item-5.png", "6 / 100"] {
             assert_eq!(caption_count(&moved, label), 1, "{label}");
         }
         // The current file keeps its outline as keyboard focus moves and the grid scrolls.
@@ -193,7 +193,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         );
         assert_eq!(caption_count(&returning, "item-0.png"), 1);
         assert_eq!(caption_count(&returning, "1 / 100"), 1);
-        assert_eq!(caption_count(&returning, "item-6.png"), 0);
+        assert_eq!(caption_count(&returning, "item-5.png"), 0);
         assert_eq!(strip.selection.as_ref(), Some(&snapshot.items[0].path));
         frame(
             &mut strip,
@@ -362,6 +362,48 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
 }
 
 #[test]
+fn grid_caption_stays_clear_of_the_rail_at_column_thresholds() {
+    for density in [1.0, 1.25, 2.0] {
+        let context = crate::fonts::test_context();
+        context.set_pixels_per_point(density);
+        let _ = context.run_ui(Default::default(), |ui| {
+            for width in [160.0, 279.0, 420.0, 559.0, 560.0, 980.0, 1260.0] {
+                let screen = Rect::from_min_size(egui::pos2(35.0, 0.0), egui::vec2(width, 480.0));
+                let inset = screen.shrink(8.0);
+                let geometry = grid::Grid::new(screen, inset);
+                let rail = inset.right() - crate::gallery_rail::WIDTH;
+                for aspect in [0.01, 0.75, 1.0, 3.0] {
+                    let card =
+                        geometry.rect(geometry.columns - 1, inset.min, egui::vec2(aspect, 1.0));
+                    let left = card.left() - indicator::GAP;
+                    let available = indicator::caption_width(left, rail);
+                    assert!(available <= indicator::TEXT_WIDTH);
+                    let text = indicator::caption(
+                        ui,
+                        "An exceptionally wide filename ".repeat(5),
+                        available,
+                        2,
+                    );
+                    assert_eq!(text.rows.len(), 2);
+                    assert!(text.elided);
+                    assert!(
+                        left + text.mesh_bounds.right() < rail,
+                        "{width} at {density}"
+                    );
+                }
+                if geometry.columns > 1 {
+                    let first = geometry.rect(0, inset.min, Vec2::splat(1.0));
+                    assert_eq!(
+                        indicator::caption_width(first.left() - indicator::GAP, rail),
+                        indicator::TEXT_WIDTH
+                    );
+                }
+            }
+        });
+    }
+}
+
+#[test]
 fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
     for width in [220.0, 480.0, 960.0, 3840.0, 100_000.0] {
         let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 720.0));
@@ -383,7 +425,7 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
         if grid.columns > 1 {
             let a = grid.rect(0, egui::Pos2::ZERO, Vec2::splat(1.0));
             let b = grid.rect(1, egui::Pos2::ZERO, Vec2::splat(1.0));
-            assert!((b.center().x - a.center().x - grid.cell - layout::GAP).abs() < 0.001);
+            assert!((b.center().x - a.center().x - grid.cell - 20.0).abs() < 0.001);
         }
         for offset in [0.0, 500.0, 50_000.0] {
             let viewport = Rect::from_min_size(egui::pos2(0.0, offset), egui::vec2(width, 704.0));
@@ -393,7 +435,7 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
             }
             assert_eq!(
                 grid.columns,
-                (((available + layout::GAP) / (grid.cell + layout::GAP)).floor() as usize).max(1)
+                (((available + 20.0) / (grid.cell + 20.0)).floor() as usize).max(1)
             );
         }
         let a = grid.rect(0, egui::Pos2::ZERO, egui::vec2(1.0, 20.0));
@@ -410,9 +452,8 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
                     "縦長の写真".repeat(10),
                     "abcdefghij".repeat(10),
                 ] {
-                    let text = ui
-                        .painter()
-                        .layout_job(indicator::caption(name, indicator::MAX_ROWS));
+                    let text =
+                        indicator::caption(ui, name, indicator::TEXT_WIDTH, indicator::MAX_ROWS);
                     assert_eq!(text.rows.len(), 2);
                     assert!(text.elided);
                     let bottom = a.bottom()

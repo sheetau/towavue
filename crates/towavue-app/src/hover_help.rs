@@ -55,39 +55,125 @@ pub fn frame(style: &egui::Style) -> egui::Frame {
         .stroke(egui::Stroke::NONE)
 }
 
-/// Prefer the last fitting glyph. A dash near the start of a long filename
-/// should not consume a row and force an otherwise avoidable ellipsis.
-pub(crate) fn filename_job(
+/// Use the last legal break that fits. If a single run is wider than a
+/// whole row, fill the available space up to a grapheme boundary instead.
+fn soft_breaks(ui: &Ui, paragraph: &str, width: f32, limit: usize) -> Vec<usize> {
+    let measured = ui.painter().layout_no_wrap(
+        paragraph.to_owned(),
+        egui::FontId::proportional(TEXT_SIZE),
+        egui::Color32::WHITE,
+    );
+    let Some(row) = measured.rows.first().filter(|row| row.size.x > width) else {
+        return Vec::new();
+    };
+    let glyphs = &row.glyphs;
+    let Some(breaks) = towavue_runtime_windows::text_breaks(paragraph) else {
+        return Vec::new();
+    };
+    if breaks.lines.last() != Some(&glyphs.len()) {
+        return Vec::new();
+    }
+    let mut result = Vec::new();
+    let mut start = 0;
+    while start < glyphs.len() && result.len() < limit {
+        let right = glyphs[start].pos.x + width;
+        let fit = start + glyphs[start..].partition_point(|glyph| glyph.max_x() <= right);
+        if fit == glyphs.len() {
+            break;
+        }
+        let count = breaks.lines.partition_point(|&end| end <= fit);
+        let previous = breaks.lines[..count].last().copied().unwrap_or(0);
+        let end = if previous > start {
+            previous
+        } else {
+            let count = breaks.graphemes.partition_point(|&end| end <= fit);
+            breaks.graphemes[..count]
+                .last()
+                .copied()
+                .filter(|&end| end > start)
+                .unwrap_or(breaks.graphemes[count])
+        };
+        if end >= glyphs.len() {
+            break;
+        }
+        result.push(end);
+        start = end;
+    }
+    result
+}
+
+pub(crate) fn filename_galley(
+    ui: &Ui,
     text: String,
     color: egui::Color32,
     width: f32,
     rows: usize,
-) -> egui::text::LayoutJob {
-    let mut job = egui::text::LayoutJob::simple(
-        text,
-        egui::FontId::proportional(TEXT_SIZE),
-        color,
-        width.max(1.0),
-    );
-    job.wrap.break_anywhere = true;
-    job.wrap.max_rows = rows;
-    job.wrap.overflow_character = Some('…');
-    job
+) -> std::sync::Arc<egui::Galley> {
+    let width = width.max(1.0);
+    let job = |text| {
+        let mut job = egui::text::LayoutJob::simple(
+            text,
+            egui::FontId::proportional(TEXT_SIZE),
+            color,
+            width,
+        );
+        // The last visible row can use its full width before the ellipsis.
+        job.wrap.break_anywhere = true;
+        job.wrap.max_rows = rows;
+        job.wrap.overflow_character = Some('…');
+        job
+    };
+    let mut wrapped = String::new();
+    let mut soft_rows = Vec::new();
+    let mut line = 0;
+    for paragraph in text.split('\n') {
+        if line != 0 {
+            wrapped.push('\n');
+        }
+        let remaining = rows.saturating_sub(line + 1);
+        if remaining == 0 {
+            wrapped.push_str(paragraph);
+        } else {
+            let ends = soft_breaks(ui, paragraph, width, remaining);
+            let mut ends = ends.into_iter().peekable();
+            for (index, ch) in paragraph.chars().enumerate() {
+                if ends.next_if_eq(&index).is_some() {
+                    soft_rows.push(line);
+                    line += 1;
+                    wrapped.push('\n');
+                }
+                wrapped.push(ch);
+            }
+        }
+        line += 1;
+    }
+    if soft_rows.is_empty() {
+        return ui.painter().layout_job(job(text));
+    }
+    // egui accepts forced breaks only as newlines. Restore the original text
+    // and soft row endings for accessibility, selection and tooltip identity.
+    let mut galley = ui.painter().layout_job(job(wrapped));
+    let output = std::sync::Arc::make_mut(&mut galley);
+    output.job = std::sync::Arc::new(job(text));
+    for line in soft_rows {
+        output.rows[line].ends_with_newline = false;
+    }
+    galley
 }
 
 pub fn filename(ui: &Ui, text: String, width: f32) -> std::sync::Arc<egui::Galley> {
-    ui.painter()
-        .layout_job(filename_job(text, ui.visuals().text_color(), width, 4))
+    filename_galley(ui, text, ui.visuals().text_color(), width, 4)
 }
 
 pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
-    let job = filename_job(
+    let galley = filename_galley(
+        ui,
         text,
         ui.visuals().text_color(),
         ui.available_width(),
         usize::MAX,
     );
-    ui.add(egui::Label::new(job).wrap());
+    ui.add(egui::Label::new(galley));
 }
 
 pub trait HoverHelp {
@@ -243,12 +329,12 @@ mod tests {
     }
 
     #[test]
-    fn filenames_fill_each_row_past_early_separators_without_losing_the_suffix() {
+    fn oversized_unbroken_filenames_use_the_full_width_before_elision() {
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             let _ = context.run_ui(Default::default(), |ui| {
-                for separator in ["-", " ", "_", "."] {
+                for separator in ["_", ".", "W"] {
                     let prefix = format!("A{separator}WWWWWW");
                     let width = ui
                         .painter()
@@ -262,8 +348,8 @@ mod tests {
                         + 1.0;
                     for rows in [2, 3, 4] {
                         let name = format!("{prefix}{}WW.png", "WWWWWW".repeat(rows - 2));
-                        let job = filename_job(name.clone(), egui::Color32::WHITE, width, rows);
-                        let galley = ui.painter().layout_job(job);
+                        let galley =
+                            filename_galley(ui, name.clone(), egui::Color32::WHITE, width, rows);
                         assert_eq!(galley.rows.len(), rows);
                         assert_eq!(galley.rows[0].text(), prefix);
                         assert!(!galley.elided, "{name} at {density}");
@@ -272,6 +358,54 @@ mod tests {
                         assert_eq!(visible, name, "density {density}");
                         assert_eq!(galley.text(), name);
                     }
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn filenames_use_the_latest_fitting_windows_break_and_keep_explicit_newlines() {
+        for density in [1.0, 1.25, 2.0] {
+            let context = crate::fonts::test_context();
+            context.set_pixels_per_point(density);
+            let _ = context.run_ui(Default::default(), |ui| {
+                for (name, fits, expected) in [
+                    ("North beautiful day", "North beaut", "North "),
+                    ("A-Blue River.mp4", "A-Blue Riv", "A-Blue "),
+                    ("A Blue-River.mp4", "A Blue-Riv", "A Blue-"),
+                    ("A-WWWWWWWW.png", "A-WWWWWW", "A-"),
+                    ("A-Dreaming.png", "A-Dream", "A-"),
+                    ("Paris-Seine-night.jpg", "Paris-Seine-ni", "Paris-Seine-"),
+                    ("空と「青い海」.jpg", "空と「", "空と"),
+                    ("星空、夜の写真.jpg", "星空", "星"),
+                ] {
+                    let width = ui
+                        .painter()
+                        .layout_no_wrap(
+                            fits.into(),
+                            egui::FontId::proportional(TEXT_SIZE),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                        + 1.0;
+                    let text = format!("1\n{name}");
+                    let galley =
+                        filename_galley(ui, text.clone(), egui::Color32::WHITE, width, usize::MAX);
+                    assert_eq!(galley.text(), text);
+                    assert!(galley.rows[0].ends_with_newline);
+                    assert_eq!(galley.rows[1].text(), expected, "{name} at {density}");
+                    assert!(!galley.rows[1].ends_with_newline);
+                    assert!(!galley.elided);
+                    assert_eq!(
+                        galley
+                            .rows
+                            .iter()
+                            .skip(1)
+                            .map(|row| row.text())
+                            .collect::<String>(),
+                        name
+                    );
                 }
             });
         }

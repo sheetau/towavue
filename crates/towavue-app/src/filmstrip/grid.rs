@@ -1,5 +1,6 @@
 use super::*;
 
+const COLUMN_GAP: f32 = 20.0;
 /// Match Gallery's vertical pitch while retaining Filmstrip's end padding.
 const ROW_PITCH: f32 = GALLERY_CELL_SIZE + GALLERY_GAP;
 pub(super) const END_PADDING: f32 = 92.0;
@@ -18,8 +19,8 @@ impl Grid {
         let side = gallery_minimum_inset(screen.width());
         let width = (screen.width() - 2.0 * side).max(1.0);
         let cell = layout::DIAMETER.min(width);
-        let columns = columns(width, cell, layout::GAP);
-        let used = columns as f32 * cell + columns.saturating_sub(1) as f32 * layout::GAP;
+        let columns = columns(width, cell, COLUMN_GAP);
+        let used = columns as f32 * cell + columns.saturating_sub(1) as f32 * COLUMN_GAP;
         Self {
             columns,
             cell,
@@ -52,7 +53,7 @@ impl Grid {
         let cell = Rect::from_min_size(
             origin
                 + egui::vec2(
-                    self.left + (index % self.columns) as f32 * (self.cell + layout::GAP),
+                    self.left + (index % self.columns) as f32 * (self.cell + COLUMN_GAP),
                     self.padding() + (index / self.columns) as f32 * self.pitch(),
                 ),
             Vec2::splat(self.cell),

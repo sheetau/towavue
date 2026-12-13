@@ -26,6 +26,13 @@ limit those results to direct subfolders. The older `:beach` form still works.
 Remove the prefixes to return to ordinary search. Quote a literal leading
 symbol, as in `"@home"`.
 
+With `@`, files and folders each follow their fixed sort setting. Stronger
+matches come first, with the chosen order breaking ties. For example,
+`@ ext:png` lists PNG files in the selected media order. When the setting is
+Shell order, the picker breaks ties alphabetically by normalized path without
+waiting for Explorer. Gallery and Filmstrip keep the order of the list being
+filtered, including Gallery history and manually grouped images.
+
 ## Search Everything
 
 The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File, Open Folder and Save As use the index when available. Turn off **File > Use Everything for file dialogs** to open Windows dialogs by default. The icons beside the search field also open the corresponding Windows dialogs. In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.

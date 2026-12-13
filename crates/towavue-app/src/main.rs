@@ -7623,7 +7623,10 @@ where
                     scope: self.palette.search_scope(),
                 })
             });
-        if self.file_search.update(request) {
+        if self
+            .file_search
+            .update_with_orders(request, self.media_order, self.directory_order)
+        {
             self.request_redraw();
         }
     }

@@ -7,6 +7,51 @@ use towavue_core::KeySequence;
 use towavue_runtime_windows::{RecentFiles, RecentKind};
 
 #[test]
+fn current_picker_uses_independent_listing_orders_and_shell_text_fallback() {
+    use towavue_core::{ListingOrder, OrderKey, SortDirection};
+    let Some(root) = tests::isolated_test_root(
+        "recent_tests::current_picker_uses_independent_listing_orders_and_shell_text_fallback",
+    ) else {
+        return;
+    };
+    let folder = root.join("media");
+    std::fs::create_dir(&folder).expect("folder");
+    for index in [2, 10] {
+        std::fs::create_dir(folder.join(format!("dir{index}"))).expect("subfolder");
+        tab_transfer::tests::bitmap(&folder.join(format!("pic{index}.bmp")));
+    }
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.path = Some(folder.join("pic2.bmp"));
+    app.media_order = ListingOrder {
+        key: OrderKey::Name,
+        direction: SortDirection::Ascending,
+    };
+    app.palette_open = true;
+    app.palette.open_current(false);
+    let check = |app: &mut Application<_>, expected: &[&str]| {
+        app.update_file_search();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while app.file_search.result().is_none() {
+            assert!(Instant::now() < deadline, "current folder search");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!(
+            app.file_search.result().expect("results").paths,
+            expected
+                .iter()
+                .map(|name| folder.join(name))
+                .collect::<Vec<_>>()
+        );
+    };
+    check(&mut app, &["pic2.bmp", "pic10.bmp", "dir10", "dir2"]);
+    app.directory_order = app.media_order;
+    app.media_order = ListingOrder::default();
+    check(&mut app, &["pic10.bmp", "pic2.bmp", "dir2", "dir10"]);
+    app.palette.open_current(true);
+    check(&mut app, &["dir2", "dir10"]);
+}
+
+#[test]
 fn hierarchy_picker_opens_a_real_nested_result_and_clears_work_on_close() {
     let Some(root) = tests::isolated_test_root(
         "recent_tests::hierarchy_picker_opens_a_real_nested_result_and_clears_work_on_close",

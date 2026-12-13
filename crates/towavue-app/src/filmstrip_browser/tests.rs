@@ -889,6 +889,30 @@ fn context(density: f32) -> Context {
 }
 
 #[test]
+fn filtering_keeps_fixed_media_order_and_respects_a_new_source_generation() {
+    use towavue_core::{ListingOrder, OrderKey, SortDirection};
+    let mut source = snapshot(Path::new("C:/Media"));
+    let mut browser = Browser {
+        query: "ext:jpg".into(),
+        ..Default::default()
+    };
+    for direction in [SortDirection::Descending, SortDirection::Ascending] {
+        source.source = FolderSnapshotSource::Fixed(ListingOrder {
+            key: OrderKey::Name,
+            direction,
+        });
+        let projected = browser.project(Some(&source)).0.expect("projection");
+        assert_eq!(
+            projected.items,
+            [source.items[0].clone(), source.items[2].clone()]
+        );
+        assert_eq!(projected.source, source.source);
+        source.items.swap(0, 2);
+        source.generation += 1;
+    }
+}
+
+#[test]
 fn file_expressions_filter_without_changing_shell_order_identity_or_source() {
     let source = snapshot(Path::new("C:/Media"));
     let mut browser = Browser::default();

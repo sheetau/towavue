@@ -2,11 +2,54 @@
 use super::*;
 use std::os::windows::fs::MetadataExt;
 
-struct Entry {
-    path: PathBuf,
+#[derive(Eq, PartialEq)]
+pub(crate) struct Entry {
+    pub(crate) path: PathBuf,
+    order: ListingOrder,
     value: Option<u64>,
     name: Vec<u16>,
     extension: Vec<u16>,
+}
+
+impl Entry {
+    // Reuse the enumeration metadata for both browsing and bounded search.
+    pub(crate) fn new(path: PathBuf, metadata: &std::fs::Metadata, order: ListingOrder) -> Self {
+        debug_assert_ne!(order.key, OrderKey::Shell);
+        let value = match order.key {
+            OrderKey::Created => time_bucket(metadata.creation_time(), order.key),
+            OrderKey::Modified => time_bucket(metadata.last_write_time(), order.key),
+            OrderKey::Accessed => time_bucket(metadata.last_access_time(), order.key),
+            OrderKey::Size => Some(metadata.file_size()),
+            _ => None,
+        };
+        let extension = if order.key == OrderKey::Extension {
+            wide_null(path.extension().unwrap_or_default())
+        } else {
+            Vec::new()
+        };
+        Self {
+            order,
+            name: wide_null(path.file_name().unwrap_or_default()),
+            path,
+            value,
+            extension,
+        }
+    }
+}
+
+impl Ord for Entry {
+    fn cmp(&self, other: &Self) -> Ordering {
+        if self.order != other.order {
+            return self.order.encode().cmp(&other.order.encode());
+        }
+        compare(self, other, self.order)
+    }
+}
+
+impl PartialOrd for Entry {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
 }
 
 fn time_bucket(file_time: u64, key: OrderKey) -> Option<u64> {
@@ -74,29 +117,12 @@ pub(super) fn paths(
         {
             continue;
         }
-        let value = match order.key {
-            OrderKey::Created => time_bucket(metadata.creation_time(), order.key),
-            OrderKey::Modified => time_bucket(metadata.last_write_time(), order.key),
-            OrderKey::Accessed => time_bucket(metadata.last_access_time(), order.key),
-            OrderKey::Size => Some(metadata.file_size()),
-            _ => None,
-        };
-        let extension = if order.key == OrderKey::Extension {
-            wide_null(path.extension().unwrap_or_default())
-        } else {
-            Vec::new()
-        };
-        rows.push(Entry {
-            name: wide_null(path.file_name().unwrap_or_default()),
-            path,
-            value,
-            extension,
-        });
+        rows.push(Entry::new(path, &metadata, order));
     }
     if !current() {
         return None;
     }
-    rows.sort_unstable_by(|a, b| compare(a, b, order));
+    rows.sort_unstable();
     current().then(|| rows.into_iter().map(|entry| entry.path).collect())
 }
 
@@ -143,6 +169,10 @@ mod tests {
     #[test]
     fn fixed_dates_use_two_second_buckets_natural_ties_and_missing_values() {
         let row = |name: &str, time| Entry {
+            order: ListingOrder {
+                key: OrderKey::Created,
+                direction: Ascending,
+            },
             name: wide_null(OsStr::new(name)),
             path: PathBuf::from(name),
             extension: Vec::new(),

@@ -495,6 +495,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn filtering_preserves_history_and_selected_folder_order_across_order_changes() {
+        use crate::audio_export::tests::frame;
+        use towavue_core::{ListingOrder, OrderKey, SortDirection};
+        let Some(root) = crate::tests::isolated_test_root(
+            "gallery::tests::filtering_preserves_history_and_selected_folder_order_across_order_changes",
+        ) else {
+            return;
+        };
+        let folder = root.join("pictures");
+        std::fs::create_dir(&folder).expect("folder");
+        let images = ["pic2.bmp", "pic10.bmp", "other.bmp"].map(|file| folder.join(file));
+        for image in &images {
+            crate::tab_transfer::tests::bitmap(image);
+        }
+        let mut app = Application::new(None, |_| {}).expect("app");
+        app.media_order = ListingOrder {
+            key: OrderKey::Name,
+            direction: SortDirection::Ascending,
+        };
+        app.gallery_paths = images.iter().rev().cloned().collect();
+        app.gallery_search = "name:pic".into();
+        let context = crate::fonts::test_context();
+        context.enable_accesskit();
+        context.global_style_mut(crate::chrome::style);
+        app.ui_context = Some(context);
+        let check = |app: &mut Application<_>, indices: [usize; 2]| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            while app.gallery_folder.generation.is_some() {
+                assert!(std::time::Instant::now() < deadline, "folder order");
+                app.finish_gallery_folder();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            for _ in 0..3 {
+                frame(app, egui::vec2(800.0, 500.0), vec![]);
+            }
+            assert_eq!(
+                app.gallery_listing.filtered,
+                indices.map(|index| images[index].clone())
+            );
+        };
+        check(&mut app, [1, 0]);
+        app.set_gallery_folder(Some(folder));
+        check(&mut app, [0, 1]);
+        app.media_order.direction = SortDirection::Descending;
+        app.reorder_gallery_folder();
+        check(&mut app, [1, 0]);
+        app.set_gallery_folder(None);
+        check(&mut app, [1, 0]);
+    }
+
+    #[test]
     fn folder_source_lists_unvisited_files_and_restores_history() {
         let Some(root) = crate::tests::isolated_test_root(
             "gallery::tests::folder_source_lists_unvisited_files_and_restores_history",

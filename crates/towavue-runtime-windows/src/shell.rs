@@ -42,6 +42,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{Interface, PCWSTR, w};
 
 mod fixed;
+pub(crate) use fixed::Entry as FixedEntry;
 mod navigation;
 pub use navigation::{FolderNavigationFailure, FolderNavigationResult};
 mod refresh;

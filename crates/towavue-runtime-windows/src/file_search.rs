@@ -9,7 +9,7 @@ use std::os::windows::fs::MetadataExt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use towavue_core::{FileQuery, MediaKind, search_text};
+use towavue_core::{FileQuery, ListingOrder, MediaKind, OrderKey, search_text};
 
 use crate::{Cancellation, LatestTask};
 
@@ -45,9 +45,40 @@ pub struct FileSearchResult {
     pub error: Option<FileSearchFailure>,
 }
 
+#[derive(Clone, Copy, Default, Eq, PartialEq)]
+struct CurrentOrders {
+    files: ListingOrder,
+    folders: ListingOrder,
+}
+
+impl CurrentOrders {
+    fn for_request(
+        request: Option<&FileSearchRequest>,
+        files: ListingOrder,
+        folders: ListingOrder,
+    ) -> Self {
+        let scope = request.map(|request| request.scope);
+        if !matches!(
+            scope,
+            Some(FileSearchScope::CurrentEntries | FileSearchScope::CurrentFolders)
+        ) {
+            return Self::default();
+        }
+        let mut orders = Self::default();
+        if scope == Some(FileSearchScope::CurrentEntries) && files.key != OrderKey::Shell {
+            orders.files = files;
+        }
+        if folders.key != OrderKey::Shell && ListingOrder::valid_for(folders.key, true) {
+            orders.folders = folders;
+        }
+        orders
+    }
+}
+
 #[derive(Default)]
 struct State {
     request: Option<FileSearchRequest>,
+    orders: CurrentOrders,
     revision: u64,
     result: Option<Arc<FileSearchResult>>,
 }
@@ -74,13 +105,26 @@ impl FileSearch {
     }
 
     pub fn update(&mut self, request: Option<FileSearchRequest>) -> bool {
+        self.update_with_orders(request, ListingOrder::default(), ListingOrder::default())
+    }
+
+    /// Fixed listing orders break ties only in current-folder results. Shell
+    /// order keeps the existing text fallback without opening a Shell view.
+    pub fn update_with_orders(
+        &mut self,
+        request: Option<FileSearchRequest>,
+        files: ListingOrder,
+        folders: ListingOrder,
+    ) -> bool {
+        let orders = CurrentOrders::for_request(request.as_ref(), files, folders);
         let revision = {
             let mut state = self.state.lock().expect("file search state");
-            if state.request == request {
+            if state.request == request && state.orders == orders {
                 return false;
             }
             state.revision = state.revision.wrapping_add(1);
             state.request = request.clone();
+            state.orders = orders;
             state.result = None;
             state.revision
         };
@@ -93,7 +137,7 @@ impl FileSearch {
         #[cfg(test)]
         let before_publish = self.before_publish.clone();
         self.worker.submit(move |cancellation| {
-            let Some(result) = scan(request, &cancellation) else {
+            let Some(result) = scan_with_orders(request, orders, &cancellation) else {
                 return;
             };
             #[cfg(test)]
@@ -139,7 +183,33 @@ impl Drop for FileSearch {
     }
 }
 
+// The heap compares the match score first, then this key, before applying
+// the result limit. Sorting only the retained paths can lose the best ties.
+#[derive(Eq, PartialEq, Ord, PartialOrd)]
+enum RankedPath {
+    Text(String, PathBuf),
+    Fixed(crate::shell::FixedEntry),
+}
+
+impl RankedPath {
+    fn into_path(self) -> PathBuf {
+        match self {
+            Self::Text(_, path) => path,
+            Self::Fixed(entry) => entry.path,
+        }
+    }
+}
+
+#[cfg(test)]
 fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileSearchResult> {
+    scan_with_orders(request, CurrentOrders::default(), cancellation)
+}
+
+fn scan_with_orders(
+    request: FileSearchRequest,
+    orders: CurrentOrders,
+    cancellation: &Cancellation,
+) -> Option<FileSearchResult> {
     let mut result = FileSearchResult {
         request,
         paths: Vec::new(),
@@ -222,10 +292,10 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
             }
         }
         let path = entry.path();
-        let (best, score) = if metadata.is_dir() {
-            (&mut folders, expression.folder_score(&path))
+        let (best, order, score) = if metadata.is_dir() {
+            (&mut folders, orders.folders, expression.folder_score(&path))
         } else if !folders_only && metadata.is_file() && MediaKind::from_path(&path).is_some() {
-            (&mut files, expression.score(&path))
+            (&mut files, orders.files, expression.score(&path))
         } else {
             continue;
         };
@@ -233,7 +303,12 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
             continue;
         };
         result.matches += 1;
-        let ranked = (score, search_text(&path.to_string_lossy()), path);
+        let key = if order.key == OrderKey::Shell {
+            RankedPath::Text(search_text(&path.to_string_lossy()), path)
+        } else {
+            RankedPath::Fixed(crate::shell::FixedEntry::new(path, &metadata, order))
+        };
+        let ranked = (score, key);
         if best.len() < FILE_SEARCH_LIMIT {
             best.push(ranked);
         } else if best.peek().is_some_and(|worst| ranked < *worst) {
@@ -247,9 +322,10 @@ fn scan(request: FileSearchRequest, cancellation: &Cancellation) -> Option<FileS
     result.paths = files
         .into_sorted_vec()
         .into_iter()
-        .map(|(_, _, path)| path)
+        .map(|(_, key)| key.into_path())
         .collect();
-    for (_, _, path) in folders.into_sorted_vec() {
+    for (_, key) in folders.into_sorted_vec() {
+        let path = key.into_path();
         result.folders.insert(path.clone());
         result.paths.push(path);
     }
@@ -261,6 +337,90 @@ mod tests {
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
+
+    #[test]
+    fn current_order_changes_invalidate_only_affected_requests_and_preserve_relevance() {
+        use towavue_core::SortDirection::{Ascending, Descending};
+        let root = fixture("current-orders");
+        for (name, size) in [("pic2.png", 2), ("pic10.png", 7), ("other-pic.png", 10)] {
+            fs::write(root.join(name), vec![0; size]).expect("media");
+        }
+        for name in ["pic2", "pic10"] {
+            fs::create_dir(root.join(name)).expect("folder");
+        }
+        let size = ListingOrder {
+            key: OrderKey::Size,
+            direction: Descending,
+        };
+        let name = ListingOrder {
+            key: OrderKey::Name,
+            direction: Ascending,
+        };
+        let shell = ListingOrder::default();
+        let (tx, rx) = mpsc::channel();
+        let mut worker = FileSearch::new(move || {
+            let _ = tx.send(());
+        })
+        .expect("worker");
+        let mut request = FileSearchRequest {
+            root: root.clone(),
+            scope: FileSearchScope::CurrentEntries,
+            query: String::new(),
+        };
+        let check = |worker: &mut FileSearch,
+                     request: &FileSearchRequest,
+                     files,
+                     folders,
+                     expected: &[&str]| {
+            assert!(worker.update_with_orders(Some(request.clone()), files, folders));
+            rx.recv_timeout(Duration::from_secs(5)).expect("published");
+            let result = worker.result().expect("completed");
+            assert_eq!(
+                result.paths,
+                expected
+                    .iter()
+                    .map(|item| root.join(item))
+                    .collect::<Vec<_>>()
+            );
+            assert!(!worker.update_with_orders(Some(request.clone()), files, folders));
+        };
+        check(
+            &mut worker,
+            &request,
+            size,
+            name,
+            &["other-pic.png", "pic10.png", "pic2.png", "pic2", "pic10"],
+        );
+        check(
+            &mut worker,
+            &request,
+            name,
+            shell,
+            &["other-pic.png", "pic2.png", "pic10.png", "pic10", "pic2"],
+        );
+        request.query = "pic".into();
+        check(
+            &mut worker,
+            &request,
+            size,
+            name,
+            &["pic10.png", "pic2.png", "other-pic.png", "pic2", "pic10"],
+        );
+        request.scope = FileSearchScope::CurrentFolders;
+        check(&mut worker, &request, size, name, &["pic2", "pic10"]);
+        assert!(!worker.update_with_orders(Some(request.clone()), shell, name));
+        request.scope = FileSearchScope::RecursiveEntries;
+        check(
+            &mut worker,
+            &request,
+            name,
+            name,
+            &["pic10.png", "pic2.png", "other-pic.png", "pic10", "pic2"],
+        );
+        assert!(!worker.update(Some(request)));
+        drop(worker);
+        fs::remove_dir_all(root).expect("owned fixture cleanup");
+    }
 
     #[test]
     fn current_scopes_list_only_immediate_children_and_allow_empty_queries() {
@@ -540,6 +700,26 @@ mod tests {
             root: root.clone(),
             query: "image".into(),
         };
+        let mut current = request.clone();
+        current.scope = FileSearchScope::CurrentEntries;
+        current.query = "ext:jpg".into();
+        let descending = ListingOrder {
+            key: OrderKey::Name,
+            direction: towavue_core::SortDirection::Descending,
+        };
+        let ordered = scan_with_orders(
+            current,
+            CurrentOrders {
+                files: descending,
+                ..Default::default()
+            },
+            &Cancellation::default(),
+        )
+        .expect("limited search");
+        assert_eq!(ordered.matches, FILE_SEARCH_LIMIT as u64 + 10);
+        assert_eq!(ordered.paths.len(), FILE_SEARCH_LIMIT);
+        assert_eq!(ordered.paths[0], root.join("image-1009.jpg"));
+        assert_eq!(ordered.paths.last(), Some(&root.join("image-0010.jpg")));
         let result = scan(request, &Cancellation::default()).expect("scan");
         assert_eq!(result.matches, FILE_SEARCH_LIMIT as u64 + 12);
         assert_eq!(result.paths.len(), FILE_SEARCH_LIMIT + 1);

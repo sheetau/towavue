@@ -55,18 +55,43 @@ pub fn frame(style: &egui::Style) -> egui::Frame {
         .stroke(egui::Stroke::NONE)
 }
 
-pub fn filename(ui: &Ui, text: String, width: f32) -> std::sync::Arc<egui::Galley> {
+/// Prefer the last fitting glyph. A dash near the start of a long filename
+/// should not consume a row and force an otherwise avoidable ellipsis.
+pub(crate) fn filename_job(
+    text: String,
+    color: egui::Color32,
+    width: f32,
+    rows: usize,
+) -> egui::text::LayoutJob {
     let mut job = egui::text::LayoutJob::simple(
         text,
         egui::FontId::proportional(TEXT_SIZE),
-        ui.visuals().text_color(),
+        color,
         width.max(1.0),
     );
-    job.wrap.max_rows = 4;
-    ui.painter().layout_job(job)
+    job.wrap.break_anywhere = true;
+    job.wrap.max_rows = rows;
+    job.wrap.overflow_character = Some('…');
+    job
+}
+
+pub fn filename(ui: &Ui, text: String, width: f32) -> std::sync::Arc<egui::Galley> {
+    ui.painter()
+        .layout_job(filename_job(text, ui.visuals().text_color(), width, 4))
+}
+
+pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
+    let job = filename_job(
+        text,
+        ui.visuals().text_color(),
+        ui.available_width(),
+        usize::MAX,
+    );
+    ui.add(egui::Label::new(job).wrap());
 }
 
 pub trait HoverHelp {
+    fn help_path(self, path: &std::path::Path) -> Self;
     fn help_text(self, text: impl Into<WidgetText>) -> Self;
     fn disabled_help_text(self, text: impl Into<WidgetText>) -> Self;
     fn help_ui(self, content: impl FnOnce(&mut Ui)) -> Self;
@@ -74,6 +99,13 @@ pub trait HoverHelp {
 }
 
 impl HoverHelp for Response {
+    fn help_path(self, path: &std::path::Path) -> Self {
+        self.help_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            show_full_name(ui, path.display().to_string());
+        })
+    }
+
     fn help_text(self, text: impl Into<WidgetText>) -> Self {
         self.help_ui(|ui| text_content(ui, text))
     }
@@ -207,6 +239,41 @@ mod tests {
                         <= 1.0 / density
                 );
             }
+        }
+    }
+
+    #[test]
+    fn filenames_fill_each_row_past_early_separators_without_losing_the_suffix() {
+        for density in [1.0, 1.25, 2.0] {
+            let context = crate::fonts::test_context();
+            context.set_pixels_per_point(density);
+            let _ = context.run_ui(Default::default(), |ui| {
+                for separator in ["-", " ", "_", "."] {
+                    let prefix = format!("A{separator}WWWWWW");
+                    let width = ui
+                        .painter()
+                        .layout_no_wrap(
+                            prefix.clone(),
+                            egui::FontId::proportional(TEXT_SIZE),
+                            egui::Color32::WHITE,
+                        )
+                        .size()
+                        .x
+                        + 1.0;
+                    for rows in [2, 3, 4] {
+                        let name = format!("{prefix}{}WW.png", "WWWWWW".repeat(rows - 2));
+                        let job = filename_job(name.clone(), egui::Color32::WHITE, width, rows);
+                        let galley = ui.painter().layout_job(job);
+                        assert_eq!(galley.rows.len(), rows);
+                        assert_eq!(galley.rows[0].text(), prefix);
+                        assert!(!galley.elided, "{name} at {density}");
+                        // Even the extension may cross a line. Compare what was drawn.
+                        let visible: String = galley.rows.iter().map(|row| row.text()).collect();
+                        assert_eq!(visible, name, "density {density}");
+                        assert_eq!(galley.text(), name);
+                    }
+                }
+            });
         }
     }
 

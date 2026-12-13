@@ -772,7 +772,7 @@ fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f3
                         ui.add(egui::Button::new(path.display().to_string()).truncate())
                     })
                     .inner
-                    .help_text(path.display().to_string());
+                    .help_path(path);
                 items.push((response.id, response.enabled()));
                 if response.gained_focus() {
                     response.scroll_to_me(None);

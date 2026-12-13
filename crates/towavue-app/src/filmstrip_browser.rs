@@ -534,7 +534,7 @@ impl Browser {
                     )
                 })
                 .inner
-                .help_text(path.display().to_string());
+                .help_path(path);
             let mut menu_actions = Vec::new();
             crate::thumbnail_menu::show(
                 ui,

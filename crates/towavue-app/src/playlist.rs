@@ -340,7 +340,7 @@ impl Playlist {
                                 ui.set_max_width(
                                     (ui.ctx().viewport_rect().width() - 32.0).clamp(1.0, 400.0),
                                 );
-                                ui.add(egui::Label::new(&name).wrap());
+                                crate::hover_help::show_full_name(ui, name.clone());
                             });
                         if reveal == Some(index) {
                             response.request_focus();

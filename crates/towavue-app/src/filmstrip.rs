@@ -1741,7 +1741,7 @@ impl Filmstrip {
                         if !deleted && response.middle_clicked() {
                             actions.push(UiAction::OpenFilmstripMedia(item.path.clone(), true));
                         }
-                        response.help_text(item.path.display().to_string());
+                        response.help_path(&item.path);
                     }
                     if !names && let Some(index) = selected_index {
                         let bounds = self.indicator.paint(ui, card_rect(index), origin);
@@ -2078,7 +2078,7 @@ impl Filmstrip {
                         });
                     }
                     if enabled {
-                        response.help_text(path.display().to_string());
+                        response.help_path(path);
                     }
                 }
             }

@@ -1265,7 +1265,7 @@ impl CommandPalette {
                     let response = ui
                         .push_id(path, |ui| row_button(ui, body, selected_row, atoms))
                         .inner
-                        .help_text(path.to_string_lossy());
+                        .help_path(path);
                     if let Some(kind) = icon {
                         let slot = egui::Rect::from_min_size(
                             body.min + egui::vec2(crate::chrome::PADDING as f32, 0.0),

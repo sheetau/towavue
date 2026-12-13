@@ -590,6 +590,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             })
                             .flatten();
                             let mut path_link = false;
+                            let mut path_tooltip = false;
                             let mut export_link = None;
                             let mut reading_adjustment = None;
                             let (text, color, tooltip) = if let Some(message) =
@@ -618,6 +619,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     message,
                                 )
                             } else if let Some(path) = self.displayed_image_path() {
+                                path_tooltip = true;
                                 path_link =
                                     !self.current_source_deleted() && !self.update_is_held();
                                 let parent = path
@@ -720,6 +722,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                                 hover_help::TEXT_SIZE,
                                                 chrome::FOREGROUND,
                                             ));
+                                        } else if path_tooltip {
+                                            hover_help::show_full_name(ui, tooltip.clone());
                                         } else {
                                             let hint = if export_link.is_some_and(|shown| {
                                                 self.export_notice_open_target(shown).is_some()

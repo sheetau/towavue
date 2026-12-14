@@ -398,6 +398,7 @@ enum UiAction {
     RevealExport(Instant),
     OpenExport(Instant),
     Update(updates::Action),
+    Guide(guide::Action),
     FinishResize(Option<towavue_core::ImageResize>),
     FinishColor(u64, bool),
     FinishRotation(u64, Option<towavue_core::ImageRotation>),
@@ -500,7 +501,6 @@ enum AppEvent {
     ),
     SaveAsDialogFinished(Result<Option<towavue_runtime_windows::SaveAsTarget>, DialogError>),
     PromptFinished(Result<PromptResponse, DialogError>),
-    GuideClosed(Result<(), DialogError>),
     About(towavue_runtime_windows::AboutEvent),
     LicenseGuideRevealed(std::io::Result<PathBuf>),
     FileRevealed(std::io::Result<PathBuf>),
@@ -3803,7 +3803,6 @@ where
             AppEvent::SavePickerChecked(serial, result) => self.save_picker_checked(serial, result),
             AppEvent::SaveAsDialogFinished(result) => self.finish_save_as_dialog(result),
             AppEvent::PromptFinished(result) => self.finish_native_prompt(result),
-            AppEvent::GuideClosed(result) => self.close_guide(result),
             AppEvent::About(event) => self.handle_about(event),
             AppEvent::LicenseGuideRevealed(result) => {
                 self.license_guide_pending = false;
@@ -4794,7 +4793,11 @@ where
             && self.export_error.is_none()
             && self.pending_guard.is_none()
         {
-            if self.audio_export_dialog.is_some() {
+            if let Some(guide) = &self.guide {
+                if let Some(action) = guide.show(&context) {
+                    actions.push(UiAction::Guide(action));
+                }
+            } else if self.audio_export_dialog.is_some() {
                 self.show_audio_export_options(&context, actions);
             } else if self.metadata_dialog.is_some() {
                 self.show_metadata_options(&context, actions);
@@ -7702,6 +7705,11 @@ where
                         && self.pending_guard.is_none()
                         && self.export_error.is_none()
                 }
+                UiAction::Guide(_) => {
+                    self.guide.is_some()
+                        && self.pending_guard.is_none()
+                        && self.export_error.is_none()
+                }
                 UiAction::FinishResize(_) => {
                     self.resize_dialog.is_some()
                         && self.pending_guard.is_none()
@@ -7762,6 +7770,7 @@ where
             UiAction::FinishVideoResize(token, value) => self.finish_video_resize(token, value),
             UiAction::FinishColor(token, apply) => self.finish_color(token, apply),
             UiAction::FinishRotation(token, value) => self.finish_rotation(token, value),
+            UiAction::Guide(action) => self.guide_action(action),
             UiAction::FinishResize(value) => {
                 let held = value.and_then(|value| {
                     self.capture_image_edit_view()
@@ -10301,7 +10310,11 @@ where
             self.cancel_shortcut_prefix();
             self.cancel_view_drag();
         }
-        if self.pending_dialog.is_some() || self.native_prompt.is_some() || self.about_open {
+        if self.pending_dialog.is_some()
+            || self.native_prompt.is_some()
+            || self.about_open
+            || self.guide.is_some()
+        {
             self.set_status(
                 localization::Text::CloseDialogBeforeLeaving
                     .in_language(language)
@@ -12247,6 +12260,7 @@ where
         });
         self.image_paste.pending.is_some()
             || self.about_open
+            || self.guide.is_some()
             || self.update_notice.is_some()
             || self.update_is_held() && !same_update
             || self.file_operations.busy()

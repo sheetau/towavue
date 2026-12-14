@@ -343,9 +343,8 @@ impl WindowHost {
             .any(|request| request.path.is_some())
         {
             self.guide_pending = None;
-            if let Some(guide) = self.windows.values_mut().find_map(|app| app.guide.as_mut()) {
-                guide.dismiss();
-                return; // Keep launch requests queued until the modal releases its owner.
+            for app in self.windows.values_mut().filter(|app| app.guide.is_some()) {
+                app.guide_action(crate::guide::Action::Interrupted);
             }
         }
         if self.updates.startup

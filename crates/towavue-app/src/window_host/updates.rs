@@ -249,6 +249,7 @@ impl WindowHost {
                     && app.pending_dialog.is_none()
                     && app.native_prompt.is_none()
                     && !app.about_open
+                    && app.guide.is_none()
                     && app.pending_guard.is_none()
                     && app.pending_window_launches.is_empty()
                     && app.update_close.as_ref().is_some_and(|close| {
@@ -474,6 +475,7 @@ impl WindowHost {
                                     && app.pending_dialog.is_none()
                                     && app.native_prompt.is_none()
                                     && !app.about_open
+                                    && app.guide.is_none()
                                     && app.active_export.is_none()
                         })
                 });

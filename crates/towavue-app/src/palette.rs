@@ -28,6 +28,7 @@ pub(crate) use options::Value;
 mod highlight;
 mod preview;
 mod row;
+pub(super) use row::Keycaps;
 use row::{RowActions, label_gap, overlay_scroll_bar, row_button, row_icon};
 
 struct PresentedResults {

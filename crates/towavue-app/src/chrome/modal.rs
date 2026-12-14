@@ -8,6 +8,14 @@ const MAX_CONTENT_WIDTH: f32 = 400.0;
 
 /// Paint actions and return responses in the supplied order: primary, then cancel.
 pub fn modal_actions(ui: &mut Ui, actions: &[(&str, bool)]) -> Vec<egui::Response> {
+    actions_with_emphasis(ui, actions, None)
+}
+
+pub fn actions_with_emphasis(
+    ui: &mut Ui,
+    actions: &[(&str, bool)],
+    primary: Option<(usize, &str)>,
+) -> Vec<egui::Response> {
     super::flat_buttons(ui);
     ui.spacing_mut().item_spacing = egui::vec2(super::PADDING as f32, super::ITEM_GAP);
     ui.spacing_mut().interact_size.y = super::CONTROL_HEIGHT;
@@ -21,9 +29,13 @@ pub fn modal_actions(ui: &mut Ui, actions: &[(&str, bool)]) -> Vec<egui::Respons
     let available = ui.available_width().max(1.0);
     let widths: Vec<_> = actions
         .iter()
-        .map(|(label, _)| {
+        .enumerate()
+        .map(|(index, (label, _))| {
+            let label = primary
+                .filter(|(slot, _)| *slot == index)
+                .map_or(*label, |(_, widest)| widest);
             (ui.painter()
-                .layout_no_wrap((*label).into(), font.clone(), super::MUTED)
+                .layout_no_wrap(label.into(), font.clone(), super::MUTED)
                 .size()
                 .x
                 + 2.0 * ui.spacing().button_padding.x)
@@ -78,6 +90,18 @@ pub fn modal_actions(ui: &mut Ui, actions: &[(&str, bool)]) -> Vec<egui::Respons
             );
             if !actions[index].1 {
                 child.disable();
+            }
+            if primary.is_some_and(|(slot, _)| slot == index) {
+                let widgets = &mut child.visuals_mut().widgets;
+                for (state, fill) in [
+                    (&mut widgets.inactive, super::MUTED),
+                    (&mut widgets.hovered, super::FOREGROUND),
+                    (&mut widgets.active, super::FOREGROUND),
+                ] {
+                    state.weak_bg_fill = fill;
+                    state.bg_fill = fill;
+                    state.fg_stroke.color = super::SURFACE;
+                }
             }
             let response = child.add(
                 egui::Button::new(actions[index].0)
@@ -164,6 +188,17 @@ pub fn modal_body<R>(
     actions: &[&str],
     content: impl FnOnce(&mut Ui) -> R,
 ) -> R {
+    paged_modal_body(ui, title, &[], actions, content)
+}
+
+/// A paged dialog reserves enough space for the tallest wrapped heading.
+pub fn paged_modal_body<R>(
+    ui: &mut Ui,
+    title: &str,
+    headings: &[&str],
+    actions: &[&str],
+    content: impl FnOnce(&mut Ui) -> R,
+) -> R {
     let bounds = bounds(ui.ctx());
     ui.style_mut().override_font_id = Some(egui::FontId::proportional(super::TEXT_MD));
     for text in [egui::TextStyle::Body, egui::TextStyle::Button] {
@@ -193,26 +228,41 @@ pub fn modal_body<R>(
         node.set_label(title);
         node.set_modal();
     });
-    let title = egui::WidgetText::from(
-        egui::RichText::new(title)
-            .size(super::TEXT_LG)
-            .color(super::FOREGROUND),
-    )
-    .into_galley(
-        ui,
-        Some(egui::TextWrapMode::Wrap),
-        ui.available_width(),
-        egui::TextStyle::Body,
-    );
+    let inset = 2.0 * super::PADDING as f32;
+    let heading_width = if headings.is_empty() {
+        ui.available_width()
+    } else {
+        (ui.available_width() - inset).max(1.0)
+    };
+    let heading_galley = |title: &str| {
+        egui::WidgetText::from(
+            egui::RichText::new(title)
+                .size(super::TEXT_LG)
+                .color(super::FOREGROUND),
+        )
+        .into_galley(
+            ui,
+            Some(egui::TextWrapMode::Wrap),
+            heading_width,
+            egui::TextStyle::Body,
+        )
+    };
+    let page_title = title;
+    let title = heading_galley(title);
+    let heading_size = headings.iter().fold(title.size(), |size, text| {
+        size.max(heading_galley(text).size())
+    });
     let (header, _) = ui.allocate_exact_size(
         egui::vec2(
-            title.size().x + 2.0 * super::PADDING as f32,
-            title.size().y.max(super::ROW_HEIGHT),
+            heading_size.x + inset,
+            heading_size.y.max(super::ROW_HEIGHT),
         ),
         egui::Sense::hover(),
     );
     let heading = ui.put(
-        header.shrink2(egui::vec2(super::PADDING as f32, 0.0)),
+        header
+            .with_max_x(header.left() + title.size().x + inset)
+            .shrink2(egui::vec2(super::PADDING as f32, 0.0)),
         egui::Label::new(title).halign(egui::Align::Min),
     );
     let header_gap = (super::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0);
@@ -251,7 +301,11 @@ pub fn modal_body<R>(
         + footer_gap;
     let height = (bounds.height()
         - FRAME_SPACE
-        - heading.rect.height()
+        - if headings.is_empty() {
+            heading.rect.height()
+        } else {
+            header.height()
+        }
         - header_gap
         - ui.spacing().item_spacing.y
         - footer)
@@ -261,8 +315,13 @@ pub fn modal_body<R>(
     // Half a physical pixel retains their antialiasing at fractional densities.
     ui.visuals_mut().clip_rect_margin = 0.5 / ui.ctx().pixels_per_point();
     crate::scroll_style::control_style(ui.style_mut());
-    let body = egui::ScrollArea::vertical()
-        .id_salt("modal-body")
+    let scroll = egui::ScrollArea::vertical();
+    let scroll = if headings.is_empty() {
+        scroll.id_salt("modal-body")
+    } else {
+        scroll.id_salt(("modal-body", page_title))
+    };
+    let body = scroll
         .auto_shrink([true, true])
         .max_height(height)
         .min_scrolled_height(1.0)

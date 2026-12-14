@@ -26,7 +26,7 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
 
 /// Key names have caps; chord separators remain ordinary text. The width is
 /// measured once and reserved in the row so long names cannot overlap actions.
-pub(super) struct Keycaps(Vec<(std::sync::Arc<egui::Galley>, bool)>, f32);
+pub(crate) struct Keycaps(Vec<(std::sync::Arc<egui::Galley>, bool)>, f32);
 
 // A slash or plus can itself be a key. Split alternatives first, then chord
 // boundaries; a trailing plus is the literal Plus key, not a separator.

@@ -24,7 +24,8 @@ pub(crate) use menu_rows::{MenuRows, check_mark, menu_checkbox, menu_radio};
 mod modal;
 pub use dropdown::Dropdown;
 pub use modal::{
-    modal, modal_actions, modal_body, modal_description, modal_group_gap, set_modal_bounds,
+    actions_with_emphasis, modal, modal_actions, modal_body, modal_description, modal_group_gap,
+    paged_modal_body, set_modal_bounds,
 };
 
 mod reading_icon;

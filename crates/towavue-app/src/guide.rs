@@ -1,17 +1,75 @@
 use super::*;
 use crate::localization::{Language, Text};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::palette::Keycaps;
 
 pub(super) struct Guide {
-    dismiss: Arc<AtomicBool>,
     marker: Option<PathBuf>,
+    language: Language,
+    pages: [(String, Vec<Row>); 4],
+    page: usize,
+    body_size: std::cell::Cell<Option<(f32, f32, f32)>>,
 }
 
-impl Guide {
-    pub(super) fn dismiss(&mut self) {
-        // An external file launch interrupted the tour. Offer it next time.
-        self.marker = None;
-        self.dismiss.store(true, Ordering::Release);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Action {
+    Back,
+    Next,
+    Close,
+    Interrupted,
+}
+
+struct Row {
+    shortcut: String,
+    body: &'static str,
+}
+
+impl Row {
+    fn text(body: &'static str) -> Self {
+        Self {
+            shortcut: String::new(),
+            body,
+        }
+    }
+
+    fn show(&self, ui: &mut egui::Ui) {
+        let width = ui.available_width();
+        let padding = f32::from(chrome::PADDING);
+        let label = |ui: &mut egui::Ui, text: &str| {
+            ui.add(egui::Label::new(egui::RichText::new(text).color(chrome::MUTED)).wrap());
+        };
+        if self.shortcut.is_empty() {
+            ui.add_space(3.0);
+            label(ui, self.body);
+            ui.add_space(3.0);
+            return;
+        }
+        // Menu paths are ordinary text. Never draw them as keyboard chords.
+        let keys = Keycaps::new(ui, &self.shortcut, true);
+        if self.shortcut.contains(" > ") || keys.width() > width {
+            label(ui, &self.shortcut);
+            if !self.body.is_empty() {
+                label(ui, self.body);
+            }
+            return;
+        }
+        let inline = !self.body.is_empty() && width >= keys.width() + 100.0;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = padding * 2.0;
+            let (rect, response) = ui.allocate_exact_size(
+                egui::vec2(keys.width(), chrome::CONTROL_HEIGHT),
+                egui::Sense::hover(),
+            );
+            response.widget_info(|| {
+                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.shortcut)
+            });
+            keys.paint(ui, rect, true);
+            if inline {
+                label(ui, self.body);
+            }
+        });
+        if !inline && !self.body.is_empty() {
+            label(ui, self.body);
+        }
     }
 }
 
@@ -27,13 +85,13 @@ pub(super) fn marker(root: &Path, executable: &Path) -> PathBuf {
             .and_then(Path::file_name)
             .is_some_and(|name| name == "target");
     root.join("towavue").join(if development {
-        "welcome-dev-v1.seen"
+        "welcome-dev-v2.seen"
     } else {
         "welcome-v1.seen"
     })
 }
 
-fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 4] {
+fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, Vec<Row>); 4] {
     use CommandId::*;
     let t = |text: Text| text.in_language(language);
     let key = |id: CommandId| {
@@ -52,13 +110,14 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 
                 )
             })
     };
-    let line = |id, label| {
-        let shortcut = key(id);
-        if bindings.get(id).is_none() && label == towavue_core::localization::command_text(id) {
-            shortcut
+    let line = |id, label| Row {
+        shortcut: key(id),
+        body: if bindings.get(id).is_none() && label == towavue_core::localization::command_text(id)
+        {
+            ""
         } else {
-            format!("{shortcut}    {}", t(label))
-        }
+            t(label)
+        },
     };
     let pair = |a, b| format!("{} / {}", key(a), key(b));
     let mut images = pair(PreviousImage, NextImage);
@@ -69,7 +128,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 
             .any(|binding| binding.to_string() == name)
     };
     if has(PreviousImage, "A") && has(NextImage, "D") && images != "A / D" {
-        images.push_str("    A / D");
+        images.push_str(" / A / D");
     }
     let video = if has(TogglePause, "Space") {
         Text::GuideVideo
@@ -80,9 +139,12 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 
         (
             Text::GuideFind,
             vec![
-                key(ToggleCommandPalette),
-                t(Text::GuideFindText).into(),
-                t(Text::GuideCustomize).into(),
+                Row {
+                    shortcut: key(ToggleCommandPalette),
+                    body: "",
+                },
+                Row::text(t(Text::GuideFindText)),
+                Row::text(t(Text::GuideCustomize)),
             ],
         ),
         (
@@ -90,24 +152,25 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 
             vec![
                 line(OpenFile, Text::CommandOpenFile),
                 line(GoToFile, Text::GuideRecent),
-                t(Text::GuideFilters).into(),
+                Row::text(t(Text::GuideFilters)),
             ],
         ),
         (
             Text::GuideNavigate,
             vec![
-                format!(
-                    "{}    {}",
-                    pair(PreviousMedia, NextMedia),
-                    t(Text::GuideAll)
-                ),
-                format!(
-                    "{}    {}",
-                    pair(PreviousSameKind, NextSameKind),
-                    t(Text::GuideKind)
-                ),
-                format!("{images}    {}", t(Text::GuideImages)),
-                t(Text::GuideDrag).into(),
+                Row {
+                    shortcut: pair(PreviousMedia, NextMedia),
+                    body: t(Text::GuideAll),
+                },
+                Row {
+                    shortcut: pair(PreviousSameKind, NextSameKind),
+                    body: t(Text::GuideKind),
+                },
+                Row {
+                    shortcut: images,
+                    body: t(Text::GuideImages),
+                },
+                Row::text(t(Text::GuideDrag)),
             ],
         ),
         (
@@ -117,15 +180,133 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, String); 
                 line(ToggleFilmstrip, Text::GuideFilmstrip),
                 line(ToggleReadingMode, Text::GuideReading),
                 line(ToggleTimeline, Text::GuideTimeline),
-                t(video).into(),
+                Row::text(t(video)),
             ],
         ),
     ];
     let mut page = 0;
     rows.map(|(title, lines)| {
         page += 1;
-        (format!("{page} / 4    {}", t(title)), lines.join("\n\n"))
+        (format!("{page}/4 · {}", t(title)), lines)
     })
+}
+
+impl Guide {
+    fn body_height(&self, ui: &mut egui::Ui) -> f32 {
+        let width = ui.available_width();
+        let density = ui.ctx().pixels_per_point();
+        if let Some((w, d, height)) = self.body_size.get()
+            && w == width
+            && d == density
+        {
+            return height;
+        }
+        // Measure with the actual row widgets and current bindings. Keep
+        // inactive pages out of the visible and accessible widget trees.
+        let mut height = 0.0_f32;
+        for (index, (_, rows)) in self.pages.iter().enumerate() {
+            let mut measure = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt(("guide-measure", index))
+                    .invisible(),
+            );
+            measure.set_width(width);
+            measure
+                .ctx()
+                .accesskit_node_builder(measure.unique_id(), |node| node.set_hidden());
+            for row in rows {
+                row.show(&mut measure);
+            }
+            height = height.max(measure.min_size().y);
+        }
+        if !ui.is_sizing_pass() {
+            self.body_size.set(Some((width, density, height)));
+        }
+        height
+    }
+
+    pub(super) fn show(&self, context: &egui::Context) -> Option<Action> {
+        let (title, rows) = &self.pages[self.page];
+        let last = self.page + 1 == self.pages.len();
+        let labels = [
+            Text::GuideClose,
+            Text::GuideBack,
+            if last {
+                Text::GuideFinish
+            } else {
+                Text::GuideNext
+            },
+        ]
+        .map(|text| text.in_language(self.language));
+        let mut action = None;
+        let id = egui::Id::new("getting-started");
+        let modal = chrome::modal(context, id, false).show(context, |ui| {
+            // Both action labels share one slot, including when the footer wraps.
+            let mut reserved = labels;
+            let advance =
+                [Text::GuideNext, Text::GuideFinish].map(|t| t.in_language(self.language));
+            let width = |label: &str| {
+                ui.painter()
+                    .layout_no_wrap(
+                        label.into(),
+                        egui::FontId::proportional(chrome::TEXT_MD),
+                        chrome::MUTED,
+                    )
+                    .size()
+                    .x
+            };
+            reserved[2] = if width(advance[0]) > width(advance[1]) {
+                advance[0]
+            } else {
+                advance[1]
+            };
+            let titles = self.pages.each_ref().map(|(title, _)| title.as_str());
+            chrome::paged_modal_body(ui, title, &titles, &reserved, |ui| {
+                // Keep the reference line lengths with the shared modal type size.
+                ui.set_width(ui.available_width().min(30.0 * chrome::TEXT_MD));
+                egui::Frame::NONE
+                    .inner_margin(egui::Margin::symmetric(chrome::PADDING, 0))
+                    .show(ui, |ui| {
+                        let height = self.body_height(ui);
+                        // Keep fractional glyph extents inside one shared page slot.
+                        let (slot, _) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width(), height),
+                            egui::Sense::hover(),
+                        );
+                        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(slot));
+                        for row in rows {
+                            row.show(&mut page);
+                        }
+                    });
+            });
+            let buttons = chrome::actions_with_emphasis(
+                ui,
+                &[
+                    (labels[0], true),
+                    (labels[1], self.page > 0),
+                    (labels[2], true),
+                ],
+                Some((2, reserved[2])),
+            );
+            if buttons[0].clicked() {
+                action = Some(Action::Close);
+            } else if buttons[1].clicked() {
+                action = Some(Action::Back);
+            } else if buttons[2].clicked() {
+                action = Some(Action::Next);
+            }
+        });
+        if modal.is_top_modal && !modal.any_popup_open && action.is_none() {
+            context.input_mut(|input| {
+                if input.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
+                    action = Some(Action::Close);
+                } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                    action = Some(Action::Next);
+                }
+            });
+        }
+        action
+    }
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
@@ -133,51 +314,60 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if self.modal_input_blocked() {
             return;
         }
-        let Some(window) = self.window.clone() else {
-            return;
-        };
-        let dismiss = Arc::new(AtomicBool::new(false));
-        let notify = Arc::clone(&self.notify);
-        match towavue_runtime_windows::show_welcome(
-            self.language(),
-            window,
-            pages(self.language(), &self.shortcuts),
-            Arc::clone(&dismiss),
-            move |result| notify(AppEvent::GuideClosed(result)),
-        ) {
-            Ok(()) => {
-                // Share About's owner, save-continuation and modal input guards.
-                self.about_open = true;
-                self.guide = Some(Guide { dismiss, marker });
-                self.request_redraw();
-            }
-            Err(error) => self.set_status(error.message(self.language())),
-        }
+        let language = self.language();
+        self.guide = Some(Guide {
+            marker,
+            language,
+            body_size: Default::default(),
+            pages: pages(language, &self.shortcuts),
+            page: 0,
+        });
+        self.request_redraw();
     }
 
-    pub(super) fn close_guide(&mut self, result: Result<(), DialogError>) {
-        let Some(guide) = self.guide.take() else {
+    pub(super) fn guide_action(&mut self, action: Action) {
+        let Some(guide) = self.guide.as_mut() else {
             return;
         };
-        if let Err(error) = result {
-            self.set_status(error.message(self.language()));
-        } else if let Some(path) = guide.marker
-            && let Some(parent) = path.parent()
-            && let Err(error) =
-                std::fs::create_dir_all(parent).and_then(|_| std::fs::File::create_new(&path))
-            && error.kind() != std::io::ErrorKind::AlreadyExists
-        {
-            towavue_runtime_windows::diagnostic!("Could not record guide completion: {error}");
+        match action {
+            Action::Back => guide.page = guide.page.saturating_sub(1),
+            Action::Next if guide.page + 1 < guide.pages.len() => guide.page += 1,
+            _ => {
+                let marker = guide.marker.take();
+                self.guide = None;
+                self.refresh_pointer_position();
+                if action != Action::Interrupted
+                    && let Some(path) = marker
+                    && let Some(parent) = path.parent()
+                    && let Err(error) = std::fs::create_dir_all(parent)
+                        .and_then(|_| std::fs::File::create_new(&path))
+                    && error.kind() != std::io::ErrorKind::AlreadyExists
+                {
+                    towavue_runtime_windows::diagnostic!(
+                        "Could not record guide completion: {error}"
+                    );
+                }
+            }
         }
-        self.handle_about(towavue_runtime_windows::AboutEvent::Closed(Ok(
-            towavue_runtime_windows::AboutResponse::Close,
-        )));
+        self.request_redraw();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn page_text(language: Language, bindings: &ShortcutBindings) -> [(String, String); 4] {
+        pages(language, bindings).map(|(title, rows)| {
+            (
+                title,
+                rows.into_iter()
+                    .flat_map(|row| [row.shortcut, row.body.to_owned()])
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        })
+    }
 
     #[test]
     fn guide_follows_language_and_current_shortcuts() {
@@ -188,7 +378,7 @@ mod tests {
             Language::Russian,
             Language::Spanish,
         ] {
-            let guide = pages(language, &bindings);
+            let guide = page_text(language, &bindings);
             assert!(guide[0].1.contains("Ctrl+Shift+P"));
             for token in ["Ctrl+O", "Ctrl+P", "folder:", "@"] {
                 assert!(guide[1].1.contains(token));
@@ -204,19 +394,227 @@ mod tests {
             };
             assert!(guide[3].1.contains(speed));
             for (index, (heading, _)) in guide.iter().enumerate() {
-                assert!(heading.starts_with(&format!("{} / 4", index + 1)));
+                assert!(heading.starts_with(&format!("{}/4 ·", index + 1)));
             }
         }
         bindings.set(CommandId::ToggleCommandPalette, "F8".parse().expect("key"));
         bindings.remove(CommandId::TogglePause);
-        let guide = pages(Language::Japanese, &bindings);
+        let guide = page_text(Language::Japanese, &bindings);
         assert!(guide[0].1.starts_with("F8"));
         assert!(!guide[3].1.contains("Space"));
         bindings.remove(CommandId::OpenFile);
         bindings.remove(CommandId::ToggleFilmstrip);
-        let guide = pages(Language::English, &bindings);
+        let guide = page_text(Language::English, &bindings);
         assert_eq!(guide[1].1.lines().next(), Some("File > Open file"));
         assert!(guide[3].1.contains("View > "));
+    }
+
+    #[path = "visual.rs"]
+    mod visual;
+
+    fn sample(language: Language, page: usize) -> Guide {
+        Guide {
+            marker: None,
+            language,
+            body_size: Default::default(),
+            pages: pages(language, &shortcuts::defaults()),
+            page,
+        }
+    }
+
+    #[test]
+    fn guide_buttons_keycaps_and_keyboard_follow_the_modal_style() {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(chrome::style);
+        context.global_style_mut(|style| style.animation_time = 0.0);
+        context.enable_accesskit();
+        let mut time = 0.0;
+        let mut frame = |page, events| {
+            time += 0.25;
+            let mut action = None;
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(640.0, 360.0),
+                    )),
+                    events,
+                    time: Some(time),
+                    ..Default::default()
+                },
+                |_| {
+                    action = sample(Language::English, page).show(&context);
+                },
+            );
+            (output, action)
+        };
+        for _ in 0..3 {
+            frame(0, vec![]);
+        }
+        let (out, _) = frame(0, vec![]);
+        let buttons = &out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("tree")
+            .nodes;
+        let button = |label| {
+            &buttons
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .expect("guide button")
+                .1
+        };
+        assert!(button("Back").is_disabled());
+        assert!(!button("Close").is_disabled());
+        let bounds = button("Next").bounds().expect("bounds");
+        let point = egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        );
+        let filled = |output: &egui::FullOutput, color| {
+            output.shapes.iter().any(|shape| {
+                matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == color && rect.rect.contains(point))
+            })
+        };
+        assert!(filled(&out, chrome::MUTED));
+        assert_eq!(
+            out.shapes
+                .iter()
+                .filter(
+                    |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == chrome::KEY_ACTIVE)
+                )
+                .count(),
+            3
+        );
+        let (over, _) = frame(0, vec![egui::Event::PointerMoved(point)]);
+        assert!(filled(&over, chrome::FOREGROUND));
+        let click = |pressed| egui::Event::PointerButton {
+            pos: point,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(0, vec![click(true)]);
+        assert_eq!(frame(0, vec![click(false)]).1, Some(Action::Next));
+        for _ in 0..3 {
+            frame(1, vec![]);
+        }
+        let key = |key| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        assert_eq!(frame(1, vec![key(egui::Key::Enter)]).1, Some(Action::Next));
+        assert_eq!(
+            frame(1, vec![key(egui::Key::Escape)]).1,
+            Some(Action::Close)
+        );
+    }
+
+    #[test]
+    fn interrupted_guide_preserves_first_run_until_dismissal() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "guide::tests::interrupted_guide_preserves_first_run_until_dismissal",
+        ) else {
+            return;
+        };
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let marker = root.join("guide.seen");
+        app.open_guide(Some(marker.clone()));
+        assert!(app.modal_input_blocked());
+        app.handle_ui_action(UiAction::Guide(Action::Next));
+        assert_eq!(app.guide.as_ref().expect("guide").page, 1);
+        app.handle_ui_action(UiAction::Guide(Action::Back));
+        assert_eq!(app.guide.as_ref().expect("guide").page, 0);
+        app.guide_action(Action::Interrupted);
+        assert!(!app.modal_input_blocked() && !marker.exists());
+        app.open_guide(Some(marker.clone()));
+        for _ in 0..4 {
+            app.handle_ui_action(UiAction::Guide(Action::Next));
+        }
+        assert!(!app.modal_input_blocked() && marker.exists());
+        app.open_guide(None);
+        app.handle_ui_action(UiAction::Guide(Action::Close));
+        assert!(!app.modal_input_blocked());
+    }
+
+    #[test]
+    fn localized_guide_keeps_actions_inside_short_and_narrow_views() {
+        for language in [
+            Language::English,
+            Language::Japanese,
+            Language::Russian,
+            Language::Spanish,
+        ] {
+            let context = crate::fonts::test_context();
+            context.global_style_mut(chrome::style);
+            context.global_style_mut(|style| style.animation_time = 0.0);
+            for (width, height, density) in [
+                (640.0, 360.0, 1.0),
+                (310.0, 196.0, 1.25),
+                (230.0, 170.0, 2.0),
+            ] {
+                context.set_pixels_per_point(density);
+                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
+                let mut guide = sample(language, 0);
+                let mut first = None;
+                for page in [0, 1, 2, 3, 2, 0] {
+                    guide.page = page;
+                    let draw = || {
+                        context.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(screen),
+                                ..Default::default()
+                            },
+                            |_| {
+                                guide.show(&context);
+                            },
+                        )
+                    };
+                    for _ in 0..3 {
+                        draw();
+                    }
+                    let out = draw();
+                    fn find_rect(shape: &egui::Shape, fill: egui::Color32) -> Option<egui::Rect> {
+                        match shape {
+                            egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
+                            egui::Shape::Vec(items) => {
+                                items.iter().find_map(|item| find_rect(item, fill))
+                            }
+                            _ => None,
+                        }
+                    }
+                    let rect = |color| {
+                        out.shapes
+                            .iter()
+                            .find_map(|item| find_rect(&item.shape, color))
+                            .expect("visible frame or button")
+                    };
+                    let geometry = (rect(chrome::BACKGROUND), rect(chrome::MUTED));
+                    let expected = first.get_or_insert(geometry);
+                    assert_eq!(*expected, geometry, "{language:?} {page} {width}");
+                    for label in [
+                        Text::GuideClose,
+                        Text::GuideBack,
+                        if page == 3 {
+                            Text::GuideFinish
+                        } else {
+                            Text::GuideNext
+                        },
+                    ] {
+                        let visible = out.shapes.iter().any(|shape| {
+                            matches!(&shape.shape, egui::Shape::Text(text)
+                                if text.galley.text() == label.in_language(language)
+                                    && screen.expand(1.0).contains_rect(text.visual_bounding_rect()))
+                        });
+                        assert!(visible, "{language:?} {page} {width} {label:?}");
+                    }
+                }
+            }
+        }
     }
 
     #[test]

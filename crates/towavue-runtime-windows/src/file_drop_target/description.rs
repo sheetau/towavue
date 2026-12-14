@@ -9,25 +9,65 @@ use windows::Win32::{
     UI::Shell::{CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID},
 };
 
+/// Resolve the media summary once per DragEnter. DragOver only refreshes
+/// the Shell when the label or the allowed effect changes.
+pub(super) fn batch_label(paths: &[PathBuf], language: Language, group: bool) -> String {
+    use towavue_core::MediaKind;
+    let mut counts = [0usize; 3];
+    for path in paths {
+        let index = match MediaKind::from_path(path) {
+            Some(MediaKind::Image) => 0,
+            Some(MediaKind::Video) => 1,
+            Some(MediaKind::Audio) => 2,
+            None => continue,
+        };
+        if !path.is_dir() {
+            counts[index] += 1;
+        }
+    }
+    let mut parts = Vec::new();
+    if counts.iter().sum::<usize>() != paths.len() {
+        parts.push(format!(
+            "{} ({})",
+            Text::DropOpen.in_language(language),
+            paths.len()
+        ));
+    }
+    for (label, count) in [Text::GalleryImages, Text::GalleryVideos, Text::GalleryAudio]
+        .into_iter()
+        .zip(counts)
+    {
+        if count > 0 {
+            let mut part = format!("{} {count}", label.in_language(language));
+            if label == Text::GalleryImages && count > 1 && group {
+                part.push(' ');
+                part.push_str(Text::DropImageGroup.in_language(language));
+            }
+            parts.push(part);
+        }
+    }
+    parts.join(" · ")
+}
+
 #[derive(Default)]
 pub(super) struct Description(RefCell<Option<Hover>>);
 
 struct Hover {
     data: IDataObject,
     single: Option<PathBuf>,
-    label: &'static str,
-    shown: Option<&'static str>,
+    label: Rc<str>,
+    shown: Option<Rc<str>>,
 }
 
 impl Description {
-    pub fn enter(&self, data: &IDataObject, paths: &[PathBuf], label: &'static str) {
+    pub fn enter(&self, data: &IDataObject, paths: &[PathBuf], label: impl Into<Rc<str>>) {
         let old = self.0.replace(Some(Hover {
             data: data.clone(),
             single: match paths {
                 [path] => Some(path.clone()),
                 _ => None,
             },
-            label,
+            label: label.into(),
             shown: None,
         }));
         drop(old);
@@ -37,7 +77,7 @@ impl Description {
         if let Some(hover) = self.0.borrow_mut().as_mut()
             && hover.single.as_deref() == Some(path)
         {
-            hover.label = label;
+            hover.label = label.into();
         }
     }
 
@@ -47,15 +87,15 @@ impl Description {
             let Some(hover) = current.as_mut() else {
                 return;
             };
-            let label = (effect == DROPEFFECT_COPY).then_some(hover.label);
+            let label = (effect == DROPEFFECT_COPY).then(|| Rc::clone(&hover.label));
             if hover.shown == label {
                 return;
             }
-            hover.shown = label;
+            hover.shown.clone_from(&label);
             (hover.data.clone(), label)
         };
         // SetData can reenter this STA. No policy borrow survives the call.
-        publish(&data, label);
+        publish(&data, label.as_deref());
     }
 
     pub fn leave(&self) {
@@ -126,6 +166,36 @@ fn publish(data: &IDataObject, label: Option<&str>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn batch_descriptions_preserve_counts_and_group_state() {
+        let files =
+            ["one.PNG", "two.jpg", "clip.mkv", "sound.flac", "notes.txt"].map(PathBuf::from);
+        assert_eq!(
+            batch_label(&files[..4], Language::English, true),
+            "Image 2 (group) · Video 1 · Audio 1"
+        );
+        assert_eq!(
+            batch_label(&files[..4], Language::English, false),
+            "Image 2 · Video 1 · Audio 1"
+        );
+        assert_eq!(
+            batch_label(&files[..2], Language::Japanese, true),
+            "画像 2 (グループ)"
+        );
+        assert_eq!(
+            batch_label(&files, Language::English, true),
+            "Open in towavue (5) · Image 2 (group) · Video 1 · Audio 1"
+        );
+        for language in [
+            Language::English,
+            Language::Japanese,
+            Language::Russian,
+            Language::Spanish,
+        ] {
+            assert!(batch_label(&files, language, true).encode_utf16().count() < 260);
+        }
+    }
+
     #[test]
     fn shell_data_object_reports_refined_and_cleared_descriptions()
     -> std::result::Result<(), Box<dyn std::error::Error>> {

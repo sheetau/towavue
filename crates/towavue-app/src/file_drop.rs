@@ -1,62 +1,16 @@
 use super::*;
 use crate::localization::Text;
-use egui::{Context, Rect, pos2, vec2};
+use egui::{Context, pos2};
 
 #[derive(Default)]
 pub(super) struct State {
     pub hovering: bool,
     pub pointer: DragPointer,
     pub position: Option<(i32, i32)>,
-    pub media: HoverMedia,
     pub batch: Option<Insertion>,
     incoming: Vec<PathBuf>,
     queued: std::collections::VecDeque<(DropTarget, Insertion)>,
     pub folder: Option<FolderDrop>,
-}
-
-#[derive(Default)]
-pub(super) struct HoverMedia {
-    images: usize,
-    videos: usize,
-    audio: usize,
-}
-
-impl HoverMedia {
-    // Native hover events arrive once per item. Inspect directory attributes
-    // here so repainting the hover summary never queries the filesystem.
-    pub fn observe(&mut self, path: &Path) -> bool {
-        let Some(kind) = MediaKind::from_path(path) else {
-            return false;
-        };
-        if path.is_dir() {
-            return false;
-        }
-        match kind {
-            MediaKind::Image => self.images += 1,
-            MediaKind::Video => self.videos += 1,
-            MediaKind::Audio => self.audio += 1,
-        }
-        true
-    }
-
-    fn summary(&self, language: localization::Language, group: bool) -> String {
-        let mut parts = Vec::new();
-        for (label, count) in [
-            (Text::GalleryImages, self.images),
-            (Text::GalleryVideos, self.videos),
-            (Text::GalleryAudio, self.audio),
-        ] {
-            if count > 0 {
-                let mut part = format!("{} {count}", label.in_language(language));
-                if label == Text::GalleryImages && count > 1 && group {
-                    part.push(' ');
-                    part.push_str(Text::DropGuideGroup.in_language(language));
-                }
-                parts.push(part);
-            }
-        }
-        parts.join(" · ")
-    }
 }
 
 enum DropTarget {
@@ -255,6 +209,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.modal_input_blocked(),
                 self.media_kind == Some(MediaKind::Video),
                 self.language(),
+                self.groups_dropped_images(),
             );
         }
     }
@@ -456,9 +411,7 @@ impl DragPointer {
         if clear_hover {
             input.events.push(egui::Event::PointerGone);
         }
-        // Only clear this frame's copy. A hovered file would both paint a
-        // second tooltip over the Shell description and force egui to repaint
-        // continuously. Native DragOver already requests redraws.
+        // Keep the insertion point without sustaining a second repaint loop.
         *self = Self::Local(point.filter(|_| !input.hovered_files.is_empty()));
         input.hovered_files.clear();
     }
@@ -490,116 +443,10 @@ impl DragPointer {
     }
 }
 
-pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverMedia, group: bool) {
-    if !context.input(|input| !input.raw.hovered_files.is_empty()) {
-        return;
-    }
-    // OLE may not send ordinary cursor-move events while it owns capture.
-    // Refresh native position on these hover-only frames; no idle polling.
-    context.request_repaint_after(Duration::from_millis(16));
-    let viewport = context.content_rect();
-    let pointer = context
-        .input(|input| input.pointer.hover_pos())
-        .unwrap_or(viewport.center());
-    let painter = context
-        .layer_painter(egui::LayerId::new(
-            egui::Order::Tooltip,
-            egui::Id::new("external-file-drop"),
-        ))
-        .with_clip_rect(viewport);
-    let subtitle = context.input(|input| {
-        input
-            .raw
-            .hovered_files
-            .iter()
-            .any(|file| file.path.as_deref().is_some_and(subtitles::supported))
-    });
-    let label = if blocked {
-        Text::DropGuideBlocked
-    } else if subtitle {
-        if video {
-            Text::DropGuideSubtitle
-        } else {
-            Text::SubtitleVideoRequired
-        }
-    } else {
-        Text::DropGuideOpen
-    }
-    .in_language(localization::language(context));
-    let language = localization::language(context);
-    let summary = if blocked {
-        String::new()
-    } else {
-        media.summary(language, group)
-    };
-    let feedback = match (blocked || subtitle, summary.is_empty()) {
-        (true, false) => format!("{label} · {summary}"),
-        (true, true) => label.to_owned(),
-        (false, _) => summary,
-    };
-    let mut notice = Rect::from_min_size(pointer, egui::Vec2::ZERO);
-    if !feedback.is_empty() {
-        let color = context.global_style().visuals.text_color();
-        let text = painter.layout(
-            feedback.clone(),
-            egui::FontId::proportional(crate::hover_help::TEXT_SIZE),
-            color,
-            (viewport.width() - 16.0).max(1.0),
-        );
-        let gap = 12.0 + 10.0 / context.pixels_per_point();
-        let x = if pointer.x + gap + text.size().x + 4.0 <= viewport.right() {
-            pointer.x + gap
-        } else {
-            pointer.x - gap - text.size().x
-        };
-        let origin = pos2(x, pointer.y + 12.0)
-            .min(viewport.max - text.size() - vec2(4.0, 4.0))
-            .max(viewport.min + vec2(4.0, 4.0));
-        let frame = crate::hover_help::frame(&context.global_style());
-        let bounds = Rect::from_min_size(origin, text.size());
-        notice = bounds;
-        painter.add(frame.paint(bounds));
-        let reference = painter.layout_no_wrap(
-            "H".into(),
-            egui::FontId::proportional(crate::hover_help::TEXT_SIZE),
-            color,
-        );
-        let offset = reference.size().y * 0.5 - reference.mesh_bounds.center().y;
-        painter.galley(origin + vec2(0.0, offset), text, color);
-    }
-    context.accesskit_node_builder(egui::Id::new("external-file-drop-notice"), |node| {
-        node.set_role(egui::accesskit::Role::Label);
-        node.set_label(if feedback.is_empty() {
-            label
-        } else {
-            &feedback
-        });
-        node.set_bounds(egui::accesskit::Rect::new(
-            notice.left().into(),
-            notice.top().into(),
-            notice.right().into(),
-            notice.bottom().into(),
-        ));
-        node.set_description(
-            if blocked {
-                Text::DropGuideBlockedHelp
-            } else if subtitle {
-                if video {
-                    Text::DropGuideSubtitle
-                } else {
-                    Text::SubtitleVideoRequired
-                }
-            } else {
-                Text::DropGuideHelp
-            }
-            .in_language(language),
-        );
-    });
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use egui::{Rect, vec2};
 
     #[test]
     fn descriptions_follow_drop_routes_without_changing_tabs() {
@@ -841,8 +688,6 @@ mod tests {
     #[test]
     fn local_drag_keeps_the_gap_without_hover_or_a_second_guide_and_restores_external_input() {
         let context = crate::fonts::test_context();
-        let mut media = HoverMedia::default();
-        media.observe(Path::new("one.png"));
         let mut pointer = DragPointer::default();
         for (index, local) in [false, true, true, false].into_iter().enumerate() {
             let point = pos2(100.0 + 20.0 * index as f32, 75.0);
@@ -861,17 +706,10 @@ mod tests {
                     "motion must not sustain a repaint loop"
                 );
             }
-            let output = context.run_ui(raw, |_| {
-                draw(&context, false, false, &media, false);
-            });
+            let _ = context.run_ui(raw, |_| {});
             assert_eq!(pointer.insertion_pointer(&context, false), Some(point));
             assert_eq!(pointer.insertion_pointer(&context, true), None);
             assert_eq!(context.pointer_hover_pos(), (!local).then_some(point));
-            assert_eq!(
-                output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::Text(text) if text.galley.text() == "Image 1")),
-                !local
-            );
         }
 
         let mut leave = egui::RawInput {
@@ -883,139 +721,9 @@ mod tests {
     }
 
     #[test]
-    fn drag_counts_match_media_and_group_preference_before_drop() {
-        let mut media = HoverMedia::default();
-        let context = crate::fonts::test_context();
-        context.enable_accesskit();
-        for name in ["notes.txt", "one.PNG", "two.jpg", "clip.mkv", "sound.flac"] {
-            media.observe(Path::new(name));
-        }
-        let output = |group, blocked| {
-            context.run_ui(
-                egui::RawInput {
-                    hovered_files: vec![egui::HoveredFile {
-                        path: Some("one.PNG".into()),
-                        ..Default::default()
-                    }],
-                    ..Default::default()
-                },
-                |_| draw(&context, blocked, false, &media, group),
-            )
-        };
-        for (group, blocked, expected) in [
-            (true, false, "Image 2 (group) · Video 1 · Audio 1"),
-            (false, false, "Image 2 · Video 1 · Audio 1"),
-            (true, true, "Close the dialog before dropping files"),
-        ] {
-            let output = output(group, blocked);
-            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::Text(text) if text.galley.text() == expected)));
-            assert!(
-                output
-                    .platform_output
-                    .accesskit_update
-                    .expect("tree")
-                    .nodes
-                    .iter()
-                    .any(|(_, node)| node.label() == Some(expected))
-            );
-        }
-        let mut single = HoverMedia::default();
-        single.observe(Path::new("notes.txt"));
-        assert!(
-            single
-                .summary(localization::Language::English, true)
-                .is_empty()
-        );
-        single.observe(Path::new("one.gif"));
-        assert_eq!(
-            single.summary(localization::Language::Japanese, true),
-            "画像 1"
-        );
-    }
-
-    #[test]
-    fn subtitle_drop_guidance_distinguishes_video_targets_and_modal_guards() {
-        for language in [
-            localization::Language::English,
-            localization::Language::Japanese,
-        ] {
-            let context = crate::fonts::test_context();
-            localization::set_language(&context, language);
-            context.enable_accesskit();
-            for (video, blocked, expected) in [
-                (true, false, Text::DropGuideSubtitle),
-                (false, false, Text::SubtitleVideoRequired),
-                (true, true, Text::DropGuideBlocked),
-            ] {
-                let output = context.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(
-                            egui::Pos2::ZERO,
-                            vec2(800.0, 500.0),
-                        )),
-                        hovered_files: vec![egui::HoveredFile {
-                            path: Some("captions.SRT".into()),
-                            ..Default::default()
-                        }],
-                        ..Default::default()
-                    },
-                    |_| draw(&context, blocked, video, &HoverMedia::default(), true),
-                );
-                let tree = output.platform_output.accesskit_update.expect("drop guide");
-                assert!(
-                    tree.nodes
-                        .iter()
-                        .any(|(_, node)| node.label() == Some(expected.in_language(language)))
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn file_hover_leaves_the_native_cursor_unobstructed() {
-        for density in [1.0, 1.25, 2.0] {
-            let context = crate::fonts::test_context();
-            context.set_pixels_per_point(density);
-            let viewport = Rect::from_min_size(egui::Pos2::ZERO, vec2(800.0, 500.0));
-            let frame = |hovered| {
-                context.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(viewport),
-                        hovered_files: if hovered {
-                            vec![egui::HoveredFile {
-                                path: Some("test.png".into()),
-                                ..Default::default()
-                            }]
-                        } else {
-                            vec![]
-                        },
-                        events: vec![egui::Event::PointerMoved(pos2(400.0, 250.0))],
-                        ..Default::default()
-                    },
-                    |_| draw(&context, false, false, &HoverMedia::default(), true),
-                )
-            };
-            frame(true);
-            let output = frame(true);
-            assert!(
-                !output
-                    .shapes
-                    .iter()
-                    .any(|shape| matches!(shape.shape, egui::Shape::Mesh(_)))
-            );
-            assert!(!output.shapes.iter().any(
-                |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.rect == viewport)
-            ));
-            assert!(context.dragged_id().is_none());
-            assert!(frame(false).shapes.is_empty());
-        }
-    }
-
-    #[test]
-    fn centered_guide_preserves_whole_window_folder_drop_and_modal_guard() {
+    fn folder_drop_keeps_modal_guard_without_file_tooltip() {
         let Some(root) = crate::tests::isolated_test_root(
-            "file_drop::tests::centered_guide_preserves_whole_window_folder_drop_and_modal_guard",
+            "file_drop::tests::folder_drop_keeps_modal_guard_without_file_tooltip",
         ) else {
             return;
         };
@@ -1038,14 +746,14 @@ mod tests {
                 },
                 |ui| app.draw_ui(ui, &mut vec![]),
             );
-            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Close the dialog before dropping files")));
+            assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == "Close the dialog before dropping files")));
             app.open_dropped_path(folder.clone());
             assert!(app.pending_folder.is_none());
             app.pending_dialog = None;
             app.open_dropped_path(folder.clone());
             assert!(
                 app.pending_folder.is_some(),
-                "the central guide is not a drop hit rectangle"
+                "the entire window accepts folder drops"
             );
             app.pending_folder = None;
             app.pending_dialog = Some(crate::DialogIntent::OpenFolder);

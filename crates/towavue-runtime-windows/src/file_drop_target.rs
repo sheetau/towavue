@@ -63,6 +63,7 @@ struct Policy {
     blocked: Cell<bool>,
     video: Cell<bool>,
     language: Cell<Language>,
+    group_images: Cell<bool>,
     description: description::Description,
     hwnd: Option<HWND>,
     helper: Option<IDropTargetHelper>,
@@ -165,7 +166,8 @@ impl FileDropTarget {
         self.policy.description.refine(path, label);
     }
 
-    pub fn set_policy(&self, blocked: bool, video: bool, language: Language) {
+    pub fn set_policy(&self, blocked: bool, video: bool, language: Language, group_images: bool) {
+        self.policy.group_images.set(group_images);
         self.policy.language.set(language);
         self.policy.blocked.set(blocked);
         self.policy.video.set(video);
@@ -418,24 +420,27 @@ impl IDropTarget_Impl for Handler_Impl {
         if !paths.is_empty()
             && let Some(data) = data.as_ref()
         {
-            let label = match paths.as_slice() {
-                _ if self.only_subtitles.get() => Text::DropSubtitle,
-                [path]
-                    if FileDropTarget::local_drag_active()
-                        && matches!(
-                            towavue_core::MediaKind::from_path(path),
-                            Some(towavue_core::MediaKind::Image | towavue_core::MediaKind::Video)
-                        ) =>
+            let language = self.policy.language.get();
+            let label = if self.only_subtitles.get() {
+                Text::DropSubtitle.in_language(language).to_owned()
+            } else if paths.len() > 1 {
+                description::batch_label(&paths, language, self.policy.group_images.get())
+            } else {
+                let kind = towavue_core::MediaKind::from_path(&paths[0]);
+                if FileDropTarget::local_drag_active()
+                    && matches!(
+                        kind,
+                        Some(towavue_core::MediaKind::Image | towavue_core::MediaKind::Video)
+                    )
                 {
                     Text::DropNewTab
+                } else {
+                    Text::DropOpen
                 }
-                _ => Text::DropOpen,
+                .in_language(language)
+                .to_owned()
             };
-            self.policy.description.enter(
-                data,
-                &paths,
-                label.in_language(self.policy.language.get()),
-            );
+            self.policy.description.enter(data, &paths, label);
             self.policy.description.update(unsafe { *effect });
         }
         if let (Some(hwnd), Some(helper), Some(data)) =

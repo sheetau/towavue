@@ -4823,13 +4823,6 @@ where
             self.image_loading || self.state == PlaybackState::Loading,
             !self.fullscreen,
         );
-        file_drop::draw(
-            &context,
-            self.modal_input_blocked(),
-            self.media_kind == Some(MediaKind::Video),
-            &self.file_drop.media,
-            self.groups_dropped_images(),
-        );
         if self.image_view.selection != previous_selection {
             // Windowed status is laid out before the media processes input.
             context.request_repaint();
@@ -13644,6 +13637,19 @@ where
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: AppEvent) {
         if let AppEvent::NativeFileDrag(events, at) = event {
             if let Some(id) = self.window.as_ref().map(|w| w.id()) {
+                // Batch descriptions are complete at DragEnter. Only a single
+                // media path needs the receiving window's tab state.
+                if let [WindowEvent::HoveredFile(path)] = events.as_slice()
+                    && let Some(target) = &self.native_file_drop
+                    && MediaKind::from_path(path).is_some()
+                    && (towavue_runtime_windows::FileDropTarget::local_drag_active()
+                        || !path.is_dir())
+                {
+                    target.describe_single_file(
+                        path,
+                        self.drop_label(path).in_language(self.language()),
+                    );
+                }
                 self.file_drop.position = at;
                 for event in events {
                     self.window_event(event_loop, id, event);
@@ -14010,19 +14016,9 @@ where
                 self.refresh_pointer_position();
                 self.request_redraw();
             }
-            WindowEvent::HoveredFile(path) => {
+            WindowEvent::HoveredFile(_) => {
                 if !self.file_drop.hovering {
                     self.seal_dropped_paths();
-                    self.file_drop.media = Default::default();
-                }
-                if (towavue_runtime_windows::FileDropTarget::local_drag_active()
-                    || self.file_drop.media.observe(&path))
-                    && let Some(target) = &self.native_file_drop
-                {
-                    target.describe_single_file(
-                        &path,
-                        self.drop_label(&path).in_language(self.language()),
-                    );
                 }
                 self.file_drop.hovering = true;
                 self.refresh_pointer_position();

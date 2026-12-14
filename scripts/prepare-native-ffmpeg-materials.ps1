@@ -43,7 +43,7 @@ function Get-TreeDigest($Files) {
     try { return [BitConverter]::ToString($sha.ComputeHash($utf8.GetBytes(($lines -join "`n") + "`n"))).Replace('-','').ToLowerInvariant() }
     finally { $sha.Dispose() }
 }
-if ($manifest.schema_version -ne 1 -or $manifest.sources.Count -ne 6 -or $manifest.observed_records.Count -ne 2) { throw 'Incomplete FFmpeg materials manifest.' }
+if ($manifest.schema_version -ne 1 -or $manifest.sources.Count -ne 5 -or $manifest.observed_records.Count -ne 2) { throw 'Incomplete FFmpeg materials manifest.' }
 Assert-Separate $SourceDirectory
 Assert-Separate $FfmpegBuildDirectory
 $copies = @{}
@@ -69,6 +69,9 @@ foreach ($record in $manifest.observed_records) {
 $build = Get-Content -LiteralPath "$FfmpegBuildDirectory/build-inputs.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $runtime = Get-Content -LiteralPath "$FfmpegBuildDirectory/runtime.json" -Raw -Encoding UTF8 | ConvertFrom-Json
 $counts = $manifest.expected_counts
+$policy = $manifest.sources[0].repository_patch
+if ($policy -cne 'scripts/ffmpeg-codec-policy.patch' -or -not $copies.ContainsKey($policy) -or
+    $build.codec_policy_sha256 -cne $copies[$policy].record.sha256) { throw 'FFmpeg codec patch mismatch.' }
 if ($build.source_sha256 -ne $manifest.sources[0].archive.sha256 -or
     $build.configure_flags.Count -ne $counts.configure_flags -or $build.packages.Count -ne $counts.packages -or
     $build.source_prefixes.Count -ne $counts.prefixes -or @($build.source_prefixes.files).Count -ne $counts.prefix_files -or
@@ -82,7 +85,7 @@ $prefixes = @(foreach ($prefix in $build.source_prefixes) {
     [ordered]@{package=$prefix.package;prefix=$token;files=$prefix.files}
 })
 $flags = @($flags | ForEach-Object { if ($_ -like '--prefix=*') { '--prefix=@FFMPEG_PREFIX@' } else { $_ } })
-$portableBuild = [ordered]@{schema_version=1;normalization='Only six prefix paths and the FFmpeg output prefix are replaced by explicit placeholders.';source_sha256=$build.source_sha256;configure_flags=$flags;packages=$build.packages;source_prefixes=$prefixes}
+$portableBuild = [ordered]@{schema_version=1;normalization='Only five prefix paths and the FFmpeg output prefix are replaced by explicit placeholders.';source_sha256=$build.source_sha256;codec_policy_sha256=$build.codec_policy_sha256;configure_flags=$flags;packages=$build.packages;source_prefixes=$prefixes}
 $portableRuntime = @(foreach ($file in $runtime) {
     Assert-Path $file.name
     Assert-File (Join-Path "$FfmpegBuildDirectory/prefix/bin" $file.name) $file
@@ -123,6 +126,12 @@ $sourceEvidence = @(foreach ($source in $manifest.sources) {
         Copy-Item -LiteralPath $original -Destination $preserved
         $copies[$destination] = @{path=$preserved;record=$notice}
     }
+    if ($source.name -eq 'ffmpeg') {
+        & git -C $root -c core.longpaths=true -c core.autocrlf=false init --quiet
+        if ($LASTEXITCODE) { throw 'Cannot isolate FFmpeg patch replay.' }
+        & git -C $root -c core.longpaths=true -c core.autocrlf=false apply --unidiff-zero $copies[$policy].path
+        if ($LASTEXITCODE) { throw 'FFmpeg codec patch replay failed.' }
+    }
     if ($source.patches.Count) {
         & git -C $root -c core.longpaths=true -c core.autocrlf=false init --quiet
         if ($LASTEXITCODE -ne 0) { throw 'Cannot isolate FFmpeg dependency patch replay.' }
@@ -155,4 +164,4 @@ $evidence = [ordered]@{schema_version=1;sources=$sourceEvidence;source_check_sco
 # Last file: no partial source/notice copy is marked complete.
 [IO.File]::WriteAllText("$OutputDirectory/EVIDENCE.json", ($evidence | ConvertTo-Json -Depth 8) + "`n", $utf8)
 Write-Output "Verified FFmpeg source materials: $OutputDirectory"
-Write-Output 'Six archives, six patches, 12509 original source files; 130 prefix inputs and 93 runtime hashes checked. No binaries copied or distribution approved.'
+Write-Output 'Five archives, seven patches, 11719 original source files; 120 prefix inputs and 91 runtime hashes checked. No binaries copied or distribution approved.'

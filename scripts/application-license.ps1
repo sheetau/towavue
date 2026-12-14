@@ -14,7 +14,7 @@ function Get-TowavueLicenseProfile([string]$ReleaseVersion) {
 
 # Setup archives include this helper. Preserve verification of earlier manifests.
 function Get-TowavueRuntimeCount([string]$ReleaseVersion) {
-    if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.9') { return 93 }
+    if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.9') { return 91 }
     return 94
 }
 
@@ -23,6 +23,9 @@ function Assert-TowavueCodecPolicy([string]$ReleaseVersion, $Files) {
     foreach ($file in $Files) {
         if ($file.name -match 'openh264' -or $file.imports.name -match 'openh264') {
             throw 'OpenH264 is prohibited in the runtime and its imports.'
+        }
+        if ($file.name -match 'kvazaar|vvenc|vvdec|x265|vvc|h266' -or $file.imports.name -match 'kvazaar|vvenc|vvdec|x265|vvc|h266') {
+            throw 'HEVC encoders and VVC are prohibited in the runtime and its imports.'
         }
     }
 }
@@ -61,5 +64,5 @@ function Get-TowavueLicenseLinks([string]$ReleaseVersion, [hashtable]$Links) {
 function Get-TowavueCodecPatentGuide([hashtable]$Links) {
     if (-not $Links.ContainsKey('CODEC-PATENTS.txt')) { return }
     $url = [Net.WebUtility]::HtmlEncode($Links['CODEC-PATENTS.txt'])
-    return '<h2>Codec patents</h2><p>Our <a href="' + $url + '">codec patent position</a> is that third-party codec patents do not apply to our free distribution of towavue for Windows.</p><p>H.264 playback uses FFmpeg. H.264 export uses Windows Media Foundation. No OpenH264 module is bundled or downloaded.</p>'
+    return '<h2>Codec patents</h2><p>Our <a href="' + $url + '">codec patent position</a> is that third-party codec patents do not apply to our free distribution of towavue for Windows.</p><p>H.264 playback uses FFmpeg. H.264 export uses Windows Media Foundation. No OpenH264 module is bundled or downloaded. HEVC is playback-only. No VVC implementation is included.</p>'
 }

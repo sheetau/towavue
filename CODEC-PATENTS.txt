@@ -5,7 +5,8 @@ Users choose their own media and play, edit and export it on their PCs.
 
 Starting with version 1.0.9, H.264 playback uses FFmpeg's native decoder.
 H.264 export uses Windows Media Foundation. We neither include nor
-download OpenH264.
+download OpenH264. The Windows runtime supports HEVC playback and
+includes no HEVC encoder or VVC implementation.
 
 Our position is that third-party codec patents do not apply to this
 distribution and that no additional codec patent license is required.

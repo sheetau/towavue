@@ -2,7 +2,7 @@
 
 This September 8, 2026 audit starts from the actual PE imports of ffmpeg and ffprobe. It follows the [Windows-native build investigation](MABS_BUILD.md). For the full measurements, exact upstream revisions, per-component hashes and negative fixtures, see the [original dated audit](https://github.com/sheetau/towavue/blob/b625dabbeae5167bffae086dcee1d8fa7175d2ab/docs/NATIVE_RUNTIME_AUDIT.md).
 
-For 1.0.9 and later the native build excludes the historical OpenH264 package, DLL and avcodec import. See the [build procedure](NATIVE_FFMPEG_BUILD.md) for the selected runtime. The recipe collector selects the 70 retained original package owners.
+For 1.0.9 and later the native build excludes the OpenH264, Kvazaar and Crypto++ packages, DLLs and imports, along with VVenC and native VVC support. See the [build procedure](NATIVE_FFMPEG_BUILD.md) for the selected runtime. The recipe collector selects the 68 retained original package owners.
 
 ## Baseline and reproduction
 

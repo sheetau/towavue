@@ -76,7 +76,7 @@ jobs:
   rust:
     name: Rust checks
     runs-on: windows-2022
-    timeout-minutes: ${{ github.event_name == 'push' && 45 || 75 }}
+    timeout-minutes: ${{ github.event_name == 'push' && 75 || 105 }}
     env:
       CI_RUST_SCOPE: ${{ github.event_name == 'push' && 'Push' || 'Full' }}
     steps:
@@ -96,14 +96,19 @@ jobs:
         id: image
         shell: pwsh
         run: '"version=$env:ImageVersion" >> $env:GITHUB_OUTPUT'
+      - name: Cache the development FFmpeg prefix
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: vendor/ffmpeg/development-109
+          key: native-dev-109-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-ffmpeg.ps1', 'scripts/build-development-ffmpeg.ps1', 'scripts/ffmpeg-codec-policy.patch', 'docs/ffmpeg-native-features.json', 'docs/msys2-*-inputs.json', 'scripts/get-native-runtime-dependencies.ps1', 'scripts/get-msys2-bootstrap.ps1') }}
       - name: Cache development build outputs
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: target/ci-cargo
           # Never reuse across native inputs, profile/toolchain or hosted image changes.
-          key: rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-${{ github.sha }}
+          key: rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/build-development-ffmpeg.ps1', 'scripts/ffmpeg-codec-policy.patch', 'docs/ffmpeg-native-features.json', 'docs/msys2-*-inputs.json', 'scripts/get-native-runtime-dependencies.ps1', 'scripts/get-msys2-bootstrap.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-${{ github.sha }}
           restore-keys: |
-            rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
+            rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/build-development-ffmpeg.ps1', 'scripts/ffmpeg-codec-policy.patch', 'docs/ffmpeg-native-features.json', 'docs/msys2-*-inputs.json', 'scripts/get-native-runtime-dependencies.ps1', 'scripts/get-msys2-bootstrap.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
       - name: Ensure Windows Media Foundation is available for H.264 export tests
         shell: powershell
         run: |

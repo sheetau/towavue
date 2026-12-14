@@ -3,16 +3,20 @@ INCOMPLETE REVIEW MATERIALS - NOT AN APPROVED RELEASE
 
 Contents
 --------
-sources/ retains the original FFmpeg archive and five unchanged Git source
-archives. patches/ retains all six applied patches in their original bytes.
+sources/ retains the original FFmpeg archive and four unchanged Git source
+archives. patches/ retains six dependency patches in their original bytes.
 notices/ contains selected original notices and attribution-bearing sources;
 the full archives retain all other files, notices and source-only tools/tests.
 INPUTS.json fixes revisions, archive/patch hashes, selected members, builder
 inputs and the source-tree hashes verified against the actual candidate sources.
-BUILD.json records the observed 87 configure flags, 329 installed packages and
-130 selected prefix files. RUNTIME.json identifies the observed 93 candidate
+BUILD.json records the observed 94 configure flags, 327 installed packages and
+120 selected prefix files. RUNTIME.json identifies the observed 91 candidate
 runtime files and imports. Neither document contains machine-specific paths.
-OpenH264 is disabled. H.264 export uses Windows Media Foundation.
+The builder applies scripts/ffmpeg-codec-policy.patch to the pinned source.
+It removes VVC processing from shared code while preserving MPEG-TS and
+other container support. Stream IDs remain for unsupported input tracks.
+HEVC playback is retained. HEVC encoders, VVC and OpenH264 are excluded.
+H.264 export uses Windows Media Foundation.
 EVIDENCE.json is written last after source replay and live input checks.
 
 The five Git tar files were generated at the recorded commit with:
@@ -20,7 +24,7 @@ The five Git tar files were generated at the recorded commit with:
       --format=tar --prefix=COMPONENT/ --output=COMPONENT.tar COMMIT
 These are locally fixed archive hashes, not upstream recipe checksum or
 signature claims. FFmpeg's original source archive is retained unchanged.
-All six archives contain only regular files and directories, with no submodule
+All five archives contain only regular files and directories, with no submodule
 or symlink entries. Source-tree verification covers original regular files after
 the listed patches, including uncompiled files, not generated/system-header or
 historical static-input closure. No new library build occurs in the collector.
@@ -46,11 +50,9 @@ recipe provenance. Keep librist's BSD terms, MbedTLS's original terms and
 alternative-license headers, and cJSON's original MIT copyright notice.
 
 uavs3d applies uavs3d-cdecl-guard.patch to guard the Windows calling-convention
-macro. Keep its original BSD copyright holders. VVenC has no source patch;
-keep its Clear BSD, authors, inherited VTM, SIMDe and JSON notices. The original
-Clear BSD texts explicitly withhold patent rights; this kit is not patent
-clearance. FFmpeg's original LGPL/GPL texts describe distinct source scopes,
-not permission to enable GPL/nonfree components in this candidate.
+macro. Keep its original BSD copyright holders.
+FFmpeg's original LGPL/GPL texts describe distinct source scopes. Keep
+GPL and nonfree components disabled.
 
 Native rebuild entry points
 ---------------------------
@@ -59,7 +61,7 @@ packages in docs/msys2-*-inputs.json. The builders never use WSL. BUILD.json's
 installed-package list is an observation, not an automatic installer. Compiler
 bootstrap and package downloads are not included in this offline source kit.
 
-The five dependency builders require genuine Git checkouts at INPUTS.json's
+The four dependency builders require genuine Git checkouts at INPUTS.json's
 commits, not just extracted tar files: HEAD is checked and some build version
 files depend on Git. Obtain those commits from the recorded repositories and
 use process-local core.autocrlf=false/core.eol=lf for checkout. Apply only the
@@ -73,15 +75,14 @@ Each source builder takes -MsysRoot, -SourceDirectory and a fresh
   scripts/build-lcevc-native.ps1
   scripts/build-librist-native.ps1
   scripts/build-video-codec-native.ps1 -Codec uavs3d
-  scripts/build-video-codec-native.ps1 -Codec vvenc
 Each produces a prefix subdirectory and runs its own C API smoke test.
 Obtain the separately retained scoped-ZVBI kit and follow its README to build
-that sixth prefix. The original package's ZVBI DLL is not a substitute.
+that fifth prefix. The original package's ZVBI DLL is not a substitute.
 
 Then invoke scripts/build-ffmpeg-native.ps1 with -MsysRoot, a fresh
 -BuildDirectory, -SourceArchive pointing to sources/ffmpeg.tar.gz, and the
-six explicit -Aribb24Prefix, -LcevcPrefix, -LibristPrefix, -Uavs3dPrefix,
--VvencPrefix and -ZvbiPrefix parameters. Retain scripts/ and docs/ together:
+five explicit -Aribb24Prefix, -LcevcPrefix, -LibristPrefix, -Uavs3dPrefix
+and -ZvbiPrefix parameters. Retain scripts/ and docs/ together:
 the included builders resolve their fixed supporting files relative to them.
 The FFmpeg builder executes feature, package, prefix and dependency checks.
 The optional historical image-config comparison explicitly skips when absent.

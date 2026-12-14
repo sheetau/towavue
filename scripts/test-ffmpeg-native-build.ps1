@@ -17,7 +17,7 @@ $inputs = Get-Content -LiteralPath (Join-Path $BuildDirectory 'build-inputs.json
 $runtime = Get-Content -LiteralPath (Join-Path $BuildDirectory 'runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $complete = Get-Content -LiteralPath (Join-Path $BuildDirectory 'COMPLETE.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $seekOptimized = $inputs.profile -eq 'seek-optimized-v1'
-$expectedCount = if ($seekOptimized) { 29 } else { 93 }
+$expectedCount = if ($seekOptimized) { 29 } else { 91 }
 if ($complete.runtime_files -ne $expectedCount -or $complete.distribution_approved -ne $false) { throw 'Unexpected native build completion record.' }
 $testDirectory = Join-Path $repositoryRoot ('target/tmp/native-ffmpeg-test-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $testDirectory | Out-Null
@@ -41,7 +41,16 @@ try {
     }
     Push-Location $testDirectory
     try {
-        foreach ($mode in @('decoders', 'encoders', 'filters', 'demuxers', 'muxers', 'protocols', 'hwaccels')) {
+        $systemPath = $env:PATH
+        try {
+            $env:PATH = "$MsysRoot/mingw64/bin;$systemPath"
+            & "$MsysRoot/mingw64/bin/gcc.exe" -O2 "$PSScriptRoot/fixtures/ffmpeg-codec-policy.c" "-I$prefix/include" "-L$prefix/lib" -lavformat -lavcodec -lavutil -o codec-policy.exe
+            if ($LASTEXITCODE) { throw 'Cannot compile the FFmpeg codec policy check.' }
+            $env:PATH = "$prefix/bin;$systemPath"
+            & "$testDirectory/codec-policy.exe"
+            if ($LASTEXITCODE) { throw 'FFmpeg codec API check failed.' }
+        } finally { $env:PATH = $systemPath }
+        foreach ($mode in @('decoders', 'encoders', 'filters', 'demuxers', 'muxers', 'protocols', 'hwaccels', 'bsfs')) {
             $sets = @{}
             foreach ($variant in @('reference', 'candidate')) {
                 $executable = if ($variant -eq 'reference') { $ReferenceExecutable } else { $candidate }
@@ -49,15 +58,27 @@ try {
                 if ($LASTEXITCODE -ne 0) { throw "Cannot enumerate $variant $mode." }
                 $pattern = switch ($mode) {
                     'protocols' { '^\s{2}([a-zA-Z0-9_]+)$' }
+                    'bsfs' { '^([a-zA-Z0-9_]+)$' }
                     'hwaccels' { '^([a-zA-Z0-9_]+)$' }
                     default { '^\s+[A-Z.]{1,6}\s+([^\s=]+)\s' }
                 }
                 $sets[$variant] = @($lines | ForEach-Object { if ($_ -match $pattern) { $Matches[1] } } | Sort-Object -Unique)
                 if ($sets[$variant].Count -eq 0) { throw "Empty feature enumeration: $mode" }
             }
-            if ($mode -in @('decoders','encoders')) {
-                if ($sets.candidate -match 'openh264') { throw "Unexpected OpenH264 in $mode." }
-                $sets.reference = @($sets.reference | Where-Object { $_ -ne 'libopenh264' })
+            $removed = @(switch ($mode) {
+                'decoders' { 'libopenh264','vvc','vvc_qsv' }
+                'encoders' { 'libopenh264','libvvenc','libkvazaar','hevc_amf','hevc_d3d12va','hevc_mf','hevc_nvenc','hevc_qsv','hevc_vaapi','hevc_vulkan' }
+                'bsfs' { 'vvc_metadata','vvc_mp4toannexb','hevc_metadata' }
+                'demuxers' { 'vvc' }
+                'muxers' { 'vvc','hevc' }
+            })
+            $sets.reference = @($sets.reference | Where-Object { $_ -notin $removed })
+            if ($sets.candidate -match 'vvc|vvenc|vvdec|h266|openh264|kvazaar|x265' -or
+                ($mode -eq 'encoders' -and $sets.candidate -match '^hevc') -or
+                ($mode -eq 'decoders' -and 'hevc' -cnotin $sets.candidate) -or
+                ($mode -eq 'muxers' -and ('mpegts' -cnotin $sets.candidate -or 'hevc' -cin $sets.candidate)) -or
+                ($mode -eq 'bsfs' -and 'hevc_mp4toannexb' -cnotin $sets.candidate)) {
+                throw "Invalid HEVC/VVC/AVC policy in $mode."
             }
             if (($mode -eq 'decoders' -and 'h264' -cnotin $sets.candidate) -or
                 ($mode -eq 'encoders' -and 'h264_mf' -cnotin $sets.candidate)) {
@@ -70,6 +91,30 @@ try {
         if ($LASTEXITCODE -ne 0) { throw 'Isolated native helper encode failed.' }
         $frames = & (Join-Path $prefix 'bin/ffprobe.exe') -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames -of default=nw=1:nk=1 'three-frames.mkv'
         if ($LASTEXITCODE -ne 0 -or $frames -ne '3') { throw 'Isolated native helper did not decode three frames.' }
+        # A tagged track exercises the mux guard without needing a VVC encoder.
+        # Replace only the sample description, leaving the AAC track untouched.
+        & $candidate -nostdin -v error -n -f lavfi -i 'testsrc2=size=128x128:rate=3' -f lavfi -i 'sine=duration=1' -t 1 -c:v mjpeg -c:a aac mixed.mov
+        if ($LASTEXITCODE) { throw 'Mixed-track fixture creation failed.' }
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $testDirectory 'mixed.mov'))
+        $text = [Text.Encoding]::ASCII.GetString($bytes)
+        $tag = $text.IndexOf('stsd',[StringComparison]::Ordinal) + 16
+        if ($tag -lt 16 -or $text.Substring($tag,4) -cne 'jpeg') { throw 'Unexpected MOV sample description.' }
+        [Text.Encoding]::ASCII.GetBytes('vvc1').CopyTo($bytes,$tag)
+        [IO.File]::WriteAllBytes((Join-Path $testDirectory 'unsupported.mov'),$bytes)
+        & $candidate -nostdin -v error -n -i mixed.mov -map 0:v -c copy -f mpegts control.ts
+        if ($LASTEXITCODE -or !(Get-Item -LiteralPath control.ts).Length) { throw 'MPEG-TS control failed.' }
+        & $candidate -nostdin -v quiet -n -i unsupported.mov -map 0:v -c copy -f mpegts rejected.ts
+        if (!$LASTEXITCODE -or ((Test-Path -LiteralPath rejected.ts) -and (Get-Item -LiteralPath rejected.ts).Length)) {
+            throw 'VVC packet copy unexpectedly succeeded.'
+        }
+        $hashes = @(foreach ($file in 'mixed.mov','unsupported.mov') {
+            & $candidate -nostdin -v error -i $file -map 0:a -f hash -
+            if ($LASTEXITCODE) { throw 'Independent audio decode failed.' }
+        })
+        if ($hashes.Count -ne 2 -or $hashes[0] -cnotmatch '^SHA256=[a-f0-9]{64}$' -or $hashes[0] -cne $hashes[1]) {
+            throw 'Unsupported video changed independent audio.'
+        }
+        Write-Output 'Verified MPEG-TS output, rejection of VVC packet copies and unchanged AAC decoding.'
         & (Join-Path $PSScriptRoot 'test-ffmpeg-chromaprint.ps1') -ReferenceExecutable $ReferenceExecutable -CandidateExecutable $candidate
     }
     finally { Pop-Location }
@@ -83,7 +128,7 @@ $builder = Join-Path $PSScriptRoot 'build-ffmpeg-native.ps1'
 $arguments = @{
     MsysRoot = $MsysRoot; BuildDirectory = $BuildDirectory
     Aribb24Prefix = $inputs.source_prefixes[0].prefix; LcevcPrefix = $inputs.source_prefixes[1].prefix
-    LibristPrefix = $inputs.source_prefixes[2].prefix; Uavs3dPrefix = $inputs.source_prefixes[3].prefix; VvencPrefix = $inputs.source_prefixes[4].prefix
+    LibristPrefix = $inputs.source_prefixes[2].prefix; Uavs3dPrefix = $inputs.source_prefixes[3].prefix
 }
 $zvbiInput = @($inputs.source_prefixes | Where-Object { $_.package -eq 'zvbi-0.2' })
 if ($zvbiInput.Count) { $arguments.ZvbiPrefix = $zvbiInput[0].prefix }

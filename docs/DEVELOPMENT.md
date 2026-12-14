@@ -35,7 +35,7 @@ $viewerExe = (Resolve-Path .\target\release\towavue.exe).Path
 
 The second launch should select the existing clean tab without adding one or immediately registering another Gallery visit. A different track in the same clean audio-folder tab should reuse that tab. Forwarding is scoped to the same user/session/executable, so double-clicking an associated file normally targets the installed executable instead. Do not pass `--new-window` for this check. Automated equivalents cover acknowledged cross-process forwarding in runtime `launch::` and receiving-window reuse/guards in app `window_host::launch_tests::`, `external_open::` and `recent_views::`.
 
-The setup script verifies the SHA-256 of Gyan's FFmpeg 9.0.2 shared archive and checks its codec lists. This GPL build is for local development and CI only. Never distribute it with towavue. Use a separate Cargo target directory for production and the pinned native LGPL build with scoped ZVBI. See [native build](NATIVE_FFMPEG_BUILD.md). Development, tests and production must exclude OpenH264, including Cisco downloads. Use Windows Media Foundation for H.264 fixture generation and export. Do not introduce WSL.
+On first use, the setup script builds the pinned FFmpeg revision with a verified MSYS2 package subset in a temporary directory. It needs Git, network access for uncached inputs and enough space for a native build. It rechecks the codec lists on reuse. The development prefix is `vendor/ffmpeg/development-109`. Move an outdated prefix aside before rebuilding after native input changes. Never distribute it with towavue. Use a separate Cargo target directory for production and the pinned native LGPL build with scoped ZVBI. See [native build](NATIVE_FFMPEG_BUILD.md). Development, tests and production must exclude OpenH264, including Cisco downloads. Use Windows Media Foundation for H.264 fixture generation and export. Keep HEVC decoding, exclude HEVC encoding and remove VVC from both FFmpeg builds. `generate-m1-fixtures.ps1` extracts a pinned standalone x265 CLI only in isolated test scratch space to produce HEVC playback input. Never add it to the application prefix or installer. Do not introduce WSL.
 
 To use an already prepared compatible FFmpeg prefix, set `FFMPEG_DIR` to its root and add its `bin` to this shell's PATH instead. Use `CARGO_TARGET_DIR` to isolate incompatible native build variants; do not put personal absolute paths in tracked documentation.
 
@@ -185,8 +185,8 @@ capability checks do not establish desktop speed or distribution approval.
 
 To reproduce the optimized native/helper closure, use
 `scripts/build-ffmpeg-native.ps1 -SeekOptimized` with the pinned native
-environment and all six source prefixes, including verified ZVBI. This
-explicit profile applies the checked source patch and static-preferred link
+environment and all five source prefixes, including verified ZVBI. This
+explicit profile applies the codec policy followed by the checked preroll patch and static-preferred link
 policy while retaining configured features and shared FFmpeg libraries.
 It verifies the 29-module dependency graph before completing local staging.
 The default build profile remains unchanged. See the patch README for the

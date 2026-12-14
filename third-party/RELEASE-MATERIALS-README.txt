@@ -30,6 +30,7 @@ The separate native kits retain sources, patches and build inputs. Compatible
 FFmpeg DLL replacement is not blocked by a startup hash allowlist.
 From 1.0.9, H.264 decoding uses native FFmpeg and H.264 encoding uses
 Windows Media Foundation. No OpenH264 module is included or downloaded.
+The runtime retains HEVC playback and excludes HEVC encoders and VVC.
 Older package inventories are retained for provenance.
 
 Source and matching Setup are delivered together under the versioned release:

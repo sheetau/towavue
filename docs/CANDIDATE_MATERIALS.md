@@ -1,8 +1,10 @@
 # Evaluated candidate: source and notice binding
 
+For 1.0.9 use the [release procedure](RELEASING.md) and its 91-file runtime. This page records the earlier qualification candidate.
+
 The collector joins the evaluated application's source snapshot and the fixed thirteen-kit catalog into one movable offline directory. It checks the actual executable and all 94 runtime files, but copies only source/notice materials. This is not Setup.exe, runtime adoption, public delivery or a complete linked SBOM.
 
-The current binding describes the resilience build f91b4498 after its [representative export, fixed Seek and 30-minute 4K qualification](DEVELOPMENT.md). Earlier materials for 195af870 and 03125262 remain historical records, not relabeled sources. The installed-app path contract is `licenses/START-HERE.html`, selected in Explorer. It does not require every source archive to be installed locally.
+The historical binding describes the resilience build f91b4498 after its [representative export, fixed Seek and 30-minute 4K qualification](DEVELOPMENT.md). Earlier materials for 195af870 and 03125262 remain historical records, not relabeled sources. The installed-app path contract is `licenses/START-HERE.html`, selected in Explorer. It does not require every source archive to be installed locally.
 
 ## Fixed inputs
 

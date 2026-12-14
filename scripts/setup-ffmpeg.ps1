@@ -4,44 +4,28 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-# GPL development/test runtime only. Release builds use the pinned native LGPL kit.
-$release = '9.0.2'
-$asset = "ffmpeg-$release-full_build-shared.zip"
-$expectedSha256 = '8d31e162f1616e37aab3fa2db991b97e1b8dbeb1c8465fd81a81be16ff91b328'
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
-$vendorDirectory = Join-Path $repositoryRoot ('vendor/ffmpeg/gyan-' + $release)
-$archivePath = Join-Path $vendorDirectory $asset
-$distributionName = [IO.Path]::GetFileNameWithoutExtension($asset)
-$distributionRoot = Join-Path $vendorDirectory $distributionName
-$headerPath = Join-Path $distributionRoot 'include\libavcodec\avcodec.h'
-$downloadUri = "https://github.com/GyanD/codexffmpeg/releases/download/$release/$asset"
-
-New-Item -ItemType Directory -Path $vendorDirectory -Force | Out-Null
-
-if (-not (Test-Path -LiteralPath $archivePath)) {
-    Invoke-WebRequest -Uri $downloadUri -OutFile $archivePath
+$distributionRoot = Join-Path $repositoryRoot 'vendor/ffmpeg/development-109'
+if (-not (Test-Path -LiteralPath $distributionRoot)) {
+    & "$PSScriptRoot/build-development-ffmpeg.ps1" -OutputDirectory $distributionRoot
 }
-
-$actualSha256 = (Get-FileHash -LiteralPath $archivePath -Algorithm SHA256).Hash.ToLowerInvariant()
-if ($actualSha256 -ne $expectedSha256) {
-    throw "FFmpeg archive checksum mismatch. Expected $expectedSha256, got $actualSha256."
+$stamp = Join-Path $distributionRoot 'codec-policy.sha256'
+if (!(Test-Path -LiteralPath $stamp) -or
+    (Get-Content -LiteralPath $stamp -Encoding UTF8 -Raw) -ne (Get-FileHash -LiteralPath "$PSScriptRoot/ffmpeg-codec-policy.patch").Hash) {
+    throw 'Development codec policy has changed. Move the old prefix aside and run setup again.'
 }
-
-if (-not (Test-Path -LiteralPath $headerPath)) {
-    Expand-Archive -LiteralPath $archivePath -DestinationPath $vendorDirectory
-}
-
-if (-not (Test-Path -LiteralPath $headerPath)) {
-    throw "FFmpeg archive did not contain the expected development files at $distributionRoot."
-}
-
 $binDirectory = Join-Path $distributionRoot 'bin'
 $cli = Join-Path $binDirectory 'ffmpeg.exe'
-foreach ($list in @('-decoders','-encoders')) {
+if (-not (Test-Path -LiteralPath "$distributionRoot/include/libavcodec/avcodec.h") -or
+    (Get-ChildItem -LiteralPath $binDirectory -File | Where-Object Name -Match 'openh264|kvazaar|vvenc|vvdec|x265|vvc|h266')) {
+    throw 'Invalid development FFmpeg prefix.'
+}
+foreach ($list in @('-decoders','-encoders','-bsfs','-demuxers','-muxers')) {
     $features = & $cli -hide_banner $list
-    if ($LASTEXITCODE -ne 0 -or $features -match 'openh264' -or
-        ($list -eq '-encoders' -and -not ($features -match '\bh264_mf\b')) -or
-        ($list -eq '-decoders' -and -not ($features -match '\bh264\s'))) {
+    if ($LASTEXITCODE -ne 0 -or $features -match 'openh264|vvc|vvenc|vvdec|h266|kvazaar|x265' -or
+        ($list -eq '-encoders' -and ($features -match '\bhevc' -or -not ($features -match '\bh264_mf\s'))) -or
+        ($list -eq '-decoders' -and (-not ($features -match '\bh264\s') -or -not ($features -match '\bhevc\s'))) -or
+        ($list -eq '-muxers' -and (-not ($features -match '\bmpegts\s') -or $features -match '\bhevc\s'))) {
         throw "Unsupported development FFmpeg $list."
     }
 }

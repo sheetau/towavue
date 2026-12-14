@@ -21,7 +21,6 @@
     "mingw-w64-x86_64-fribidi",
     "mingw-w64-x86_64-gmp",
     "mingw-w64-x86_64-harfbuzz",
-    "mingw-w64-x86_64-kvazaar",
     "mingw-w64-x86_64-lame",
     "mingw-w64-x86_64-libaribcaption",
     "mingw-w64-x86_64-libass",
@@ -595,32 +594,6 @@
       "signature": {
         "bytes": 566,
         "sha256": "e4bc1836ea3104d71975508c32514bd1ad54a80edc1000c724997e4348f083e8",
-        "primary_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
-      }
-    },
-    {
-      "repository": "mingw64",
-      "name": "mingw-w64-x86_64-crypto++",
-      "version": "8.9.0-2",
-      "bytes": 3057577,
-      "sha256": "12266679f5f1a24384aa8d052acc1c9d0a82f8bf48d3b8b76657147c11a32c51",
-      "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-crypto++-8.9.0-2-any.pkg.tar.zst",
-      "signature": {
-        "bytes": 566,
-        "sha256": "fee01ebcf5e3e17eb3054514c58f7f38506a5944759ffc073f23a64b23b70833",
-        "primary_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
-      }
-    },
-    {
-      "repository": "mingw64",
-      "name": "mingw-w64-x86_64-kvazaar",
-      "version": "2.3.2-1",
-      "bytes": 364111,
-      "sha256": "57716cc9aad10844441e1b370f5e8882f8c61a2eddadf822e25c89e2f89595fe",
-      "url": "https://repo.msys2.org/mingw/mingw64/mingw-w64-x86_64-kvazaar-2.3.2-1-any.pkg.tar.zst",
-      "signature": {
-        "bytes": 566,
-        "sha256": "37057ab0e5531bd7fa0e7b5268bea945044557c994339af14ef289ace9b6ad72",
         "primary_fingerprint": "5F944B027F7FE2091985AA2EFA11531AA0AA7F57"
       }
     },

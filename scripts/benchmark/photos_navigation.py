@@ -261,7 +261,7 @@ def main():
         raise RuntimeError("No fixture groups")
     repo = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
-    env["PATH"] = str(next((repo / "vendor/ffmpeg/gyan-9.0.2").glob("*/bin"))) + os.pathsep + env["PATH"]
+    env["PATH"] = str(repo / "vendor/ffmpeg/development-109/bin") + os.pathsep + env["PATH"]
     for group in groups:
         for file in group["files"]:
             if sha(corpus / file["path"]) != file["sha256"]:

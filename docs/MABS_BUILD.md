@@ -52,7 +52,7 @@ Extract into a new, short ASCII path. The cross-root installation trial returned
 .\scripts\test-msys2-environment.ps1 -MsysRoot 'path/to/msys64' -IncludeMediaDependencies
 ```
 
-**Full configuration.** The [feature map](ffmpeg-native-features.json) preserves the baseline's 81 options and 61 enabled features. The first expanded environment added 72 packages to the previous 249. The Chromaprint archive contained KissFFT objects. Initial configure failures identified dependencies for which the selected package version or link inputs were unsuitable. Each dependency was resolved before the next configure trial.
+**Full configuration.** The [current feature map](ffmpeg-native-features.json) has 88 options and 58 enabled features. The historical baseline had 81 options and 61 enabled features. The first expanded environment added 72 packages to the previous 249. The Chromaprint archive contained KissFFT objects. Initial configure failures identified dependencies for which the selected package version or link inputs were unsuitable. Each dependency was resolved before the next configure trial.
 
 **aribb24.** Apply the upstream recipe patches 12, 13 and 17 in order, then the [version patch](../third-party/ffmpeg/aribb24-version.patch). Keep both the LGPLv3 COPYING and the header's LGPL-2.1-or-later notice. The builder checks the pinned checkout and six file hashes, stages the static prefix, and tests its public C API and the FFmpeg condition `aribb24 > 1.0.3`.
 
@@ -68,16 +68,16 @@ Extract into a new, short ASCII path. The cross-root installation trial returned
     -SourceDirectory 'path/to/verified/librist' -BuildDirectory 'path/to/fresh/build'
 ```
 
-**uavs3d and VVenC.** Pin uavs3d `0e20d2c291853f196c68922a264bcd8471d75b68` and VVenC `0f2e874451d6b194615e5dfefdc96796a7da00f4`. Generate versions in the correct Git checkout. The [uavs3d calling-convention patch](../third-party/ffmpeg/uavs3d-cdecl-guard.patch) addresses a header redefinition found by the public C caller. uavs3d uses the 10-bit static configuration. VVenC uses a release, static, library-only configuration with SIMD. The source-built prefixes allowed configure to complete with all 61 requested features. The uavs3d smoke test exercised decoder creation and destruction.
+**uavs3d.** Pin uavs3d `0e20d2c291853f196c68922a264bcd8471d75b68`. Generate versions in the correct Git checkout. The [uavs3d calling-convention patch](../third-party/ffmpeg/uavs3d-cdecl-guard.patch) addresses a header redefinition found by the public C caller. uavs3d uses the 10-bit static configuration. The uavs3d smoke test exercised decoder creation and destruction.
 
 ```powershell
 .\scripts\build-video-codec-native.ps1 -Codec uavs3d -MsysRoot 'path/to/msys64' `
     -SourceDirectory 'path/to/patched/uavs3d' -BuildDirectory 'path/to/fresh/avs3-build'
-.\scripts\build-video-codec-native.ps1 -Codec vvenc -MsysRoot 'path/to/msys64' `
-    -SourceDirectory 'path/to/verified/vvenc' -BuildDirectory 'path/to/fresh/vvc-build'
 ```
 
 ## Link order and runtime graph
+
+For 1.0.9 use the [current native build](NATIVE_FFMPEG_BUILD.md) with 327 packages and no VVenC prefix. The following counts and codec selections describe the earlier experiment.
 
 The final spirv-headers package brought the environment to 330 packages. Two early FFmpeg builds were rejected. Choosing aribb24 through pkg-config had still allowed the linker to locate the old MSYS2 library. The corrected build puts aribb24, LCEVC, librist, uavs3d and VVenC ahead of MSYS2 in the compiler and linker searches. avcodec then contained the two required ARIB definitions and no import of libaribb24-0.dll.
 

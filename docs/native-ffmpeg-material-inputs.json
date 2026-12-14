@@ -22,7 +22,7 @@
       "root": "FFmpeg-e47273f4d9227152dcbf543cebaf9e2430ddbcc4",
       "entries": 10548,
       "regular_files": 10422,
-      "patched_tree_sha256": "2d9dd0fe2d9473bdd00484701f6124af904c7fe3b95404cc94404f6ddd3e30ad",
+      "patched_tree_sha256": "dae03fd0b57cddb108d4f3392abd9634f438d0acd1f01a8941400e91ebf33cab",
       "patches": [],
       "notices": [
         {
@@ -55,7 +55,8 @@
           "bytes": 277,
           "sha256": "28ecc96d495fa5ad48c76739a8f8d2c8980548d7a171585a6eb3f27a9ac8e4a2"
         }
-      ]
+      ],
+      "repository_patch": "scripts/ffmpeg-codec-policy.patch"
     },
     {
       "name": "aribb24",
@@ -222,68 +223,26 @@
           "sha256": "579aa2ab28d9bf99dba263a551ef134d896c043143850b799ab1016813606f2b"
         }
       ]
-    },
-    {
-      "name": "vvenc",
-      "commit": "0f2e874451d6b194615e5dfefdc96796a7da00f4",
-      "repository": "https://github.com/fraunhoferhhi/vvenc.git",
-      "archive": {
-        "name": "vvenc.tar",
-        "bytes": 18237440,
-        "sha256": "6bf4a928fcfabb648714395a07b7a9f360d788965ec003bb3790597e6ed6c225"
-      },
-      "root": "vvenc",
-      "entries": 845,
-      "regular_files": 790,
-      "patched_tree_sha256": "d5eea3bb8455e96b08a1ecba31049deafb0582ecbad3b53527a47d3c3c1ca110",
-      "patches": [],
-      "notices": [
-        {
-          "name": "LICENSE.txt",
-          "bytes": 1768,
-          "sha256": "88330a2cc59b9dd90674f8759900bc9c06e9efc8799dadda067609addefb49d1"
-        },
-        {
-          "name": "AUTHORS.md",
-          "bytes": 886,
-          "sha256": "528ce2138058d7ef942cede1e6604e83614552bb460868bdb14ee033a1ffc8ba"
-        },
-        {
-          "name": "thirdparty/VTM_license.txt",
-          "bytes": 2217,
-          "sha256": "6ba35f068018aa046f88e9947a5e427ed43da19dc8455b878c9d926eca15b5b2"
-        },
-        {
-          "name": "thirdparty/nlohmann_json/LICENSE.MIT",
-          "bytes": 1076,
-          "sha256": "86b998c792894ccb911a1cb7994f7a9652894e7a094c0b5e45be2f553f45cf14"
-        },
-        {
-          "name": "thirdparty/simde/COPYING",
-          "bytes": 1077,
-          "sha256": "75ce0a8c5a7bff42fbd6f8f3b469b518132132c4f4948fb8d02b1ccb5d0df9d8"
-        }
-      ]
     }
   ],
   "observed_records": [
     {
       "name": "build-inputs.json",
-      "bytes": 40350,
-      "sha256": "b2068b4965b93127fb4000c38cf129c43a4e54a03e5815081f2769029b0ea261"
+      "bytes": 38552,
+      "sha256": "26f6ef348607abdb37aa58b3173c9bcbd5a7cb10e62aeef8e7b71a2e5828879b"
     },
     {
       "name": "runtime.json",
-      "bytes": 100360,
-      "sha256": "60184a77cd0778fd8a8a0c44e529bb6d2074f441c7846b3c7833c6ad639686d7"
+      "bytes": 97768,
+      "sha256": "b5c155caec304df4896dd84b40864bd1237bc20928869210723078ae6647fe3c"
     }
   ],
   "expected_counts": {
-    "configure_flags": 87,
-    "packages": 329,
-    "prefixes": 6,
-    "prefix_files": 130,
-    "runtime_files": 93
+    "configure_flags": 94,
+    "packages": 327,
+    "prefixes": 5,
+    "prefix_files": 120,
+    "runtime_files": 91
   },
   "repository_materials": [
     {
@@ -303,18 +262,18 @@
     },
     {
       "name": "scripts/build-video-codec-native.ps1",
-      "bytes": 5298,
-      "sha256": "27913052ec7e71d6a8d7a300670b6f0a8839664d4ea51ef0ac44c4b28d04afb7"
+      "bytes": 4772,
+      "sha256": "7bf0c011e91b6a24e13d24ebd1243eb2c650c28c811dff9962e22323878111db"
     },
     {
       "name": "scripts/build-ffmpeg-native.ps1",
-      "bytes": 15945,
-      "sha256": "7fd77fc281dbbb18a8c0629de37b0c7a43d5fe61e5c16b9c8987d26a71e2f352"
+      "bytes": 17631,
+      "sha256": "ecd0623638de50cba4354e7a11df32872ed8d159bc8c82b386b6b287e730a99d"
     },
     {
       "name": "scripts/test-ffmpeg-native-features.ps1",
-      "bytes": 3048,
-      "sha256": "bece5aa7f74fdc99d4b1c158faa388abba20c6a0107744ce4a80d8a28f356cfa"
+      "bytes": 3678,
+      "sha256": "5f5efb11447ef7ec2dde50c088d7ebd1cfa835dcee487602b2987886bff4d503"
     },
     {
       "name": "scripts/get-native-runtime-dependencies.ps1",
@@ -342,19 +301,14 @@
       "sha256": "e61f90538345a84d6a7164e41974d4eb2a43fde8190f0c3c5d863289fcfda2bc"
     },
     {
-      "name": "scripts/fixtures/vvenc-smoke.c",
-      "bytes": 2446,
-      "sha256": "225f43d46607a0ce9649dc13a1d37578497f960e3dd8b819e0c4eac8aff94a7f"
-    },
-    {
       "name": "scripts/fixtures/msys2-smoke/pacman.conf",
       "bytes": 81,
       "sha256": "dc342a432dc909f75cf61e984e975dfcce38d8516d4e548851625f54ca65e131"
     },
     {
       "name": "docs/ffmpeg-native-features.json",
-      "bytes": 5213,
-      "sha256": "c350707f2e8ab68a057f0325ba32eb9b9d481fcd638d3f06eaf615351cc8aa0d"
+      "bytes": 5435,
+      "sha256": "cdbeda1e55d19414bbc80dccbd1cbe20c9df59f715f2c3611a0472d6e15897ad"
     },
     {
       "name": "docs/msys2-toolchain-inputs.json",
@@ -363,8 +317,8 @@
     },
     {
       "name": "docs/msys2-media-inputs.json",
-      "bytes": 53034,
-      "sha256": "660e0c35b401d83524492c726c01770b5cff0287a0b925f2331ee6ab1805465c"
+      "bytes": 51931,
+      "sha256": "84a7c4cc7af5b6bca72114c3a2d4f224571ba2aeb6ce261b3c6e68f84bc98530"
     },
     {
       "name": "docs/native-runtime-package-audit.json",
@@ -378,8 +332,13 @@
     },
     {
       "name": "third-party/FFMPEG-NATIVE-MATERIALS-README.txt",
-      "bytes": 6290,
-      "sha256": "29cf6f5c2f2eda8b0b85006dbbe31c883194f878447ca4eceaf3bfb374916c09"
+      "bytes": 6279,
+      "sha256": "242d5a80e540df858ed6067af0d3bbb10a5d91d40b4ebeacae64006a31a8138e"
+    },
+    {
+      "name": "scripts/ffmpeg-codec-policy.patch",
+      "bytes": 14833,
+      "sha256": "306a4ec398f07a4c1535b79dbc59c0593ff986b6ad36da2b716f27129c0fc659"
     }
   ]
 }

@@ -1,18 +1,18 @@
 {
-  "package_count": 70,
-  "package_notice_count": 78,
+  "package_count": 68,
+  "package_notice_count": 76,
   "kits": [
     {
       "name": "native-ffmpeg-materials-v1",
-      "files": 60,
-      "bytes": 62266214,
-      "tree_sha256": "e23c8c455625eaca1bc57888d7d21e045584ad1ae784820a80976e5c0d2cabc9"
+      "files": 54,
+      "bytes": 44030324,
+      "tree_sha256": "843dab9a59007ad59c5ef34bd0735a683dbc83e5bc86b58ef6227a23ddfc58b2"
     },
     {
       "name": "zvbi-scoped-materials-v3",
       "files": 13,
-      "bytes": 4572990,
-      "tree_sha256": "e7123913c2b5642c63e69b71301aeed1a00de71279405ca421b4dc6a6469a490"
+      "bytes": 4572183,
+      "tree_sha256": "fbdba1c3943f607895d7cd0fc24b5338c71f99b2037ce6bf17f7d57704293d87"
     }
   ]
 }

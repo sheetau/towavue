@@ -177,9 +177,9 @@ def trial(app_name, app, case, corpus, root, trial_id, timeout, retain):
         (settings / "window-placement.conf").write_text("towavue window placement v1\n70\n70\n886\n728\n96\nnormal\n", encoding="utf-8")
         (settings / "playback-volume.conf").write_text("towavue playback volume v1\n1\n0\n0.5\n", encoding="utf-8")
         # The normal uninstrumented Release requires its development DLL directory.
-        candidates = list((Path(__file__).resolve().parents[2] / "vendor/ffmpeg/gyan-9.0.2").glob("*/bin"))
-        env["FFMPEG_DIR"] = str(candidates[0].parent)
-        env["PATH"] = str(candidates[0]) + os.pathsep + env["PATH"]
+        ffmpeg_bin = Path(__file__).resolve().parents[2] / "vendor/ffmpeg/development-109/bin"
+        env["FFMPEG_DIR"] = str(ffmpeg_bin.parent)
+        env["PATH"] = str(ffmpeg_bin) + os.pathsep + env["PATH"]
     width = next(stream.get("width", 1920) for stream in case["probe"]["streams"] if stream["codec_type"] == "video")
     if case["identity"] == 7:
         width = 1920

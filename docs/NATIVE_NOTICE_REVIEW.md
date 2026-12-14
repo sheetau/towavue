@@ -1,6 +1,6 @@
 # Native package notice review
 
-For 1.0.9 and later, OpenH264 is excluded. The records below document the earlier package set. See [Releasing](RELEASING.md) for the current selection.
+For 1.0.9 and later, the runtime excludes OpenH264, Kvazaar, Crypto++ and VVenC. The records below document the earlier package set. See [Releasing](RELEASING.md) for the current selection.
 
 2026-09-08: read and hash-check the original notices of the 35 runtime owners outside the existing 32-owner supplement and separate Chromaprint, OpenAL, GCC, scoped-ZVBI and MinGW material work. This is a **notice-level review**, not a complete linked-code inventory or distribution approval. An ordinary root license is not evidence that every embedded file has that license.
 

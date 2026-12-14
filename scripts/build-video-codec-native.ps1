@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory = $true)][ValidateSet('uavs3d', 'vvenc')][string]$Codec,
+    [Parameter(Mandatory = $true)][ValidateSet('uavs3d')][string]$Codec,
     [Parameter(Mandatory = $true)][string]$MsysRoot,
     [Parameter(Mandatory = $true)][string]$SourceDirectory,
     [Parameter(Mandatory = $true)][string]$BuildDirectory
@@ -14,27 +14,18 @@ foreach ($path in @($MsysRoot, $SourceDirectory, $BuildDirectory)) {
     if ($path -notmatch '^[A-Za-z]:/[A-Za-z0-9_./-]+$') { throw 'Use ASCII paths without spaces for this native build.' }
 }
 if (Test-Path -LiteralPath $BuildDirectory) { throw 'Use a fresh codec build directory; existing output is preserved.' }
-$expectedRevision = if ($Codec -eq 'uavs3d') { '0e20d2c291853f196c68922a264bcd8471d75b68' } else { '0f2e874451d6b194615e5dfefdc96796a7da00f4' }
+$expectedRevision = '0e20d2c291853f196c68922a264bcd8471d75b68'
 $revision = & git -C $SourceDirectory rev-parse HEAD
 if ($LASTEXITCODE -ne 0 -or $revision -ne $expectedRevision) { throw 'Codec source revision does not match the pinned input.' }
 $changed = @(& git -c core.autocrlf=false -c core.filemode=false -C $SourceDirectory diff --name-only HEAD)
 if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect codec source changes.' }
-if ($Codec -eq 'uavs3d') {
-    if ($changed.Count -ne 1 -or $changed[0] -ne 'source/decoder/uavs3d.h' -or
-        (Get-FileHash "$SourceDirectory/source/decoder/uavs3d.h").Hash -ne 'C4193DA1A00D43CB41EB9E7F61C5782545E8F76ECE72477EDD52310F30CB6192') {
-        throw 'Apply only uavs3d-cdecl-guard.patch to the verified source.'
-    }
-    $options = @('-DCOMPILE_10BIT=1', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
-    $package = 'uavs3d'
-    $versionGate = 'uavs3d >= 1.1.41'
+if ($changed.Count -ne 1 -or $changed[0] -ne 'source/decoder/uavs3d.h' -or
+    (Get-FileHash "$SourceDirectory/source/decoder/uavs3d.h").Hash -ne 'C4193DA1A00D43CB41EB9E7F61C5782545E8F76ECE72477EDD52310F30CB6192') {
+    throw 'Apply only uavs3d-cdecl-guard.patch to the verified source.'
 }
-else {
-    if ($changed.Count -ne 0) { throw 'Use the unmodified verified VVenC source.' }
-    $options = @('-DVVENC_LIBRARY_ONLY=ON', '-DVVENC_ENABLE_WERROR=OFF', '-DVVENC_ENABLE_LINK_TIME_OPT=OFF',
-        '-DEXTRALIBS=-lstdc++', '-DVVENC_TOPLEVEL_OUTPUT_DIRS=OFF', '-DCCACHE_FOUND=OFF')
-    $package = 'libvvenc'
-    $versionGate = 'libvvenc >= 1.6.1'
-}
+$options = @('-DCOMPILE_10BIT=1', '-DCMAKE_POLICY_VERSION_MINIMUM=3.5')
+$package = 'uavs3d'
+$versionGate = 'uavs3d >= 1.1.41'
 $saved = @{}
 foreach ($name in @('PATH', 'PKG_CONFIG_PATH', 'PKG_CONFIG_LIBDIR', 'BASH_ENV', 'ENV',
         'GIT_CONFIG_COUNT', 'GIT_CONFIG_KEY_0', 'GIT_CONFIG_VALUE_0', 'GIT_CONFIG_KEY_1', 'GIT_CONFIG_VALUE_1')) {
@@ -59,7 +50,7 @@ try {
             "-DCMAKE_CXX_COMPILER=$MsysRoot/mingw64/bin/g++.exe" "-DCMAKE_MAKE_PROGRAM=$MsysRoot/mingw64/bin/ninja.exe" `
             -DBUILD_SHARED_LIBS=OFF @options
         if ($LASTEXITCODE -ne 0) { throw 'Native codec configuration failed.' }
-        if ($Codec -eq 'uavs3d' -and (Get-Content "$SourceDirectory/version.h" -Raw) -notmatch $expectedRevision) {
+        if ((Get-Content "$SourceDirectory/version.h" -Encoding UTF8 -Raw) -notmatch $expectedRevision) {
             throw 'AVS3 version generation selected a different repository.'
         }
         & $cmake --build "$BuildDirectory/build" --parallel 8
@@ -82,7 +73,7 @@ try {
     & "$BuildDirectory/api-smoke.exe"
     if ($LASTEXITCODE -ne 0) { throw 'Native codec smoke test failed.' }
     Write-Output "Native static $Codec prefix: $prefix"
-    Write-Output 'This is not a full FFmpeg, AVS3 bitstream, VVC decode or distribution verification.'
+    Write-Output 'This is not a full FFmpeg, AVS3 bitstream or distribution verification.'
 }
 finally {
     foreach ($name in $saved.Keys) { [Environment]::SetEnvironmentVariable($name, $saved[$name], 'Process') }

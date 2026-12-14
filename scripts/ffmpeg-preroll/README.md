@@ -24,7 +24,7 @@ The helper checks every original file, dry-runs with zero fuzz, applies once,
 and verifies every resulting hash. It refuses changed and already-patched
 inputs. It does not configure, compile, install or select native libraries.
 For a complete build, the ordinary native builder has an explicit
-`-SeekOptimized` profile. Supply the same pinned MSYS environment and six
+`-SeekOptimized` profile. Supply the same pinned MSYS environment and five
 source-built dependency prefixes as the verified native build, including
 the limited ZVBI prefix. The output directory must be new and use an ASCII
 path without spaces.
@@ -34,11 +34,12 @@ path without spaces.
     -MsysRoot $msysRoot -BuildDirectory $buildDirectory `
     -Aribb24Prefix $aribb24Prefix -LcevcPrefix $lcevcPrefix `
     -LibristPrefix $libristPrefix -Uavs3dPrefix $uavs3dPrefix `
-    -VvencPrefix $vvencPrefix -ZvbiPrefix $zvbiPrefix
+    -ZvbiPrefix $zvbiPrefix
 ```
 
-This profile applies the patch before configuration, retains all configured
-features, then selects the qualified static-preferred external link policy.
+This profile applies the codec policy and then the preroll patch before
+configuration. It retains the same codec exclusions as the normal build and
+selects the qualified static-preferred external link policy.
 FFmpeg's own libraries remain shared. `aribcaption`, `hwy`, `zmq` and
 `placebo` retain shared linkage because of their installed consumer contracts
 or symbol/export conflicts. Required static-consumer declarations, C++/OpenMP

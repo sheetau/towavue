@@ -1,0 +1,379 @@
+--- a/configure
++++ b/configure
+@@ -3973 +3973 @@
+-mpegts_muxer_select="ac3_parser adts_muxer latm_muxer h264_mp4toannexb_bsf hevc_mp4toannexb_bsf vvc_mp4toannexb_bsf"
++mpegts_muxer_select="ac3_parser adts_muxer latm_muxer h264_mp4toannexb_bsf hevc_mp4toannexb_bsf"
+--- a/libavcodec/codec_desc.c
++++ b/libavcodec/codec_desc.c
+@@ -1429,8 +1428,0 @@
+-    },
+-    {
+-        .id        = AV_CODEC_ID_VVC,
+-        .type      = AVMEDIA_TYPE_VIDEO,
+-        .name      = "vvc",
+-        .long_name = NULL_IF_CONFIG_SMALL("H.266 / VVC (Versatile Video Coding)"),
+-        .props     = AV_CODEC_PROP_LOSSY | AV_CODEC_PROP_REORDER,
+-        .profiles  = NULL_IF_CONFIG_SMALL(ff_vvc_profiles),
+--- a/libavcodec/profiles.c
++++ b/libavcodec/profiles.c
+@@ -91,6 +90,0 @@
+-const AVProfile ff_vvc_profiles[] = {
+-    { AV_PROFILE_VVC_MAIN_10,                   "Main 10" },
+-    { AV_PROFILE_VVC_MAIN_10_444,               "Main 10 4:4:4" },
+-    { AV_PROFILE_UNKNOWN },
+-};
+-
+--- a/libavcodec/cbs_sei.c
++++ b/libavcodec/cbs_sei.c
+@@ -327,7 +326,0 @@
+-    case AV_CODEC_ID_H266:
+-        highest_vcl_type = VVC_RSV_IRAP_11;
+-        if (prefix)
+-            sei_type = VVC_PREFIX_SEI_NUT;
+-        else
+-            sei_type = VVC_SUFFIX_SEI_NUT;
+-        break;
+@@ -409,12 +401,0 @@
+-    case AV_CODEC_ID_H266:
+-        {
+-            H266RawSEI sei = {
+-                .nal_unit_header = {
+-                    .nal_unit_type         = sei_type,
+-                    .nuh_layer_id          = 0,
+-                    .nuh_temporal_id_plus1 = 1,
+-                },
+-            };
+-            memcpy(unit->content, &sei, sizeof(sei));
+-        }
+-        break;
+@@ -447,9 +427,0 @@
+-                return AVERROR(EINVAL);
+-            *list = &sei->message_list;
+-        }
+-        break;
+-    case AV_CODEC_ID_H266:
+-        {
+-            H266RawSEI *sei = unit->content;
+-            if (unit->type != VVC_PREFIX_SEI_NUT &&
+-                unit->type != VVC_SUFFIX_SEI_NUT)
+@@ -690,3 +661,0 @@
+-    case AV_CODEC_ID_H266:
+-        codec_list = cbs_sei_h274_types;
+-        break;
+--- a/libavcodec/h2645_parse.c
++++ b/libavcodec/h2645_parse.c
+@@ -191,41 +190,0 @@
+-}
+-
+-static const char *const vvc_nal_type_name[32] = {
+-    "TRAIL_NUT", // VVC_TRAIL_NUT
+-    "STSA_NUT", // VVC_STSA_NUT
+-    "RADL_NUT", // VVC_RADL_NUT
+-    "RASL_NUT", // VVC_RASL_NUT
+-    "RSV_VCL4", // VVC_RSV_VCL_4
+-    "RSV_VCL5", // VVC_RSV_VCL_5
+-    "RSV_VCL6", // VVC_RSV_VCL_6
+-    "IDR_W_RADL", // VVC_IDR_W_RADL
+-    "IDR_N_LP", // VVC_IDR_N_LP
+-    "CRA_NUT", // VVC_CRA_NUT
+-    "GDR_NUT", // VVC_GDR_NUT
+-    "RSV_IRAP_11", // VVC_RSV_IRAP_11
+-    "OPI_NUT", // VVC_OPI_NUT
+-    "DCI_NUT", // VVC_DCI_NUT
+-    "VPS_NUT", // VVC_VPS_NUT
+-    "SPS_NUT", // VVC_SPS_NUT
+-    "PPS_NUT", // VVC_PPS_NUT
+-    "APS_PREFIX", // VVC_PREFIX_APS_NUT
+-    "APS_SUFFIX", // VVC_SUFFIX_APS_NUT
+-    "PH_NUT", // VVC_PH_NUT
+-    "AUD_NUT", // VVC_AUD_NUT
+-    "EOS_NUT", // VVC_EOS_NUT
+-    "EOB_NUT", // VVC_EOB_NUT
+-    "SEI_PREFIX", // VVC_PREFIX_SEI_NUT
+-    "SEI_SUFFIX", // VVC_SUFFIX_SEI_NUT
+-    "FD_NUT", // VVC_FD_NUT
+-    "RSV_NVCL26", // VVC_RSV_NVCL_26
+-    "RSV_NVCL27", // VVC_RSV_NVCL_27
+-    "UNSPEC28", // VVC_UNSPEC_28
+-    "UNSPEC29", // VVC_UNSPEC_29
+-    "UNSPEC30", // VVC_UNSPEC_30
+-    "UNSPEC31", // VVC_UNSPEC_31
+-};
+-
+-static const char *vvc_nal_unit_name(int nal_type)
+-{
+-    av_assert0(nal_type >= 0 && nal_type < 32);
+-    return vvc_nal_type_name[nal_type];
+@@ -402,25 +360,0 @@
+-static int vvc_parse_nal_header(H2645NAL *nal, void *logctx)
+-{
+-    GetBitContext *gb = &nal->gb;
+-
+-    if (get_bits1(gb) != 0)     //forbidden_zero_bit
+-        return AVERROR_INVALIDDATA;
+-
+-    skip_bits1(gb);             //nuh_reserved_zero_bit
+-
+-    nal->nuh_layer_id = get_bits(gb, 6);
+-    nal->type = get_bits(gb, 5);
+-    nal->temporal_id = get_bits(gb, 3) - 1;
+-    if (nal->temporal_id < 0)
+-        return AVERROR_INVALIDDATA;
+-
+-    if ((nal->type >= VVC_IDR_W_RADL && nal->type <= VVC_RSV_IRAP_11) && nal->temporal_id)
+-        return AVERROR_INVALIDDATA;
+-
+-    av_log(logctx, AV_LOG_DEBUG,
+-           "nal_unit_type: %d(%s), nuh_layer_id: %d, temporal_id: %d\n",
+-           nal->type, vvc_nal_unit_name(nal->type), nal->nuh_layer_id, nal->temporal_id);
+-
+-    return 0;
+-}
+-
+@@ -644,3 +578 @@
+-        if (codec_id == AV_CODEC_ID_VVC)
+-            ret = vvc_parse_nal_header(nal, logctx);
+-        else if (codec_id == AV_CODEC_ID_LCEVC)
++        if (codec_id == AV_CODEC_ID_LCEVC)
+@@ -680,2 +611,0 @@
+-    if (codec_id == AV_CODEC_ID_VVC)
+-        return type >= VVC_OPI_NUT && type <= VVC_SUFFIX_APS_NUT;
+--- a/libavcodec/bsf/extract_extradata.c
++++ b/libavcodec/bsf/extract_extradata.c
+@@ -169,3 +168,0 @@
+-    static const int extradata_nal_types_vvc[] = {
+-        VVC_VPS_NUT, VVC_SPS_NUT, VVC_PPS_NUT,
+-    };
+@@ -187,4 +184 @@
+-    if (ctx->par_in->codec_id == AV_CODEC_ID_VVC) {
+-        extradata_nal_types    = extradata_nal_types_vvc;
+-        nb_extradata_nal_types = FF_ARRAY_ELEMS(extradata_nal_types_vvc);
+-    } else if (ctx->par_in->codec_id == AV_CODEC_ID_HEVC) {
++    if (ctx->par_in->codec_id == AV_CODEC_ID_HEVC) {
+@@ -207,4 +201 @@
+-            if (ctx->par_in->codec_id == AV_CODEC_ID_VVC) {
+-                if (nal->type == VVC_SPS_NUT) has_sps = 1;
+-                if (nal->type == VVC_VPS_NUT) has_vps = 1;
+-            } else if (ctx->par_in->codec_id == AV_CODEC_ID_HEVC) {
++            if (ctx->par_in->codec_id == AV_CODEC_ID_HEVC) {
+@@ -223,2 +214 @@
+-        ((ctx->par_in->codec_id == AV_CODEC_ID_VVC  && has_sps) ||
+-         (ctx->par_in->codec_id == AV_CODEC_ID_HEVC && has_sps && has_vps) ||
++        ((ctx->par_in->codec_id == AV_CODEC_ID_HEVC && has_sps && has_vps) ||
+@@ -600 +589,0 @@
+-    { AV_CODEC_ID_VVC,        extract_extradata_h2645   },
+@@ -671 +659,0 @@
+-    AV_CODEC_ID_VVC,
+--- a/libavcodec/qsv.c
++++ b/libavcodec/qsv.c
+@@ -75,4 +74,0 @@
+-#endif
+-#if QSV_VERSION_ATLEAST(2, 11)
+-    case AV_CODEC_ID_VVC:
+-        return MFX_CODEC_VVC;
+--- a/libavcodec/qsvdec.c
++++ b/libavcodec/qsvdec.c
+@@ -937,2 +937 @@
+-            avctx->codec_id == AV_CODEC_ID_HEVC ||
+-            avctx->codec_id == AV_CODEC_ID_VVC) {
++            avctx->codec_id == AV_CODEC_ID_HEVC) {
+--- a/libavcodec/vaapi_decode.c
++++ b/libavcodec/vaapi_decode.c
+@@ -467,3 +466,0 @@
+-#if VA_CHECK_VERSION(1, 22, 0)
+-    MAP(H266,        VVC_MAIN_10,     VVCMain10),
+-#endif
+@@ -635 +631,0 @@
+-            case AV_CODEC_ID_H266:
+--- a/libavformat/Makefile
++++ b/libavformat/Makefile
+@@ -47 +47 @@
+-OBJS-$(CONFIG_ISO_WRITER)                += avc.o hevc.o vvc.o
++OBJS-$(CONFIG_ISO_WRITER)                += avc.o hevc.o
+--- a/libavformat/mpegtsenc.c
++++ b/libavformat/mpegtsenc.c
+@@ -374,3 +373,0 @@
+-        break;
+-    case AV_CODEC_ID_VVC:
+-        stream_type = STREAM_TYPE_VIDEO_VVC;
+@@ -1868 +1864,0 @@
+-#define VVC_NAL_TYPE(state)  ((state >> 11) & 0x1f)
+@@ -2038,33 +2033,0 @@
+-    } else if (st->codecpar->codec_id == AV_CODEC_ID_VVC) {
+-      const uint8_t *p = buf, *buf_end = p + size;
+-      uint32_t state = -1;
+-      uint32_t nal_type = -1;
+-      int extradd = (pkt->flags & AV_PKT_FLAG_KEY) ? st->codecpar->extradata_size : 0;
+-      int ret = check_h26x_startcode(s, st, pkt, "vvc");
+-      if (ret < 0)
+-          return ret;
+-
+-      if (extradd && AV_RB24(st->codecpar->extradata) > 1)
+-          extradd = 0;
+-
+-      do {
+-          p = avpriv_find_start_code(p, buf_end, &state);
+-          // state contains byte behind start code, p points 2 bytes behind start code
+-          nal_type = VVC_NAL_TYPE(state);
+-          av_log(s, AV_LOG_TRACE, "nal %"PRId32"\n", nal_type );
+-          if (nal_type == VVC_VPS_NUT)
+-              extradd = 0;
+-      } while (p < buf_end && nal_type != VVC_AUD_NUT && nal_type >= VVC_OPI_NUT);
+-
+-      if (nal_type >= VVC_OPI_NUT)
+-          extradd = 0;
+-      if (nal_type != VVC_AUD_NUT) { // AUD NAL
+-            const uint8_t aud[] = {
+-                0,                                          // forbidden_zero_bit, nuh_reserved_zero_bit, nuh_layer_id
+-                (VVC_AUD_NUT << 3) | 1,                     // nal_unit_type, nuh_temporal_id_plus1(1)
+-                (pkt->flags & AV_PKT_FLAG_KEY) << 7 | 0x28, // aud_irap_or_gdr_flag, aud_pic_type(2), rbsp_stop_one_bit
+-            };
+-            buf = data = h26x_prefix_aud(aud, FF_ARRAY_ELEMS(aud), st->codecpar->extradata, extradd, pkt, &size);
+-            if (!data)
+-                return AVERROR(ENOMEM);
+-      }
+@@ -2321 +2283,0 @@
+-        { AV_CODEC_ID_VVC,  "vvc_mp4toannexb",  0xf8, 0xf8 /* reserved '11111'b    in VVCDecoderConfigurationRecord  */},
+--- a/libavformat/movenc.c
++++ b/libavformat/movenc.c
+@@ -1706,19 +1705,0 @@
+-static int mov_write_vvcc_tag(AVIOContext *pb, MOVTrack *track)
+-{
+-    int64_t pos = avio_tell(pb);
+-
+-    avio_wb32(pb, 0);
+-    ffio_wfourcc(pb, "vvcC");
+-
+-    avio_w8  (pb, 0); /* version */
+-    avio_wb24(pb, 0); /* flags */
+-
+-    if (track->tag == MKTAG('v','v','c','1'))
+-        ff_isom_write_vvcc(pb, track->extradata[track->last_stsd_index],
+-                           track->extradata_size[track->last_stsd_index], 1);
+-    else
+-        ff_isom_write_vvcc(pb, track->extradata[track->last_stsd_index],
+-                           track->extradata_size[track->last_stsd_index], 0);
+-    return update_size(pb, pos);
+-}
+-
+@@ -2898,3 +2879 @@
+-    } else if (track->par->codec_id == AV_CODEC_ID_VVC)
+-        mov_write_vvcc_tag(pb, track);
+-    else if (track->par->codec_id == AV_CODEC_ID_H264 && !TAG_IS_AVCI(track->tag)) {
++    } else if (track->par->codec_id == AV_CODEC_ID_H264 && !TAG_IS_AVCI(track->tag)) {
+@@ -7029 +7007,0 @@
+-         par->codec_id == AV_CODEC_ID_VVC ||
+@@ -7131,12 +7108,0 @@
+-    } else if (par->codec_id == AV_CODEC_ID_VVC && trk->extradata_size[trk->last_stsd_index] > 6 &&
+-             (AV_RB24(trk->extradata[trk->last_stsd_index]) == 1 || AV_RB32(trk->extradata[trk->last_stsd_index]) == 1)) {
+-        /* extradata is Annex B, assume the bitstream is too and convert it */
+-        if (trk->hint_track >= 0 && trk->hint_track < mov->nb_tracks) {
+-            ret = ff_vvc_annexb2mp4_buf(pkt->data, &reformatted_data,
+-                                        &size, 0, NULL);
+-            if (ret < 0)
+-                return ret;
+-            avio_write(pb, reformatted_data, size);
+-        } else {
+-            size = ff_vvc_annexb2mp4(pb, pkt->data, pkt->size, 0, NULL);
+-        }
+@@ -7216,2 +7181,0 @@
+-            } else if(par->codec_id == AV_CODEC_ID_VVC) {
+-                ret = AVERROR_PATCHWELCOME;
+@@ -8635 +8599 @@
+-                 track->par->codec_id == AV_CODEC_ID_VVC || track->par->codec_id == AV_CODEC_ID_AV1),
++                 track->par->codec_id == AV_CODEC_ID_AV1),
+@@ -9239,2 +9202,0 @@
+-    { AV_CODEC_ID_VVC,             MKTAG('v', 'v', 'c', '1') },
+-    { AV_CODEC_ID_VVC,             MKTAG('v', 'v', 'i', '1') },
+--- a/libavformat/matroskaenc.c
++++ b/libavformat/matroskaenc.c
+@@ -1178,3 +1177,0 @@
+-    case AV_CODEC_ID_VVC:
+-        return ff_isom_write_vvcc(dyn_cp, extradata,
+-                                  extradata_size, 0);
+@@ -3576 +3572,0 @@
+-        case AV_CODEC_ID_VVC:
+@@ -3578,2 +3574 @@
+-                 (par->codec_id == AV_CODEC_ID_HEVC && par->extradata_size > 6) ||
+-                 (par->codec_id == AV_CODEC_ID_VVC  && par->extradata_size >= 6)) &&
++                 (par->codec_id == AV_CODEC_ID_HEVC && par->extradata_size > 6)) &&
+--- a/libavformat/flvenc.c
++++ b/libavformat/flvenc.c
+@@ -58 +57,0 @@
+-    { AV_CODEC_ID_VVC,      MKBETAG('v', 'v', 'c', '1') },
+@@ -527,3 +525,0 @@
+-    case AV_CODEC_ID_VVC:
+-        avio_write(pb, "vvc1", 4);
+-        return;
+@@ -556 +552 @@
+-        par->codec_id == AV_CODEC_ID_VP9  || par->codec_id == AV_CODEC_ID_VVC) {
++        par->codec_id == AV_CODEC_ID_VP9) {
+@@ -817 +812,0 @@
+-            || par->codec_id == AV_CODEC_ID_VVC
+@@ -866 +860,0 @@
+-                            par->codec_id == AV_CODEC_ID_VVC ||
+@@ -890,2 +883,0 @@
+-            else if (par->codec_id == AV_CODEC_ID_VVC)
+-                ff_isom_write_vvcc(pb, par->extradata, par->extradata_size, 1);
+@@ -994,2 +986 @@
+-                par->codec_id != AV_CODEC_ID_HEVC &&
+-                par->codec_id != AV_CODEC_ID_VVC) {
++                par->codec_id != AV_CODEC_ID_HEVC) {
+@@ -1237 +1228 @@
+-             par->codec_id == AV_CODEC_ID_VP9  || par->codec_id == AV_CODEC_ID_VVC)
++             par->codec_id == AV_CODEC_ID_VP9)
+@@ -1245 +1236 @@
+-    if ((par->codec_id == AV_CODEC_ID_HEVC || par->codec_id == AV_CODEC_ID_VVC ||
++    if ((par->codec_id == AV_CODEC_ID_HEVC ||
+@@ -1252 +1242,0 @@
+-            || par->codec_id == AV_CODEC_ID_VVC
+@@ -1277 +1267 @@
+-        par->codec_id == AV_CODEC_ID_VP9  || par->codec_id == AV_CODEC_ID_VVC) {
++        par->codec_id == AV_CODEC_ID_VP9) {
+@@ -1323,4 +1312,0 @@
+-                return ret;
+-    } else if (par->codec_id == AV_CODEC_ID_VVC) {
+-        if (par->extradata_size > 0 && (*(uint8_t*)par->extradata & 0xF8) != 0xF8)
+-            if ((ret = ff_vvc_annexb2mp4_buf(pkt->data, &data, &size, 0, NULL)) < 0)
+@@ -1390 +1375,0 @@
+-                              par->codec_id == AV_CODEC_ID_VVC ||
+@@ -1396 +1380,0 @@
+-                        par->codec_id == AV_CODEC_ID_VVC ||
+@@ -1498 +1481,0 @@
+-             st->codecpar->codec_id == AV_CODEC_ID_VVC ||
+--- a/libavformat/mux.c
++++ b/libavformat/mux.c
+@@ -226,0 +227,6 @@
++
++        // Keep input stream IDs for mixed media, but do not remux VVC.
++        if (par->codec_id == AV_CODEC_ID_VVC) {
++            ret = AVERROR(ENOSYS);
++            goto fail;
++        }
+--- a/libavcodec/mfenc.c
++++ b/libavcodec/mfenc.c
+@@ -1490 +1489,0 @@
+-MF_ENCODER(VIDEO, hevc,        HEVC, venc_opts, VFMTS, VCAPS, defaults);
+--- a/libavcodec/mf_utils.c
++++ b/libavcodec/mf_utils.c
+@@ -246,2 +245,0 @@
+-    GUID_ENTRY(ff_MFVideoFormat_HEVC),
+-    GUID_ENTRY(ff_MFVideoFormat_HEVC_ES),
+@@ -513 +510,0 @@
+-    case AV_CODEC_ID_HEVC:              return &ff_MFVideoFormat_HEVC;
+--- a/libavcodec/mf_utils.h
++++ b/libavcodec/mf_utils.h
+@@ -121,2 +120,0 @@
+-DEFINE_MEDIATYPE_GUID(ff_MFVideoFormat_HEVC, 0x43564548); // FCC('HEVC')
+-DEFINE_MEDIATYPE_GUID(ff_MFVideoFormat_HEVC_ES, 0x53564548); // FCC('HEVS')
+--- a/fftools/ffmpeg_mux_init.c
++++ b/fftools/ffmpeg_mux_init.c
+@@ -702 +702 @@
+-            if (!strcmp(video_enc->codec->name, "libx264") || !strcmp(video_enc->codec->name, "libvvenc")) {
++            if (!strcmp(video_enc->codec->name, "libx264")) {
+@@ -706,5 +705,0 @@
+-                               AV_OPT_SEARCH_CHILDREN);
+-            } else if (!strcmp(video_enc->codec->name, "libx265")) {
+-                if (av_opt_is_set_to_default_by_name(video_enc, "x265-stats",
+-                                                     AV_OPT_SEARCH_CHILDREN) > 0)
+-                    av_opt_set(video_enc, "x265-stats", logfilename,

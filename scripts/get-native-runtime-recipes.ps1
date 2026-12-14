@@ -22,7 +22,7 @@ function Assert-Recipe([string]$Path, $Record) {
 }
 
 # The audit preserves historical provenance. Never fetch excluded recipes.
-$selected = @($inventory.recipes | Where-Object package -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-zvbi'))
+$selected = @($inventory.recipes | Where-Object package -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-kvazaar','mingw-w64-x86_64-crypto++','mingw-w64-x86_64-zvbi'))
 foreach ($recipe in $selected) {
     $path = Join-Path $CacheDirectory $recipe.name
     if ($Download -and -not (Test-Path -LiteralPath $path)) {

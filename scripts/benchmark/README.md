@@ -21,7 +21,12 @@ IrfanView, MPC-HC (K-Lite installation) and VLC must already be installed. Build
 the normal towavue Release executable using [DEVELOPMENT](../../docs/DEVELOPMENT.md).
 The scripts use the repository's pinned development FFmpeg location. They do
 not download applications or distribute their binaries. From 1.0.9, H.264
-fixtures use Windows Media Foundation. Keep earlier corpora intact. Compare
+fixtures use Windows Media Foundation. To regenerate the HEVC inputs in
+`prepare.py` and `prepare_seek.py`, supply a separate fixture generator via
+`--ffmpeg` with HEVC NVENC and H.264 Media Foundation enabled, without VVC
+or OpenH264. Keep the generator outside the application path. Both towavue
+FFmpeg builds deliberately omit HEVC encoders.
+Keep earlier corpora intact. Compare
 the same input bytes across builds and record the selected FFmpeg hashes.
 Regenerated fixtures cannot reproduce earlier published timings directly.
 

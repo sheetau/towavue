@@ -32,8 +32,8 @@ if ([version]$identity.version -ge [version]'1.0.9') {
         if ($kit.Count -ne 1) { throw 'Unexpected native kit replacement.' }
         foreach ($field in @('files','bytes','tree_sha256')) { $kit[0].$field = $replacement.$field }
     }
-    if (Get-ChildItem -LiteralPath (Join-Path $FfmpegPrefix 'bin') -Force -Filter '*openh264*') {
-        throw 'OpenH264 in the selected FFmpeg prefix.'
+    if (Get-ChildItem -LiteralPath (Join-Path $FfmpegPrefix 'bin') -Force | Where-Object Name -Match 'openh264|kvazaar|vvenc|vvdec|x265|vvc|h266') {
+        throw 'Excluded codec in the selected FFmpeg prefix.'
     }
 }
 # Verify every native kit against its committed digest before staging.

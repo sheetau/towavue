@@ -20,8 +20,9 @@ function Refused([scriptblock]$Action,[string]$Message) {
     try { & $Action | Out-Null } catch { if (-not $_.Exception.Message.Contains($Message)) { throw }; $failed=$true }
     Assert-True $failed ('Expected refusal: ' + $Message)
 }
+$obsoleteCodecs = @('libopenh264-7.dll','libkvazaar-7.dll','libcryptopp.dll')
 function Inventory([string]$Directory,[string]$Version) {
-    $files = @(Get-ChildItem -LiteralPath $Directory -File | Where-Object Name -in @('towavue.exe','support.txt','libopenh264-7.dll') | ForEach-Object { [ordered]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()} })
+    $files = @(Get-ChildItem -LiteralPath $Directory -File | Where-Object Name -in (@('towavue.exe','support.txt') + $obsoleteCodecs) | ForEach-Object { [ordered]@{name=$_.Name;bytes=$_.Length;sha256=(Get-FileHash -LiteralPath $_.FullName).Hash.ToLowerInvariant()} })
     $path=Join-Path $Directory 'licenses/INSTALLED-FILES.json'
     Write-Text $path ([ordered]@{schema_version=2;channel='stable';platform='windows-x64';product_version=$Version;files=$files} | ConvertTo-Json -Depth 5)
     'towavue-release-' + (Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()
@@ -43,7 +44,9 @@ foreach ($directory in @($installed,$incoming)) {
     Add-Type -TypeDefinition $source -OutputAssembly (Join-Path $directory 'towavue.exe') -OutputType WindowsApplication
     Write-Text (Join-Path $directory 'support.txt') ('support ' + $version)
     if ($directory -eq $installed) {
-        Write-Text (Join-Path $directory 'libopenh264-7.dll') 'obsolete owned file fixture, never loaded'
+        foreach ($obsolete in $obsoleteCodecs) {
+            Write-Text (Join-Path $directory $obsolete) 'obsolete owned file fixture, never loaded'
+        }
     }
     $identity=Inventory $directory $version
     if ($directory -eq $installed) {
@@ -80,7 +83,9 @@ try {
     Assert-True ($journal.schema_version -eq 4 -and $journal.plan.schema_version -eq 2 -and $journal.registration.PreviousProductVersion -ceq '1.0.0' -and $journal.registration.ProductVersion -ceq '1.0.1') 'Production version binding is incomplete.'
     $invoke=@{TransactionDirectory=$token.TransactionDirectory;JournalSha256=$token.JournalSha256}
     Invoke-TowavueUpdateTransaction @invoke -Mode Apply | Out-Null
-    Assert-True (-not (Test-Path -LiteralPath (Join-Path $installed 'libopenh264-7.dll'))) 'Obsolete owned codec survived transaction apply.'
+    foreach ($obsolete in $obsoleteCodecs) {
+        Assert-True (-not (Test-Path -LiteralPath (Join-Path $installed $obsolete))) 'Obsolete owned codec survived transaction apply.'
+    }
     Assert-AssociationState $true
     $key=$base.OpenSubKey($keyName)
     try { Assert-True ($key.GetValue('DisplayVersion') -ceq '1.0.1' -and (Get-Item -LiteralPath (Join-Path $installed 'towavue.exe')).VersionInfo.ProductVersion -ceq '1.0.1') 'EXE and registration versions did not advance together.' } finally { $key.Dispose() }
@@ -219,7 +224,9 @@ try {
                 $key=$base.OpenSubKey($keyName)
                 try { Assert-True ($key.GetValue('DisplayVersion') -ceq '1.0.1' -and $key.GetValue('TowavueOwnershipId') -ceq $newId -and -not $key.GetValueNames().Contains('TowavuePendingUpdate')) 'Production Setup registration or recovery state differs.' } finally { $key.Dispose() }
                 Assert-True ((Get-FileHash -LiteralPath (Join-Path $installed 'towavue.exe')).Hash -eq (Get-FileHash -LiteralPath (Join-Path $incoming 'towavue.exe')).Hash) 'Production Setup installed the wrong executable.'
-                Assert-True (-not (Test-Path -LiteralPath (Join-Path $installed 'libopenh264-7.dll'))) 'Obsolete owned codec survived the update.'
+                foreach ($obsolete in $obsoleteCodecs) {
+                    Assert-True (-not (Test-Path -LiteralPath (Join-Path $installed $obsolete))) 'Obsolete owned codec survived the update.'
+                }
                 Assert-True ([IO.File]::ReadAllText((Join-Path $installed 'user-media.txt'),[Text.Encoding]::UTF8) -ceq 'preserve this file') 'Production Setup changed user data.'
             } else { Assert-True ((Snapshot) -ceq $snapshot) 'Refused automatic installation changed existing state.' }
             if ($case -eq 'fresh') { Assert-True (-not (Test-Path -LiteralPath $destination)) 'Automatic update created a fresh install directory.' }

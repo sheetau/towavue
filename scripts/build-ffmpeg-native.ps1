@@ -6,7 +6,6 @@ param(
     [Parameter(Mandatory = $true)][string]$LcevcPrefix,
     [Parameter(Mandatory = $true)][string]$LibristPrefix,
     [Parameter(Mandatory = $true)][string]$Uavs3dPrefix,
-    [Parameter(Mandatory = $true)][string]$VvencPrefix,
     [string]$ZvbiPrefix,
     [string]$SourceArchive,
     [switch]$SeekOptimized
@@ -19,10 +18,10 @@ $baseline = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-run
 $toolchain = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-toolchain-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $media = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-media-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 # The archived package audit describes the pre-1.0.9 runtime.
-$baseline.packages = @($baseline.packages | Where-Object name -ne 'mingw-w64-x86_64-openh264')
-$baseline.runtime = @($baseline.runtime | Where-Object name -ne 'libopenh264-7.dll')
+$baseline.packages = @($baseline.packages | Where-Object name -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-kvazaar','mingw-w64-x86_64-crypto++'))
+$baseline.runtime = @($baseline.runtime | Where-Object name -NotIn @('libopenh264-7.dll','libkvazaar-7.dll','libcryptopp.dll'))
 $codec = $baseline.runtime | Where-Object name -eq 'avcodec-63.dll'
-$codec.imports = @($codec.imports | Where-Object name -ne 'libopenh264-7.dll')
+$codec.imports = @($codec.imports | Where-Object name -NotIn @('libopenh264-7.dll','libkvazaar-7.dll','libcryptopp.dll'))
 $staticProfile = if ($SeekOptimized) {
     if (-not $ZvbiPrefix) { throw 'The seek-optimized profile requires the verified ZVBI prefix.' }
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'ffmpeg-preroll/static-runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -36,7 +35,7 @@ if ((Get-Item -LiteralPath $SourceArchive).Length -ne 17323649 -or
 $SourceArchive = (Resolve-Path -LiteralPath $SourceArchive).Path
 $MsysRoot = (Resolve-Path -LiteralPath $MsysRoot).Path.Replace('\', '/')
 $BuildDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BuildDirectory).Replace('\', '/')
-$prefixes = @($Aribb24Prefix, $LcevcPrefix, $LibristPrefix, $Uavs3dPrefix, $VvencPrefix) |
+$prefixes = @($Aribb24Prefix, $LcevcPrefix, $LibristPrefix, $Uavs3dPrefix) |
     ForEach-Object { (Resolve-Path -LiteralPath $_).Path.Replace('\', '/') }
 if ($ZvbiPrefix) {
     $ZvbiPrefix = (Resolve-Path -LiteralPath $ZvbiPrefix).Path.Replace('\', '/')
@@ -54,8 +53,8 @@ foreach ($path in @($MsysRoot, $SourceArchive.Replace('\', '/')) + $prefixes) {
     if ($path.StartsWith($BuildDirectory.TrimEnd('/') + '/', [StringComparison]::OrdinalIgnoreCase)) { throw 'FFmpeg build output overlaps an input.' }
 }
 & (Join-Path $PSScriptRoot 'test-ffmpeg-native-features.ps1')
-$packageNames = @('aribb24', 'lcevc_dec', 'librist', 'uavs3d', 'libvvenc')
-$linkLibraries = @('libaribb24.a', 'liblcevc_dec_api.a', 'librist.a', 'libuavs3d.a', 'libvvenc.a')
+$packageNames = @('aribb24', 'lcevc_dec', 'librist', 'uavs3d')
+$linkLibraries = @('libaribb24.a', 'liblcevc_dec_api.a', 'librist.a', 'libuavs3d.a')
 if ($ZvbiPrefix) {
     $packageNames += 'zvbi-0.2'
     $linkLibraries += 'libzvbi.dll.a'
@@ -70,6 +69,11 @@ $prefixInputs = @(for ($i = 0; $i -lt $prefixes.Count; $i++) {
         })
     }
 })
+$git = (Get-Command git.exe -CommandType Application | Select-Object -First 1).Source
+$policy = Join-Path $PSScriptRoot 'ffmpeg-codec-policy.patch'
+if ((Get-FileHash -LiteralPath $policy).Hash -ne '306a4ec398f07a4c1535b79dbc59c0593ff986b6ad36da2b716f27129c0fc659') {
+    throw 'FFmpeg codec policy patch checksum mismatch.'
+}
 $saved = @{}
 foreach ($name in @('PATH', 'PKG_CONFIG_PATH', 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG', 'BASH_ENV', 'ENV', 'CC', 'CXX', 'AR', 'LD', 'NM',
         'CFLAGS', 'CXXFLAGS', 'CPPFLAGS', 'LDFLAGS', 'LIBRARY_PATH', 'CPATH', 'C_INCLUDE_PATH', 'CPLUS_INCLUDE_PATH', 'GCC_EXEC_PREFIX',
@@ -103,6 +107,8 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Pinned FFmpeg source extraction failed.' }
     $buildUnix = '/' + $BuildDirectory.Substring(0, 1).ToLowerInvariant() + $BuildDirectory.Substring(2)
     $sourceUnix = "$buildUnix/source/FFmpeg-$($features.ffmpeg_commit)"
+    & $git -C "$BuildDirectory/source/FFmpeg-$($features.ffmpeg_commit)" -c core.autocrlf=false apply --no-index --unidiff-zero $policy
+    if ($LASTEXITCODE) { throw 'FFmpeg codec policy patch failed.' }
     $preroll = if ($SeekOptimized) {
         & (Join-Path $PSScriptRoot 'apply-ffmpeg-preroll.ps1') `
             -SourceDirectory "$BuildDirectory/source/FFmpeg-$($features.ffmpeg_commit)" -MsysRoot $MsysRoot
@@ -114,19 +120,27 @@ try {
         "--prefix=$buildUnix/prefix", "--extra-cflags='$cflags'", "--extra-ldflags='$ldflags'")
     Write-Evidence 'build-inputs.json' ([ordered]@{
         source_sha256 = (Get-FileHash -LiteralPath $SourceArchive).Hash.ToLowerInvariant()
+        codec_policy_sha256 = (Get-FileHash -LiteralPath $policy).Hash.ToLowerInvariant()
         configure_flags = $flags; packages = $installed; source_prefixes = $prefixInputs
         profile = if ($SeekOptimized) { 'seek-optimized-v1' } else { 'standard' }
         preroll = $preroll
     })
-    Write-Output "Configuring all 81 retained flags: $BuildDirectory/configure.log"
+    Write-Output "Configuring $($features.configure_flags.Count) native flags: $BuildDirectory/configure.log"
     Invoke-BuildCommand "cd $buildUnix/build; $sourceUnix/configure $($flags -join ' ')" 'configure.log'
     $config = Get-Content -LiteralPath "$BuildDirectory/build/config.h" -Raw -Encoding UTF8
     foreach ($flag in $features.configure_flags | Where-Object { $_ -like '--enable-*' }) {
         $macro = $flag.Substring(9).Replace('-', '_').ToUpperInvariant()
         if ($config -notmatch "(?m)^#define (CONFIG|HAVE)_$macro 1\r?$" ) { throw "Native feature was not enabled: $flag" }
     }
-    foreach ($macro in @('GPL', 'NONFREE', 'GPLV3', 'LIBOPENH264')) {
+    foreach ($macro in @('GPL', 'NONFREE', 'GPLV3', 'LIBOPENH264', 'LIBKVAZAAR', 'LIBVVENC', 'CBS_H266', 'VVC_SEI')) {
         if ($config -notmatch "(?m)^#define CONFIG_$macro 0\r?$") { throw "Unexpected native license configuration: $macro" }
+    }
+    $components = Get-Content -LiteralPath "$BuildDirectory/build/config_components.h" -Raw -Encoding UTF8
+    if ($components -match '(?m)^#define CONFIG_(?:.*(?:VVC|H266|KVAZAAR|X265).*|HEVC_.*ENCODER|HEVC_MUXER|HEVC_METADATA_BSF) 1\r?$' -or
+        $components -notmatch '(?m)^#define CONFIG_HEVC_DECODER 1\r?$' -or
+        $components -notmatch '(?m)^#define CONFIG_HEVC_D3D11VA_HWACCEL 1\r?$' -or
+        $components -notmatch '(?m)^#define CONFIG_MPEGTS_MUXER 1\r?$') {
+        throw 'Unexpected codec components or missing HEVC playback/MPEG-TS support.'
     }
     if ($config -notmatch '(?m)^#define HAVE_SPIRV_UNIFIED1_SPIRV_H 1\r?$') { throw 'Required SPIR-V headers were not found.' }
     $configMake = Get-Content -LiteralPath "$BuildDirectory/build/ffbuild/config.mak" -Raw -Encoding UTF8
@@ -157,6 +171,11 @@ try {
     }
     $symbols = @(& "$MsysRoot/mingw64/bin/nm.exe" --defined-only "$BuildDirectory/build/libavcodec/avcodec-63.dll")
     if ($LASTEXITCODE -ne 0) { throw 'Cannot inspect native ARIB definitions.' }
+    # mfenc.o is shared by H.264 and audio. Its unregistered HEVC encoder
+    # would otherwise survive --disable-encoder even when absent from -encoders.
+    if ($symbols -match '\sff_(?:hevc_\w+_encoder|MFVideoFormat_HEVC\w*|\w*(?:vvc|h266|kvazaar|x265)\w*)$') {
+        throw 'Excluded codec definition in avcodec.'
+    }
     foreach ($symbol in @('arib_instance_new', 'arib_decode_buffer')) {
         if (-not ($symbols | Where-Object { $_ -match ('\sT\s' + $symbol + '$') })) { throw "Missing source-built ARIB definition: $symbol" }
     }
@@ -208,8 +227,8 @@ try {
         }
     }
     $staged = @(& $inspector -EntryPoints $entryPoints -SearchDirectories "$prefix/bin" -ObjdumpExecutable "$MsysRoot/mingw64/bin/objdump.exe")
-    if ($staged.name -match 'openh264' -or $staged.imports.name -match 'openh264') {
-        throw 'Unexpected OpenH264 module or import.'
+    if ($staged.name -match 'openh264|kvazaar|vvenc|vvdec|x265' -or $staged.imports.name -match 'openh264|kvazaar|vvenc|vvdec|x265') {
+        throw 'Forbidden codec module or import.'
     }
     Write-Evidence 'runtime.json' $staged
     Write-Evidence 'COMPLETE.json' ([ordered]@{ status = 'native-build-and-developer-staging-verified'; runtime_files = $staged.Count; prefix = $prefix; distribution_approved = $false })

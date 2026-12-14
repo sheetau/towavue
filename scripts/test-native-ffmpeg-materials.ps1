@@ -52,8 +52,8 @@ foreach ($name in $hashes.Keys) { if ($hashes[$name] -ne $repeated[$name]) { thr
 $build = Get-Content -LiteralPath "$first/BUILD.json" -Raw | ConvertFrom-Json
 $runtime = Get-Content -LiteralPath "$first/RUNTIME.json" -Raw | ConvertFrom-Json
 $evidence = Get-Content -LiteralPath "$first/EVIDENCE.json" -Raw | ConvertFrom-Json
-if ($build.configure_flags.Count -ne 87 -or $build.packages.Count -ne 329 -or @($build.source_prefixes.files).Count -ne 130 -or
-    $runtime.Count -ne 93 -or $evidence.distribution_approved -ne $false -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 12509) { throw 'Incomplete portable FFmpeg evidence.' }
+if ($build.configure_flags.Count -ne 94 -or $build.packages.Count -ne 327 -or @($build.source_prefixes.files).Count -ne 120 -or
+    $runtime.Count -ne 91 -or $evidence.distribution_approved -ne $false -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 11719) { throw 'Incomplete portable FFmpeg evidence.' }
 foreach ($name in @('BUILD.json','RUNTIME.json','INPUTS.json','EVIDENCE.json')) {
     if ((Get-Content -LiteralPath (Join-Path $first $name) -Raw -Encoding UTF8) -match '(?<![A-Za-z])[A-Za-z]:[/\\]') { throw 'Machine path leaked into material evidence.' }
 }

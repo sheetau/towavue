@@ -46,6 +46,9 @@ use windows::{
 };
 use winit::{event::WindowEvent, window::Window};
 
+mod description;
+use towavue_core::localization::{Language, Text};
+
 struct Apartment;
 impl std::ops::Drop for Apartment {
     fn drop(&mut self) {
@@ -59,6 +62,8 @@ thread_local! { static APARTMENT: OnceCell<Apartment> = const { OnceCell::new() 
 struct Policy {
     blocked: Cell<bool>,
     video: Cell<bool>,
+    language: Cell<Language>,
+    description: description::Description,
     hwnd: Option<HWND>,
     helper: Option<IDropTargetHelper>,
     window: std::sync::Weak<Window>,
@@ -156,7 +161,12 @@ impl FileDropTarget {
         LOCAL_DRAG.get()
     }
 
-    pub fn set_policy(&self, blocked: bool, video: bool) {
+    pub fn describe_single_file(&self, path: &Path, label: &'static str) {
+        self.policy.description.refine(path, label);
+    }
+
+    pub fn set_policy(&self, blocked: bool, video: bool, language: Language) {
+        self.policy.language.set(language);
         self.policy.blocked.set(blocked);
         self.policy.video.set(video);
     }
@@ -405,6 +415,29 @@ impl IDropTarget_Impl for Handler_Impl {
         unsafe {
             *effect = self.effect(*effect);
         }
+        if !paths.is_empty()
+            && let Some(data) = data.as_ref()
+        {
+            let label = match paths.as_slice() {
+                _ if self.only_subtitles.get() => Text::DropSubtitle,
+                [path]
+                    if FileDropTarget::local_drag_active()
+                        && matches!(
+                            towavue_core::MediaKind::from_path(path),
+                            Some(towavue_core::MediaKind::Image | towavue_core::MediaKind::Video)
+                        ) =>
+                {
+                    Text::DropNewTab
+                }
+                _ => Text::DropOpen,
+            };
+            self.policy.description.enter(
+                data,
+                &paths,
+                label.in_language(self.policy.language.get()),
+            );
+            self.policy.description.update(unsafe { *effect });
+        }
         if let (Some(hwnd), Some(helper), Some(data)) =
             (self.policy.hwnd, &self.policy.helper, data.as_ref())
         {
@@ -423,6 +456,7 @@ impl IDropTarget_Impl for Handler_Impl {
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
         unsafe {
             *effect = self.effect(*effect);
+            self.policy.description.update(*effect);
             if let Some(helper) = &self.policy.helper {
                 let _ = helper.DragOver(&point(at), *effect);
             }
@@ -437,6 +471,7 @@ impl IDropTarget_Impl for Handler_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
+        self.policy.description.leave();
         if let Some(helper) = &self.policy.helper {
             unsafe {
                 let _ = helper.DragLeave();
@@ -473,6 +508,7 @@ impl IDropTarget_Impl for Handler_Impl {
                 let _ = helper.Drop(data, &point(at), result);
             }
         }
+        self.policy.description.leave();
         self.has_files.set(false);
         (self.notify)(
             if result == DROPEFFECT_NONE {

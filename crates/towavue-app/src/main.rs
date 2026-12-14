@@ -1971,6 +1971,17 @@ where
         self.open_path(path, force_new_tab);
     }
 
+    fn dirty_audio_folder(&self, folder: &Path) -> bool {
+        self.tabs.tabs().iter().any(|tab| {
+            matches!(&tab.target, TabTarget::AudioFolder { folder: open, .. } if open == folder)
+                && (self.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)
+                    || self
+                        .active_export
+                        .as_ref()
+                        .is_some_and(|export| export.tab == tab.id))
+        })
+    }
+
     fn open_path(&mut self, path: PathBuf, force_new_tab: bool) {
         let language = self.language();
         let path = match canonical_shell_path(&path) {
@@ -1992,15 +2003,7 @@ where
             return;
         };
         let folder = path.parent().unwrap_or_else(|| Path::new(""));
-        let dirty_playlist = kind == MediaKind::Audio
-            && self.tabs.tabs().iter().any(|tab| {
-                matches!(&tab.target, TabTarget::AudioFolder { folder: open, .. } if open == folder)
-                    && (self.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)
-                        || self
-                            .active_export
-                            .as_ref()
-                            .is_some_and(|export| export.tab == tab.id))
-            });
+        let dirty_playlist = kind == MediaKind::Audio && self.dirty_audio_folder(folder);
         let replacing_playlist_source = kind == MediaKind::Audio
             && !force_new_tab
             && !dirty_playlist
@@ -14003,8 +14006,14 @@ where
                     self.seal_dropped_paths();
                     self.file_drop.media = Default::default();
                 }
-                if !towavue_runtime_windows::FileDropTarget::local_drag_active() {
-                    self.file_drop.media.observe(&path);
+                if (towavue_runtime_windows::FileDropTarget::local_drag_active()
+                    || self.file_drop.media.observe(&path))
+                    && let Some(target) = &self.native_file_drop
+                {
+                    target.describe_single_file(
+                        &path,
+                        self.drop_label(&path).in_language(self.language()),
+                    );
                 }
                 self.file_drop.hovering = true;
                 self.refresh_pointer_position();

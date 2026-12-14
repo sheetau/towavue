@@ -24,18 +24,19 @@ pub(super) struct HoverMedia {
 impl HoverMedia {
     // Native hover events arrive once per item. Inspect directory attributes
     // here so repainting the hover summary never queries the filesystem.
-    pub fn observe(&mut self, path: &Path) {
+    pub fn observe(&mut self, path: &Path) -> bool {
         let Some(kind) = MediaKind::from_path(path) else {
-            return;
+            return false;
         };
         if path.is_dir() {
-            return;
+            return false;
         }
         match kind {
             MediaKind::Image => self.images += 1,
             MediaKind::Video => self.videos += 1,
             MediaKind::Audio => self.audio += 1,
         }
+        true
     }
 
     fn summary(&self, language: localization::Language, group: bool) -> String {
@@ -217,11 +218,43 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
     }
 
+    pub(super) fn drop_label(&self, path: &Path) -> Text {
+        if subtitles::supported(path) {
+            return Text::DropSubtitle;
+        }
+        match MediaKind::from_path(path) {
+            Some(MediaKind::Audio) => {
+                let Some(folder) = path.parent() else {
+                    return Text::DropOpen;
+                };
+                if self.dirty_audio_folder(folder) {
+                    return Text::DropNewTab;
+                }
+                for tab in self.tabs.tabs() {
+                    if matches!(&tab.target, TabTarget::AudioFolder { folder: open, .. } if open == folder)
+                    {
+                        return if tab.target.current_path() == Some(path)
+                            && self.tabs.active_id() != Some(tab.id)
+                        {
+                            Text::DropSwitchTab
+                        } else {
+                            Text::DropExistingTab
+                        };
+                    }
+                }
+                Text::DropNewTab
+            }
+            Some(_) => Text::DropNewTab,
+            None => Text::DropOpen,
+        }
+    }
+
     pub(super) fn sync_file_drop_policy(&self) {
         if let Some(target) = &self.native_file_drop {
             target.set_policy(
                 self.modal_input_blocked(),
                 self.media_kind == Some(MediaKind::Video),
+                self.language(),
             );
         }
     }
@@ -567,6 +600,31 @@ pub(super) fn draw(context: &Context, blocked: bool, video: bool, media: &HoverM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn descriptions_follow_drop_routes_without_changing_tabs() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::tests::descriptions_follow_drop_routes_without_changing_tabs",
+        ) else {
+            return;
+        };
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let track = root.join("a.wav");
+        let image = root.join("b.png");
+        assert_eq!(app.drop_label(&track), Text::DropNewTab);
+        app.tabs.open_external(track.clone(), MediaKind::Audio);
+        let active = app.tabs.open_external(image.clone(), MediaKind::Image);
+        assert_eq!(app.drop_label(&image), Text::DropNewTab);
+        assert_eq!(app.drop_label(&track), Text::DropSwitchTab);
+        assert_eq!(
+            app.drop_label(&root.join("next.wav")),
+            Text::DropExistingTab
+        );
+        assert_eq!(app.drop_label(&root.join("clip.mp4")), Text::DropNewTab);
+        assert_eq!(app.drop_label(&root.join("clip.srt")), Text::DropSubtitle);
+        assert_eq!(app.drop_label(&root), Text::DropOpen);
+        assert_eq!(app.tabs.active_id(), Some(active));
+    }
 
     #[test]
     fn grouped_images_keep_drop_order_across_folders_tabs_and_missing_files() {

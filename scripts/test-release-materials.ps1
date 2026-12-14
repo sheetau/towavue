@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param()
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'application-license.ps1')
 . (Join-Path $PSScriptRoot 'release-materials.ps1')
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $testRoot = Join-Path $repositoryRoot ('target/tmp/release-material-test-' + [guid]::NewGuid().ToString('N'))

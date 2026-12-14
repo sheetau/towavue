@@ -11,7 +11,9 @@ $FfmpegBuildDirectory = (Resolve-Path -LiteralPath $FfmpegBuildDirectory).Path
 $manifestPath = Join-Path $repositoryRoot 'docs/native-ffmpeg-material-inputs.json'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
 $generator = Join-Path $PSScriptRoot 'prepare-native-ffmpeg-materials.ps1'
-$testRoot = Join-Path $repositoryRoot ('target/tmp/native-ffmpeg-material-test-' + [Guid]::NewGuid().ToString('N'))
+# The negative fixture creates a second source tree under this root. Git
+# opens .git/config during init before core.longpaths takes effect.
+$testRoot = Join-Path $repositoryRoot ('target/tmp/ffm-' + [Guid]::NewGuid().ToString('N').Substring(0,12))
 New-Item -ItemType Directory -Path $testRoot | Out-Null
 $utf8 = [Text.UTF8Encoding]::new($false)
 $arguments = @{SourceDirectory=$SourceDirectory;FfmpegBuildDirectory=$FfmpegBuildDirectory}

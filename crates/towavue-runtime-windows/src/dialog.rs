@@ -33,7 +33,9 @@ const ERROR_CANCELLED_HRESULT: u32 = 0x8007_04c7;
 
 mod about;
 mod caption_icon;
+mod welcome;
 pub use about::{AboutEvent, AboutResponse, show_about};
+pub use welcome::show_welcome;
 
 #[derive(Debug, Error)]
 pub enum DialogError {

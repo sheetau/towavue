@@ -63,6 +63,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::SearchCurrentFiles => Text::CommandSearchCurrentFiles,
         CommandId::SearchCurrentFolders => Text::CommandSearchCurrentFolders,
         CommandId::ShowLicenses => Text::CommandShowLicenses,
+        CommandId::Welcome => Text::CommandWelcome,
         CommandId::About => Text::CommandAbout,
         CommandId::CheckForUpdates => Text::CommandCheckForUpdates,
         CommandId::CloseTab => Text::CommandCloseTab,

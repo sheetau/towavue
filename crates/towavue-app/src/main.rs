@@ -41,6 +41,7 @@ mod gallery_drag_tests;
 mod gallery_rail;
 #[cfg(test)]
 mod gallery_tests;
+mod guide;
 mod hold_speed;
 mod hover_help;
 mod image_animation;
@@ -232,6 +233,9 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     let mut application =
         window_host::WindowHost::new(initial_path.clone(), Some(event_loop.create_proxy()))?;
+    if initial_path.is_none() && !new_window {
+        application.prepare_guide();
+    }
     application.start_updates(initial_path)?;
     event_loop.run_app(&mut application)?;
     let restart_language = application.language_restart_ready();
@@ -496,6 +500,7 @@ enum AppEvent {
     ),
     SaveAsDialogFinished(Result<Option<towavue_runtime_windows::SaveAsTarget>, DialogError>),
     PromptFinished(Result<PromptResponse, DialogError>),
+    GuideClosed(Result<(), DialogError>),
     About(towavue_runtime_windows::AboutEvent),
     LicenseGuideRevealed(std::io::Result<PathBuf>),
     FileRevealed(std::io::Result<PathBuf>),
@@ -1260,6 +1265,7 @@ struct Application<N> {
     loading_progress: export_progress::LoadingProgress,
     export_error: Option<String>,
     about_open: bool,
+    guide: Option<guide::Guide>,
     update_notice: Option<updates::Notice>,
     update_close: Option<updates::Close>,
     path: Option<PathBuf>,
@@ -1595,6 +1601,7 @@ where
             loading_progress: export_progress::LoadingProgress::default(),
             export_error: None,
             about_open: false,
+            guide: None,
             update_notice: None,
             update_close: None,
             path: None,
@@ -3796,6 +3803,7 @@ where
             AppEvent::SavePickerChecked(serial, result) => self.save_picker_checked(serial, result),
             AppEvent::SaveAsDialogFinished(result) => self.finish_save_as_dialog(result),
             AppEvent::PromptFinished(result) => self.finish_native_prompt(result),
+            AppEvent::GuideClosed(result) => self.close_guide(result),
             AppEvent::About(event) => self.handle_about(event),
             AppEvent::LicenseGuideRevealed(result) => {
                 self.license_guide_pending = false;
@@ -8301,6 +8309,7 @@ where
             }
             CommandId::CheckForUpdates => (self.notify)(AppEvent::Update(updates::Action::Check)),
             CommandId::ShowLicenses => self.show_licenses(),
+            CommandId::Welcome => self.open_guide(None),
             CommandId::About => self.open_about(),
             CommandId::DuplicateTab => {
                 if let Some(id) = self.tabs.active_id() {

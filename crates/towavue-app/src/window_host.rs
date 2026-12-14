@@ -95,6 +95,7 @@ pub(crate) struct WindowHost {
     windows: BTreeMap<WindowKey, WindowApplication>,
     startup_device: Option<Arc<towavue_runtime_windows::StartupDevice>>,
     startup_started: bool,
+    guide_pending: Option<(WindowKey, PathBuf)>,
     proxy: Option<EventLoopProxy<Event>>,
     next_key: u64,
     last_active_window: Option<WindowKey>,
@@ -146,6 +147,7 @@ impl WindowHost {
             windows: BTreeMap::new(),
             startup_device: None,
             startup_started: false,
+            guide_pending: None,
             last_active_window: None,
             window_placement: placement::open(),
             proxy,
@@ -238,6 +240,45 @@ impl WindowHost {
         Ok(key)
     }
 
+    pub(crate) fn prepare_guide(&mut self) {
+        let Some(root) = std::env::var_os("APPDATA").filter(|root| !root.is_empty()) else {
+            return;
+        };
+        let Ok(executable) = std::env::current_exe() else {
+            return;
+        };
+        let marker = crate::guide::marker(Path::new(&root), &executable);
+        if matches!(marker.try_exists(), Ok(false))
+            && let Some(&key) = self.windows.keys().next()
+        {
+            self.guide_pending = Some((key, marker));
+        }
+    }
+
+    fn show_pending_guide(&mut self) {
+        let Some((key, _)) = &self.guide_pending else {
+            return;
+        };
+        let Some(app) = self.windows.get_mut(key) else {
+            self.guide_pending = None;
+            return;
+        };
+        if app.exit_requested || app.path.is_some() || app.tabs.active_id() != app.tabs.gallery() {
+            self.guide_pending = None;
+        } else if !self.updates.startup
+            && app.renderer.is_some()
+            && app
+                .window
+                .as_ref()
+                .is_some_and(|w| w.is_visible() == Some(true))
+            && !app.modal_input_blocked()
+            && !app.palette_open
+            && let Some((_, marker)) = self.guide_pending.take()
+        {
+            app.open_guide(Some(marker));
+        }
+    }
+
     fn start_pending(&mut self, event_loop: &ActiveEventLoop, visible: bool) {
         if self.updates.startup {
             return;
@@ -296,6 +337,17 @@ impl WindowHost {
 
     fn open_pending_launches(&mut self, event_loop: &ActiveEventLoop, visible: bool) {
         let display_language = self.language.settings.display;
+        if self
+            .pending_launches
+            .iter()
+            .any(|request| request.path.is_some())
+        {
+            self.guide_pending = None;
+            if let Some(guide) = self.windows.values_mut().find_map(|app| app.guide.as_mut()) {
+                guide.dismiss();
+                return; // Keep launch requests queued until the modal releases its owner.
+            }
+        }
         if self.updates.startup
             || self.update_committing()
             || self.file_operation.is_some()
@@ -936,6 +988,7 @@ impl ApplicationHandler<Event> for WindowHost {
         self.start_pending(event_loop, true);
         self.open_pending_launches(event_loop, true);
         self.update_tab_drops(event_loop, true);
+        self.show_pending_guide();
         event_loop.set_control_flow(self.prepare_wait());
         if self.windows.is_empty()
             && !towavue_runtime_windows::shell_workers_pending()

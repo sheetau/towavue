@@ -302,7 +302,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
     ),
     (
         Text::MenuHelp,
-        &[&[ShowLicenses], &[CheckForUpdates], &[About]],
+        &[&[Welcome], &[ShowLicenses], &[CheckForUpdates], &[About]],
     ),
 ];
 
@@ -1580,6 +1580,15 @@ mod tests {
         assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
         frame(vec![key(egui::Key::ArrowUp, false)]);
         frame(vec![key(egui::Key::ArrowRight, false)]);
+        for _ in 0..15 {
+            frame(vec![]);
+        }
+        assert!(text_position(&frame(vec![]).0, "Getting started").is_some());
+        assert_eq!(frame(vec![key(egui::Key::Enter, false)]).1, [Welcome]);
+        assert!(click(&mut frame, egui::pos2(20.0, 15.0)).is_empty());
+        frame(vec![key(egui::Key::ArrowUp, false)]);
+        frame(vec![key(egui::Key::ArrowRight, false)]);
+        frame(vec![key(egui::Key::ArrowDown, false)]);
         for _ in 0..15 {
             frame(vec![]);
         }

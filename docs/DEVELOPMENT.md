@@ -227,6 +227,8 @@ cargo build -p towavue-app --release
 
 For quiet local Rust checks, set `$env:TOWAVUE_SILENT_VERIFICATION = '1'` in the verification shell. Debug/test builds mark each WASAPI render buffer silent and suppress towavue's modal alert sound. Decoding, mixing, volume controls and the device clock still run. For release UI checks on a private desktop, use video-only media or a verified silent audio track. Private desktops share physical audio output.
 
+For the getting started guide, run the app filter `guide::tests`. Use a private desktop, a separate executable path and temporary `APPDATA` and `LOCALAPPDATA` for startup checks. Verify four localized pages, Back and Next, completion, a second launch without the prompt and manual reopening through Help. Check that opening a still image directly defers the guide, and that an incoming file interrupts it without losing the request. Leave the developer's preview marker untouched.
+
 For Shell drag descriptions, run the app filter `file_drop::tests` and runtime filter `file_drop_target::`. The Shell data object check reads back the text and icon as the target changes policy. Physical cursor appearance, refresh timing and other applications' descriptions require a desktop check.
 
 CI uses [test-ci.ps1](../scripts/test-ci.ps1). Before every code, script or workflow push and before a release, run all three phases from the repository root and fix failures locally. The Rust phase defaults to the full suite. Use content, link and diff checks for documentation-only pushes.

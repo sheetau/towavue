@@ -58,6 +58,12 @@ The installed guide links directly to the matching companion on the versioned Gi
 
 The builder runs `test-local-setup.ps1 -InputManifest <generated-manifest>` on its exact production result. This checks all payload and source bytes, original notice mappings, links, install/delete paths, source-archive mutations, invalid input refusal and read-only Setup/prerequisite/registration entry points. It does not install the application or VC runtime. Actual installed update/recovery and final media behavior require separate evidence. For the initial release, the owner selected verification on the existing Windows 11 x64 PC only; report unavailable clean-machine/VC-absent conditions explicitly rather than counting synthetic fixtures as passes. No GitHub draft is created by the local assembly command.
 
+### Initial app language
+
+Interactive production Setup stays in English. On a fresh install with no saved language, the page after directory selection offers English, Japanese, Russian and Spanish. It preselects the Windows UI language when supported and English otherwise. Only successful registration permits writing the initial `language.conf` in the user's towavue preferences. Preserve any existing preference, including one created while Setup was open. Updates and silent runs skip the page and leave the user's language alone.
+
+In an isolated profile, verify that the first normal launch opens the guide in the selected language. Confirm that an existing preference survives an update and that View > Language remains available if the initial preference could not be written.
+
 ### Quick Setup check before publication
 
 Scan the final versioned Setup with [Microsoft Defender](https://learn.microsoft.com/en-us/defender-endpoint/command-line-arguments-microsoft-defender-antivirus) after assembly. Use the same bytes as the signed update manifest. The fixed-name copy shares the result only when its SHA-256 matches.

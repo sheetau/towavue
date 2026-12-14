@@ -90,6 +90,9 @@ ShowUninstDetails show
 !endif
 !define MUI_PAGE_CUSTOMFUNCTION_LEAVE CheckDirectoryPage
 !insertmacro MUI_PAGE_DIRECTORY
+!ifdef TOWAVUE_SETUP_RELEASE
+Page custom AppLanguagePage StoreAppLanguageChoice
+!endif
 !insertmacro MUI_PAGE_INSTFILES
 !ifdef TOWAVUE_SETUP_RELEASE
 !define MUI_FINISHPAGE_RUN
@@ -117,6 +120,101 @@ Var AutomaticUpdate
 !endif
 
 !ifdef TOWAVUE_SETUP_RELEASE
+!include "nsDialogs.nsh"
+Var LanguageList
+Var AppLanguage
+
+; The application preference is independent of Setup's English UI.
+Function AppLanguagePage
+  ${If} $AutomaticUpdate == 1
+  ${OrIf} $UpdateMode != ""
+  ${OrIf} ${Silent}
+    Abort
+  ${EndIf}
+  IfFileExists "$APPDATA\towavue\language.conf" 0 +2
+    Abort
+  !insertmacro MUI_HEADER_TEXT "App language" "Choose the language for towavue."
+  nsDialogs::Create 1018
+  Pop $0
+  ${If} $0 == error
+    Abort
+  ${EndIf}
+  ${NSD_CreateLabel} 0 0 100% 20u "Setup stays in English. You can change the app language later in View > Language."
+  Pop $0
+  ${NSD_CreateDropList} 0 24u 100% 85u ""
+  Pop $LanguageList
+  ${NSD_CB_AddString} $LanguageList "English"
+  ${NSD_CB_AddString} $LanguageList "${U+65E5}${U+672C}${U+8A9E}"
+  ${NSD_CB_AddString} $LanguageList "${U+420}${U+443}${U+441}${U+441}${U+43A}${U+438}${U+439}"
+  ${NSD_CB_AddString} $LanguageList "Espa${U+F1}ol"
+  ${If} $AppLanguage == ""
+    System::Call 'kernel32::GetUserDefaultUILanguage() i .r0'
+    IntOp $0 $0 & 0x3ff
+    StrCpy $AppLanguage "en"
+    ${If} $0 == 17
+      StrCpy $AppLanguage "ja"
+    ${ElseIf} $0 == 25
+      StrCpy $AppLanguage "ru"
+    ${ElseIf} $0 == 10
+      StrCpy $AppLanguage "es"
+    ${EndIf}
+  ${EndIf}
+  ${If} $AppLanguage == "ja"
+    ${NSD_CB_SelectString} $LanguageList "${U+65E5}${U+672C}${U+8A9E}"
+  ${ElseIf} $AppLanguage == "ru"
+    ${NSD_CB_SelectString} $LanguageList "${U+420}${U+443}${U+441}${U+441}${U+43A}${U+438}${U+439}"
+  ${ElseIf} $AppLanguage == "es"
+    ${NSD_CB_SelectString} $LanguageList "Espa${U+F1}ol"
+  ${Else}
+    ${NSD_CB_SelectString} $LanguageList "English"
+  ${EndIf}
+  nsDialogs::Show
+FunctionEnd
+
+Function StoreAppLanguageChoice
+  ${NSD_GetText} $LanguageList $0
+  StrCpy $AppLanguage "en"
+  ${If} $0 == "${U+65E5}${U+672C}${U+8A9E}"
+    StrCpy $AppLanguage "ja"
+  ${ElseIf} $0 == "${U+420}${U+443}${U+441}${U+441}${U+43A}${U+438}${U+439}"
+    StrCpy $AppLanguage "ru"
+  ${ElseIf} $0 == "Espa${U+F1}ol"
+    StrCpy $AppLanguage "es"
+  ${EndIf}
+FunctionEnd
+
+Function SeedAppLanguage
+  ${If} $AppLanguage == ""
+  ${OrIf} $AutomaticUpdate == 1
+  ${OrIf} $UpdateMode != ""
+    Return
+  ${EndIf}
+  IfFileExists "$APPDATA\towavue\language.conf" language_done
+  ClearErrors
+  CreateDirectory "$APPDATA\towavue"
+  IfErrors language_failed
+  GetTempFileName $0 "$APPDATA\towavue"
+  IfErrors language_failed
+  FileOpen $1 "$0" w
+  IfErrors language_cleanup
+  ; The header and all four codes are ASCII, hence also UTF-8.
+  FileWrite $1 "towavue language v1$\r$\n$AppLanguage$\r$\n"
+  FileClose $1
+  IfErrors language_cleanup
+  ; Publish without replacing a preference created while the wizard was open.
+  System::Call 'kernel32::MoveFileW(w r0, w "$APPDATA\towavue\language.conf") i .r2'
+  ${If} $2 != 0
+    Return
+  ${EndIf}
+  language_cleanup:
+    Delete "$0"
+    IfFileExists "$APPDATA\towavue\language.conf" language_done
+  language_failed:
+    DetailPrint "Could not save the initial app language. Choose View > Language in towavue."
+    ClearErrors
+  language_done:
+FunctionEnd
+
 Function SkipAutomaticUpdatePage
   ${If} $AutomaticUpdate == 1
     Abort
@@ -652,6 +750,9 @@ Section "Files"
     SetErrorLevel 3
     Abort "Files were installed but registration failed. See details; retain the folder or use its Uninstall.exe."
   ${EndIf}
+!ifdef TOWAVUE_SETUP_RELEASE
+  Call SeedAppLanguage
+!endif
   ${If} $PrerequisiteResult == 3010
     StrCpy $CompletionText "$CompletionText$\r$\n$\r$\nWindows reports that a restart is required. Restart manually when convenient; Setup will not restart this PC."
     SetErrorLevel 3010

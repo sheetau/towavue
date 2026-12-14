@@ -91,12 +91,13 @@ pub fn actions_with_emphasis(
             if !actions[index].1 {
                 child.disable();
             }
-            if primary.is_some_and(|(slot, _)| slot == index) {
+            let emphasized = primary.is_some_and(|(slot, _)| slot == index);
+            if emphasized {
                 let widgets = &mut child.visuals_mut().widgets;
                 for (state, fill) in [
-                    (&mut widgets.inactive, super::MUTED),
-                    (&mut widgets.hovered, super::FOREGROUND),
-                    (&mut widgets.active, super::FOREGROUND),
+                    (&mut widgets.inactive, super::FOREGROUND),
+                    (&mut widgets.hovered, super::MUTED),
+                    (&mut widgets.active, super::MUTED),
                 ] {
                     state.weak_bg_fill = fill;
                     state.bg_fill = fill;
@@ -108,7 +109,9 @@ pub fn actions_with_emphasis(
                     .truncate()
                     .min_size(button.size()),
             );
-            super::filled_button_border(&child, &response, 3);
+            if !emphasized {
+                super::filled_button_border(&child, &response, 3);
+            }
             responses.push(response);
             x += widths[index] + gap.x;
         }

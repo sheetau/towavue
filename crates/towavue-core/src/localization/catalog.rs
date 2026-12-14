@@ -1295,7 +1295,7 @@ messages! {
     GuideAll => ("Previous / next file", "前のファイル／次のファイル", "Предыдущий / следующий файл"),
     GuideKind => ("Same media type", "同じ種類のファイルだけを移動", "Только файлы того же типа"),
     GuideImages => ("Previous / next image", "前の画像／次の画像", "Предыдущее / следующее изображение"),
-    GuideDrag => ("For video or audio, drag the play button left or right and release to switch files. Start dragging before the speed boost kicks in.", "動画・音声では再生ボタンを押してすぐ左右にドラッグし、離すと前後のファイルに移動します。", "Для видео и аудио сразу потяните кнопку воспроизведения влево или вправо и отпустите, чтобы сменить файл."),
+    GuideDrag => ("For video or audio, drag the play button left or right and release to switch files.", "動画・音声では再生ボタンを押してすぐ左右にドラッグし、離すと前後のファイルに移動します。", "Для видео и аудио сразу потяните кнопку воспроизведения влево или вправо и отпустите, чтобы сменить файл."),
     GuideTools => ("Useful shortcuts", "覚えておくと便利な操作", "Полезные сочетания клавиш"),
     GuideGallery => ("Gallery is your home screen with recently opened images.", "ギャラリー（ホーム）で最近開いた画像を一覧表示", "Галерея на главной странице с недавними изображениями"),
     GuideFilmstrip => ("Filmstrip shows thumbnails in this folder.", "フィルムストリップでフォルダー内を一覧表示", "Лента миниатюр текущей папки"),

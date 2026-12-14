@@ -65,7 +65,7 @@ fn localized_guide_reaches_gpu() {
                                     .as_chunks::<4>()
                                     .0
                                     .iter()
-                                    .filter(|p| p[..3] == [0x75; 3])
+                                    .filter(|p| p[..3] == [0xe0; 3])
                                     .count()
                                     > 500
                             );

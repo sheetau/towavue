@@ -5,7 +5,7 @@ use crate::palette::Keycaps;
 pub(super) struct Guide {
     marker: Option<PathBuf>,
     language: Language,
-    pages: [(String, Vec<Row>); 4],
+    pages: [Page; 4],
     page: usize,
     body_size: std::cell::Cell<Option<(f32, f32, f32)>>,
 }
@@ -16,6 +16,32 @@ pub(super) enum Action {
     Next,
     Close,
     Interrupted,
+}
+
+struct Page {
+    title: String,
+    heading: String,
+    rows: Vec<Row>,
+}
+
+impl Page {
+    fn show_body(&self, ui: &mut egui::Ui) {
+        const HEADING_SIZE: f32 = 16.0;
+        let mut heading = ui.painter().layout(
+            self.heading.clone(),
+            egui::FontId::proportional(HEADING_SIZE),
+            chrome::FOREGROUND,
+            ui.available_width(),
+        );
+        if ui.is_visible() {
+            chrome::embolden_foreground(&mut heading, HEADING_SIZE);
+        }
+        ui.add(egui::Label::new(heading));
+        chrome::modal_group_gap(ui);
+        for row in &self.rows {
+            row.show(ui);
+        }
+    }
 }
 
 struct Row {
@@ -91,7 +117,7 @@ pub(super) fn marker(root: &Path, executable: &Path) -> PathBuf {
     })
 }
 
-fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, Vec<Row>); 4] {
+fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
     use CommandId::*;
     let t = |text: Text| text.in_language(language);
     let key = |id: CommandId| {
@@ -184,10 +210,15 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [(String, Vec<Row>)
             ],
         ),
     ];
+    let count = rows.len();
     let mut page = 0;
-    rows.map(|(title, lines)| {
+    rows.map(|(heading, rows)| {
         page += 1;
-        (format!("{page}/4 · {}", t(title)), lines)
+        Page {
+            title: format!("{} · {page}/{count}", t(Text::CommandWelcome)),
+            heading: t(heading).to_uppercase(),
+            rows,
+        }
     })
 }
 
@@ -204,7 +235,7 @@ impl Guide {
         // Measure with the actual row widgets and current bindings. Keep
         // inactive pages out of the visible and accessible widget trees.
         let mut height = 0.0_f32;
-        for (index, (_, rows)) in self.pages.iter().enumerate() {
+        for (index, page) in self.pages.iter().enumerate() {
             let mut measure = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt(("guide-measure", index))
@@ -214,9 +245,7 @@ impl Guide {
             measure
                 .ctx()
                 .accesskit_node_builder(measure.unique_id(), |node| node.set_hidden());
-            for row in rows {
-                row.show(&mut measure);
-            }
+            page.show_body(&mut measure);
             height = height.max(measure.min_size().y);
         }
         if !ui.is_sizing_pass() {
@@ -226,7 +255,7 @@ impl Guide {
     }
 
     pub(super) fn show(&self, context: &egui::Context) -> Option<Action> {
-        let (title, rows) = &self.pages[self.page];
+        let page = &self.pages[self.page];
         let last = self.page + 1 == self.pages.len();
         let labels = [
             Text::GuideClose,
@@ -260,8 +289,8 @@ impl Guide {
             } else {
                 advance[1]
             };
-            let titles = self.pages.each_ref().map(|(title, _)| title.as_str());
-            chrome::paged_modal_body(ui, title, &titles, &reserved, |ui| {
+            let titles = self.pages.each_ref().map(|page| page.title.as_str());
+            chrome::paged_modal_body(ui, &page.title, &titles, &reserved, |ui| {
                 // Keep the reference line lengths with the shared modal type size.
                 ui.set_width(ui.available_width().min(30.0 * chrome::TEXT_MD));
                 egui::Frame::NONE
@@ -273,10 +302,7 @@ impl Guide {
                             egui::vec2(ui.available_width(), height),
                             egui::Sense::hover(),
                         );
-                        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(slot));
-                        for row in rows {
-                            row.show(&mut page);
-                        }
+                        page.show_body(&mut ui.new_child(egui::UiBuilder::new().max_rect(slot)));
                     });
             });
             let buttons = chrome::actions_with_emphasis(
@@ -358,10 +384,11 @@ mod tests {
     use super::*;
 
     fn page_text(language: Language, bindings: &ShortcutBindings) -> [(String, String); 4] {
-        pages(language, bindings).map(|(title, rows)| {
+        pages(language, bindings).map(|page| {
             (
-                title,
-                rows.into_iter()
+                page.title,
+                page.rows
+                    .into_iter()
                     .flat_map(|row| [row.shortcut, row.body.to_owned()])
                     .collect::<Vec<_>>()
                     .join("\n"),
@@ -393,8 +420,15 @@ mod tests {
                 "2×"
             };
             assert!(guide[3].1.contains(speed));
-            for (index, (heading, _)) in guide.iter().enumerate() {
-                assert!(heading.starts_with(&format!("{}/4 ·", index + 1)));
+            for (index, (title, _)) in guide.iter().enumerate() {
+                assert_eq!(
+                    title,
+                    &format!(
+                        "{} · {}/4",
+                        Text::CommandWelcome.in_language(language),
+                        index + 1
+                    )
+                );
             }
         }
         bindings.set(CommandId::ToggleCommandPalette, "F8".parse().expect("key"));
@@ -405,6 +439,7 @@ mod tests {
         bindings.remove(CommandId::OpenFile);
         bindings.remove(CommandId::ToggleFilmstrip);
         let guide = page_text(Language::English, &bindings);
+        assert!(!guide[2].1.contains("speed boost"));
         assert_eq!(guide[1].1.lines().next(), Some("File > Open file"));
         assert!(guide[3].1.contains("View > "));
     }
@@ -472,12 +507,30 @@ mod tests {
             ((bounds.x0 + bounds.x1) * 0.5) as f32,
             ((bounds.y0 + bounds.y1) * 0.5) as f32,
         );
-        let filled = |output: &egui::FullOutput, color| {
-            output.shapes.iter().any(|shape| {
-                matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == color && rect.rect.contains(point))
-            })
+        let check_button = |output: &egui::FullOutput, color| {
+            let mut fills = Vec::new();
+            for shape in &output.shapes {
+                if let egui::Shape::Rect(rect) = &shape.shape
+                    && rect.rect.center().distance(point) < 1.0
+                {
+                    assert!(rect.stroke.is_empty(), "unexpected button border");
+                    fills.push(rect.fill);
+                }
+            }
+            assert_eq!(fills, [color]);
         };
-        assert!(filled(&out, chrome::MUTED));
+        check_button(&out, chrome::FOREGROUND);
+        let heading = out
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == "FIND A COMMAND" => Some(&t.galley),
+                _ => None,
+            })
+            .expect("separate uppercase page heading");
+        assert_eq!(heading.job.sections[0].format.font_id.size, 16.0);
+        let regular = context.fonts_mut(|fonts| fonts.layout_job((*heading.job).clone()));
+        assert!(heading.num_vertices > regular.num_vertices);
         assert_eq!(
             out.shapes
                 .iter()
@@ -488,14 +541,14 @@ mod tests {
             3
         );
         let (over, _) = frame(0, vec![egui::Event::PointerMoved(point)]);
-        assert!(filled(&over, chrome::FOREGROUND));
+        check_button(&over, chrome::MUTED);
         let click = |pressed| egui::Event::PointerButton {
             pos: point,
             button: egui::PointerButton::Primary,
             pressed,
             modifiers: egui::Modifiers::NONE,
         };
-        frame(0, vec![click(true)]);
+        check_button(&frame(0, vec![click(true)]).0, chrome::MUTED);
         assert_eq!(frame(0, vec![click(false)]).1, Some(Action::Next));
         for _ in 0..3 {
             frame(1, vec![]);
@@ -593,7 +646,7 @@ mod tests {
                             .find_map(|item| find_rect(&item.shape, color))
                             .expect("visible frame or button")
                     };
-                    let geometry = (rect(chrome::BACKGROUND), rect(chrome::MUTED));
+                    let geometry = (rect(chrome::BACKGROUND), rect(chrome::FOREGROUND));
                     let expected = first.get_or_insert(geometry);
                     assert_eq!(*expected, geometry, "{language:?} {page} {width}");
                     for label in [

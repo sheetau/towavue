@@ -1,5 +1,5 @@
 use egui::{Atom, AtomExt, Color32};
-use std::{ops::Range, sync::Arc};
+use std::ops::Range;
 
 /// Map case-folded matches back to UTF-8 boundaries, including expanding letters.
 fn ranges(text: &str, query: &str) -> Vec<Range<usize>> {
@@ -66,7 +66,7 @@ pub(super) fn label(text: &str, query: &str, size: f32, color: Color32) -> Atom<
                 args.available_size.x,
                 args.fallback_font,
             );
-            embolden_matches(Arc::make_mut(&mut galley), size * 0.04);
+            crate::chrome::embolden_foreground(&mut galley, size);
             egui::IntoSizedResult {
                 intrinsic_size: galley.intrinsic_size(),
                 sized: egui::SizedAtomKind::Text(galley),
@@ -75,36 +75,6 @@ pub(super) fn label(text: &str, query: &str, size: f32, color: Color32) -> Atom<
         ..Default::default()
     }
     .atom_shrink(true)
-}
-
-/// The bundled face and installed language fallbacks have no shared bold face.
-/// Apply a small synthetic weight only to the explicit match-colored glyphs.
-/// Keep egui's shaping, truncation, advances and accessibility text unchanged.
-fn embolden_matches(galley: &mut egui::Galley, spread: f32) {
-    for placed in &mut galley.rows {
-        let row = Arc::make_mut(&mut placed.row);
-        let mesh = &mut row.visuals.mesh;
-        let old_vertices = mesh.vertices.len();
-        let old_indices = mesh.indices.len();
-        for triangle in (0..old_indices).step_by(3) {
-            let vertices = [0, 1, 2].map(|i| mesh.vertices[mesh.indices[triangle + i] as usize]);
-            if vertices
-                .iter()
-                .all(|v| v.color == crate::chrome::FOREGROUND)
-            {
-                for mut vertex in vertices {
-                    vertex.pos.x += spread;
-                    mesh.indices.push(mesh.vertices.len() as u32);
-                    mesh.vertices.push(vertex);
-                }
-            }
-        }
-        row.visuals.glyph_vertex_range.end = mesh.vertices.len();
-        row.visuals.mesh_bounds = mesh.calc_bounds();
-        galley.num_vertices += mesh.vertices.len() - old_vertices;
-        galley.num_indices += mesh.indices.len() - old_indices;
-        galley.mesh_bounds |= row.visuals.mesh_bounds.translate(placed.pos.to_vec2());
-    }
 }
 
 #[cfg(test)]

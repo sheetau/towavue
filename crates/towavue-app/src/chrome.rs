@@ -274,6 +274,35 @@ fn combo_box_impl<R>(
     result
 }
 
+/// The bundled face and installed language fallbacks have no shared bold face.
+/// Apply a small synthetic weight to foreground glyphs in headings and search matches.
+/// Keep egui's shaping, truncation, advances and accessibility text unchanged.
+pub(crate) fn embolden_foreground(galley: &mut std::sync::Arc<egui::Galley>, size: f32) {
+    let spread = size * 0.04;
+    let galley = std::sync::Arc::make_mut(galley);
+    for placed in &mut galley.rows {
+        let row = std::sync::Arc::make_mut(&mut placed.row);
+        let mesh = &mut row.visuals.mesh;
+        let old_vertices = mesh.vertices.len();
+        let old_indices = mesh.indices.len();
+        for triangle in (0..old_indices).step_by(3) {
+            let vertices = [0, 1, 2].map(|i| mesh.vertices[mesh.indices[triangle + i] as usize]);
+            if vertices.iter().all(|v| v.color == FOREGROUND) {
+                for mut vertex in vertices {
+                    vertex.pos.x += spread;
+                    mesh.indices.push(mesh.vertices.len() as u32);
+                    mesh.vertices.push(vertex);
+                }
+            }
+        }
+        row.visuals.glyph_vertex_range.end = mesh.vertices.len();
+        row.visuals.mesh_bounds = mesh.calc_bounds();
+        galley.num_vertices += mesh.vertices.len() - old_vertices;
+        galley.num_indices += mesh.indices.len() - old_indices;
+        galley.mesh_bounds |= row.visuals.mesh_bounds.translate(placed.pos.to_vec2());
+    }
+}
+
 /// Feedback for filled controls, without changing their fill or layout.
 pub fn filled_button_border(ui: &Ui, response: &egui::Response, radius: u8) {
     if response.enabled()

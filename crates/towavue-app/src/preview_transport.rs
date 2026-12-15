@@ -38,6 +38,16 @@ impl Transport {
                 )
             })
             .inner;
+        let audio = self.kind == MediaKind::Audio;
+        let show_video = !audio && ui.rect_contains_pointer(thumbnail);
+        let surface = if show_video {
+            // Paint below the seek bar, which owns its own hit region.
+            ui.painter()
+                .rect_filled(thumbnail, 0.0, chrome::TRANSLUCENT_BLACK);
+            surface.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            surface
+        };
         surface.widget_info(|| {
             egui::WidgetInfo::labeled(
                 egui::WidgetType::Button,
@@ -90,21 +100,13 @@ impl Transport {
         if self.state == PlaybackState::Playing {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
-        let audio = self.kind == MediaKind::Audio;
-        if !audio && !ui.rect_contains_pointer(thumbnail) {
+        if !audio && !show_video {
             return seek;
         }
         let rect = egui::Rect::from_center_size(
             thumbnail.center(),
             egui::vec2(if audio { 72.0 } else { 24.0 }, 24.0),
         );
-        if !audio {
-            ui.painter().rect_filled(
-                rect,
-                crate::chrome::RADIUS_XS,
-                crate::chrome::TRANSLUCENT_BLACK,
-            );
-        }
         let mut action = None;
         let mut buttons = ui.new_child(
             egui::UiBuilder::new()
@@ -132,7 +134,17 @@ impl Transport {
             let playing = self.state == PlaybackState::Playing;
             if ui
                 .add_enabled_ui(self.enabled, |ui| {
-                    chrome::button(
+                    if !audio {
+                        let widgets = &mut ui.visuals_mut().widgets;
+                        for widget in [
+                            &mut widgets.inactive,
+                            &mut widgets.hovered,
+                            &mut widgets.active,
+                        ] {
+                            widget.fg_stroke.color = chrome::FOREGROUND;
+                        }
+                    }
+                    let button = chrome::button(
                         ui,
                         if playing {
                             chrome::Icon::Pause
@@ -144,7 +156,12 @@ impl Transport {
                         } else {
                             Text::Play.in_language(language)
                         },
-                    )
+                    );
+                    if audio {
+                        button
+                    } else {
+                        button.on_hover_cursor(egui::CursorIcon::PointingHand)
+                    }
                 })
                 .inner
                 .clicked()

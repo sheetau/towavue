@@ -501,6 +501,14 @@ fn localized_preview_controls_keep_geometry_and_dispatch_numeric_and_button_acti
                     }
                     let (output, _) = frame(vec![]);
                     assert_eq!(output.pixels_per_point, density);
+                    if kind == MediaKind::Video {
+                        assert_eq!(
+                            output.platform_output.cursor_icon,
+                            egui::CursorIcon::PointingHand
+                        );
+                        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                            egui::Shape::Rect(r) if r.rect == thumbnail && r.fill == chrome::TRANSLUCENT_BLACK)));
+                    }
                     let label = if playing { Text::Pause } else { Text::Play };
                     let nodes = &output
                         .platform_output

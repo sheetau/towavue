@@ -237,6 +237,13 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ZoomSelection,
             ],
             &[
+                WindowZoom25,
+                WindowZoom50,
+                WindowZoom100,
+                WindowZoom200,
+                FitWindowToZoom,
+            ],
+            &[
                 ToggleReadingMode,
                 IncreaseReadingPages,
                 DecreaseReadingPages,

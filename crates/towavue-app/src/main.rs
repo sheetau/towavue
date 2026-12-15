@@ -151,6 +151,7 @@ mod window_icon;
 mod window_open;
 #[cfg(test)]
 mod window_resize_tests;
+mod window_zoom;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
@@ -1138,6 +1139,7 @@ struct Application<N> {
     graphics_recovery_request: Option<window_host::GraphicsRecoveryRequest>,
     window: Option<Arc<Window>>,
     window_size: Option<winit::dpi::PhysicalSize<u32>>,
+    window_zoom_size: Option<winit::dpi::PhysicalSize<u32>>,
     surface_resize_pending: bool,
     native_caption: Option<NativeCaption>,
     native_file_drop: Option<towavue_runtime_windows::FileDropTarget>,
@@ -1475,6 +1477,7 @@ where
             graphics_recovery_request: None,
             window: None,
             window_size: None,
+            window_zoom_size: None,
             surface_resize_pending: false,
             native_caption: None,
             native_file_drop: None,
@@ -1748,7 +1751,7 @@ where
             .with_drag_and_drop(false)
             .with_title(self.title())
             .with_inner_size(LogicalSize::new(960, 576))
-            .with_min_inner_size(LogicalSize::new(420, 260))
+            .with_min_inner_size(window_zoom::MINIMUM)
             .with_visible(false)
             .with_decorations(true);
         #[cfg(feature = "presentation-verification")]
@@ -1773,7 +1776,7 @@ where
             .initial_window_placement
             .take()
             .is_some_and(|placement| {
-                match native_caption.restore_placement(placement, LogicalSize::new(420, 260)) {
+                match native_caption.restore_placement(placement, window_zoom::MINIMUM) {
                     Ok(()) => placement.maximized(),
                     Err(error) => {
                         towavue_runtime_windows::diagnostic!(
@@ -8164,6 +8167,11 @@ where
                     | CommandId::ZoomIn
                     | CommandId::ZoomOut
                     | CommandId::ActualSize
+                    | CommandId::WindowZoom25
+                    | CommandId::WindowZoom50
+                    | CommandId::WindowZoom100
+                    | CommandId::WindowZoom200
+                    | CommandId::FitWindowToZoom
                     | CommandId::FitToWindow
                     | CommandId::CoverWindow
                     | CommandId::ExpandSelection
@@ -8527,6 +8535,11 @@ where
             },
             CommandId::ZoomIn => self.zoom_image(1.25),
             CommandId::ZoomOut => self.zoom_image(0.8),
+            CommandId::WindowZoom25 => self.zoom_window(Some(0.25)),
+            CommandId::WindowZoom50 => self.zoom_window(Some(0.5)),
+            CommandId::WindowZoom100 => self.zoom_window(Some(1.0)),
+            CommandId::WindowZoom200 => self.zoom_window(Some(2.0)),
+            CommandId::FitWindowToZoom => self.zoom_window(None),
             CommandId::ActualSize => {
                 self.image_view.actual_size();
                 self.qualify_current_history();
@@ -12285,9 +12298,21 @@ where
             && size.height != 0
             && self.window_size.is_some_and(|previous| previous != size);
         if size.width != 0 && size.height != 0 {
+            // Restore and move can enqueue intermediate sizes. An explicit
+            // window zoom owns the final size, regardless of manual resize mode.
+            let explicit = self.window_zoom_size.is_some_and(|target| {
+                self.window
+                    .as_ref()
+                    .is_some_and(|window| window.inner_size() == target)
+            });
+            if !explicit || self.window_zoom_size == Some(size) {
+                self.window_zoom_size = None;
+            }
             if changed {
                 self.cancel_view_drag();
-                self.prepare_view_resize();
+                if !explicit {
+                    self.prepare_view_resize();
+                }
             }
             self.window_size = Some(size);
         }

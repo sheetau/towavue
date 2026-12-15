@@ -68,6 +68,11 @@ pub enum CommandId {
     ZoomIn,
     ZoomOut,
     ActualSize,
+    WindowZoom25,
+    WindowZoom50,
+    WindowZoom100,
+    WindowZoom200,
+    FitWindowToZoom,
     FitToWindow,
     ResizeViewFit,
     ResizeViewKeepArea,
@@ -291,6 +296,11 @@ impl CommandId {
             Self::ZoomIn => "zoom_in",
             Self::ZoomOut => "zoom_out",
             Self::ActualSize => "actual_size",
+            Self::WindowZoom25 => "window_zoom_25",
+            Self::WindowZoom50 => "window_zoom_50",
+            Self::WindowZoom100 => "window_zoom_100",
+            Self::WindowZoom200 => "window_zoom_200",
+            Self::FitWindowToZoom => "fit_window_to_zoom",
             Self::FitToWindow => "fit_to_window",
             Self::ResizeViewFit => "resize_view_fit",
             Self::ResizeViewKeepArea => "resize_view_keep_area",
@@ -821,6 +831,11 @@ impl CommandDefinition {
                     | CommandId::ZoomIn
                     | CommandId::ZoomOut
                     | CommandId::ActualSize
+                    | CommandId::WindowZoom25
+                    | CommandId::WindowZoom50
+                    | CommandId::WindowZoom100
+                    | CommandId::WindowZoom200
+                    | CommandId::FitWindowToZoom
                     | CommandId::FitToWindow
                     | CommandId::CoverWindow
                     | CommandId::ExpandSelection
@@ -1025,6 +1040,11 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ActualSize, VISUAL_MEDIA),
     command(CommandId::FitToWindow, VISUAL_MEDIA),
     command(CommandId::CoverWindow, VISUAL_MEDIA),
+    command(CommandId::WindowZoom25, VISUAL_MEDIA),
+    command(CommandId::WindowZoom50, VISUAL_MEDIA),
+    command(CommandId::WindowZoom100, VISUAL_MEDIA),
+    command(CommandId::WindowZoom200, VISUAL_MEDIA),
+    command(CommandId::FitWindowToZoom, VISUAL_MEDIA),
     command(CommandId::SelectAll, ANY_MEDIA),
     command(CommandId::ClearSelection, ANY_MEDIA),
     command(CommandId::ExpandSelection, VISUAL_MEDIA),

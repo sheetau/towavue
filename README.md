@@ -68,6 +68,7 @@ Images include PNG, APNG, JPEG, GIF, WebP, BMP, TIFF, and AVIF, including suppor
 | Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
 | Toggle filmstrip / reading mode / timeline                             | F / B / T                                                                 |
 | Open gallery                                                           | Ctrl+E                                                                    |
+| Resize window and media to 25%, 50%, 100% or 200% / fit current zoom   | Alt+1 through Alt+4 / Alt+5                                               |
 | Previous / next file in the folder, across media types                 | Shift+Tab / Tab                                                           |
 | Back / forward in this tab's path history                              | Alt+Left / Alt+Right                                                      |
 | Previous / next file of the same media type                            | Ctrl+Left / Ctrl+Right                                                    |

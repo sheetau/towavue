@@ -112,6 +112,11 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::ZoomIn, "Plus"),
         (CommandId::ZoomOut, "Minus"),
         (CommandId::ActualSize, "Ctrl+H"),
+        (CommandId::WindowZoom25, "Alt+1"),
+        (CommandId::WindowZoom50, "Alt+2"),
+        (CommandId::WindowZoom100, "Alt+3"),
+        (CommandId::WindowZoom200, "Alt+4"),
+        (CommandId::FitWindowToZoom, "Alt+5"),
         (CommandId::FitToWindow, "Shift+W"),
         (CommandId::CoverWindow, "Shift+C"),
         (CommandId::ClearSelection, "Escape"),
@@ -620,6 +625,11 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 || matches!(
                     definition.id,
                     CommandId::CycleAudioTrack
+                        | CommandId::WindowZoom25
+                        | CommandId::WindowZoom50
+                        | CommandId::WindowZoom100
+                        | CommandId::WindowZoom200
+                        | CommandId::FitWindowToZoom
                         | CommandId::DuplicateTab
                         | CommandId::SeekBackwardLarge
                         | CommandId::SeekForwardLarge
@@ -1988,12 +1998,33 @@ mod tests {
     }
 
     #[test]
+    fn window_zoom_preserves_existing_alt_digit_shortcuts_and_prefixes() {
+        let bindings = parse(
+            "# towavue shortcuts v20\nopen_file = Alt+1 | Alt+5 X\n",
+            defaults(),
+        )
+        .expect("custom Alt bindings");
+        assert!(bindings.get(CommandId::WindowZoom25).is_none());
+        assert!(bindings.get(CommandId::FitWindowToZoom).is_none());
+        assert!(bindings.get(CommandId::WindowZoom50).is_some());
+        assert_eq!(
+            parse(&serialize(&bindings), defaults()).expect("binding round trip"),
+            bindings
+        );
+    }
+
+    #[test]
     fn video_zoom_keys_work_without_timeline_and_preserve_custom_bindings() {
         let mut bindings = defaults();
         for (command, key) in [
             (CommandId::ZoomIn, "Plus"),
             (CommandId::ZoomOut, "Minus"),
             (CommandId::ActualSize, "Ctrl+H"),
+            (CommandId::WindowZoom25, "Alt+1"),
+            (CommandId::WindowZoom50, "Alt+2"),
+            (CommandId::WindowZoom100, "Alt+3"),
+            (CommandId::WindowZoom200, "Alt+4"),
+            (CommandId::FitWindowToZoom, "Alt+5"),
             (CommandId::FitToWindow, "Shift+W"),
             (CommandId::CoverWindow, "Shift+C"),
         ] {

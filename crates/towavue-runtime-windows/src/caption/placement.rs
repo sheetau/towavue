@@ -2,6 +2,27 @@ use super::*;
 use crate::SavedWindowPlacement;
 
 impl NativeCaption {
+    /// Move and resize together, using the actual custom non-client frame.
+    pub fn set_window_bounds(
+        &self,
+        position: winit::dpi::PhysicalPosition<i32>,
+        size: winit::dpi::PhysicalSize<u32>,
+    ) -> windows::core::Result<()> {
+        // SAFETY: the caption retains the UI-thread window during this
+        // synchronous call. No z-order or focus change is requested.
+        unsafe {
+            SetWindowPos(
+                self.handle,
+                None,
+                position.x,
+                position.y,
+                size.width as i32,
+                size.height as i32,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            )
+        }
+    }
+
     /// Snapshot only normal placement. Fullscreen retains its pre-entry snapshot;
     /// minimizing never becomes a next-launch visibility instruction.
     pub fn saved_placement(&self) -> Option<SavedWindowPlacement> {

@@ -89,18 +89,9 @@ impl Snapshot {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
-    pub(super) fn prepare_view_resize(&mut self) {
-        if self.view_resize_mode == Mode::Fit {
-            self.pending_view_resize = None;
-            self.view_resize_anchor = None;
-            self.image_view.fit();
-            return;
-        }
-        if self.pending_view_resize.is_some() || self.image_viewport.min_elem() <= 0.0 {
-            return;
-        }
+    pub(super) fn view_geometry(&self) -> Option<(egui::Vec2, f32, (u32, u32))> {
         let density = self.image_view_density;
-        let geometry = if self.reading_mode {
+        if self.reading_mode && self.media_kind == Some(MediaKind::Image) {
             self.reading_resize_geometry(density)
                 .map(|(extent, scale)| {
                     (
@@ -140,7 +131,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             ))
         } else {
             None
-        };
+        }
+    }
+
+    pub(super) fn prepare_view_resize(&mut self) {
+        if self.view_resize_mode == Mode::Fit {
+            self.pending_view_resize = None;
+            self.view_resize_anchor = None;
+            self.image_view.fit();
+            return;
+        }
+        if self.pending_view_resize.is_some() || self.image_viewport.min_elem() <= 0.0 {
+            return;
+        }
+        let density = self.image_view_density;
+        let geometry = self.view_geometry();
         let Some((extent, scale, pixel_size)) = geometry else {
             return;
         };

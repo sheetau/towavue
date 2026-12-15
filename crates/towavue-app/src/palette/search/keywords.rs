@@ -81,6 +81,10 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ZoomIn => "magnify|enlarge view|拡大|ズームイン",
         ZoomOut => "reduce view|shrink view|縮小|ズームアウト",
         ActualSize => "original size|100 percent|1:1|等倍|原寸",
+        WindowZoom25 | WindowZoom50 | WindowZoom100 | WindowZoom200 => {
+            "resize window|zoom window and media|ウィンドウサイズ|倍率"
+        }
+        FitWindowToZoom => "resize window|fit window to media|ウィンドウサイズ|現在のズーム",
         FitToWindow => "contain|fit whole image|全体表示|ウィンドウに合わせる",
         CoverWindow => "fill window|cover viewport|画面いっぱい",
         ResizeViewFit => "window resize behavior|resizing zoom|ウィンドウ変更時の表示",

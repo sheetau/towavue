@@ -20,7 +20,7 @@ pub(super) enum Action {
 
 struct Page {
     title: String,
-    heading: String,
+    heading: &'static str,
     rows: Vec<Row>,
 }
 
@@ -28,7 +28,7 @@ impl Page {
     fn show_body(&self, ui: &mut egui::Ui) {
         const HEADING_SIZE: f32 = 16.0;
         let mut heading = ui.painter().layout(
-            self.heading.clone(),
+            self.heading.to_owned(),
             egui::FontId::proportional(HEADING_SIZE),
             chrome::FOREGROUND,
             ui.available_width(),
@@ -216,7 +216,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
         page += 1;
         Page {
             title: format!("{} · {page}/{count}", t(Text::CommandWelcome)),
-            heading: t(heading).to_uppercase(),
+            heading: t(heading),
             rows,
         }
     })
@@ -258,7 +258,6 @@ impl Guide {
         let page = &self.pages[self.page];
         let last = self.page + 1 == self.pages.len();
         let labels = [
-            Text::GuideClose,
             Text::GuideBack,
             if last {
                 Text::GuideFinish
@@ -284,7 +283,7 @@ impl Guide {
                     .size()
                     .x
             };
-            reserved[2] = if width(advance[0]) > width(advance[1]) {
+            reserved[1] = if width(advance[0]) > width(advance[1]) {
                 advance[0]
             } else {
                 advance[1]
@@ -307,18 +306,12 @@ impl Guide {
             });
             let buttons = chrome::actions_with_emphasis(
                 ui,
-                &[
-                    (labels[0], true),
-                    (labels[1], self.page > 0),
-                    (labels[2], true),
-                ],
-                Some((2, reserved[2])),
+                &[(labels[0], self.page > 0), (labels[1], true)],
+                Some((1, reserved[1])),
             );
             if buttons[0].clicked() {
-                action = Some(Action::Close);
-            } else if buttons[1].clicked() {
                 action = Some(Action::Back);
-            } else if buttons[2].clicked() {
+            } else if buttons[1].clicked() {
                 action = Some(Action::Next);
             }
         });
@@ -501,7 +494,11 @@ mod tests {
                 .1
         };
         assert!(button("Back").is_disabled());
-        assert!(!button("Close").is_disabled());
+        assert!(
+            !buttons
+                .iter()
+                .any(|(_, node)| node.label() == Some("Close"))
+        );
         let bounds = button("Next").bounds().expect("bounds");
         let point = egui::pos2(
             ((bounds.x0 + bounds.x1) * 0.5) as f32,
@@ -524,10 +521,10 @@ mod tests {
             .shapes
             .iter()
             .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "FIND A COMMAND" => Some(&t.galley),
+                egui::Shape::Text(t) if t.galley.text() == "Find a command" => Some(&t.galley),
                 _ => None,
             })
-            .expect("separate uppercase page heading");
+            .expect("separate page heading in its original case");
         assert_eq!(heading.job.sections[0].format.font_id.size, 16.0);
         let regular = context.fonts_mut(|fonts| fonts.layout_job((*heading.job).clone()));
         assert!(heading.num_vertices > regular.num_vertices);
@@ -650,7 +647,6 @@ mod tests {
                     let expected = first.get_or_insert(geometry);
                     assert_eq!(*expected, geometry, "{language:?} {page} {width}");
                     for label in [
-                        Text::GuideClose,
                         Text::GuideBack,
                         if page == 3 {
                             Text::GuideFinish

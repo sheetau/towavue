@@ -1260,7 +1260,6 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::CommandOpenRecentFolder => "Buscar carpetas",
         Text::CommandShowLicenses => "Mostrar licencias y fuentes",
         Text::CommandWelcome => "Guía de inicio",
-        Text::GuideClose => "Cerrar",
         Text::GuideBack => "Atrás",
         Text::GuideNext => "Siguiente",
         Text::GuideFinish => "Empezar",

@@ -1281,7 +1281,6 @@ messages! {
     CommandOpenRecentFolder => ("Search Folders", "フォルダーを検索", "Искать папки"),
     CommandShowLicenses => ("Show licenses and sources", "ライセンスとソースを表示", "Лицензии"),
     CommandWelcome => ("Getting started", "使い方ガイド", "Начало работы"),
-    GuideClose => ("Close", "閉じる", "Закрыть"),
     GuideBack => ("Back", "戻る", "Назад"),
     GuideNext => ("Next", "次へ", "Далее"),
     GuideFinish => ("Get started", "使い始める", "Начать"),

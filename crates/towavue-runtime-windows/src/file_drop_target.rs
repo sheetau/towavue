@@ -277,7 +277,6 @@ fn file_data(path: &Path) -> Result<IDataObject> {
 }
 
 fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
-    let factory: IShellItemImageFactory = item.cast()?;
     // SAFETY: no synchronous thumbnail extraction on the UI thread. The helper
     // takes ownership only on success. Otherwise release our bitmap and allow
     // the Shell to supply its default feedback.
@@ -288,9 +287,14 @@ fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
         // destination-specific description whenever our cached image is used.
         helper.SetFlags(DSH_ALLOWDROPDESCRIPTIONTEXT.0 as u32)?;
         let size = SIZE { cx: 96, cy: 96 };
-        let bitmap = factory
-            .GetImage(size, SIIGBF_INCACHEONLY)
-            .or_else(|_| factory.GetImage(size, SIIGBF_MEMORYONLY))?;
+        let bitmap = item
+            .cast::<IShellItemImageFactory>()
+            .and_then(|factory| {
+                factory
+                    .GetImage(size, SIIGBF_INCACHEONLY)
+                    .or_else(|_| factory.GetImage(size, SIIGBF_MEMORYONLY))
+            })
+            .or_else(|_| source::stock_document_bitmap())?;
         let mut info = BITMAP::default();
         let result = if GetObjectW(
             bitmap.into(),

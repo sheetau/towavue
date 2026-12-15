@@ -13583,6 +13583,13 @@ fn display_name(path: &Path) -> String {
     )
 }
 
+fn display_name_with_parent(path: &Path) -> String {
+    match path.parent().and_then(Path::file_name) {
+        Some(parent) => format!("{}\\{}", parent.to_string_lossy(), display_name(path)),
+        None => display_name(path),
+    }
+}
+
 fn export_name(path: &Path) -> String {
     let stem = path
         .file_stem()

@@ -622,11 +622,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 path_tooltip = true;
                                 path_link =
                                     !self.current_source_deleted() && !self.update_is_held();
-                                let parent = path
-                                    .parent()
-                                    .and_then(Path::file_name)
-                                    .map(|name| name.to_string_lossy())
-                                    .unwrap_or_default();
                                 let mut suffix = self
                                     .visual_selection_status()
                                     .map_or_else(String::new, |value| format!(" · {value}"));
@@ -636,9 +631,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 }
                                 (
                                     format!(
-                                        "{}{parent}\\{}{suffix}",
+                                        "{}{}{suffix}",
                                         self.deleted_path_prefix(),
-                                        display_name(path)
+                                        display_name_with_parent(path)
                                     ),
                                     chrome::MUTED,
                                     format!(
@@ -652,7 +647,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 && let Some(date) = self.gallery_listing.status_date(language)
                             {
                                 (
-                                    self.gallery_listing.status_name().map_or_else(
+                                    self.gallery_listing.status_name(true).map_or_else(
                                         || date.clone(),
                                         |name| format!("{date} · {name}"),
                                     ),

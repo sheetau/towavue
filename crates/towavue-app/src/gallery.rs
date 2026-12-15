@@ -37,8 +37,12 @@ pub(super) struct Listing {
 }
 
 impl Listing {
-    pub fn status_name(&self) -> Option<String> {
-        self.hovered.as_deref().map(crate::display_name)
+    pub fn status_name(&self, history: bool) -> Option<String> {
+        self.hovered.as_deref().map(if history {
+            crate::display_name_with_parent
+        } else {
+            crate::display_name
+        })
     }
 
     pub fn status_date(&self, language: Language) -> Option<String> {
@@ -274,10 +278,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             .status_date(language)
             .map(|date| {
                 self.gallery_listing
-                    .status_name()
+                    .status_name(true)
                     .map_or_else(|| date.clone(), |name| format!("{date} · {name}"))
             })
-            .or_else(|| self.gallery_listing.status_name())
+            .or_else(|| self.gallery_listing.status_name(false))
             .unwrap_or_default();
         let id = self.gallery_status_id();
         let counts = &mut self.gallery_listing.counts;

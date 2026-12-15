@@ -227,7 +227,7 @@ cargo build -p towavue-app --release
 
 For quiet local Rust checks, set `$env:TOWAVUE_SILENT_VERIFICATION = '1'` in the verification shell. Debug/test builds mark each WASAPI render buffer silent and suppress towavue's modal alert sound. Decoding, mixing, volume controls and the device clock still run. For release UI checks on a private desktop, use video-only media or a verified silent audio track. Private desktops share physical audio output.
 
-For window zoom, run the app filters `window_zoom` and `video_zoom_keys`. Check the five View commands on an image and a video in an isolated window. Compare physical client dimensions with the rotated display size and visible controls. Include restored, maximized and fullscreen starts, a tall timeline, fractional DPI, negative monitor coordinates and an existing Alt+digit chord.
+For window zoom, run the app filters `window_zoom` and `video_zoom_keys`. Check the five View commands on an image and a video in an isolated window. Compare rendered edges with the toolbar and the separator above the lower controls, including a preset smaller than the minimum window. Include restored, maximized and fullscreen starts, a tall timeline, fractional DPI, negative monitor coordinates and an existing Alt+digit chord.
 
 For ProRes, run the runtime filter `prores_slices`. For performance comparisons, use the same local 3840×2160 30 fps ProRes Standard MOV with silent stereo PCM (24-bit, 48 kHz) at roughly 400 Mbps. Run optimized builds separately on a private desktop using the audio master clock. Compare presented and dropped frames and the longest interval between presentations. Pixel equality alone does not establish real-time throughput.
 

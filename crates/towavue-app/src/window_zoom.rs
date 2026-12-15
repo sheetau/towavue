@@ -24,14 +24,23 @@ fn fit(
         limit.width as f32,
         media_height(limit.height, density, timeline) as f32,
     );
-    if !extent.is_finite() || extent.min_elem() <= 0.0 || !requested.is_finite() {
+    if !extent.is_finite() || extent.min_elem() <= 0.0 || !requested.is_finite() || requested <= 0.0
+    {
         return None;
     }
-    let scale = requested.min((available / extent).min_elem());
+    // Clamp the scale before sizing either axis. Clamping the client alone
+    // leaves the requested image floating inside the minimum window.
+    let minimum = MINIMUM.to_physical::<u32>(density.into());
+    let required = egui::vec2(
+        minimum.width as f32,
+        media_height(minimum.height, density, timeline) as f32,
+    );
+    let scale = requested
+        .max((required / extent).max_elem())
+        .min((available / extent).min_elem());
     if scale <= 0.0 {
         return None;
     }
-    let minimum = MINIMUM.to_physical::<u32>(density.into());
     let size = extent * scale;
     let width = (size.x.ceil() as u32).max(minimum.width).min(limit.width);
     let wanted = (size.y.ceil() as u32).min(available.y as u32);
@@ -138,7 +147,19 @@ mod tests {
                             .expect("positive viewport");
                         assert!(size.width <= limit.width && size.height <= limit.height);
                         let height = media_height(size.height, density, panel);
-                        assert!(scale <= requested);
+                        let minimum = MINIMUM.to_physical::<u32>(density.into());
+                        if scale > requested {
+                            assert!(
+                                size.width <= minimum.width + 1
+                                    || size.height <= minimum.height + 1
+                            );
+                        }
+                        if size.width > minimum.width {
+                            assert!(size.width as f32 - extent.x * scale <= 1.0);
+                        }
+                        if size.height > minimum.height {
+                            assert!(height as f32 - extent.y * scale <= 1.0);
+                        }
                         assert!(extent.x * scale <= size.width as f32 + 0.001);
                         assert!(extent.y * scale <= height as f32 + 0.001);
                         if scale < requested {
@@ -157,7 +178,11 @@ mod tests {
         );
         assert_eq!(
             fit(hd, 0.25, limit, 2.0, None),
-            Some((PhysicalSize::new(840, 520), 0.25))
+            Some((PhysicalSize::new(840, 598), 0.4375))
+        );
+        assert_eq!(
+            fit(egui::vec2(1280.0, 720.0), 0.25, limit, 1.0, None),
+            Some((PhysicalSize::new(420, 300), 420.0 / 1280.0))
         );
     }
 }

@@ -51,6 +51,12 @@ mod image;
 mod source;
 use towavue_core::localization::{Language, Text};
 
+// Initializing the Shell target helper concurrently with stock icon lookup
+// can make SHGetStockIconInfo return E_OUTOFMEMORY on isolated test desktops.
+// Serialize only these two native fixtures, including their STA teardown.
+#[cfg(test)]
+static SHELL_IMAGE_FIXTURE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 struct Apartment;
 impl std::ops::Drop for Apartment {
     fn drop(&mut self) {

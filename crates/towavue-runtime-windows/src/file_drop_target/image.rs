@@ -5,7 +5,7 @@ use super::*;
 use crate::shell::{ShellWake, pump_messages, spawn_worker};
 use std::sync::Mutex;
 use windows::Win32::UI::{
-    Shell::{DROPDESCRIPTION, SHCreateDataObject},
+    Shell::{DROPDESCRIPTION, DROPIMAGE_NONE, SHCreateDataObject},
     WindowsAndMessaging::GetDesktopWindow,
 };
 
@@ -55,15 +55,32 @@ impl Feedback {
         Some(Self(shared))
     }
 
-    pub(super) fn update(&self, transfer: &IDataObject, copy: bool, point: POINT) -> bool {
+    pub(super) fn update(
+        &self,
+        transfer: &IDataObject,
+        copy: bool,
+        external: bool,
+        point: POINT,
+    ) -> bool {
         // GetData can reenter the source. Only owned coordinates, flags and
         // two bounded UTF-16 buffers cross the apartment boundary.
-        let text = if copy {
-            description::read_description(transfer)
-        } else {
-            None
+        let mut text = description::payload(None);
+        if copy {
+            if let Some(value) = description::read_description(transfer)
+                && { value.r#type } != DROPIMAGE_NONE
+            {
+                text = value;
+            }
+        } else if external {
+            // A rejected destination can supply a reason and an insertion
+            // string. Never replay a previous folder's copy label on rejection.
+            text.r#type = DROPIMAGE_NONE;
+            if let Some(value) = description::read_description(transfer)
+                && { value.r#type } == DROPIMAGE_NONE
+            {
+                text = value;
+            }
         }
-        .unwrap_or_else(|| description::payload(None));
         {
             let mut state = self.0.state.lock().expect("drag image state");
             if state.failed {
@@ -72,7 +89,7 @@ impl Feedback {
             state.pending = Some(Frame { point, copy, text });
         }
         self.0.wake.signal();
-        copy
+        copy || external
     }
 }
 
@@ -191,8 +208,8 @@ mod tests {
         });
         let feedback = Feedback(shared.clone());
         description::publish(&transfer, Some("Open in a new tab"));
-        assert!(feedback.update(&transfer, true, POINT::default()));
-        assert!(!feedback.update(&transfer, false, POINT { x: 20, y: 15 }));
+        assert!(feedback.update(&transfer, true, false, POINT::default()));
+        assert!(!feedback.update(&transfer, false, false, POINT { x: 20, y: 15 }));
         let frame = shared
             .state
             .lock()
@@ -203,8 +220,34 @@ mod tests {
         assert_eq!(frame.point.x, 20);
         assert!(!frame.copy);
         assert_eq!({ frame.text.szMessage }, [0; 260]);
+        assert!(feedback.update(&transfer, false, true, POINT::default()));
+        let blocked = shared.state.lock().expect("slot").pending.expect("blocked");
+        assert_eq!({ blocked.text.r#type }, DROPIMAGE_NONE);
+        assert_eq!({ blocked.text.szMessage }, [0; 260]);
+        let mut reason = description::payload(Some("Pin to %1"));
+        reason.r#type = DROPIMAGE_NONE;
+        reason.szInsert = description::payload(Some("Quick access")).szMessage;
+        assert!(description::write_description(&transfer, reason));
+        assert!(feedback.update(&transfer, false, true, POINT::default()));
+        let rejected = shared
+            .state
+            .lock()
+            .expect("slot")
+            .pending
+            .expect("rejected");
+        assert!(!rejected.copy);
+        assert_eq!({ rejected.text.szMessage }, { reason.szMessage });
+        assert_eq!({ rejected.text.szInsert }, { reason.szInsert });
+        assert!(feedback.update(&transfer, true, true, POINT::default()));
+        let accepted = shared
+            .state
+            .lock()
+            .expect("slot")
+            .pending
+            .expect("accepted");
+        assert_eq!({ accepted.text.szMessage }, [0; 260]);
         shared.state.lock().expect("slot").failed = true;
-        assert!(!feedback.update(&transfer, true, POINT::default()));
+        assert!(!feedback.update(&transfer, true, false, POINT::default()));
         drop(feedback);
         assert!(shared.state.lock().expect("slot").closed);
         Ok(())

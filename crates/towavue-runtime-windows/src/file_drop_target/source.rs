@@ -71,6 +71,7 @@ fn cursor_position() -> POINT {
 struct Source {
     transfer: IDataObject,
     image: Option<image::Feedback>,
+    external_target: std::cell::Cell<bool>,
 }
 
 impl Source {
@@ -78,6 +79,7 @@ impl Source {
         Self {
             transfer: data.clone(),
             image: image::Feedback::start(path),
+            external_target: Default::default(),
         }
         .into()
     }
@@ -85,11 +87,19 @@ impl Source {
 
 #[allow(non_snake_case)]
 impl IDropSourceNotify_Impl for Source_Impl {
-    fn DragEnterTarget(&self, _: HWND) -> Result<()> {
+    fn DragEnterTarget(&self, target: HWND) -> Result<()> {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let mut pid = 0;
+        // SAFETY: OLE supplies the registered target window for this callback.
+        // Store no handle, and keep local rejection and empty space on OLE cursors.
+        unsafe { GetWindowThreadProcessId(target, Some(&mut pid)) };
+        self.external_target
+            .set(pid != 0 && pid != std::process::id());
         Ok(())
     }
 
     fn DragLeaveTarget(&self) -> Result<()> {
+        self.external_target.set(false);
         // A target can leave its message behind. Never show it over a
         // subsequent target that accepts copies without supplying text.
         description::write_description(&self.transfer, description::payload(None));
@@ -116,10 +126,14 @@ impl IDropSource_Impl for Source_Impl {
     }
 
     fn GiveFeedback(&self, effect: DROPEFFECT) -> HRESULT {
-        // A new target or description can retain the same COPY effect. Let
-        // the Shell paint its own copy badge and the target-supplied text.
+        // Only the image changes. DoDragDrop still offers COPY exclusively.
         if self.image.as_ref().is_some_and(|image| {
-            image.update(&self.transfer, copy_feedback(effect), cursor_position())
+            image.update(
+                &self.transfer,
+                copy_feedback(effect),
+                self.external_target.get(),
+                cursor_position(),
+            )
         }) {
             // SAFETY: the system owns this shared cursor. OLE controls the
             // pointer for the lifetime of this callback.
@@ -141,6 +155,7 @@ mod tests {
 
     #[test]
     fn cold_drag_has_an_independent_stock_bitmap() -> Result<()> {
+        let _fixture = SHELL_IMAGE_FIXTURE.lock().expect("Shell image fixture");
         // SAFETY: the test owns this bitmap and releases it on the same STA.
         unsafe {
             OleInitialize(None)?;
@@ -167,6 +182,7 @@ mod tests {
         let source: IDropSource = Source {
             transfer: data.clone(),
             image: None,
+            external_target: Default::default(),
         }
         .into();
         let notify: IDropSourceNotify = source.cast()?;
@@ -210,6 +226,7 @@ mod tests {
         let source: IDropSource = Source {
             transfer: file_data(&std::env::current_exe()?)?,
             image: None,
+            external_target: Default::default(),
         }
         .into();
         unsafe {

@@ -281,6 +281,7 @@ mod tests {
             Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_STYLE},
             core::w,
         };
+        let _fixture = SHELL_IMAGE_FIXTURE.lock().expect("Shell image fixture");
         // SAFETY: the hidden fixture window and all Shell interfaces belong to this STA.
         unsafe { OleInitialize(None) }?;
         let _apartment = Apartment;

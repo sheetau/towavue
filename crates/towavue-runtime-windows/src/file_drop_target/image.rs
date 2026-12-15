@@ -17,6 +17,20 @@ struct Frame {
 }
 
 impl Frame {
+    fn bare_rejection(&self) -> bool {
+        !self.copy && { self.text.r#type } == DROPIMAGE_NONE && { self.text.szMessage }[0] == 0
+    }
+
+    fn description(&self) -> DROPDESCRIPTION {
+        // Even an empty DROPIMAGE_NONE description creates a white caption.
+        // Clear it before entering the helper for a badge-only rejection.
+        if self.bare_rejection() {
+            description::payload(None)
+        } else {
+            self.text
+        }
+    }
+
     fn same_label(&self, other: &Self) -> bool {
         // DROPDESCRIPTION is packed. Copy the fields before comparing them.
         let fields = |d: DROPDESCRIPTION| (d.r#type, d.szMessage, d.szInsert);
@@ -139,7 +153,7 @@ fn run(path: &Path, shared: &Shared) -> Result<()> {
                 if shown.is_some() {
                     helper.DragLeave()?;
                 }
-                if !description::write_description(&data, frame.text) {
+                if !description::write_description(&data, frame.description()) {
                     return Err(E_HANDLE.into());
                 }
                 // Shell coalesces repeated positions even on re-entry. Give
@@ -155,7 +169,12 @@ fn run(path: &Path, shared: &Shared) -> Result<()> {
                 let _ = helper.DragLeave();
                 return Err(error);
             }
-            if !description::refresh_drag_window(&data) {
+            let refreshed = if frame.bare_rejection() {
+                description::show_rejection_badge(&data)
+            } else {
+                description::refresh_drag_window(&data)
+            };
+            if !refreshed {
                 let _ = helper.DragLeave();
                 return Err(E_HANDLE.into());
             }
@@ -219,11 +238,28 @@ mod tests {
             .expect("last motion");
         assert_eq!(frame.point.x, 20);
         assert!(!frame.copy);
+        assert!(!frame.bare_rejection());
         assert_eq!({ frame.text.szMessage }, [0; 260]);
         assert!(feedback.update(&transfer, false, true, POINT::default()));
         let blocked = shared.state.lock().expect("slot").pending.expect("blocked");
         assert_eq!({ blocked.text.r#type }, DROPIMAGE_NONE);
         assert_eq!({ blocked.text.szMessage }, [0; 260]);
+        assert!(blocked.bare_rejection());
+        assert_eq!(
+            { blocked.description().r#type },
+            windows::Win32::UI::Shell::DROPIMAGE_INVALID
+        );
+        assert!(description::write_description(&transfer, blocked.text));
+        assert!(feedback.update(&transfer, false, true, POINT::default()));
+        assert!(
+            shared
+                .state
+                .lock()
+                .expect("slot")
+                .pending
+                .expect("explicit empty rejection")
+                .bare_rejection()
+        );
         let mut reason = description::payload(Some("Pin to %1"));
         reason.r#type = DROPIMAGE_NONE;
         reason.szInsert = description::payload(Some("Quick access")).szMessage;
@@ -236,6 +272,9 @@ mod tests {
             .pending
             .expect("rejected");
         assert!(!rejected.copy);
+        assert!(!rejected.bare_rejection());
+        assert!(!blocked.same_label(&rejected));
+        assert_eq!({ rejected.description().r#type }, DROPIMAGE_NONE);
         assert_eq!({ rejected.text.szMessage }, { reason.szMessage });
         assert_eq!({ rejected.text.szInsert }, { reason.szInsert });
         assert!(feedback.update(&transfer, true, true, POINT::default()));

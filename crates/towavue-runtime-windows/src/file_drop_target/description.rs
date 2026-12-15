@@ -217,28 +217,49 @@ pub(super) fn read_description(data: &IDataObject) -> Option<DROPDESCRIPTION> {
     ({ value.szMessage }.contains(&0) && { value.szInsert }.contains(&0)).then_some(value)
 }
 
+fn drag_window(data: &IDataObject) -> Option<HWND> {
+    use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;
+    use windows::core::w;
+    // SAFETY: DragWindow contains a DWORD even for 64-bit sources. The source
+    // controls the clipboard bytes, so only notify a Shell drag image.
+    unsafe {
+        let value = read_value::<u32>(data, w!("DragWindow"))?;
+        if value == 0 {
+            return None;
+        }
+        let hwnd = HWND(value as usize as *mut _);
+        let mut class = [0; 32];
+        let len = GetClassNameW(hwnd, &mut class) as usize;
+        (class[..len] == *w!("SysDragImage").as_wide()).then_some(hwnd)
+    }
+}
+
 // Publishing a description and refreshing the Shell image are separate
 // operations, even when the drop effect stays COPY across different targets.
 pub(super) fn refresh_drag_window(data: &IDataObject) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, WM_USER};
-    use windows::core::w;
+    use windows::Win32::UI::WindowsAndMessaging::WM_USER;
     const DDWM_UPDATEWINDOW: u32 = WM_USER + 3;
-    // SAFETY: DragWindow contains a DWORD even for 64-bit sources.
-    unsafe {
-        let Some(value) = read_value::<u32>(data, w!("DragWindow")) else {
-            return false;
-        };
-        let hwnd = HWND(value as usize as *mut _);
-        let mut class = [0; 32];
-        if value == 0 {
-            return false;
+    drag_window(data).is_some_and(|hwnd| {
+        // SAFETY: the message carries no pointers or borrowed state.
+        unsafe { PostMessageW(Some(hwnd), DDWM_UPDATEWINDOW, WPARAM(0), LPARAM(0)).is_ok() }
+    })
+}
+
+pub(super) fn show_rejection_badge(data: &IDataObject) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, WM_USER};
+    // Shell's private drag cursor message uses its own indices, not DROPEFFECT.
+    // Restrict it to the visual created in this process by the image STA.
+    const DDWM_SETCURSOR: u32 = WM_USER + 2;
+    const NO_DROP: WPARAM = WPARAM(1);
+    drag_window(data).is_some_and(|hwnd| {
+        let mut pid = 0;
+        // SAFETY: both calls use the validated Shell window and scalar values.
+        unsafe {
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            pid == std::process::id()
+                && PostMessageW(Some(hwnd), DDWM_SETCURSOR, NO_DROP, LPARAM(0)).is_ok()
         }
-        // The source controls the clipboard bytes. Only notify a Shell drag
-        // image, never an arbitrary application window supplied in the data.
-        let len = GetClassNameW(hwnd, &mut class) as usize;
-        class[..len] == *w!("SysDragImage").as_wide()
-            && PostMessageW(Some(hwnd), DDWM_UPDATEWINDOW, WPARAM(0), LPARAM(0)).is_ok()
-    }
+    })
 }
 
 #[cfg(test)]

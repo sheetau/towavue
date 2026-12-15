@@ -64,7 +64,6 @@ pub struct RecentUpdate {
     /// Explicitly removed derived folders, until a later serialized open restores them.
     pub hidden_folders: Vec<PathBuf>,
     pub gallery_entries: Vec<RecentEntry>,
-    pub gallery_hidden_folders: Vec<PathBuf>,
     /// Gallery-only omissions. Persisted history and resume positions are untouched.
     pub missing_files: Vec<PathBuf>,
     pub error: Option<RecentFailure>,
@@ -241,7 +240,6 @@ impl RecentFiles {
                                 entries: paths.clone(),
                                 hidden_folders: hidden_folders.clone(),
                                 gallery_entries: archive.entries.clone(),
-                                gallery_hidden_folders: archive.hidden_folders.clone(),
                                 missing_files: missing_files.to_vec(),
                                 error: error.clone(),
                             });

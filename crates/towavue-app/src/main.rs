@@ -1219,7 +1219,7 @@ struct Application<N> {
     gallery_folder: gallery::FolderSource,
     saved_folders: Vec<PathBuf>,
     recent_folders: Vec<PathBuf>,
-    gallery_folders: Vec<PathBuf>,
+    local_pins: Arc<Vec<PathBuf>>,
     pending_window_launches: Vec<PathBuf>,
     recent_dates: BTreeMap<PathBuf, (u16, u16, u16)>,
     gallery_search: String,
@@ -1558,7 +1558,7 @@ where
             gallery_folder: Default::default(),
             saved_folders: Vec::new(),
             recent_folders: Vec::new(),
-            gallery_folders: Vec::new(),
+            local_pins: Arc::default(),
             pending_window_launches: Vec::new(),
             recent_dates: BTreeMap::new(),
             gallery_search: String::new(),
@@ -3867,8 +3867,7 @@ where
                         .collect();
                     (self.recent_paths, self.recent_folders) =
                         menu::history_paths(update.entries, update.hidden_folders);
-                    (self.gallery_paths, self.gallery_folders) =
-                        menu::history_paths(update.gallery_entries, update.gallery_hidden_folders);
+                    self.gallery_paths = menu::history_files(update.gallery_entries);
                     if let Some(error) = update.error {
                         self.set_status(error.message(language));
                     }
@@ -5865,6 +5864,7 @@ where
     fn draw_top_bar(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let group_dropped_images = self.groups_dropped_images();
         let show_tab_icons = self.shows_tab_icons();
+        let folder_pinned = self.current_folder_pinned();
         let show_transparency_background = self.shows_transparency_background();
         self.tab_volume_huds
             .retain(|id, _| self.tabs.tab_ids().any(|tab| tab == *id));
@@ -5988,6 +5988,7 @@ where
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             everything_dialogs: self.uses_everything_dialogs(),
                             tab_icons: show_tab_icons,
+                            folder_pinned,
                             transparency_background: show_transparency_background,
                             group_dropped_images,
                             filmstrip_grid: self.filmstrip_is_grid(),
@@ -8785,6 +8786,16 @@ where
             CommandId::ToggleReadingAxis => {
                 self.reading_settings.toggle_axis();
                 self.request_redraw();
+            }
+            CommandId::ToggleFolderPin => {
+                if let Some(folder) = self
+                    .path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .filter(|p| !p.as_os_str().is_empty())
+                {
+                    self.set_folder_pin(folder.to_owned(), !self.current_folder_pinned());
+                }
             }
             CommandId::ReloadFolderOrder => self.refresh_folder_snapshot_from_disk(),
             CommandId::ReverseReadingOrder => {
@@ -12466,6 +12477,7 @@ where
             } else {
                 self.filmstrip_browser.sync_folder(folder, context);
             }
+            self.filmstrip_browser.pinned = self.pinned_folders().iter().any(|p| p == folder);
             self.filmstrip_browser.current_path = self.path.clone();
             self.filmstrip_browser.notice = self.status_notice();
             projection_changed = self.filmstrip_browser.project(source).1;
@@ -12486,6 +12498,9 @@ where
                             folder,
                             background,
                         ))
+                    }
+                    filmstrip_browser::Action::TogglePin => {
+                        actions.push(UiAction::Command(CommandId::ToggleFolderPin));
                     }
                     filmstrip_browser::Action::FocusCurrent => {
                         // A type filter must not hide the target of this explicit reveal.

@@ -153,6 +153,7 @@ pub enum CommandId {
     ReopenClosedTab,
     CopyFilePath,
     RevealFile,
+    ToggleFolderPin,
     CopyImage,
     PasteImage,
     ResizeImage,
@@ -256,6 +257,7 @@ impl CommandId {
             Self::CloseAllTabs => "close_all_tabs",
             Self::ReopenClosedTab => "reopen_closed_tab",
             Self::CopyFilePath => "copy_file_path",
+            Self::ToggleFolderPin => "toggle_folder_pin",
             Self::RevealFile => "reveal_file",
             Self::NextTab => "next_tab",
             Self::PreviousTab => "previous_tab",
@@ -724,6 +726,7 @@ impl CommandDefinition {
                 self.id,
                 CommandId::CopyFilePath
                     | CommandId::RevealFile
+                    | CommandId::ToggleFolderPin
                     | CommandId::RenameFile
                     | CommandId::MoveFile
                     | CommandId::DeleteFile
@@ -828,6 +831,7 @@ impl CommandDefinition {
                     | CommandId::CopyImage
                     | CommandId::CopyFilePath
                     | CommandId::RevealFile
+                    | CommandId::ToggleFolderPin
                     | CommandId::ZoomIn
                     | CommandId::ZoomOut
                     | CommandId::ActualSize
@@ -1130,6 +1134,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ReopenClosedTab, &[]),
     command(CommandId::CopyFilePath, ANY_MEDIA),
     command(CommandId::RevealFile, ANY_MEDIA),
+    command(CommandId::ToggleFolderPin, ANY_MEDIA),
     command(CommandId::CopyImage, &[MediaKind::Image]),
     command(CommandId::ResizeImage, &[MediaKind::Image]),
     command(CommandId::ToggleImageInterpolation, &[MediaKind::Image]),

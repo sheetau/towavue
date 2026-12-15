@@ -50,6 +50,7 @@ pub(super) enum Action {
     Folder(PathBuf, bool),
     History(bool),
     FocusCurrent,
+    TogglePin,
     Menu(crate::thumbnail_menu::Intent),
 }
 
@@ -58,6 +59,7 @@ pub(super) struct Browser {
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
     pub current_path: Option<PathBuf>,
+    pub pinned: bool,
     pub notice: Option<String>,
     tab: Option<towavue_core::TabId>,
     views: std::collections::BTreeMap<towavue_core::TabId, View>,
@@ -452,6 +454,11 @@ impl Browser {
                     )
                     .size()
                     .x
+                    + if path == &self.folder {
+                        chrome::ICON_SIZE + 2.0
+                    } else {
+                        0.0
+                    }
                     + if self.has_children(path) {
                         chrome::ICON_SIZE + 2.0
                     } else {
@@ -519,7 +526,17 @@ impl Browser {
                     0.0
                 })
             .max(rect.left());
-            let name = Rect::from_min_max(rect.min, egui::pos2(split, rect.bottom()));
+            let mut name = Rect::from_min_max(rect.min, egui::pos2(split, rect.bottom()));
+            if path == &self.folder && name.width() >= chrome::ICON_SIZE + 2.0 {
+                let pin = Rect::from_center_size(
+                    egui::pos2(name.left() + chrome::ICON_SIZE / 2.0, name.center().y),
+                    Vec2::splat(chrome::ICON_SIZE),
+                );
+                if crate::browser_controls::folder_pin(ui, pin, path, self.pinned).clicked() {
+                    *target = Some(Action::TogglePin);
+                }
+                name.min.x = pin.right() + 2.0;
+            }
             let arrow = Rect::from_min_max(egui::pos2(split, rect.top()), rect.max);
             let label = crate::folder_navigation::folder_name(path);
             let name_response = ui

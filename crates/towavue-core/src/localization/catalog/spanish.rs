@@ -1257,6 +1257,8 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::CommandFocusSearch => "Enfocar búsqueda",
         Text::CommandSearchCurrentFiles => "Buscar en la carpeta actual",
         Text::CommandSearchCurrentFolders => "Buscar carpetas en la carpeta actual",
+        Text::CommandToggleFolderPin => "Fijar carpeta actual",
+        Text::UnpinFolder => "Desfijar carpeta",
         Text::CommandOpenRecentFolder => "Buscar carpetas",
         Text::CommandShowLicenses => "Mostrar licencias y fuentes",
         Text::CommandWelcome => "Guía de inicio",

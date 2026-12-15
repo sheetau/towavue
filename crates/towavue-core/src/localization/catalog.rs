@@ -1278,6 +1278,8 @@ messages! {
     CommandFocusSearch => ("Focus Search", "検索にフォーカス", "Поиск"),
     CommandSearchCurrentFiles => ("Search Current Folder", "現在の階層を検索", "Поиск в текущей папке"),
     CommandSearchCurrentFolders => ("Search Folders in Current Folder", "現在の階層でフォルダーを検索", "Искать папки в текущей папке"),
+    CommandToggleFolderPin => ("Pin Current Folder", "現在のフォルダーをピン留め", "Закрепить текущую папку"),
+    UnpinFolder => ("Unpin folder", "フォルダーのピン留めを解除", "Открепить папку"),
     CommandOpenRecentFolder => ("Search Folders", "フォルダーを検索", "Искать папки"),
     CommandShowLicenses => ("Show licenses and sources", "ライセンスとソースを表示", "Лицензии"),
     CommandWelcome => ("Getting started", "使い方ガイド", "Начало работы"),

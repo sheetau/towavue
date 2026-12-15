@@ -483,6 +483,57 @@ pub(super) fn filters(
 pub(super) enum GalleryFolderAction {
     Select(Option<PathBuf>),
     OpenTab(PathBuf),
+    Unpin(PathBuf),
+}
+
+pub(super) fn folder_pin(
+    ui: &mut Ui,
+    rect: Rect,
+    path: &std::path::Path,
+    pinned: bool,
+) -> Response {
+    use crate::{
+        chrome, fluent,
+        localization::{self, Text},
+    };
+    let label = localization::text(
+        ui.ctx(),
+        if pinned {
+            Text::UnpinFolder
+        } else {
+            Text::CommandToggleFolderPin
+        },
+    );
+    let response = ui
+        .interact(
+            rect,
+            ui.id().with(("folder-pin", path)),
+            egui::Sense::click(),
+        )
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .help_text(label);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(
+            egui::WidgetType::Button,
+            response.enabled(),
+            format!("{label}: {}", crate::folder_navigation::folder_name(path)),
+        )
+    });
+    fluent::paint(
+        ui,
+        rect,
+        if pinned {
+            fluent::Kind::Pin
+        } else {
+            fluent::Kind::PinOff
+        },
+        if response.hovered() || response.has_focus() {
+            chrome::FOREGROUND
+        } else {
+            chrome::MUTED
+        },
+    );
+    response
 }
 
 pub(super) fn gallery_source_popup(status: Id) -> Id {
@@ -548,11 +599,11 @@ pub(super) fn gallery_status(
             crate::chrome::menu_popup(&response, popup)
                 .align(egui::RectAlign::TOP_START)
                 .gap(2.0)
+                .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
                 .show_menu(|ui| {
                     let font = egui::TextStyle::Button.resolve(ui.style());
                     let width = folders
                         .iter()
-                        .take(crate::menu::RECENT_MENU_LIMIT)
                         .map(|path| crate::folder_navigation::folder_name(path))
                         .chain(std::iter::once(gallery.to_owned()))
                         .map(|name| {
@@ -564,39 +615,61 @@ pub(super) fn gallery_status(
                         .fold(0.0, f32::max)
                         + ui.spacing().interact_size.y
                         + 2.0 * ui.spacing().button_padding.x;
-                    ui.set_width(width.ceil().min(ui.available_width()));
-                    egui::ScrollArea::vertical()
-                        .max_height((button.top() - ui.ctx().content_rect().top() - 12.0).max(22.0))
-                        .show_popup_styled(ui, f32::from(ui.spacing().menu_margin.right), |ui| {
-                            for path in folders.iter().take(crate::menu::RECENT_MENU_LIMIT) {
-                                let mut checked = folder == Some(path.as_path());
-                                let row = ui
-                                    .push_id(path, |ui| {
-                                        crate::chrome::menu_checkbox(
-                                            ui,
-                                            &mut checked,
+                    let row_height = ui.spacing().interact_size.y;
+                    let pin_width = if folders.is_empty() { 0.0 } else { row_height };
+                    ui.set_width((width.ceil() + pin_width).min(ui.available_width()));
+                    if !folders.is_empty() {
+                        let available =
+                            (button.top() - ui.ctx().content_rect().top() - 16.0 - row_height)
+                                .max(row_height);
+                        egui::ScrollArea::vertical()
+                            .max_height(available)
+                            .show_rows_popup_styled(
+                                ui,
+                                f32::from(ui.spacing().menu_margin.right),
+                                row_height,
+                                folders.len(),
+                                |ui, range| {
+                                    for path in &folders[range] {
+                                        let (rect, _) = ui.allocate_exact_size(
+                                            egui::vec2(ui.available_width(), row_height),
+                                            egui::Sense::hover(),
+                                        );
+                                        let split = (rect.right() - pin_width).max(rect.left());
+                                        let mut name = ui.new_child(
+                                            egui::UiBuilder::new()
+                                                .id_salt(path)
+                                                .max_rect(rect.with_max_x(split)),
+                                        );
+                                        let row = crate::chrome::menu_checkbox(
+                                            &mut name,
+                                            &mut (folder == Some(path.as_path())),
                                             crate::folder_navigation::folder_name(path),
                                         )
-                                    })
-                                    .inner;
-                                if row.middle_clicked() {
-                                    choice = Some(GalleryFolderAction::OpenTab(path.clone()));
-                                    ui.close();
-                                } else if row.clicked() {
-                                    choice = Some(GalleryFolderAction::Select(Some(path.clone())));
-                                    ui.close();
-                                }
-                            }
-                            if !folders.is_empty() {
-                                crate::chrome::separator(ui);
-                            }
-                            if crate::chrome::menu_checkbox(ui, &mut folder.is_none(), gallery)
-                                .clicked()
-                            {
-                                choice = Some(GalleryFolderAction::Select(None));
-                                ui.close();
-                            }
-                        });
+                                        .help_path(path);
+                                        let pin =
+                                            folder_pin(ui, rect.with_min_x(split), path, true);
+                                        if pin.clicked() {
+                                            choice = Some(GalleryFolderAction::Unpin(path.clone()));
+                                        } else if row.middle_clicked() {
+                                            choice =
+                                                Some(GalleryFolderAction::OpenTab(path.clone()));
+                                            ui.close();
+                                        } else if row.clicked() {
+                                            choice = Some(GalleryFolderAction::Select(Some(
+                                                path.clone(),
+                                            )));
+                                            ui.close();
+                                        }
+                                    }
+                                },
+                            );
+                        crate::chrome::separator(ui);
+                    }
+                    if crate::chrome::menu_checkbox(ui, &mut folder.is_none(), gallery).clicked() {
+                        choice = Some(GalleryFolderAction::Select(None));
+                        ui.close();
+                    }
                 });
         }
         let label = area.with_min_x((button.right() + 2.0).min(area.right()));

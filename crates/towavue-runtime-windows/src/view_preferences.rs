@@ -1,4 +1,5 @@
-//! Bounded, host-owned persistence for explicit viewing and output choices.
+//! Host-owned persistence for explicit viewing and output choices.
+mod pins;
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -160,13 +161,15 @@ type Records = BTreeMap<&'static str, Record>;
 #[derive(Default)]
 struct Mailbox {
     pending: Records,
+    pins: Arc<Vec<PathBuf>>,
+    pin_edits: Vec<(PathBuf, bool)>,
     current: Records,
     changed: Option<Instant>,
     observed: u128,
     closed: bool,
 }
 
-/// Open at host startup, before seeding tabs. Only this initial bounded read is
+/// Open at host startup, before seeding tabs. Only the initial profile read is
 /// synchronous; input callbacks enqueue snapshots without filesystem work.
 /// Final owner drop drains the latest write before joining the worker.
 pub struct ViewPreferences {
@@ -177,6 +180,11 @@ pub struct ViewPreferences {
 impl ViewPreferences {
     pub fn open(path: PathBuf, failed: impl Fn(io::Error) + Send + 'static) -> io::Result<Self> {
         let record = read(&path)?;
+        let pin_path = path.with_extension("pins");
+        let pins = pins::read(&pin_path).unwrap_or_else(|error| {
+            failed(error);
+            Vec::new()
+        });
         let shared = Arc::new((
             Mutex::new(Mailbox {
                 observed: record
@@ -185,6 +193,7 @@ impl ViewPreferences {
                     .max()
                     .unwrap_or(0),
                 current: record,
+                pins: Arc::new(pins),
                 ..Default::default()
             }),
             Condvar::new(),
@@ -197,7 +206,9 @@ impl ViewPreferences {
                     let (lock, ready) = &*state;
                     let mut mailbox = ready
                         .wait_while(lock.lock().expect("view preference mailbox"), |mailbox| {
-                            mailbox.pending.is_empty() && !mailbox.closed
+                            mailbox.pending.is_empty()
+                                && mailbox.pin_edits.is_empty()
+                                && !mailbox.closed
                         })
                         .expect("view preference mailbox");
                     while !mailbox.closed {
@@ -212,15 +223,23 @@ impl ViewPreferences {
                             .expect("view preference mailbox")
                             .0;
                     }
-                    if mailbox.pending.is_empty() {
+                    if mailbox.pending.is_empty() && mailbox.pin_edits.is_empty() {
                         if mailbox.closed {
                             break;
                         }
                         continue;
                     }
                     let record = std::mem::take(&mut mailbox.pending);
+                    let edits = std::mem::take(&mut mailbox.pin_edits);
                     drop(mailbox);
-                    if let Err(error) = write(&path, record) {
+                    if !edits.is_empty()
+                        && let Err(error) = pins::write(&pin_path, edits)
+                    {
+                        failed(error);
+                    }
+                    if !record.is_empty()
+                        && let Err(error) = write(&path, record)
+                    {
                         failed(error);
                     }
                 }
@@ -253,6 +272,31 @@ impl ViewPreferences {
         }
         self.enqueue(key.key(), Choice::Scalar(value));
         Ok(())
+    }
+
+    pub fn pinned_folders(&self) -> Arc<Vec<PathBuf>> {
+        self.shared
+            .0
+            .lock()
+            .expect("view preference mailbox")
+            .pins
+            .clone()
+    }
+
+    pub fn set_folder_pin(&self, folder: PathBuf, pinned: bool) {
+        let mut mailbox = self.shared.0.lock().expect("view preference mailbox");
+        if folder.as_os_str().is_empty() || mailbox.pins.contains(&folder) == pinned {
+            return;
+        }
+        let pins = Arc::make_mut(&mut mailbox.pins);
+        if pinned {
+            pins.insert(0, folder.clone());
+        } else {
+            pins.retain(|path| path != &folder);
+        }
+        mailbox.pin_edits.push((folder, pinned));
+        mailbox.changed = Some(Instant::now());
+        self.shared.1.notify_one();
     }
 
     pub fn gallery_folder(&self) -> Option<PathBuf> {
@@ -364,7 +408,7 @@ fn read(path: &Path) -> io::Result<Records> {
     Ok(records)
 }
 
-fn write(path: &Path, updates: Records) -> io::Result<()> {
+fn write_lock(path: &Path) -> io::Result<File> {
     let parent = path.parent().ok_or_else(invalid)?;
     fs::create_dir_all(parent)?;
     let lock = OpenOptions::new()
@@ -374,6 +418,11 @@ fn write(path: &Path, updates: Records) -> io::Result<()> {
         .truncate(false)
         .open(path.with_extension("lock"))?;
     lock.lock()?;
+    Ok(lock)
+}
+
+fn write(path: &Path, updates: Records) -> io::Result<()> {
+    let _lock = write_lock(path)?;
     // Recheck under the cross-process lock. Unknown/external content is never
     // truncated, and delayed older observations cannot replace a newer setting.
     let mut records = read(path)?;
@@ -385,6 +434,10 @@ fn write(path: &Path, updates: Records) -> io::Result<()> {
             records.insert(key, record);
         }
     }
+    replace(path, |output| write_records(output, records))
+}
+
+fn replace(path: &Path, emit: impl FnOnce(&mut dyn Write) -> io::Result<()>) -> io::Result<()> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temporary = path.with_extension(format!("{}.{next}.tmp", std::process::id()));
@@ -394,21 +447,7 @@ fn write(path: &Path, updates: Records) -> io::Result<()> {
         .open(&temporary)?;
     let result = (|| {
         let mut output = io::BufWriter::new(&file);
-        writeln!(output, "{HEADER}")?;
-        for (key, record) in records {
-            write!(output, "{key} {} ", record.observed)?;
-            match record.value {
-                Choice::Scalar(value) => write!(output, "{value}")?,
-                Choice::Gallery(Some(path)) => {
-                    use std::os::windows::ffi::OsStrExt;
-                    for unit in path.as_os_str().encode_wide() {
-                        write!(output, "{unit:04x}")?;
-                    }
-                }
-                Choice::Gallery(None) => {}
-            }
-            writeln!(output)?;
-        }
+        emit(&mut output)?;
         output.flush()?;
         drop(output);
         file.sync_all()?;
@@ -419,6 +458,25 @@ fn write(path: &Path, updates: Records) -> io::Result<()> {
         let _ = fs::remove_file(temporary);
     }
     result
+}
+
+fn write_records(output: &mut dyn Write, records: Records) -> io::Result<()> {
+    writeln!(output, "{HEADER}")?;
+    for (key, record) in records {
+        write!(output, "{key} {} ", record.observed)?;
+        match record.value {
+            Choice::Scalar(value) => write!(output, "{value}")?,
+            Choice::Gallery(Some(path)) => {
+                use std::os::windows::ffi::OsStrExt;
+                for unit in path.as_os_str().encode_wide() {
+                    write!(output, "{unit:04x}")?;
+                }
+            }
+            Choice::Gallery(None) => {}
+        }
+        writeln!(output)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

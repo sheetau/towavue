@@ -16,6 +16,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (ToggleGroupDroppedImages, self.groups_dropped_images()),
             (ToggleEverythingDialogs, self.uses_everything_dialogs()),
             (ToggleTabIcons, self.shows_tab_icons()),
+            (ToggleFolderPin, self.current_folder_pinned()),
             (
                 ToggleTransparencyBackground,
                 self.shows_transparency_background(),

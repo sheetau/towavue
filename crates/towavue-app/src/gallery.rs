@@ -98,6 +98,32 @@ pub(super) fn title(folder: Option<&std::path::Path>, language: Language) -> Str
 }
 
 impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
+    pub(super) fn pinned_folders(&self) -> std::sync::Arc<Vec<PathBuf>> {
+        self.view_preferences
+            .as_ref()
+            .map_or_else(|| self.local_pins.clone(), |store| store.pinned_folders())
+    }
+
+    pub(super) fn current_folder_pinned(&self) -> bool {
+        self.path
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .is_some_and(|folder| self.pinned_folders().iter().any(|pin| pin == folder))
+    }
+
+    pub(super) fn set_folder_pin(&mut self, folder: PathBuf, pinned: bool) {
+        if let Some(store) = &self.view_preferences {
+            store.set_folder_pin(folder, pinned);
+        } else {
+            let pins = std::sync::Arc::make_mut(&mut self.local_pins);
+            pins.retain(|pin| *pin != folder);
+            if pinned {
+                pins.insert(0, folder);
+            }
+        }
+        self.request_redraw();
+    }
+
     pub(super) fn set_gallery_folder(&mut self, folder: Option<PathBuf>) {
         if folder == self.gallery_folder.path {
             return;
@@ -284,13 +310,14 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             .or_else(|| self.gallery_listing.status_name(false))
             .unwrap_or_default();
         let id = self.gallery_status_id();
+        let pins = self.pinned_folders();
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
         let selection = crate::browser_controls::gallery_status(
             ui,
             id,
             &counts.values,
-            (&self.gallery_folders, self.gallery_folder.path.as_deref()),
+            (&pins, self.gallery_folder.path.as_deref()),
             &mut self.gallery_search,
             &mut self.gallery_filter,
             egui::RichText::new(notice.clone().unwrap_or(date))
@@ -309,6 +336,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                 }
                 self.set_gallery_folder(folder);
                 ui.ctx().request_discard("Change Gallery folder");
+            }
+            Some(GalleryFolderAction::Unpin(folder)) => {
+                self.set_folder_pin(folder, false);
+                ui.ctx().request_discard("Unpin Gallery folder");
             }
             Some(GalleryFolderAction::OpenTab(folder)) => {
                 actions.push(UiAction::Recent(crate::menu::RecentAction::Open(
@@ -569,7 +600,7 @@ mod tests {
         context.enable_accesskit();
         context.global_style_mut(crate::chrome::style);
         app.ui_context = Some(context);
-        app.gallery_folders = vec![folder.clone()];
+        app.set_folder_pin(folder.clone(), true);
         let window = egui::vec2(800.0, 500.0);
         let click = |app: &mut Application<_>, name: &str, role| {
             frame(app, window, vec![]);
@@ -631,6 +662,28 @@ mod tests {
         assert!(app.gallery_listing.status_date(Language::English).is_none());
         assert!(app.title().contains("Folder"));
         assert!(!app.gallery_has_path(&recent));
+        click(&mut app, "Folder", egui::accesskit::Role::Button);
+        click(
+            &mut app,
+            "Unpin folder: Folder",
+            egui::accesskit::Role::Button,
+        );
+        assert!(app.pinned_folders().is_empty());
+        assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
+        let popup = frame(&mut app, window, vec![])
+            .platform_output
+            .accesskit_update
+            .expect("menu tree");
+        assert!(
+            !popup
+                .nodes
+                .iter()
+                .any(|(_, n)| n.label() == Some("Unpin folder: Folder"))
+        );
+        click(&mut app, "Gallery", egui::accesskit::Role::CheckBox);
+        assert!(app.gallery_folder.path.is_none());
+        app.set_folder_pin(folder.clone(), true);
+        app.set_gallery_folder(Some(folder.clone()));
         app.gallery_search = "ext:bmp".into();
         assert!(app.gallery_matches(&image));
         app.set_gallery_folder(None);
@@ -714,6 +767,10 @@ mod tests {
         }
         assert_eq!(app.path.as_ref(), Some(&image));
         assert!(app.tabs.gallery().is_some() && app.tabs.active_id() != app.tabs.gallery());
+        app.dispatch(towavue_core::CommandId::ToggleFolderPin);
+        assert!(!app.current_folder_pinned());
+        app.dispatch(towavue_core::CommandId::ToggleFolderPin);
+        assert_eq!(app.pinned_folders().as_slice(), &[folder]);
     }
 
     #[test]

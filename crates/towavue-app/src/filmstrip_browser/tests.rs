@@ -818,6 +818,21 @@ fn browser_middle_clicks_crumbs_and_cascade_rows_and_history_buttons_have_a_gap(
         }
         action
     };
+    let pin = node(&output, "Pin Current Folder: Current");
+    assert_eq!(pin.size(), Vec2::splat(16.0));
+    assert_eq!(node(&output, "Current").left() - pin.right(), 2.0);
+    assert_eq!(
+        activate(&mut browser, pin.center(), egui::PointerButton::Primary),
+        Some(Action::TogglePin)
+    );
+    browser.pinned = true;
+    assert_eq!(
+        node(
+            &frame(&context, &mut browser, size, vec![]).0,
+            "Unpin folder: Current"
+        ),
+        pin
+    );
     assert_eq!(
         activate(
             &mut browser,
@@ -1064,7 +1079,7 @@ fn frame(
         output,
         action.and_then(|action| match action {
             Action::Folder(path, _) => Some(path),
-            Action::History(_) | Action::Menu(_) | Action::FocusCurrent => None,
+            Action::History(_) | Action::Menu(_) | Action::FocusCurrent | Action::TogglePin => None,
         }),
     )
 }

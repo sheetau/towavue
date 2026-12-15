@@ -30,6 +30,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         }
         FocusSearch => "find in gallery|search history|検索欄|履歴検索",
         SearchCurrentFiles => "find files|filter files|ファイル検索|絞り込み",
+        ToggleFolderPin => {
+            "pin folder|unpin folder|favorite|ピン留め|ピン解除|お気に入り|открепить|desfijar"
+        }
         SearchCurrentFolders => "find folders|filter directories|フォルダー検索",
         ShowLicenses => "copyright|third party notices|ライセンス|著作権",
         CheckForUpdates => "upgrade|latest version|更新確認|アップデート",

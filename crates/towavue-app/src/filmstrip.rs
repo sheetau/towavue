@@ -1704,7 +1704,6 @@ impl Filmstrip {
                         if !deleted && response.middle_clicked() {
                             actions.push(UiAction::OpenFilmstripMedia(item.path.clone(), true));
                         }
-                        response.help_path(&item.path);
                     }
                     if let Some(index) = selected_index {
                         let bounds = self.indicator.paint(ui, card_rect(index), origin);

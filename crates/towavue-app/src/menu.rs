@@ -92,12 +92,17 @@ pub(crate) fn history_paths(
     let hidden: std::collections::HashSet<_> = hidden.into_iter().collect();
     let mut folders = recent_folders(&entries);
     folders.retain(|folder| !hidden.contains(folder));
-    let files = entries
+    (history_files(entries), folders)
+}
+
+pub(crate) fn history_files(
+    entries: Vec<towavue_runtime_windows::RecentEntry>,
+) -> Vec<std::path::PathBuf> {
+    entries
         .into_iter()
         .filter(|entry| entry.kind == towavue_runtime_windows::RecentKind::File)
         .map(|entry| entry.path)
-        .collect();
-    (files, folders)
+        .collect()
 }
 
 const MENUS: &[(Text, &[&[CommandId]])] = &[
@@ -123,7 +128,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ToggleHardwareEncode,
             ],
             &[RenameFile, MoveFile, DeleteFile],
-            &[CopyFilePath, RevealFile],
+            &[CopyFilePath, RevealFile, ToggleFolderPin],
             &[
                 DuplicateTab,
                 CloseTab,
@@ -555,11 +560,15 @@ fn show_items(
                     - 2.0 * ui.spacing().item_spacing.x
                     - 40.0)
                     .max(0.0);
-                let button = egui::Button::new(definition.title_in(language(ui.ctx())))
-                    .shortcut_text(
-                        shortcut_text(ui, shortcuts.label(*id, context), enabled)
-                            .atom_max_width(shortcut_width),
-                    );
+                let title = if *id == ToggleFolderPin && recent.choices.folder_pinned {
+                    Text::UnpinFolder.in_language(language(ui.ctx()))
+                } else {
+                    definition.title_in(language(ui.ctx()))
+                };
+                let button = egui::Button::new(title).shortcut_text(
+                    shortcut_text(ui, shortcuts.label(*id, context), enabled)
+                        .atom_max_width(shortcut_width),
+                );
                 let response = ui.add_enabled(enabled, button);
                 items.push((response.id, response.enabled()));
                 if response.gained_focus() {

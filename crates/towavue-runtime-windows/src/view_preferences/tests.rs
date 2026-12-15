@@ -203,3 +203,30 @@ fn failed_replacement_preserves_prior_settings_and_removes_temporary_file() {
     );
     drop(lease);
 }
+
+#[test]
+fn pins_merge_by_path_across_hosts_and_survive_history_independently() {
+    let fixture = Fixture::new();
+    let open =
+        || ViewPreferences::open(fixture.path(), |error| panic!("{error}")).expect("open pins");
+    let a = open();
+    let b = open();
+    for i in 0..32 {
+        a.set_folder_pin(PathBuf::from(format!(r"C:\写真\{i}")), true);
+    }
+    let newest = PathBuf::from(r"C:\写真\31");
+    a.set_folder_pin(newest.clone(), true);
+    a.set_folder_pin(PathBuf::from(r"C:\写真\17"), false);
+    assert_eq!(a.pinned_folders().len(), 31);
+    drop(a);
+    let other = PathBuf::from(r"\\server\share\🏔");
+    b.set_folder_pin(other.clone(), true);
+    drop(b);
+    let reopened = open();
+    let pins = reopened.pinned_folders();
+    assert_eq!(pins.len(), 32);
+    assert_eq!(pins[..2], [other, newest]);
+    assert!(!pins.contains(&PathBuf::from(r"C:\写真\17")));
+    assert_eq!(reopened.gallery_folder(), None);
+    assert!(!fixture.path().exists());
+}

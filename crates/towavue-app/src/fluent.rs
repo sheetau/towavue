@@ -6,6 +6,8 @@ mod paths;
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Kind {
     Search,
+    Pin,
+    PinOff,
     ChevronUp,
     ChevronRight,
     ChevronDown,
@@ -285,6 +287,8 @@ mod tests {
             Kind::Back,
             Kind::Move,
             Kind::Search,
+            Kind::Pin,
+            Kind::PinOff,
             Kind::ChevronUp,
             Kind::ChevronRight,
             Kind::ChevronLeft,

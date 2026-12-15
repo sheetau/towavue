@@ -213,8 +213,9 @@ fn media_transfer_keeps_browser_state_and_navigation_history_on_the_new_tab_id()
     }
     let id = install(&mut source, second.clone(), decoded(false));
     let history = source.path_history.entry(id).or_default();
-    history.qualify(&first);
-    history.qualify(&second);
+    *history = Default::default();
+    history.visit(&first);
+    history.visit(&second);
     source.filmstrip_browser.query = "second".into();
     source.filmstrip_browser.filter = Some(MediaKind::Image);
     install(&mut destination, root.join("neighbor.bmp"), decoded(false));

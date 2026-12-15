@@ -135,6 +135,8 @@ Keep background folder opens free of activation/decoder creation, validate
 unsaved-change cancellation and history branching, and check old shortcut-file
 migration alongside explicit custom bindings. The browser GPU control covers
 the history buttons and breadcrumb/search layout at the supported densities.
+Use `image_navigation::sequence_tests::` to check rapid taps, queued key repeats
+and live file scrubs independently of the recent-file timer.
 
 Startup appearance requires visible desktop evidence in addition to hidden native
 controls. Capture from before process/window creation through the first complete

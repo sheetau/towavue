@@ -459,6 +459,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .expect("validated tab")
             .target
             .set_current_path(path.clone(), MediaKind::Image);
+        self.path_history.entry(id).or_default().visit(&path);
         self.edits.insert(id, EditHistory::default());
         self.source_versions.remove(&id);
         self.saved_source_options.remove(&id);

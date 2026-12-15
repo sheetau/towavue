@@ -33,7 +33,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let tab = self.tabs.active_id();
-        self.request_guarded(GuardedAction::Navigate(path.clone()));
+        self.with_path_route(path_history::Route::Scrub, |app| {
+            app.request_guarded(GuardedAction::Navigate(path.clone()));
+        });
         if self.path.as_ref() == Some(&path)
             && self.tabs.active_id() == tab
             && !self.modal_input_blocked()

@@ -8,6 +8,16 @@ pub(super) enum Target {
     Folder(PathBuf),
 }
 
+#[derive(Clone, Default, Debug, PartialEq, Eq)]
+pub(super) enum Route {
+    #[default]
+    Direct,
+    // A folder or Back/Forward request commits its own target after loading.
+    Managed,
+    Scrub,
+    Key(Key),
+}
+
 /// Navigation retains paths only. Decoder, preview and undo ownership is unchanged.
 #[derive(Default)]
 pub(super) struct History {
@@ -15,23 +25,38 @@ pub(super) struct History {
     cursor: usize,
     revision: u64,
     current: Option<PathBuf>,
-    at_cursor: bool,
-    restored: Option<PathBuf>,
+    pending: Option<(Route, PathBuf)>,
 }
 
 impl History {
-    pub fn begin(&mut self, path: &Path) {
-        if self.current.as_deref() != Some(path) {
-            self.current = Some(path.to_owned());
-            self.restored = None;
-            self.at_cursor = self.entries.get(self.cursor) == Some(&Target::File(path.to_owned()));
+    pub fn arrive(&mut self, path: &Path, route: &Route) {
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(owner, _)| owner != route)
+        {
+            self.finish();
+        }
+        match route {
+            Route::Managed => (),
+            Route::Direct => self.visit(path),
+            Route::Scrub | Route::Key(_) => {
+                // Keep the origin and its forward branch intact until release.
+                self.pending = Some((route.clone(), path.to_owned()));
+            }
         }
     }
 
-    pub fn qualify(&mut self, path: &Path) {
-        self.begin(path);
-        if self.restored.as_deref() != Some(path) {
+    pub fn visit(&mut self, path: &Path) {
+        if self.current.as_deref() != Some(path) {
+            self.current = Some(path.to_owned());
             self.record(Target::File(path.to_owned()));
+        }
+    }
+
+    fn finish(&mut self) {
+        if let Some((_, path)) = self.pending.take() {
+            self.visit(&path);
         }
     }
 
@@ -45,17 +70,21 @@ impl History {
             self.cursor = self.entries.len() - 1;
             self.revision = self.revision.wrapping_add(1);
         }
-        self.at_cursor = true;
     }
 
     fn index(&self, forward: bool) -> Option<usize> {
         if self.entries.is_empty() {
             return None;
         }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(_, path)| self.current.as_ref() != Some(path))
+        {
+            return (!forward).then_some(self.cursor);
+        }
         if forward {
             (self.cursor + 1 < self.entries.len()).then_some(self.cursor + 1)
-        } else if !self.at_cursor {
-            Some(self.cursor)
         } else {
             self.cursor.checked_sub(1)
         }
@@ -64,8 +93,6 @@ impl History {
     fn commit(&mut self, request: &Request, path: &Path) {
         self.cursor = request.index;
         self.current = Some(path.to_owned());
-        self.restored = Some(path.to_owned());
-        self.at_cursor = true;
         self.revision = self.revision.wrapping_add(1);
     }
 }
@@ -80,6 +107,31 @@ pub(super) struct Request {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn with_path_route(&mut self, route: Route, action: impl FnOnce(&mut Self)) {
+        let previous = std::mem::replace(&mut self.path_route, route);
+        action(self);
+        self.path_route = previous;
+    }
+
+    pub(super) fn finish_path_gesture(&mut self, route: Option<&Route>) {
+        if let Some(history) = self
+            .displayed_tab
+            .and_then(|id| self.path_history.get_mut(&id))
+            && history
+                .pending
+                .as_ref()
+                .is_some_and(|(owner, _)| route.is_none_or(|r| r == owner))
+        {
+            history.finish();
+        }
+    }
+
+    pub(super) fn scrubbing_path(&self) -> bool {
+        self.displayed_tab
+            .and_then(|id| self.path_history.get(&id))
+            .is_some_and(|history| matches!(history.pending, Some((Route::Scrub, _))))
+    }
+
     pub(super) fn history_available(&self, forward: bool) -> bool {
         self.tabs
             .active_id()
@@ -98,6 +150,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(history) = self.path_history.get_mut(&tab) else {
             return;
         };
+        history.finish();
         let index = loop {
             let Some(index) = history.index(forward) else {
                 self.request_redraw();
@@ -173,7 +226,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             self.folder_snapshot = None;
         }
-        self.navigate_to_unchecked(path.clone());
+        self.with_path_route(Route::Managed, |app| {
+            app.navigate_to_unchecked(path.clone())
+        });
         if self.path.as_ref() == Some(&path) {
             self.path_history
                 .entry(request.tab)
@@ -185,10 +240,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn record_folder_navigation(&mut self, folder: PathBuf) {
         if let Some(id) = self.tabs.active_id() {
-            self.path_history
-                .entry(id)
-                .or_default()
-                .record(Target::Folder(folder));
+            let history = self.path_history.entry(id).or_default();
+            history.current.clone_from(&self.path);
+            history.record(Target::Folder(folder));
         }
     }
 
@@ -203,7 +257,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.seed_tab_preferences(added);
         self.begin_history_visit(added, &first.path);
         let history = self.path_history.entry(added).or_default();
-        history.begin(&first.path);
+        history.current = Some(first.path.clone());
         history.record(Target::Folder(snapshot.folder_path.clone()));
         self.edits.entry(added).or_default();
         self.tabs.activate(active);
@@ -235,9 +289,8 @@ mod tests {
             paths[0].clone(),
             tab_transfer::tests::decoded(false),
         );
-        app.qualify_current_history();
         app.navigate_to_unchecked(paths[1].clone());
-        app.qualify_current_history();
+        assert!(app.history_available(false), "navigation needs no dwell");
         // Seed a dirty document independently of asynchronous image presentation.
         app.edits
             .entry(a)
@@ -393,23 +446,30 @@ mod tests {
     }
 
     #[test]
-    fn transient_paths_do_not_fill_history_and_back_returns_last_qualified_visit() {
+    fn live_scrub_keeps_only_the_last_destination() {
         let mut history = History::default();
-        history.qualify(Path::new("a.png"));
+        history.visit(Path::new("a.png"));
         for i in 0..100 {
-            history.begin(Path::new(&format!("transient-{i}.png")));
+            history.arrive(Path::new(&format!("transient-{i}.png")), &Route::Scrub);
         }
         assert_eq!(history.entries.len(), 1);
         assert_eq!(history.index(false), Some(0));
-        history.qualify(Path::new("b.png"));
+        history.finish();
+        assert_eq!(
+            history.entries,
+            [
+                Target::File("a.png".into()),
+                Target::File("transient-99.png".into())
+            ]
+        );
         assert_eq!(history.index(false), Some(0));
     }
 
     #[test]
-    fn history_is_bounded_and_restored_dwell_preserves_forward_entries() {
+    fn history_is_bounded_and_returning_to_the_gesture_origin_preserves_forward_entries() {
         let mut history = History::default();
         for i in 0..60 {
-            history.qualify(Path::new(&format!("{i}.png")));
+            history.visit(Path::new(&format!("{i}.png")));
         }
         assert_eq!(history.entries.len(), 50);
         assert_eq!(history.entries[0], Target::File("10.png".into()));
@@ -422,9 +482,11 @@ mod tests {
             target: history.entries[48].clone(),
         };
         history.commit(&request, Path::new("58.png"));
-        history.qualify(Path::new("58.png"));
+        history.arrive(Path::new("intermediate.png"), &Route::Scrub);
+        history.arrive(Path::new("58.png"), &Route::Scrub);
+        history.finish();
         assert_eq!(history.index(true), Some(49));
-        history.qualify(Path::new("branch.png"));
+        history.visit(Path::new("branch.png"));
         assert_eq!(history.index(true), None);
         assert_eq!(history.entries.len(), 50);
         assert_eq!(
@@ -449,6 +511,7 @@ mod tests {
         let tab =
             tab_transfer::tests::install(&mut app, b.clone(), tab_transfer::tests::decoded(false));
         let history = app.path_history.entry(tab).or_default();
+        *history = History::default();
         history.record(Target::File(a.clone()));
         history.record(Target::Folder(root.join("removed-folder")));
         history.record(Target::File(root.join("removed.bmp")));

@@ -15,7 +15,7 @@ struct Visit {
 #[derive(Default)]
 pub(super) struct Views {
     visits: HashMap<TabId, Visit>,
-    pending: Vec<(TabId, PathBuf, bool)>,
+    pending: Vec<(PathBuf, bool)>,
 }
 
 impl Views {
@@ -53,7 +53,7 @@ impl Views {
             visit.since = None;
         }
         self.pending
-            .retain(|(_, pending, _)| path.is_some_and(|path| pending != path));
+            .retain(|(pending, _)| path.is_some_and(|path| pending != path));
     }
 
     pub fn forget_picker(&mut self, path: Option<&Path>) {
@@ -64,7 +64,7 @@ impl Views {
         {
             visit.forgotten = true;
         }
-        for (_, queued, picker) in &mut self.pending {
+        for (queued, picker) in &mut self.pending {
             if path.is_none_or(|p| queued == p) {
                 *picker = false;
             }
@@ -73,9 +73,6 @@ impl Views {
 
     pub fn take_pending(&mut self) -> Vec<(PathBuf, bool)> {
         std::mem::take(&mut self.pending)
-            .into_iter()
-            .map(|(_, path, picker)| (path, picker))
-            .collect()
     }
 
     pub fn begin(&mut self, id: TabId, path: &Path) {
@@ -88,7 +85,7 @@ impl Views {
             visit.recorded = true;
             visit.forgotten = false;
             visit.since = None;
-            self.pending.push((id, path.to_owned(), true));
+            self.pending.push((path.to_owned(), true));
         }
     }
 
@@ -107,7 +104,7 @@ impl Views {
             visit.recorded = true;
             visit.since = None;
             let picker = !visit.forgotten;
-            self.pending.push((id, path.to_owned(), picker));
+            self.pending.push((path.to_owned(), picker));
         }
     }
 
@@ -136,8 +133,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn flush_viewed_history(&mut self) {
-        for (id, path, picker) in self.viewed_media.pending.drain(..) {
-            self.path_history.entry(id).or_default().qualify(&path);
+        for (path, picker) in self.viewed_media.pending.drain(..) {
             if let Some(recent) = &self.recent_files {
                 recent.record_visit(path, picker);
             }
@@ -241,7 +237,7 @@ mod tests {
         views.observe(id, last, true, false, now + DWELL * 2);
         assert_eq!(views.deadline(), Some(now + DWELL * 3));
         views.observe(id, last, true, false, now + DWELL * 3);
-        assert_eq!(views.pending, [(id, last.to_owned(), true)]);
+        assert_eq!(views.pending, [(last.to_owned(), true)]);
         views.observe(id, last, true, false, now + DWELL * 4);
         assert_eq!(views.pending.len(), 1, "one record per qualified visit");
         assert!(views.deadline().is_none());
@@ -249,7 +245,7 @@ mod tests {
         views.observe(id, background, false, true, now);
         views.observe(id, background, false, true, now + DWELL);
         assert_eq!(
-            views.pending.last().map(|(_, path, _)| path.as_path()),
+            views.pending.last().map(|(path, _)| path.as_path()),
             Some(background)
         );
     }

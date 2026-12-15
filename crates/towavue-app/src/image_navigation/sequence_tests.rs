@@ -18,6 +18,7 @@ fn fixture_with_notify<N: Fn(AppEvent) + Send + Sync + 'static>(
     let tab = app.tabs.open_new(paths[0].clone(), MediaKind::Image);
     app.path = Some(paths[0].clone());
     app.displayed_tab = Some(tab);
+    app.path_history.entry(tab).or_default().visit(&paths[0]);
     app.media_kind = Some(MediaKind::Image);
     app.state = PlaybackState::Paused;
     app.ui_context = Some(context.clone());
@@ -249,6 +250,11 @@ fn held_image_scrub_replaces_pending_targets_and_displays_before_release() {
         assert!(app.image_handoff.is_none());
         assert!(app.edits.values().all(|history| !history.is_dirty()));
         assert_eq!(context.pixels_per_point(), density);
+        assert!(!app.scrubbing_path());
+        app.navigate_history(false);
+        assert_eq!(app.path.as_ref(), Some(&paths[0]));
+        app.navigate_history(true);
+        assert_eq!(app.path.as_ref(), Some(&paths[last]));
     }
 }
 
@@ -338,6 +344,46 @@ fn draw(app: &mut App, context: &egui::Context) -> Option<u64> {
         "clipped-out meshes are not presentations"
     );
     token
+}
+
+#[test]
+fn quick_taps_and_a_queued_hold_have_separate_history_destinations() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "image_navigation::sequence_tests::quick_taps_and_a_queued_hold_have_separate_history_destinations",
+    ) else {
+        return;
+    };
+    let (mut app, context, paths) = fixture(&root);
+    for path in &paths[..7] {
+        tab_transfer::tests::bitmap(path);
+    }
+    let key: KeyStroke = "Right".parse().expect("key");
+    for _ in 0..2 {
+        app.process_shortcut(key.clone());
+        app.release_image_repeats(&key.key, false);
+    }
+    app.process_shortcut(key.clone());
+    for _ in 0..3 {
+        app.repeat_media_shortcut(key.clone());
+    }
+    app.release_image_repeats(&key.key, false);
+    for index in [1, 2, 3, 6] {
+        assert_eq!(app.path.as_ref(), Some(&paths[index]));
+        app.image_loader.request(Vec::new());
+        complete(&mut app);
+        let token = draw(&mut app, &context).expect("drawn");
+        app.finish_image_sequence_frame(Some(token));
+    }
+    for index in [2, 1, 0] {
+        app.navigate_history(false);
+        assert_eq!(app.path.as_ref(), Some(&paths[index]));
+    }
+    assert!(!app.history_available(false));
+    for index in [1, 2, 6] {
+        app.navigate_history(true);
+        assert_eq!(app.path.as_ref(), Some(&paths[index]));
+    }
+    assert!(!app.history_available(true));
 }
 
 #[test]

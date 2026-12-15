@@ -1206,6 +1206,7 @@ struct Application<N> {
     recent_files: Option<towavue_runtime_windows::RecentFiles>,
     viewed_media: recent_views::Views,
     path_history: BTreeMap<TabId, path_history::History>,
+    path_route: path_history::Route,
     resume_history: Option<towavue_runtime_windows::VideoResumeHistory>,
     resume_owner: Option<resume::Owner>,
     resume_open: Option<towavue_runtime_windows::VideoResume>,
@@ -1544,6 +1545,7 @@ where
             recent_files: None,
             viewed_media: recent_views::Views::default(),
             path_history: BTreeMap::new(),
+            path_route: path_history::Route::Direct,
             resume_history: None,
             resume_owner: None,
             resume_open: None,
@@ -2465,7 +2467,13 @@ where
         self.filmstrip_browser
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
         if let Some(id) = self.tabs.active_id() {
-            self.path_history.entry(id).or_default().begin(&path);
+            if Some(id) != self.displayed_tab {
+                self.finish_path_gesture(None);
+            }
+            self.path_history
+                .entry(id)
+                .or_default()
+                .arrive(&path, &self.path_route);
         }
         if let Some(id) = self.tabs.active().map(|tab| tab.id) {
             self.seed_tab_preferences(id);
@@ -2939,7 +2947,9 @@ where
                             used_name_fallback,
                         ));
                     } else {
-                        self.open_viewed(path.clone(), false);
+                        self.with_path_route(path_history::Route::Managed, |app| {
+                            app.open_viewed(path.clone(), false)
+                        });
                     }
                     if self.path.as_ref() == Some(&path) {
                         if !replacing {
@@ -4518,6 +4528,9 @@ where
             if !actions[..index].contains(action) {
                 self.handle_ui_action(action.clone());
             }
+        }
+        if self.scrubbing_path() && !context.input(|input| input.pointer.primary_down()) {
+            self.finish_path_gesture(Some(&path_history::Route::Scrub));
         }
         self.finish_image_sequence_frame(image_presentation);
         #[cfg(feature = "presentation-verification")]
@@ -7911,6 +7924,11 @@ where
             UiAction::OpenMedia(path, force_new) => {
                 if force_new {
                     self.open_viewed(path, true);
+                } else if self.scrubbing_path() {
+                    self.with_path_route(path_history::Route::Scrub, |app| {
+                        app.request_guarded(GuardedAction::View(path))
+                    });
+                    self.finish_path_gesture(Some(&path_history::Route::Scrub));
                 } else {
                     self.request_guarded(GuardedAction::View(path));
                 }
@@ -7977,6 +7995,7 @@ where
                 // or activating media and without changing Gallery's view or focus.
                 let added = self.tabs.open_new(path.clone(), kind);
                 self.seed_tab_preferences(added);
+                self.path_history.entry(added).or_default().visit(&path);
                 self.begin_history_visit(added, &path);
                 self.edits.entry(added).or_default();
                 self.tabs.activate(gallery);
@@ -8022,6 +8041,7 @@ where
                     }
                     let added = self.tabs.open_new(path.clone(), kind);
                     self.seed_tab_preferences(added);
+                    self.path_history.entry(added).or_default().visit(&path);
                     self.begin_history_visit(added, &path);
                     self.edits.entry(added).or_default();
                     // Register only the path; activation loads it without interrupting this tab.
@@ -10106,6 +10126,7 @@ where
             self.media_generation,
             self.graphics_epoch,
         );
+        self.finish_path_gesture(None);
         self.keyboard_settings.cancel_capture();
         if !self.tabs.activate(id) {
             return;
@@ -10514,7 +10535,9 @@ where
                 {
                     self.folder_snapshot = None;
                 }
-                self.navigate_to_unchecked(path);
+                self.with_path_route(path_history::Route::Managed, |app| {
+                    app.navigate_to_unchecked(path)
+                });
                 self.record_folder_navigation(folder.clone());
                 if used_name_fallback {
                     self.set_status(
@@ -12994,6 +13017,20 @@ where
             matched = self.shortcuts.resolve(&self.entered_shortcut, context);
         }
         match matched {
+            ShortcutMatch::Command(
+                command @ (CommandId::NextImage
+                | CommandId::PreviousImage
+                | CommandId::ReadingLeft
+                | CommandId::ReadingRight),
+            ) => {
+                let key = self
+                    .entered_shortcut
+                    .last()
+                    .expect("matched shortcut")
+                    .key
+                    .clone();
+                self.with_path_route(path_history::Route::Key(key), |app| app.dispatch(command));
+            }
             ShortcutMatch::Command(command) => {
                 self.dispatch(command);
             }
@@ -13751,7 +13788,10 @@ where
         // Releases must reach held navigation even when egui, a popup or focus
         // restoration consumes keyboard input. Synthetic releases cancel only.
         match &event {
-            WindowEvent::Focused(false) => self.cancel_image_repeats(),
+            WindowEvent::Focused(false) => {
+                self.cancel_image_repeats();
+                self.finish_path_gesture(None);
+            }
             WindowEvent::KeyboardInput {
                 event,
                 is_synthetic,

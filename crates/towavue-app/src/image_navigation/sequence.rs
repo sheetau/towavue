@@ -6,6 +6,7 @@ const HELD_LAG_LIMIT: Duration = Duration::from_millis(150);
 pub(crate) struct ImageStep {
     pub forward: bool,
     repeat: Option<RepeatStep>,
+    route: path_history::Route,
 }
 
 #[derive(Clone, Debug)]
@@ -20,6 +21,7 @@ impl ImageStep {
         Self {
             forward,
             repeat: None,
+            route: path_history::Route::Direct,
         }
     }
 }
@@ -49,7 +51,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             {
                 // Reading requests already retain the last complete spread and replace
                 // superseded destinations. No deferred steps remain after key release.
-                self.dispatch(command);
+                self.with_path_route(path_history::Route::Key(stroke.key), |app| {
+                    app.dispatch(command)
+                });
             }
             return;
         }
@@ -62,6 +66,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.image_navigation_forward = forward;
                 self.enqueue_image_step(ImageStep {
                     forward,
+                    route: path_history::Route::Key(stroke.key.clone()),
                     repeat: Some(RepeatStep {
                         key: stroke.key,
                         queued: Instant::now(),
@@ -70,7 +75,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 });
                 self.coalesce_image_repeats(Instant::now());
             } else {
-                self.dispatch(command);
+                self.with_path_route(path_history::Route::Key(stroke.key), |app| {
+                    app.dispatch(command)
+                });
             }
         }
     }
@@ -95,7 +102,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn queue_image_step(&mut self, forward: bool) -> bool {
-        self.enqueue_image_step(ImageStep::press(forward))
+        let mut step = ImageStep::press(forward);
+        step.route = self.path_route.clone();
+        self.enqueue_image_step(step)
     }
 
     fn enqueue_image_step(&mut self, step: ImageStep) -> bool {
@@ -134,6 +143,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn release_image_repeats(&mut self, key: &Key, cancel: bool) {
+        self.release_queued_repeats(key, cancel);
+        self.finish_path_gesture(Some(&path_history::Route::Key(key.clone())));
+    }
+
+    fn release_queued_repeats(&mut self, key: &Key, cancel: bool) {
+        // A queued tap can outlive its key-up. Keep it separate from later
+        // presses, but fold a queued hold into its following repeat run.
+        let mut following_repeat = false;
+        for step in self.image_sequence.steps.iter_mut().rev() {
+            let same = matches!(&step.route, path_history::Route::Key(owner) if owner == key);
+            if same && step.repeat.is_none() && (!following_repeat || cancel) {
+                step.route = path_history::Route::Direct;
+            }
+            following_repeat = same && step.repeat.is_some();
+        }
         if cancel || self.filmstrip_open || self.image_sequence_blocked() {
             self.image_sequence
                 .steps
@@ -154,6 +178,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.image_sequence
             .steps
             .retain(|step| step.repeat.is_none());
+        for step in &mut self.image_sequence.steps {
+            step.route = path_history::Route::Direct;
+        }
     }
 
     pub(super) fn coalesce_image_repeats(&mut self, now: Instant) -> bool {
@@ -213,6 +240,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let target = images[index].path.clone();
         let released = repeat.released;
+        let route = path_history::Route::Key(repeat.key.clone());
         let forward = self.image_sequence.steps[count - 1].forward;
         self.image_sequence.steps.drain(..count);
         #[cfg(feature = "presentation-verification")]
@@ -220,14 +248,20 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             towavue_runtime_windows::BurstEvent::QueueCancelled,
             if released { 3 } else { 4 },
         );
-        #[cfg(not(feature = "presentation-verification"))]
-        let _ = released;
         if self.path.as_ref() == Some(&target) {
+            if released {
+                self.finish_path_gesture(Some(&route));
+            }
             return false;
         }
         let remaining = std::mem::take(&mut self.image_sequence.steps);
         self.image_navigation_forward = forward;
-        self.request_guarded(GuardedAction::Navigate(target));
+        self.with_path_route(route.clone(), |app| {
+            app.request_guarded(GuardedAction::Navigate(target))
+        });
+        if released {
+            self.finish_path_gesture(Some(&route));
+        }
         if self.image_sequence.awaiting.is_some() {
             self.image_sequence.steps = remaining;
         }
@@ -287,7 +321,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             );
             // Only this continuation preserves queued directions across load/guard cancellation.
             let remaining = std::mem::take(&mut self.image_sequence.steps);
-            self.navigate(forward, true);
+            self.with_path_route(step.route, |app| app.navigate(forward, true));
             if self.image_sequence.awaiting.is_some() {
                 self.image_sequence.steps = remaining;
                 #[cfg(feature = "presentation-verification")]

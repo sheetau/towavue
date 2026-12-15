@@ -559,6 +559,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .and_then(|queue| queue.snapshot.clone());
             if let Some(tab) = self.tabs.get_mut(id) {
                 tab.target.set_current_path(path.clone(), MediaKind::Audio);
+                self.path_history.entry(id).or_default().visit(&path);
             }
             self.edits.insert(id, EditHistory::default());
             self.source_versions.remove(&id);

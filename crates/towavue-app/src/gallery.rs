@@ -600,7 +600,6 @@ mod tests {
         context.enable_accesskit();
         context.global_style_mut(crate::chrome::style);
         app.ui_context = Some(context);
-        app.set_folder_pin(folder.clone(), true);
         let window = egui::vec2(800.0, 500.0);
         let click = |app: &mut Application<_>, name: &str, role| {
             frame(app, window, vec![]);
@@ -625,7 +624,18 @@ mod tests {
                 )],
             );
         };
+        // Open the empty menu first to seed its narrow remembered bounds.
         click(&mut app, "Gallery", egui::accesskit::Role::Button);
+        click(&mut app, "Gallery", egui::accesskit::Role::CheckBox);
+        app.set_folder_pin(folder.clone(), true);
+        click(&mut app, "Gallery", egui::accesskit::Role::Button);
+        frame(&mut app, window, vec![]);
+        let menu = frame(&mut app, window, vec![]);
+        assert!(
+            menu.shapes.iter().any(|shape| matches!(&shape.shape,
+            egui::Shape::Text(t) if t.galley.text() == "Folder" && !t.galley.elided)),
+            "the actual folder name must fit beside its unpin button"
+        );
         click(&mut app, "Folder", egui::accesskit::Role::CheckBox);
         assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
         let pending = frame(&mut app, window, vec![]);

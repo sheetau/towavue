@@ -617,11 +617,16 @@ pub(super) fn gallery_status(
                         + 2.0 * ui.spacing().button_padding.x;
                     let row_height = ui.spacing().interact_size.y;
                     let pin_width = if folders.is_empty() { 0.0 } else { row_height };
-                    ui.set_width((width.ceil() + pin_width).min(ui.available_width()));
+                    // The popup remembers its previous width, even if it only
+                    // contained Gallery. Let new or longer pins expand it again.
+                    let screen = ui.ctx().content_rect();
+                    let margin = egui::Frame::menu(ui.style()).total_margin().sum();
+                    let max_width = (screen.width() - margin.x).max(1.0);
+                    ui.set_width((width.ceil() + pin_width).min(max_width));
                     if !folders.is_empty() {
                         let available =
-                            (button.top() - ui.ctx().content_rect().top() - 16.0 - row_height)
-                                .max(row_height);
+                            (button.top() - screen.top() - 16.0 - row_height).max(row_height);
+                        ui.set_max_height(available + row_height + 4.0);
                         egui::ScrollArea::vertical()
                             .max_height(available)
                             .show_rows_popup_styled(

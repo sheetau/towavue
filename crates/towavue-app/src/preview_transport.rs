@@ -39,7 +39,16 @@ impl Transport {
             })
             .inner;
         let audio = self.kind == MediaKind::Audio;
-        let show_video = !audio && ui.rect_contains_pointer(thumbnail);
+        let pixel = 1.0 / ui.ctx().pixels_per_point();
+        let rect = egui::Rect::from_center_size(
+            egui::pos2(
+                thumbnail.center().x,
+                (thumbnail.bottom() / pixel).floor() * pixel - pixel * 0.5,
+            ),
+            egui::vec2(thumbnail.width(), seekbar::HIT_HEIGHT),
+        );
+        let show_video =
+            !audio && ui.rect_contains_pointer(thumbnail) && !ui.rect_contains_pointer(rect);
         let surface = if show_video {
             // Paint below the seek bar, which owns its own hit region.
             ui.painter()
@@ -63,14 +72,6 @@ impl Transport {
         } else {
             0.0
         };
-        let pixel = 1.0 / ui.ctx().pixels_per_point();
-        let rect = egui::Rect::from_center_size(
-            egui::pos2(
-                thumbnail.center().x,
-                (thumbnail.bottom() / pixel).floor() * pixel - pixel * 0.5,
-            ),
-            egui::vec2(thumbnail.width(), seekbar::HIT_HEIGHT),
-        );
         let seek = ui
             .add_enabled_ui(self.enabled && duration.is_some(), |ui| {
                 let (response, drag) = seekbar::inline(

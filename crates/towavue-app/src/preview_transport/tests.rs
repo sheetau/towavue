@@ -499,6 +499,23 @@ fn localized_preview_controls_keep_geometry_and_dispatch_numeric_and_button_acti
                     for _ in 0..3 {
                         assert!(frame(vec![]).1.is_empty());
                     }
+                    if kind == MediaKind::Video {
+                        let point = thumbnail.center_bottom() - egui::vec2(0.0, 2.0);
+                        let (over_seek, actions) = frame(vec![egui::Event::PointerMoved(point)]);
+                        assert!(actions.is_empty());
+                        assert!(!over_seek.shapes.iter().any(|shape| matches!(&shape.shape,
+                            egui::Shape::Rect(r) if r.rect == thumbnail && r.fill == chrome::TRANSLUCENT_BLACK)));
+                        let label = if playing { Text::Pause } else { Text::Play };
+                        assert!(
+                            !over_seek
+                                .platform_output
+                                .accesskit_update
+                                .expect("tree")
+                                .nodes
+                                .iter()
+                                .any(|(_, node)| node.label() == Some(label.in_language(language)))
+                        );
+                    }
                     let (output, _) = frame(vec![]);
                     assert_eq!(output.pixels_per_point, density);
                     if kind == MediaKind::Video {

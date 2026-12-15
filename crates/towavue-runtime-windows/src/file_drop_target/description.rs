@@ -9,8 +9,7 @@ use windows::Win32::{
     UI::Shell::{CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID},
 };
 
-/// Resolve the media summary once per DragEnter. DragOver only refreshes
-/// the Shell when the label or the allowed effect changes.
+/// Resolve the media summary once per DragEnter, never during DragOver.
 pub(super) fn batch_label(paths: &[PathBuf], language: Language, group: bool) -> String {
     use towavue_core::MediaKind;
     let mut counts = [0usize; 3];
@@ -57,6 +56,7 @@ struct Hover {
     single: Option<PathBuf>,
     label: Rc<str>,
     shown: Option<Rc<str>>,
+    refresh_once: bool,
 }
 
 impl Description {
@@ -69,6 +69,7 @@ impl Description {
             },
             label: label.into(),
             shown: None,
+            refresh_once: true,
         }));
         drop(old);
     }
@@ -88,7 +89,11 @@ impl Description {
                 return;
             };
             let label = (effect == DROPEFFECT_COPY).then(|| Rc::clone(&hover.label));
-            if hover.shown == label {
+            // The source and the Shell share this object. They can reset the
+            // description between DragEnter and the first DragOver, especially
+            // on re-entry. Repeat that first accepted label once, then coalesce.
+            let repeat = hover.shown.is_some() && std::mem::take(&mut hover.refresh_once);
+            if !repeat && hover.shown == label {
                 return;
             }
             hover.shown.clone_from(&label);
@@ -240,6 +245,17 @@ mod tests {
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
         description.update(DROPEFFECT_COPY);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
+        description.leave();
+        assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
+        // Reuse the same object after a different target has handled it.
+        description.enter(&data, std::slice::from_ref(&path), "Open in new tab");
+        description.update(DROPEFFECT_COPY);
+        assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
+        publish(&data, None);
+        description.update(DROPEFFECT_COPY);
+        assert_eq!({ read()?.szMessage }, {
+            payload(Some("Open in new tab")).szMessage
+        });
         description.leave();
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
         Ok(())

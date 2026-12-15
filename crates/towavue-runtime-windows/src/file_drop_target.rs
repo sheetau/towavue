@@ -441,7 +441,6 @@ impl IDropTarget_Impl for Handler_Impl {
                 .to_owned()
             };
             self.policy.description.enter(data, &paths, label);
-            self.policy.description.update(unsafe { *effect });
         }
         if let (Some(hwnd), Some(helper), Some(data)) =
             (self.policy.hwnd, &self.policy.helper, data.as_ref())
@@ -450,6 +449,8 @@ impl IDropTarget_Impl for Handler_Impl {
                 let _ = helper.DragEnter(hwnd, data, &point(at), *effect);
             }
         }
+        // Publish after the helper has attached the drag image for this entry.
+        self.policy.description.update(unsafe { *effect });
         if !paths.is_empty() {
             (self.notify)(
                 paths.into_iter().map(WindowEvent::HoveredFile).collect(),
@@ -476,12 +477,12 @@ impl IDropTarget_Impl for Handler_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
-        self.policy.description.leave();
         if let Some(helper) = &self.policy.helper {
             unsafe {
                 let _ = helper.DragLeave();
             }
         }
+        self.policy.description.leave();
         if self.has_files.replace(false) {
             (self.notify)(vec![WindowEvent::HoveredFileCancelled], None);
         }

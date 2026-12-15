@@ -1950,7 +1950,7 @@ fn run_parallel_video_worker(
     let reused = previous.is_some();
     let mut pipeline = match config {
         ParallelVideoConfig::Software(config) => {
-            ParallelVideoPipeline::Software(create_video_pipeline_from(config)?)
+            ParallelVideoPipeline::Software(create_video_pipeline_from(config, true)?)
         }
         ParallelVideoConfig::Hardware(config, device) => {
             let mut hardware = if let Some(previous) = previous {
@@ -2775,13 +2775,24 @@ fn create_video_pipeline(
     input: &format::context::Input,
 ) -> Result<Option<VideoPipeline>, DecodeError> {
     best_stream_config(input, Type::Video)
-        .map(create_video_pipeline_from)
+        .map(|config| create_video_pipeline_from(config, false))
         .transpose()
 }
 
-fn create_video_pipeline_from(config: StreamConfig) -> Result<VideoPipeline, DecodeError> {
+fn create_video_pipeline_from(
+    config: StreamConfig,
+    parallel: bool,
+) -> Result<VideoPipeline, DecodeError> {
     let orientation = VideoOrientation::from_bytes(config.display_matrix.as_deref())?;
-    let context = codec::context::Context::from_parameters(config.parameters)?;
+    let mut context = codec::context::Context::from_parameters(config.parameters)?;
+    // A single 4K ProRes frame can exceed the audio clock's lateness budget.
+    // Parallelize slices within the frame without queuing extra frames on seek.
+    if parallel && context.id() == codec::Id::PRORES {
+        context.set_threading(codec::threading::Config {
+            kind: codec::threading::Type::Slice,
+            count: thread::available_parallelism().map_or(1, |n| n.get().min(4)),
+        });
+    }
     let decoder = context.decoder().video()?;
     let scaler = scaling::Context::get(
         decoder.format(),
@@ -3249,6 +3260,74 @@ mod tests {
         DecodeOutput, ParallelSoftwareDecodeOutput, VideoTransfer, classify_transfer,
         decode_file_from, select_d3d11_pixel_format, timestamp_to_media_time,
     };
+
+    #[test]
+    fn prores_slices_match_serial_pixels_and_seek_timestamps() {
+        let unique = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("clock")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!("towavue-prores-{unique}.mov"));
+        let executable = std::env::var_os("FFMPEG_DIR")
+            .map(std::path::PathBuf::from)
+            .map(|path| path.join("bin/ffmpeg.exe"))
+            .unwrap_or_else(|| "ffmpeg.exe".into());
+        let output = crate::hidden_test_command(executable)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x180:rate=30:duration=0.4",
+                "-c:v",
+                "prores_ks",
+                "-profile:v",
+                "2",
+                "-pix_fmt",
+                "yuv422p10le",
+                "-threads",
+                "1",
+            ])
+            .arg(&path)
+            .output()
+            .expect("generate ProRes fixture");
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let start = MediaTime::from_nanoseconds(100_000_000);
+        let mut reference = Vec::new();
+        decode_file_from(&path, start, |output| {
+            if let DecodeOutput::Video(frame) = output {
+                reference.push((frame.presentation_time, frame.rgba));
+            }
+            true
+        })
+        .expect("serial decode");
+        let mut parallel = Vec::new();
+        super::decode_file_parallel(
+            &path,
+            start,
+            None,
+            Some(super::DecodeStream::Video),
+            |output| {
+                if let ParallelSoftwareDecodeOutput::Item(DecodeOutput::Video(frame)) = output {
+                    parallel.push((frame.presentation_time, frame.rgba));
+                }
+                true
+            },
+        )
+        .expect("parallel decode");
+        std::fs::remove_file(path).expect("remove owned fixture");
+        assert_eq!(reference.len(), 9);
+        assert_eq!(reference.len(), parallel.len());
+        for ((time, pixels), (actual, rgba)) in reference.iter().zip(parallel) {
+            assert_eq!(*time, actual);
+            assert!(*pixels == rgba, "ProRes pixels differ at {time:?}");
+        }
+    }
 
     #[test]
     fn playback_probe_reports_source_frame_rate_without_decoding_or_retiming_it() {

@@ -47,6 +47,7 @@ use windows::{
 use winit::{event::WindowEvent, window::Window};
 
 mod description;
+mod image;
 mod source;
 use towavue_core::localization::{Language, Text};
 
@@ -240,7 +241,7 @@ fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
             let _ = ReleaseCapture();
         }
         if !owner.blocked.get() && drag_button_down() {
-            during_local_drag(|| source::drag(&data))?;
+            during_local_drag(|| source::drag(path, &data))?;
         }
     }
     drop(window);
@@ -260,20 +261,20 @@ fn drag_button_down() -> bool {
     }
 }
 
-fn file_data(path: &Path) -> Result<IDataObject> {
+fn file_item(path: &Path) -> Result<IShellItem> {
     let mut wide: Vec<_> = path.as_os_str().encode_wide().collect();
     if !path.is_absolute() || wide.contains(&0) || !path.is_file() {
         return Err(E_INVALIDARG.into());
     }
     wide.push(0);
-    // SAFETY: the terminated path lives through parsing. The item supplies its
-    // native file formats (including CF_HDROP), never the viewer's edited pixels.
-    unsafe {
-        let item: IShellItem = SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
-        let data: IDataObject = item.BindToHandler(None, &BHID_DataObject)?;
-        let _ = attach_drag_image(&item, &data);
-        Ok(data)
-    }
+    // SAFETY: the terminated path lives through parsing on the calling STA.
+    unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }
+}
+
+fn file_data(path: &Path) -> Result<IDataObject> {
+    // SAFETY: the item supplies native file formats (including CF_HDROP).
+    // Its image is kept out of this object for the entire transfer.
+    unsafe { file_item(path)?.BindToHandler(None, &BHID_DataObject) }
 }
 
 fn attach_drag_image(item: &IShellItem, data: &IDataObject) -> Result<()> {
@@ -443,10 +444,12 @@ impl IDropTarget_Impl for Handler_Impl {
             };
             self.policy.description.enter(data, &paths, label);
         }
-        // A Shell helper owns the drag image for one visit. A local source
-        // and the next external source can supply different image formats.
+        // Local drags already have a source-owned image for the entire loop.
+        // Only incoming drags need a target helper for this visit.
         // Keep COM calls and final releases outside RefCell borrows on this STA.
-        if let (Some(hwnd), Some(data)) = (self.policy.hwnd, data.as_ref()) {
+        if !FileDropTarget::local_drag_active()
+            && let (Some(hwnd), Some(data)) = (self.policy.hwnd, data.as_ref())
+        {
             // SAFETY: the registered window and the data object are live on this STA.
             let helper: Option<IDropTargetHelper> =
                 unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };

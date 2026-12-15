@@ -41,7 +41,7 @@ fn finished(worker: &JoinHandle<()>) -> bool {
     result == WAIT_OBJECT_0
 }
 
-pub(super) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
+pub(crate) fn spawn(name: &str, work: impl FnOnce() + Send + 'static) -> std::io::Result<()> {
     WORKERS.spawn(name, work)
 }
 

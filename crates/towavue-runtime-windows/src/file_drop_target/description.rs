@@ -113,7 +113,7 @@ impl Description {
     }
 }
 
-fn payload(label: Option<&str>) -> DROPDESCRIPTION {
+pub(super) fn payload(label: Option<&str>) -> DROPDESCRIPTION {
     let mut message = [0; 260];
     if let Some(label) = label {
         for (unit, value) in message[..259].iter_mut().zip(label.encode_utf16()) {
@@ -132,17 +132,23 @@ fn payload(label: Option<&str>) -> DROPDESCRIPTION {
 }
 
 /// Only change the Shell's description. The source may decline private formats.
-fn publish(data: &IDataObject, label: Option<&str>) {
+pub(super) fn publish(data: &IDataObject, label: Option<&str>) {
+    if write_description(data, payload(label)) {
+        refresh_drag_window(data);
+    }
+}
+
+pub(super) fn write_description(data: &IDataObject, value: DROPDESCRIPTION) -> bool {
     // SAFETY: the registered format has a fixed-size packed UTF-16 payload.
     // Shell file objects require ownership of custom formats. Transfer the
     // medium on success and release it here only if publication fails.
     unsafe {
         let id = RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION);
         if id == 0 {
-            return;
+            return false;
         }
         let Ok(memory) = GlobalAlloc(GHND, size_of::<DROPDESCRIPTION>()) else {
-            return;
+            return false;
         };
         let mut medium = STGMEDIUM {
             tymed: TYMED_HGLOBAL.0 as u32,
@@ -151,7 +157,7 @@ fn publish(data: &IDataObject, label: Option<&str>) {
         };
         let ptr = GlobalLock(memory).cast::<DROPDESCRIPTION>();
         if !ptr.is_null() {
-            ptr.write_unaligned(payload(label));
+            ptr.write_unaligned(value);
             let _ = GlobalUnlock(memory);
             let format = FORMATETC {
                 cfFormat: id as u16,
@@ -161,26 +167,24 @@ fn publish(data: &IDataObject, label: Option<&str>) {
                 ..Default::default()
             };
             if data.SetData(&format, &medium, true).is_ok() {
-                refresh_drag_window(data);
-                return;
+                return true;
             }
         }
         ReleaseStgMedium(&mut medium);
+        false
     }
 }
 
-// Publishing a description and refreshing the Shell image are separate
-// operations, even when the drop effect stays COPY across different targets.
-pub(super) fn refresh_drag_window(data: &IDataObject) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, WM_USER};
-    use windows::core::w;
-    const DDWM_UPDATEWINDOW: u32 = WM_USER + 3;
-    // SAFETY: DragWindow contains a DWORD even for 64-bit sources. Validate
-    // the medium before reading it and release it before posting any message.
+/// # Safety
+/// Every bit pattern must be valid for T. The clipboard format must represent
+/// the requested fixed-size prefix without any borrowed pointers.
+unsafe fn read_value<T: Copy>(data: &IDataObject, name: PCWSTR) -> Option<T> {
+    // SAFETY: validate the medium and allocation before copying unaligned
+    // bytes. The caller guarantees T is valid even for a foreign payload.
     unsafe {
-        let id = RegisterClipboardFormatW(w!("DragWindow"));
+        let id = RegisterClipboardFormatW(name);
         if id == 0 {
-            return false;
+            return None;
         }
         let format = FORMATETC {
             cfFormat: id as u16,
@@ -189,21 +193,41 @@ pub(super) fn refresh_drag_window(data: &IDataObject) -> bool {
             tymed: TYMED_HGLOBAL.0 as u32,
             ..Default::default()
         };
-        let Ok(mut medium) = data.GetData(&format) else {
-            return false;
-        };
-        let mut value = 0;
+        let mut medium = data.GetData(&format).ok()?;
+        let mut value = None;
         if medium.tymed == TYMED_HGLOBAL.0 as u32 {
             let memory = medium.u.hGlobal;
-            if GlobalSize(memory) >= size_of::<u32>() {
-                let ptr = GlobalLock(memory).cast::<u32>();
+            if GlobalSize(memory) >= size_of::<T>() {
+                let ptr = GlobalLock(memory).cast::<T>();
                 if !ptr.is_null() {
-                    value = ptr.read_unaligned();
+                    value = Some(ptr.read_unaligned());
                     let _ = GlobalUnlock(memory);
                 }
             }
         }
         ReleaseStgMedium(&mut medium);
+        value
+    }
+}
+
+pub(super) fn read_description(data: &IDataObject) -> Option<DROPDESCRIPTION> {
+    // SAFETY: a signed integer and two fixed UTF-16 buffers have no invalid
+    // bit patterns. Never forward unterminated strings to the Shell.
+    let value: DROPDESCRIPTION = unsafe { read_value(data, CFSTR_DROPDESCRIPTION) }?;
+    ({ value.szMessage }.contains(&0) && { value.szInsert }.contains(&0)).then_some(value)
+}
+
+// Publishing a description and refreshing the Shell image are separate
+// operations, even when the drop effect stays COPY across different targets.
+pub(super) fn refresh_drag_window(data: &IDataObject) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, WM_USER};
+    use windows::core::w;
+    const DDWM_UPDATEWINDOW: u32 = WM_USER + 3;
+    // SAFETY: DragWindow contains a DWORD even for 64-bit sources.
+    unsafe {
+        let Some(value) = read_value::<u32>(data, w!("DragWindow")) else {
+            return false;
+        };
         let hwnd = HWND(value as usize as *mut _);
         let mut class = [0; 32];
         if value == 0 {
@@ -247,28 +271,6 @@ mod tests {
             Language::Spanish,
         ] {
             assert!(batch_label(&files, language, true).encode_utf16().count() < 260);
-        }
-    }
-
-    fn read_description(data: &IDataObject) -> Result<DROPDESCRIPTION> {
-        // SAFETY: read back only the fixed format published on this STA.
-        // Copy the structure while locked and release the returned medium.
-        unsafe {
-            let format = FORMATETC {
-                cfFormat: RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION) as u16,
-                dwAspect: DVASPECT_CONTENT.0,
-                lindex: -1,
-                tymed: TYMED_HGLOBAL.0 as u32,
-                ..Default::default()
-            };
-            let mut medium = data.GetData(&format)?;
-            let memory = medium.u.hGlobal;
-            let ptr = GlobalLock(memory).cast::<DROPDESCRIPTION>();
-            assert!(!ptr.is_null());
-            let result = ptr.read_unaligned();
-            let _ = GlobalUnlock(memory);
-            ReleaseStgMedium(&mut medium);
-            Ok(result)
         }
     }
 
@@ -336,7 +338,7 @@ mod tests {
                 // SAFETY: OLE arguments and the window remain live throughout each visit.
                 unsafe {
                     target.DragEnter(&data, keys, point, &mut effect)?;
-                    assert!(policy.helper.borrow().is_some());
+                    assert_eq!(policy.helper.borrow().is_some(), !local);
                     let label = if local {
                         "Open in new tab"
                     } else {
@@ -344,9 +346,10 @@ mod tests {
                     };
                     policy.description.refine(&path, label);
                     target.DragOver(keys, point, &mut effect)?;
-                    assert_eq!({ read_description(&data)?.szMessage }, {
-                        payload(Some(label)).szMessage
-                    });
+                    assert_eq!(
+                        { read_description(&data).ok_or(E_INVALIDARG)?.szMessage },
+                        { payload(Some(label)).szMessage }
+                    );
                     if drop_file {
                         target.Drop(&data, keys, point, &mut effect)?;
                     } else {
@@ -354,7 +357,10 @@ mod tests {
                     }
                 }
                 assert!(policy.helper.borrow().is_none());
-                assert_eq!({ read_description(&data)?.r#type }, DROPIMAGE_INVALID);
+                assert_eq!(
+                    { read_description(&data).ok_or(E_INVALIDARG)?.r#type },
+                    DROPIMAGE_INVALID
+                );
                 Ok(())
             };
             if local {
@@ -379,7 +385,7 @@ mod tests {
         let path = std::env::current_exe()?;
         let data = file_data(&path)?;
         let description = Description::default();
-        let read = || read_description(&data);
+        let read = || read_description(&data).ok_or("missing Shell description");
         description.enter(&data, std::slice::from_ref(&path), "Open in towavue");
         description.update(DROPEFFECT_COPY);
         assert_eq!({ read()?.szMessage }, {
@@ -407,6 +413,27 @@ mod tests {
         });
         description.leave();
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
+        Ok(())
+    }
+
+    #[test]
+    fn malformed_target_strings_do_not_reach_the_private_drag_image() -> Result<()> {
+        // SAFETY: only this STA uses the empty fixture object and its media.
+        unsafe { OleInitialize(None)? };
+        let _apartment = Apartment;
+        let data: IDataObject =
+            unsafe { windows::Win32::UI::Shell::SHCreateDataObject(None, None, None)? };
+        assert!(read_description(&data).is_none());
+        for message in [true, false] {
+            let mut malformed = payload(Some("Copy to %1"));
+            if message {
+                malformed.szMessage = [65; 260];
+            } else {
+                malformed.szInsert = [65; 260];
+            }
+            write_description(&data, malformed);
+            assert!(read_description(&data).is_none());
+        }
         Ok(())
     }
 

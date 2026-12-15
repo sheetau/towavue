@@ -50,6 +50,7 @@ mod retry;
 pub(crate) use refresh::notify_published_file;
 mod shutdown;
 pub use shutdown::shell_workers_pending;
+pub(crate) use shutdown::spawn as spawn_worker;
 
 #[cfg(feature = "shell-lifecycle-verification")]
 pub(crate) mod verification;
@@ -159,10 +160,10 @@ struct Mailbox {
     closed: bool,
 }
 
-struct ShellWake(OwnedHandle);
+pub(crate) struct ShellWake(OwnedHandle);
 
 impl ShellWake {
-    fn new() -> Result<Self, FolderOrderError> {
+    pub(crate) fn new() -> Result<Self, FolderOrderError> {
         // SAFETY: unnamed auto-reset event, with no borrowed security/name data. Transfer
         // its sole ownership to OwnedHandle; shared worker state keeps it live through waits.
         let handle = unsafe { CreateEventW(None, false, false, None) }
@@ -170,12 +171,12 @@ impl ShellWake {
         Ok(Self(unsafe { OwnedHandle::from_raw_handle(handle.0) }))
     }
 
-    fn signal(&self) {
+    pub(crate) fn signal(&self) {
         // SAFETY: the borrowed event remains live; signaling is thread-safe and carries no data.
         unsafe { SetEvent(HANDLE(self.0.as_raw_handle())).expect("signal Shell worker") };
     }
 
-    fn wait(&self) {
+    pub(crate) fn wait(&self) {
         // SAFETY: this worker retains the event for the entire wait. No mailbox lock is held.
         // Wake for queued/sent Windows messages as well as requests; dispatch on the owning STA.
         let result = unsafe {
@@ -1507,7 +1508,7 @@ impl Drop for HiddenExplorerBrowser {
     }
 }
 
-unsafe fn pump_messages() {
+pub(crate) unsafe fn pump_messages() {
     unsafe {
         let mut message = MSG::default();
         while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {

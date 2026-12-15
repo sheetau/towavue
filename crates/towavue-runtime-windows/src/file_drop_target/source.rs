@@ -4,18 +4,21 @@ use windows::{
         Foundation::{DRAGDROP_S_CANCEL, DRAGDROP_S_DROP, DRAGDROP_S_USEDEFAULTCURSORS, S_OK},
         Graphics::Gdi::HBITMAP,
         System::{
-            Ole::{DROPEFFECT_SCROLL, DoDragDrop, IDropSource, IDropSource_Impl},
+            Ole::{
+                DROPEFFECT_SCROLL, DoDragDrop, IDropSource, IDropSource_Impl, IDropSourceNotify,
+                IDropSourceNotify_Impl,
+            },
             SystemServices::{MK_LBUTTON, MK_RBUTTON},
         },
-        UI::WindowsAndMessaging::{IDC_ARROW, LoadCursorW, SetCursor},
+        UI::WindowsAndMessaging::{GetCursorPos, GetMessagePos, IDC_ARROW, LoadCursorW, SetCursor},
     },
     core::{BOOL, HRESULT},
 };
 
 // Use OLE directly. SHDoDragDrop left subsequent incoming Shell images on
 // this STA with only an icon, even when their description was present.
-pub(super) fn drag(data: &IDataObject) -> Result<()> {
-    let source: IDropSource = Source(data.clone()).into();
+pub(super) fn drag(path: &Path, data: &IDataObject) -> Result<()> {
+    let source = Source::create(path, data);
     let mut effect = DROPEFFECT_NONE;
     // SAFETY: both COM objects and the output live through the synchronous
     // nested loop on the source window's STA. Cancellation is a success code.
@@ -50,8 +53,49 @@ pub(super) fn stock_document_bitmap() -> Result<HBITMAP> {
     }
 }
 
-#[implement(IDropSource, Agile = false)]
-struct Source(IDataObject);
+fn cursor_position() -> POINT {
+    let mut point = POINT::default();
+    // SAFETY: both calls return screen coordinates. If the desktop is no
+    // longer active, use the last message position on this window thread.
+    unsafe {
+        if GetCursorPos(&mut point).is_err() {
+            let packed = GetMessagePos();
+            point.x = packed as i16 as i32;
+            point.y = (packed >> 16) as i16 as i32;
+        }
+    }
+    point
+}
+
+#[implement(IDropSource, IDropSourceNotify, Agile = false)]
+struct Source {
+    transfer: IDataObject,
+    image: Option<image::Feedback>,
+}
+
+impl Source {
+    fn create(path: &Path, data: &IDataObject) -> IDropSource {
+        Self {
+            transfer: data.clone(),
+            image: image::Feedback::start(path),
+        }
+        .into()
+    }
+}
+
+#[allow(non_snake_case)]
+impl IDropSourceNotify_Impl for Source_Impl {
+    fn DragEnterTarget(&self, _: HWND) -> Result<()> {
+        Ok(())
+    }
+
+    fn DragLeaveTarget(&self) -> Result<()> {
+        // A target can leave its message behind. Never show it over a
+        // subsequent target that accepts copies without supplying text.
+        description::write_description(&self.transfer, description::payload(None));
+        Ok(())
+    }
+}
 
 // Explorer can request scrolling alongside COPY, even over empty space.
 // SCROLL alone does not signal acceptance.
@@ -74,7 +118,9 @@ impl IDropSource_Impl for Source_Impl {
     fn GiveFeedback(&self, effect: DROPEFFECT) -> HRESULT {
         // A new target or description can retain the same COPY effect. Let
         // the Shell paint its own copy badge and the target-supplied text.
-        if copy_feedback(effect) && description::refresh_drag_window(&self.0) {
+        if self.image.as_ref().is_some_and(|image| {
+            image.update(&self.transfer, copy_feedback(effect), cursor_position())
+        }) {
             // SAFETY: the system owns this shared cursor. OLE controls the
             // pointer for the lifetime of this callback.
             unsafe {
@@ -91,6 +137,7 @@ impl IDropSource_Impl for Source_Impl {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use windows::Win32::UI::Shell::SHCreateDataObject;
 
     #[test]
     fn cold_drag_has_an_independent_stock_bitmap() -> Result<()> {
@@ -112,6 +159,38 @@ mod tests {
     }
 
     #[test]
+    fn leaving_a_target_forgets_its_folder_even_when_it_did_not_clear_it() -> Result<()> {
+        // SAFETY: all interfaces stay on the test STA.
+        unsafe { OleInitialize(None)? };
+        let _apartment = Apartment;
+        let data: IDataObject = unsafe { SHCreateDataObject(None, None, None)? };
+        let source: IDropSource = Source {
+            transfer: data.clone(),
+            image: None,
+        }
+        .into();
+        let notify: IDropSourceNotify = source.cast()?;
+        let mut value = description::payload(Some("Copy to %1"));
+        value.szInsert = description::payload(Some("Pictures")).szMessage;
+        description::write_description(&data, value);
+        assert_eq!(
+            {
+                description::read_description(&data)
+                    .ok_or(E_INVALIDARG)?
+                    .szInsert
+            },
+            { value.szInsert }
+        );
+        unsafe {
+            notify.DragLeaveTarget()?;
+        }
+        let reset = description::read_description(&data).ok_or(E_INVALIDARG)?;
+        assert_eq!({ reset.szMessage }, [0; 260]);
+        assert_eq!({ reset.szInsert }, [0; 260]);
+        Ok(())
+    }
+
+    #[test]
     fn shell_scrolling_preserves_the_target_copy_description() {
         use windows::Win32::System::Ole::{DROPEFFECT_LINK, DROPEFFECT_MOVE};
         for scroll in [DROPEFFECT_NONE, DROPEFFECT_SCROLL] {
@@ -128,7 +207,11 @@ mod tests {
         // SAFETY: scope all COM references inside the fixture STA.
         unsafe { OleInitialize(None)? };
         let _apartment = Apartment;
-        let source: IDropSource = Source(file_data(&std::env::current_exe()?)?).into();
+        let source: IDropSource = Source {
+            transfer: file_data(&std::env::current_exe()?)?,
+            image: None,
+        }
+        .into();
         unsafe {
             assert_eq!(source.QueryContinueDrag(false, MK_LBUTTON), S_OK);
             assert_eq!(

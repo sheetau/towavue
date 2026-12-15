@@ -6065,10 +6065,12 @@ where
                     menu.response
                         .help_text(localization::Text::MainMenuDragHelp.in_language(language));
 
+                    use egui::emath::GuiRounding;
                     let add_width = layout.tab_height + ui.spacing().item_spacing.x;
                     let strip_width = ((ui.available_width() - controls_width - 56.0).max(80.0)
                         - add_width)
-                        .max(1.0);
+                        .max(1.0)
+                        .floor_ui();
 
                     ui.style_mut().always_scroll_the_only_direction = true;
                     scroll_style::control_style(ui.style_mut());
@@ -6109,7 +6111,9 @@ where
                                 let tab_rects: Vec<_> = self
                                     .tabs
                                     .tab_ids()
-                                    .map(|_| {
+                                    .enumerate()
+                                    .map(|(index, _)| {
+                                        let width = chrome::allocated_tab_width(width, index);
                                         ui.allocate_exact_size(
                                             egui::vec2(width, layout.tab_height),
                                             egui::Sense::hover(),

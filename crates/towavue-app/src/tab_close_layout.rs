@@ -123,6 +123,57 @@ mod tests {
         assert!(!layout.frozen, "keyboard close has no pointer request");
     }
     #[test]
+    fn filled_strip_keeps_the_add_button_fixed_through_overflow() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "tab_close_layout::tests::filled_strip_keeps_the_add_button_fixed_through_overflow",
+        ) else {
+            return;
+        };
+        for density in [1.0, 1.25, 1.5, 2.0] {
+            let mut app = Application::new(None, |_| {}).expect("app");
+            let context = fonts::test_context();
+            context.enable_accesskit();
+            context.set_pixels_per_point(density);
+            context.global_style_mut(chrome::style);
+            app.ui_context = Some(context.clone());
+            let mut fixed = None;
+            for count in 1..=32 {
+                app.tabs
+                    .open_new(root.join(format!("{count}.png")), MediaKind::Image);
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(1783.0, 576.0),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| app.draw_top_bar(ui, &mut Vec::new()),
+                );
+                if app.tab_close_layout.width < 160.0 {
+                    let tree = output.platform_output.accesskit_update.expect("tree");
+                    let x = tree
+                        .nodes
+                        .iter()
+                        .find(|(_, node)| node.label() == Some("Search Files and Folders"))
+                        .expect("add button")
+                        .1
+                        .bounds()
+                        .expect("bounds")
+                        .x0;
+                    assert_eq!(
+                        *fixed.get_or_insert(x),
+                        x,
+                        "density={density} count={count}"
+                    );
+                }
+            }
+            assert_eq!(app.tab_close_layout.width, 72.0);
+            assert!(fixed.is_some());
+        }
+    }
+
+    #[test]
     fn pointer_close_keeps_next_close_button_under_the_cursor_at_three_densities() {
         let Some(root) = crate::tests::isolated_test_root(
             "tab_close_layout::tests::pointer_close_keeps_next_close_button_under_the_cursor_at_three_densities",

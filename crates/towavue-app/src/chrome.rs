@@ -581,12 +581,14 @@ pub fn reading_button(
 }
 
 pub fn tab_width(available: f32, count: usize, gap: f32) -> f32 {
-    // Match the allocator's logical rounding and round each width down, so
-    // repeated fractional tabs cannot manufacture a scrollable remainder.
     let gaps = count.saturating_sub(1) as f32 * gap.round_ui();
-    ((available - gaps) / count.max(1) as f32)
-        .floor_ui()
-        .clamp(72.0, 160.0)
+    ((available.floor_ui() - gaps) / count.max(1) as f32).clamp(72.0, 160.0)
+}
+
+// Round cumulative edges on egui's layout grid. Rounding every tab in
+// isolation loses a different amount of space for each tab count.
+pub fn allocated_tab_width(width: f32, index: usize) -> f32 {
+    (width * (index + 1) as f32).round_ui() - (width * index as f32).round_ui()
 }
 
 pub fn tab_drop_gap(tabs: &[Rect], strip: Rect, pointer: Pos2) -> Option<(usize, f32)> {

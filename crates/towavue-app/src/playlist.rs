@@ -274,10 +274,6 @@ impl Playlist {
                                 egui::UiBuilder::new().id(ui.id().with(("audio-row", &item.path))),
                                 |ui| {
                                     crate::chrome::flat_buttons(ui);
-                                    if selected {
-                                        ui.visuals_mut().widgets.inactive.fg_stroke.color =
-                                            crate::chrome::FOREGROUND;
-                                    }
                                     let background = ui.painter().add(egui::Shape::Noop);
                                     let response = ui.add_sized(
                                         egui::vec2(ui.available_width(), 32.0),
@@ -290,7 +286,11 @@ impl Playlist {
                                         .truncate(),
                                     );
                                     if ui.is_rect_visible(response.rect) {
-                                        let color = ui.style().interact(&response).fg_stroke.color;
+                                        let color = if selected || response.has_focus() {
+                                            crate::chrome::FOREGROUND
+                                        } else {
+                                            crate::chrome::MUTED
+                                        };
                                         let duration = egui::WidgetText::from(duration).into_galley(
                                             ui, Some(egui::TextWrapMode::Extend),
                                             f32::INFINITY, egui::TextStyle::Button,
@@ -1190,6 +1190,14 @@ mod tests {
                             .collect();
                         assert_eq!(captions.len(), 2);
                         for text in captions {
+                            if !held {
+                                let expected = if index == 0 {
+                                    crate::chrome::FOREGROUND
+                                } else {
+                                    crate::chrome::MUTED
+                                };
+                                assert_eq!(text.fallback_color, expected);
+                            }
                             let original = original_positions
                                 .iter()
                                 .find(|(label, _)| label == text.galley.text())
@@ -1296,7 +1304,7 @@ mod tests {
             assert!(chosen.is_none());
             assert_eq!(
                 self::texts(&hovered)[0].fallback_color,
-                crate::chrome::FOREGROUND
+                crate::chrome::MUTED
             );
             frame(vec![
                 Event::PointerGone,

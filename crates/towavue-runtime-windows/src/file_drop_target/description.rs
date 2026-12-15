@@ -201,6 +201,126 @@ mod tests {
         }
     }
 
+    fn read_description(data: &IDataObject) -> Result<DROPDESCRIPTION> {
+        // SAFETY: read back only the fixed format published on this STA.
+        // Copy the structure while locked and release the returned medium.
+        unsafe {
+            let format = FORMATETC {
+                cfFormat: RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION) as u16,
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+                ..Default::default()
+            };
+            let mut medium = data.GetData(&format)?;
+            let memory = medium.u.hGlobal;
+            let ptr = GlobalLock(memory).cast::<DROPDESCRIPTION>();
+            assert!(!ptr.is_null());
+            let result = ptr.read_unaligned();
+            let _ = GlobalUnlock(memory);
+            ReleaseStgMedium(&mut medium);
+            Ok(result)
+        }
+    }
+
+    #[test]
+    fn external_descriptions_survive_local_leave_and_drop()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        use windows::{
+            Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_STYLE},
+            core::w,
+        };
+        // SAFETY: the hidden fixture window and all Shell interfaces belong to this STA.
+        unsafe { OleInitialize(None) }?;
+        let _apartment = Apartment;
+        let hwnd = unsafe {
+            CreateWindowExW(
+                Default::default(),
+                w!("STATIC"),
+                None,
+                WINDOW_STYLE::default(),
+                0,
+                0,
+                1,
+                1,
+                None,
+                None,
+                None,
+                None,
+            )?
+        };
+        let policy = Rc::new(Policy {
+            hwnd: Some(hwnd),
+            ..Default::default()
+        });
+        let target: IDropTarget = Handler {
+            policy: policy.clone(),
+            subtitle: |_| false,
+            notify: Box::new(|_, _| {}),
+            has_files: Cell::new(false),
+            only_subtitles: Cell::new(false),
+        }
+        .into();
+        let path = std::env::current_exe()?;
+        let keys = MODIFIERKEYS_FLAGS::default();
+        let point = POINTL::default();
+        for (local, drop_file) in [
+            (false, false),
+            (true, false),
+            (false, true),
+            (true, true),
+            (false, false),
+        ] {
+            let data = if local {
+                file_data(&path)?
+            } else {
+                // Bind a plain Shell object without initializing our drag source.
+                let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
+                unsafe {
+                    let item: IShellItem =
+                        SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None)?;
+                    item.BindToHandler(None, &BHID_DataObject)?
+                }
+            };
+            let visit = || -> Result<()> {
+                let mut effect = DROPEFFECT_COPY;
+                // SAFETY: OLE arguments and the window remain live throughout each visit.
+                unsafe {
+                    target.DragEnter(&data, keys, point, &mut effect)?;
+                    assert!(policy.helper.borrow().is_some());
+                    let label = if local {
+                        "Open in new tab"
+                    } else {
+                        "Open in towavue"
+                    };
+                    policy.description.refine(&path, label);
+                    target.DragOver(keys, point, &mut effect)?;
+                    assert_eq!({ read_description(&data)?.szMessage }, {
+                        payload(Some(label)).szMessage
+                    });
+                    if drop_file {
+                        target.Drop(&data, keys, point, &mut effect)?;
+                    } else {
+                        target.DragLeave()?;
+                    }
+                }
+                assert!(policy.helper.borrow().is_none());
+                assert_eq!({ read_description(&data)?.r#type }, DROPIMAGE_INVALID);
+                Ok(())
+            };
+            if local {
+                during_local_drag(visit)?;
+            } else {
+                visit()?;
+            }
+        }
+        // SAFETY: all visits have ended on the window's owning thread.
+        unsafe {
+            DestroyWindow(hwnd)?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn shell_data_object_reports_refined_and_cleared_descriptions()
     -> std::result::Result<(), Box<dyn std::error::Error>> {
@@ -210,27 +330,7 @@ mod tests {
         let path = std::env::current_exe()?;
         let data = file_data(&path)?;
         let description = Description::default();
-        let read = || -> Result<DROPDESCRIPTION> {
-            // SAFETY: read back only the fixed format published on this STA.
-            // Copy the structure while locked and release the returned medium.
-            unsafe {
-                let format = FORMATETC {
-                    cfFormat: RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION) as u16,
-                    dwAspect: DVASPECT_CONTENT.0,
-                    lindex: -1,
-                    tymed: TYMED_HGLOBAL.0 as u32,
-                    ..Default::default()
-                };
-                let mut medium = data.GetData(&format)?;
-                let memory = medium.u.hGlobal;
-                let ptr = GlobalLock(memory).cast::<DROPDESCRIPTION>();
-                assert!(!ptr.is_null());
-                let result = ptr.read_unaligned();
-                let _ = GlobalUnlock(memory);
-                ReleaseStgMedium(&mut medium);
-                Ok(result)
-            }
-        };
+        let read = || read_description(&data);
         description.enter(&data, std::slice::from_ref(&path), "Open in towavue");
         description.update(DROPEFFECT_COPY);
         assert_eq!({ read()?.szMessage }, {

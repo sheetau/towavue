@@ -1,6 +1,6 @@
 //! Shell file dragging and drop effects for one STA-owned viewer window.
 use std::{
-    cell::{Cell, OnceCell},
+    cell::{Cell, OnceCell, RefCell},
     ffi::OsString,
     os::windows::ffi::{OsStrExt, OsStringExt},
     path::{Path, PathBuf},
@@ -66,7 +66,7 @@ struct Policy {
     group_images: Cell<bool>,
     description: description::Description,
     hwnd: Option<HWND>,
-    helper: Option<IDropTargetHelper>,
+    helper: RefCell<Option<IDropTargetHelper>>,
     window: std::sync::Weak<Window>,
 }
 
@@ -94,13 +94,9 @@ impl FileDropTarget {
             }
             Ok(())
         })?;
-        // SAFETY: the helper is created, used and released on this window's STA.
         let policy = Rc::new(Policy {
             hwnd: Some(hwnd),
             window: Arc::downgrade(window),
-            helper: unsafe {
-                CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok()
-            },
             ..Default::default()
         });
         let target: IDropTarget = Handler {
@@ -442,11 +438,18 @@ impl IDropTarget_Impl for Handler_Impl {
             };
             self.policy.description.enter(data, &paths, label);
         }
-        if let (Some(hwnd), Some(helper), Some(data)) =
-            (self.policy.hwnd, &self.policy.helper, data.as_ref())
-        {
-            unsafe {
-                let _ = helper.DragEnter(hwnd, data, &point(at), *effect);
+        // A Shell helper owns the drag image for one visit. A local source
+        // and the next external source can supply different image formats.
+        // Keep COM calls and final releases outside RefCell borrows on this STA.
+        if let (Some(hwnd), Some(data)) = (self.policy.hwnd, data.as_ref()) {
+            // SAFETY: the registered window and the data object are live on this STA.
+            let helper: Option<IDropTargetHelper> =
+                unsafe { CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok() };
+            drop(self.policy.helper.replace(helper.clone()));
+            if let Some(helper) = helper {
+                unsafe {
+                    let _ = helper.DragEnter(hwnd, data, &point(at), *effect);
+                }
             }
         }
         // Publish after the helper has attached the drag image for this entry.
@@ -463,7 +466,8 @@ impl IDropTarget_Impl for Handler_Impl {
         unsafe {
             *effect = self.effect(*effect);
             self.policy.description.update(*effect);
-            if let Some(helper) = &self.policy.helper {
+            let helper = self.policy.helper.borrow().clone();
+            if let Some(helper) = helper {
                 let _ = helper.DragOver(&point(at), *effect);
             }
         }
@@ -477,7 +481,7 @@ impl IDropTarget_Impl for Handler_Impl {
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
-        if let Some(helper) = &self.policy.helper {
+        if let Some(helper) = self.policy.helper.take() {
             unsafe {
                 let _ = helper.DragLeave();
             }
@@ -509,7 +513,7 @@ impl IDropTarget_Impl for Handler_Impl {
                 .as_bool()
                 .then_some((position.x, position.y))
         });
-        if let (Some(helper), Some(data)) = (&self.policy.helper, data.as_ref()) {
+        if let (Some(helper), Some(data)) = (self.policy.helper.take(), data.as_ref()) {
             unsafe {
                 let _ = helper.Drop(data, &point(at), result);
             }
@@ -569,7 +573,6 @@ fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
 
     #[test]
     fn local_drag_scope_covers_only_the_shell_loop_and_resets_on_failure() {

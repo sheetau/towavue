@@ -2,6 +2,87 @@ use super::*;
 use crate::SavedWindowPlacement;
 
 impl NativeCaption {
+    /// The custom caption has invisible resize edges on the sides and bottom.
+    /// Use the same outer limits for zoom and startup so a saved edge stays put.
+    pub fn outer_work_area(&self, area: (i32, i32, i32, i32)) -> (i32, i32, i32, i32) {
+        let (left, top, right, bottom) = area;
+        let mut outer = RECT::default();
+        let mut client = RECT::default();
+        // SAFETY: the caption retains this UI-thread window during both queries.
+        unsafe {
+            if GetWindowRect(self.handle, &mut outer).is_err()
+                || GetClientRect(self.handle, &mut client).is_err()
+            {
+                return area;
+            }
+        }
+        let work = self.outer_work_bounds(
+            RECT {
+                left,
+                top,
+                right,
+                bottom,
+            },
+            outer,
+            client,
+        );
+        (work.left, work.top, work.right, work.bottom)
+    }
+
+    fn outer_work_bounds(&self, mut work: RECT, outer: RECT, client: RECT) -> RECT {
+        use windows::Win32::Graphics::Dwm::{
+            DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+        };
+        let side = (outer.right - outer.left - client.right).max(0) / 2;
+        let bottom = (outer.bottom - outer.top - client.bottom).max(0);
+        let mut thickness = 0_u32;
+        let mut visible = RECT::default();
+        // SAFETY: the retained HWND is live and each attribute has a matching
+        // stack buffer. Prefer the DPI-specific thickness even on hidden restore.
+        unsafe {
+            if DwmGetWindowAttribute(
+                self.handle,
+                DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
+                (&raw mut thickness).cast(),
+                size_of::<u32>() as u32,
+            )
+            .is_ok()
+            {
+                let border = thickness as i32;
+                work.left -= (side - border).max(0);
+                work.right += (side - border).max(0);
+                work.bottom += (bottom - border).max(0);
+            } else if IsWindowVisible(self.handle).as_bool()
+                && DwmGetWindowAttribute(
+                    self.handle,
+                    DWMWA_EXTENDED_FRAME_BOUNDS,
+                    (&raw mut visible).cast(),
+                    size_of::<RECT>() as u32,
+                )
+                .is_ok()
+                && visible.left < visible.right
+                && visible.top < visible.bottom
+            {
+                // Older Windows versions only expose the visible rectangle.
+                // Ignore stale geometry during a restore transition.
+                let insets = (
+                    visible.left - outer.left,
+                    outer.right - visible.right,
+                    outer.bottom - visible.bottom,
+                );
+                if (0..=side).contains(&insets.0)
+                    && (0..=side).contains(&insets.1)
+                    && (0..=bottom).contains(&insets.2)
+                {
+                    work.left -= insets.0;
+                    work.right += insets.1;
+                    work.bottom += insets.2;
+                }
+            }
+        }
+        work
+    }
+
     /// Move and resize together, using the actual custom non-client frame.
     pub fn set_window_bounds(
         &self,
@@ -95,28 +176,7 @@ impl NativeCaption {
                 ..Default::default()
             };
             GetMonitorInfoW(monitor, &mut info).ok()?;
-            let mut work = info.rcWork;
-            // Keep the visible frame in the work area while allowing its native
-            // invisible resize border outside. Otherwise edge-aligned windows
-            // drift inward on every launch. Query thickness at the restored DPI;
-            // if DWM cannot report it, conservatively keep the entire outer frame.
-            let mut visible_border = 0_u32;
-            if DwmGetWindowAttribute(
-                self.handle,
-                windows::Win32::Graphics::Dwm::DWMWA_VISIBLE_FRAME_BORDER_THICKNESS,
-                (&mut visible_border as *mut u32).cast(),
-                size_of::<u32>() as u32,
-            )
-            .is_ok()
-            {
-                let side =
-                    ((outer.right - outer.left - client.right) / 2 - visible_border as i32).max(0);
-                let bottom =
-                    (outer.bottom - outer.top - client.bottom - visible_border as i32).max(0);
-                work.left -= side;
-                work.right += side;
-                work.bottom += bottom;
-            }
+            let work = self.outer_work_bounds(info.rcWork, outer, client);
             let scale = |extent: i32| {
                 ((i64::from(extent) * i64::from(dpi) + i64::from(saved.dpi) / 2)
                     / i64::from(saved.dpi)) as i32

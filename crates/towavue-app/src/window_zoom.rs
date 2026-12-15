@@ -28,16 +28,9 @@ fn fit(
     {
         return None;
     }
-    // Clamp the scale before sizing either axis. Clamping the client alone
-    // leaves the requested image floating inside the minimum window.
+    // Preserve requested pixel ratios for small sources, especially Actual.
     let minimum = MINIMUM.to_physical::<u32>(density.into());
-    let required = egui::vec2(
-        minimum.width as f32,
-        media_height(minimum.height, density, timeline) as f32,
-    );
-    let scale = requested
-        .max((required / extent).max_elem())
-        .min((available / extent).min_elem());
+    let scale = requested.min((available / extent).min_elem());
     if scale <= 0.0 {
         return None;
     }
@@ -88,6 +81,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if window.is_maximized() {
             window.set_maximized(false);
         }
+        let work = caption.outer_work_area(work);
         let outer = window.outer_size();
         let inner = window.inner_size();
         let frame_x = outer.width.saturating_sub(inner.width);
@@ -148,12 +142,7 @@ mod tests {
                         assert!(size.width <= limit.width && size.height <= limit.height);
                         let height = media_height(size.height, density, panel);
                         let minimum = MINIMUM.to_physical::<u32>(density.into());
-                        if scale > requested {
-                            assert!(
-                                size.width <= minimum.width + 1
-                                    || size.height <= minimum.height + 1
-                            );
-                        }
+                        assert!(scale <= requested);
                         if size.width > minimum.width {
                             assert!(size.width as f32 - extent.x * scale <= 1.0);
                         }
@@ -178,11 +167,11 @@ mod tests {
         );
         assert_eq!(
             fit(hd, 0.25, limit, 2.0, None),
-            Some((PhysicalSize::new(840, 598), 0.4375))
+            Some((PhysicalSize::new(840, 520), 0.25))
         );
         assert_eq!(
             fit(egui::vec2(1280.0, 720.0), 0.25, limit, 1.0, None),
-            Some((PhysicalSize::new(420, 300), 420.0 / 1280.0))
+            Some((PhysicalSize::new(420, 260), 0.25))
         );
     }
 }

@@ -144,6 +144,13 @@ fn native_window_placement_preserves_normal_bounds_and_clamps_restore() {
                     GetMonitorInfoW(MonitorFromRect(&outer, MONITOR_DEFAULTTONEAREST), &mut info)
                         .ok()
                         .expect("work area");
+                    let work = info.rcWork;
+                    let limits =
+                        caption.outer_work_area((work.left, work.top, work.right, work.bottom));
+                    assert_eq!(limits.0 + visible.left - outer.left, work.left);
+                    assert_eq!(limits.1, work.top);
+                    assert_eq!(limits.2 - (outer.right - visible.right), work.right);
+                    assert_eq!(limits.3 - (outer.bottom - visible.bottom), work.bottom);
                     let position = winit::dpi::PhysicalPosition::new(
                         info.rcWork.left - (visible.left - outer.left),
                         info.rcWork.bottom - (outer.bottom - outer.top)

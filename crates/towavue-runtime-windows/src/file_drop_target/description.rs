@@ -4,7 +4,7 @@ use windows::Win32::{
     System::{
         Com::{STGMEDIUM, STGMEDIUM_0},
         DataExchange::RegisterClipboardFormatW,
-        Memory::{GHND, GlobalAlloc, GlobalLock, GlobalUnlock},
+        Memory::{GHND, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
     },
     UI::Shell::{CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID},
 };
@@ -161,10 +161,59 @@ fn publish(data: &IDataObject, label: Option<&str>) {
                 ..Default::default()
             };
             if data.SetData(&format, &medium, true).is_ok() {
+                refresh_drag_window(data);
                 return;
             }
         }
         ReleaseStgMedium(&mut medium);
+    }
+}
+
+// Publishing a description and refreshing the Shell image are separate
+// operations, even when the drop effect stays COPY across different targets.
+pub(super) fn refresh_drag_window(data: &IDataObject) -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetClassNameW, WM_USER};
+    use windows::core::w;
+    const DDWM_UPDATEWINDOW: u32 = WM_USER + 3;
+    // SAFETY: DragWindow contains a DWORD even for 64-bit sources. Validate
+    // the medium before reading it and release it before posting any message.
+    unsafe {
+        let id = RegisterClipboardFormatW(w!("DragWindow"));
+        if id == 0 {
+            return false;
+        }
+        let format = FORMATETC {
+            cfFormat: id as u16,
+            dwAspect: DVASPECT_CONTENT.0,
+            lindex: -1,
+            tymed: TYMED_HGLOBAL.0 as u32,
+            ..Default::default()
+        };
+        let Ok(mut medium) = data.GetData(&format) else {
+            return false;
+        };
+        let mut value = 0;
+        if medium.tymed == TYMED_HGLOBAL.0 as u32 {
+            let memory = medium.u.hGlobal;
+            if GlobalSize(memory) >= size_of::<u32>() {
+                let ptr = GlobalLock(memory).cast::<u32>();
+                if !ptr.is_null() {
+                    value = ptr.read_unaligned();
+                    let _ = GlobalUnlock(memory);
+                }
+            }
+        }
+        ReleaseStgMedium(&mut medium);
+        let hwnd = HWND(value as usize as *mut _);
+        let mut class = [0; 32];
+        if value == 0 {
+            return false;
+        }
+        // The source controls the clipboard bytes. Only notify a Shell drag
+        // image, never an arbitrary application window supplied in the data.
+        let len = GetClassNameW(hwnd, &mut class) as usize;
+        class[..len] == *w!("SysDragImage").as_wide()
+            && PostMessageW(Some(hwnd), DDWM_UPDATEWINDOW, WPARAM(0), LPARAM(0)).is_ok()
     }
 }
 

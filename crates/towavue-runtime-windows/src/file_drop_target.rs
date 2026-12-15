@@ -33,8 +33,8 @@ use windows::{
                 BHID_DataObject, CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT,
                 DefSubclassProc, DragAcceptFiles, DragQueryFileW, HDROP, IDragSourceHelper2,
                 IDropTargetHelper, IShellItem, IShellItemImageFactory, RemoveWindowSubclass,
-                SHCreateItemFromParsingName, SHDRAGIMAGE, SHDoDragDrop, SIIGBF_INCACHEONLY,
-                SIIGBF_MEMORYONLY, SetWindowSubclass,
+                SHCreateItemFromParsingName, SHDRAGIMAGE, SIIGBF_INCACHEONLY, SIIGBF_MEMORYONLY,
+                SetWindowSubclass,
             },
             WindowsAndMessaging::{
                 GWL_EXSTYLE, PostMessageW, STYLESTRUCT, WM_APP, WM_NCDESTROY, WM_STYLECHANGING,
@@ -47,6 +47,7 @@ use windows::{
 use winit::{event::WindowEvent, window::Window};
 
 mod description;
+mod source;
 use towavue_core::localization::{Language, Text};
 
 struct Apartment;
@@ -239,7 +240,7 @@ fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
             let _ = ReleaseCapture();
         }
         if !owner.blocked.get() && drag_button_down() {
-            during_local_drag(|| SHDoDragDrop(Some(hwnd), &data, None, DROPEFFECT_COPY))?;
+            during_local_drag(|| source::drag(&data))?;
         }
     }
     drop(window);

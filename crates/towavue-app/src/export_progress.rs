@@ -91,7 +91,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         let pending = self
             .original_files
-            .busy()
+            .loading()
             .then(|| {
                 (
                     LoadingOwner::PasteFiles,

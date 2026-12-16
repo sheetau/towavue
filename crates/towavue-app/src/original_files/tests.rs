@@ -61,6 +61,12 @@ fn original_commands_require_current_targets_and_recheck_before_publication() {
         folder: root,
         sequence: 42,
     });
+    assert!(app.original_files.loading());
+    app.handle_app_event(AppEvent::FilePastePrompt(true));
+    assert!(app.original_files.busy());
+    assert!(!app.original_files.loading());
+    app.handle_app_event(AppEvent::FilePastePrompt(false));
+    assert!(app.original_files.loading());
     app.shell_finished(
         Phase::Validate {
             sequence: 42,
@@ -160,7 +166,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
             .find(|(_, node)| node.label() == Some("Paste files here (3)"))
             .unwrap_or_else(|| panic!("missing paste {labels:?}"));
         assert!(
-            labels.contains(&"Media order") && labels.contains(&"Folder properties"),
+            labels.contains(&"Media order") && labels.contains(&"Properties"),
             "{labels:?}"
         );
         let bounds = paste.1.bounds().expect("paste row");

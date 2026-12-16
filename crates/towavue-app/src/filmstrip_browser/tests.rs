@@ -1079,7 +1079,11 @@ fn frame(
         output,
         action.and_then(|action| match action {
             Action::Folder(path, _) => Some(path),
-            Action::History(_) | Action::Menu(_) | Action::FocusCurrent | Action::TogglePin => None,
+            Action::History(_)
+            | Action::Menu(_)
+            | Action::FocusCurrent
+            | Action::TogglePin
+            | Action::Pinned(_) => None,
         }),
     )
 }
@@ -2310,6 +2314,109 @@ fn folder_status_menus_size_to_their_current_message() {
                 "message width plus row padding and frame: {measured:?}"
             );
         }
+    }
+}
+
+#[test]
+fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
+    use crate::menu::pins::Action as Pin;
+    let folder = PathBuf::from("C:/Other/Selected");
+    for (label, button, expected) in [
+        (
+            "Selected",
+            egui::PointerButton::Primary,
+            Pin::Open(folder.clone(), false),
+        ),
+        (
+            "Selected",
+            egui::PointerButton::Middle,
+            Pin::Open(folder.clone(), true),
+        ),
+        (
+            "Unpin folder: Selected",
+            egui::PointerButton::Primary,
+            Pin::Unpin(folder.clone()),
+        ),
+    ] {
+        let context = context(1.0);
+        let mut browser = Browser::default();
+        browser.sync_folder(Path::new("C:/Pictures"), &context);
+        browser.worker_failed = true;
+        browser.pins = Arc::new(vec![folder.clone()]);
+        let size = egui::vec2(960., 400.);
+        let mut render = |events| action_frame(&context, &mut browser, size, events);
+        for _ in 0..3 {
+            render(vec![]);
+        }
+        let press = |pos, button, pressed| {
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        let point = node(&render(vec![]).0, "Pin Current Folder: Pictures").center();
+        for down in [true, false] {
+            assert!(
+                render(press(point, egui::PointerButton::Secondary, down))
+                    .1
+                    .is_none()
+            );
+        }
+        for _ in 0..2 {
+            render(vec![]);
+        }
+        let output = render(vec![]).0;
+        let row = node(&output, "Selected");
+        assert!(node(&output, "Unpin folder: Selected").left() >= row.right() - 0.5);
+        let point = node(&output, label).center();
+        render(press(point, button, true));
+        assert_eq!(
+            render(press(point, button, false)).1,
+            Some(Action::Pinned(expected))
+        );
+    }
+}
+
+#[test]
+fn filmstrip_filename_has_full_path_help_only_while_visible() {
+    let context = context(1.25);
+    context.global_style_mut(|style| {
+        style.interaction.tooltip_delay = 0.;
+        style.interaction.show_tooltips_only_when_still = false;
+    });
+    let mut browser = Browser::default();
+    browser.sync_folder(Path::new("C:/Pictures"), &context);
+    browser.worker_failed = true;
+    let path = "C:/Pictures/photo.png";
+    browser.current_path = Some(path.into());
+    let size = egui::vec2(960., 400.);
+    for (notice, label) in [(None, "photo.png"), (Some("Copied path"), "Copied path")] {
+        browser.notice = notice.map(str::to_owned);
+        for _ in 0..3 {
+            frame(&context, &mut browser, size, vec![]);
+        }
+        let output = frame(&context, &mut browser, size, vec![]).0;
+        let point = node(&output, label).center();
+        frame(
+            &context,
+            &mut browser,
+            size,
+            vec![egui::Event::PointerMoved(point)],
+        );
+        for _ in 0..4 {
+            frame(&context, &mut browser, size, vec![]);
+        }
+        let output = frame(&context, &mut browser, size, vec![]).0;
+        let shown = output
+            .shapes
+            .iter()
+            .any(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == path));
+        assert_eq!(shown, notice.is_none(), "{label}");
     }
 }
 

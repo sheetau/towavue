@@ -383,6 +383,7 @@ enum UiAction {
     Recent(menu::RecentAction),
     OpenFilmstripMedia(PathBuf, bool),
     FilmstripFolder(Option<TabId>, u64, PathBuf, bool),
+    PinnedFolder(Option<TabId>, u64, menu::pins::Action),
     OpenFilmstripWindow(PathBuf),
     SetListingOrder(bool, towavue_core::ListingOrder),
     DragFilmstripFile(PathBuf, u64),
@@ -413,6 +414,7 @@ enum UiAction {
 }
 
 enum AppEvent {
+    FilePastePrompt(bool),
     ShellFiles(
         original_files::Phase,
         towavue_runtime_windows::file_clipboard::Outcome,
@@ -3704,6 +3706,10 @@ where
             return;
         }
         match event {
+            AppEvent::FilePastePrompt(visible) => {
+                self.original_files.set_prompting(visible);
+                self.request_redraw();
+            }
             AppEvent::ShellFiles(phase, result) => self.shell_finished(phase, result),
             AppEvent::FileDragFinished(error) => {
                 if let Some(message) = error {
@@ -5964,6 +5970,8 @@ where
                     ui.add_space(ui.spacing().item_spacing.x);
                     ui.visuals_mut().widgets.inactive.weak_bg_fill = chrome::BACKGROUND;
                     let mut recent = menu::MenuData {
+                        pins: self.pinned_folders(),
+                        pin_action: None,
                         folders: &self.recent_folders,
                         files: &self.recent_paths,
                         action: None,
@@ -6020,6 +6028,13 @@ where
                         !self.modal_input_blocked(),
                         &mut recent,
                     );
+                    if let Some(action) = recent.pin_action {
+                        actions.push(UiAction::PinnedFolder(
+                            self.tabs.active_id(),
+                            self.media_generation,
+                            action,
+                        ));
+                    }
                     if let Some(selection) = recent.video_action {
                         actions.push(UiAction::VideoTrack(
                             self.displayed_tab,
@@ -7517,6 +7532,9 @@ where
         let completed = self.file_search.completed();
         let commands = self.command_context();
         self.update_palette_states();
+        if self.palette.options_command() == Some(CommandId::PinnedFolders) {
+            self.palette.sync_pins(self.pinned_folders());
+        }
         let (chosen, close) = self.palette.show_with_sources(
             context,
             commands,
@@ -7552,6 +7570,13 @@ where
                 }
                 actions.push(UiAction::PaletteCommand(command));
             }
+            Some(palette::Choice::Option(
+                (tab, generation),
+                palette::Value::Pin(action @ menu::pins::Action::Unpin(_)),
+            )) => {
+                actions.push(UiAction::PinnedFolder(tab, generation, action));
+                return;
+            }
             Some(palette::Choice::Option(owner, value)) => {
                 if owner == (self.tabs.active_id(), self.media_generation) {
                     if let Some(command) = self.palette.options_command() {
@@ -7565,6 +7590,9 @@ where
                     }
                     self.cancel_command_overlay();
                     match value {
+                        palette::Value::Pin(action) => {
+                            actions.push(UiAction::PinnedFolder(owner.0, owner.1, action))
+                        }
                         palette::Value::Order(folders, order) => {
                             actions.push(UiAction::SetListingOrder(folders, order))
                         }
@@ -8029,6 +8057,11 @@ where
                     ));
                 }
             }
+            UiAction::PinnedFolder(tab, generation, action) => {
+                if tab == self.tabs.active_id() && generation == self.media_generation {
+                    self.use_pinned_folder(action);
+                }
+            }
             UiAction::FilmstripFolder(tab, generation, folder, background) => {
                 if self.filmstrip_open
                     && !self.modal_input_blocked()
@@ -8253,6 +8286,7 @@ where
         self.command_overlay_return_focus = if matches!(
             command,
             CommandId::ToggleCommandPalette
+                | CommandId::PinnedFolders
                 | CommandId::DisplayLanguage
                 | CommandId::MediaOrder
                 | CommandId::DirectoryOrder
@@ -8422,7 +8456,8 @@ where
             CommandId::CycleAudioRepeat => self.change_audio_mode(false),
             CommandId::CycleAudioTrack => self.cycle_audio_track(),
             CommandId::CycleVideoTrack => self.cycle_video_track(),
-            CommandId::DisplayLanguage
+            CommandId::PinnedFolders
+            | CommandId::DisplayLanguage
             | CommandId::MediaOrder
             | CommandId::DirectoryOrder
             | CommandId::SeekStep
@@ -12496,7 +12531,8 @@ where
             } else {
                 self.filmstrip_browser.sync_folder(folder, context);
             }
-            self.filmstrip_browser.pinned = self.pinned_folders().iter().any(|p| p == folder);
+            self.filmstrip_browser.pins = self.pinned_folders();
+            self.filmstrip_browser.pinned = self.filmstrip_browser.pins.iter().any(|p| p == folder);
             self.filmstrip_browser.current_path = self.path.clone();
             self.filmstrip_browser.notice = self.status_notice();
             projection_changed = self.filmstrip_browser.project(source).1;
@@ -12517,6 +12553,13 @@ where
                             folder,
                             background,
                         ))
+                    }
+                    filmstrip_browser::Action::Pinned(action) => {
+                        actions.push(UiAction::PinnedFolder(
+                            self.tabs.active_id(),
+                            self.media_generation,
+                            action,
+                        ));
                     }
                     filmstrip_browser::Action::TogglePin => {
                         actions.push(UiAction::Command(CommandId::ToggleFolderPin));

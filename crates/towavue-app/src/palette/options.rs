@@ -3,6 +3,7 @@ use towavue_core::{AudioTrackSelection, TabId};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Value {
+    Pin(crate::menu::pins::Action),
     Command(CommandId),
     Order(bool, towavue_core::ListingOrder),
     Language(localization::Language),
@@ -25,12 +26,14 @@ pub(super) struct Step {
     rows: Vec<OptionRow>,
     selected: Option<usize>,
     previous_query: String,
+    pins: Option<std::sync::Arc<Vec<std::path::PathBuf>>>,
 }
 
 pub(crate) fn group(command: CommandId) -> bool {
     matches!(
         command,
-        CommandId::MediaOrder
+        CommandId::PinnedFolders
+            | CommandId::MediaOrder
             | CommandId::DirectoryOrder
             | CommandId::FilmstripGrid
             | CommandId::ToggleReuseFolderTab
@@ -74,6 +77,7 @@ pub(super) fn child(command: CommandId) -> bool {
 pub(super) fn title(command: CommandId, language: localization::Language) -> Option<&'static str> {
     Some(
         match command {
+            CommandId::PinnedFolders => Text::PinnedFolders,
             CommandId::MediaOrder => Text::MediaOrder,
             CommandId::DirectoryOrder => Text::DirectoryOrder,
             CommandId::FilmstripGrid => Text::FilmstripLayout,
@@ -98,6 +102,40 @@ pub(super) fn title(command: CommandId, language: localization::Language) -> Opt
 }
 
 impl CommandPalette {
+    pub(crate) fn sync_pins(&mut self, pins: std::sync::Arc<Vec<std::path::PathBuf>>) {
+        let Some(step) = self
+            .step
+            .as_mut()
+            .filter(|s| s.command == CommandId::PinnedFolders)
+        else {
+            return;
+        };
+        if step
+            .pins
+            .as_ref()
+            .is_some_and(|old| std::sync::Arc::ptr_eq(old, &pins))
+        {
+            return;
+        }
+        let old = step
+            .selected
+            .and_then(|index| step.rows.get(index))
+            .map(|row| row.value.clone());
+        step.rows = pins
+            .iter()
+            .map(|path| OptionRow {
+                label: crate::folder_navigation::folder_name(path),
+                value: Value::Pin(crate::menu::pins::Action::Open(path.clone(), false)),
+                current: false,
+            })
+            .collect();
+        step.selected = step
+            .rows
+            .iter()
+            .position(|row| Some(&row.value) == old.as_ref())
+            .or((!pins.is_empty()).then_some(0));
+        step.pins = Some(pins);
+    }
     pub(crate) fn options_command(&self) -> Option<CommandId> {
         self.step.as_ref().map(|step| step.command)
     }
@@ -119,6 +157,7 @@ impl CommandPalette {
             rows,
             selected,
             previous_query: std::mem::take(&mut self.query),
+            pins: None,
         });
         self.fresh = true;
         self.clear_preview();
@@ -197,16 +236,26 @@ impl CommandPalette {
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 if matches.is_empty() {
-                    row::heading(ui, localization::text(ui.ctx(), Text::NoMatchingCommands));
+                    let label = if step.command == CommandId::PinnedFolders && step.rows.is_empty()
+                    {
+                        Text::NoPinnedFolders
+                    } else {
+                        Text::NoMatchingCommands
+                    };
+                    row::heading(ui, localization::text(ui.ctx(), label));
                 }
                 for (index, (original, row)) in matches.iter().enumerate() {
                     let (_, rect) = ui.allocate_space(egui::vec2(
                         ui.available_width(),
                         crate::chrome::ROW_HEIGHT,
                     ));
+                    let pin = match &row.value {
+                        Value::Pin(crate::menu::pins::Action::Open(path, _)) => Some(path),
+                        _ => None,
+                    };
                     let mut row_ui = ui.new_child(
                         egui::UiBuilder::new()
-                            .id_salt(("option-row", *original))
+                            .id_salt(("option-row", *original, pin))
                             .max_rect(rect),
                     );
                     let ui = &mut row_ui;
@@ -226,7 +275,11 @@ impl CommandPalette {
                         .push_id(("palette-option", *original), |ui| {
                             row_button(
                                 ui,
-                                rect.with_max_x(rect.right() - crate::chrome::PADDING as f32),
+                                rect.with_max_x(
+                                    rect.right()
+                                        - crate::chrome::PADDING as f32
+                                        - if pin.is_some() { 20. } else { 0. },
+                                ),
                                 selected,
                                 atoms,
                             )
@@ -234,7 +287,25 @@ impl CommandPalette {
                         .inner;
                     ui.painter()
                         .set(background, row_background(ui, rect, &response, selected));
-                    if row.current {
+                    if let Some(path) = pin {
+                        let right = rect.right() - crate::chrome::PADDING as f32;
+                        let button = crate::browser_controls::folder_pin(
+                            ui,
+                            rect.with_min_x(right - 20.).with_max_x(right),
+                            path,
+                            true,
+                        );
+                        response.clone().help_path(path);
+                        if button.clicked() && !query_changed {
+                            chosen =
+                                Some(Value::Pin(crate::menu::pins::Action::Unpin(path.clone())));
+                        } else if response.middle_clicked() && !query_changed {
+                            chosen = Some(Value::Pin(crate::menu::pins::Action::Open(
+                                path.clone(),
+                                true,
+                            )));
+                        }
+                    } else if row.current {
                         crate::chrome::check_mark(
                             ui,
                             egui::pos2(
@@ -418,6 +489,9 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (self.tabs.active_id(), self.media_generation),
             rows,
         );
+        if command == PinnedFolders {
+            self.palette.sync_pins(self.pinned_folders());
+        }
         if let Some(field) = numeric_value::Field::for_command(command) {
             self.palette.query = field.format(field.initial(self));
         }
@@ -535,6 +609,44 @@ mod tests {
             },
         );
         result.expect("frame")
+    }
+
+    #[test]
+    fn pinned_folders_follow_live_changes_and_open_the_selected_path_without_checks() {
+        use crate::menu::pins::Action;
+        let mut app = crate::Application::new(None, |_| {}).expect("app");
+        let first = std::path::PathBuf::from("C:/one/Folder");
+        let second = std::path::PathBuf::from("C:/two/Folder");
+        app.local_pins = std::sync::Arc::new(vec![first.clone(), second.clone()]);
+        app.palette.open_commands("pins");
+        assert!(app.begin_palette_options(CommandId::PinnedFolders));
+        let step = app.palette.step.as_ref().expect("options");
+        assert_eq!(step.rows.len(), 2);
+        assert!(
+            step.rows
+                .iter()
+                .all(|row| !row.current && row.label == "Folder")
+        );
+        let context = crate::fonts::test_context();
+        frame(&context, &mut app.palette, vec![]);
+        frame(&context, &mut app.palette, vec![key(egui::Key::ArrowDown)]);
+        app.palette
+            .sync_pins(std::sync::Arc::new(vec![second.clone()]));
+        assert_eq!(
+            app.palette.step.as_ref().expect("options").selected,
+            Some(0)
+        );
+        let owner = (app.tabs.active_id(), app.media_generation);
+        assert_eq!(
+            frame(&context, &mut app.palette, vec![key(egui::Key::Enter)]).0,
+            Some(Choice::Option(
+                owner,
+                Value::Pin(Action::Open(second, false))
+            ))
+        );
+        app.use_pinned_folder(Action::Unpin(first.clone()));
+        app.use_pinned_folder(Action::Open(first, false));
+        assert!(app.pending_folder.is_none());
     }
 
     #[test]

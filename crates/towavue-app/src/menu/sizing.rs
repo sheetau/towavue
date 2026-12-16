@@ -72,7 +72,10 @@ pub(super) fn items(
                     .find(|definition| definition.id == *id)
                     .expect("registered menu command")
                     .title_in(language(ui.ctx())),
-                matches!(id, MediaOrder | DirectoryOrder | SeekStep | SeekMultiplier),
+                matches!(
+                    id,
+                    PinnedFolders | MediaOrder | DirectoryOrder | SeekStep | SeekMultiplier
+                ),
                 shortcuts.label(*id, context),
             )
         };

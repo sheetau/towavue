@@ -12,6 +12,7 @@ mod image_choices_tests;
 mod language_tests;
 mod numeric;
 pub(crate) mod order;
+pub(crate) mod pins;
 pub(crate) use numeric::SeekSettings;
 pub(crate) use order::{ORDER_DIRECTIONS, order_keys, order_label};
 mod sizing;
@@ -43,6 +44,8 @@ pub(crate) enum RecentAction {
 
 #[derive(Default)]
 pub(crate) struct MenuData<'a> {
+    pub pins: std::sync::Arc<Vec<std::path::PathBuf>>,
+    pub pin_action: Option<pins::Action>,
     pub folders: &'a [std::path::PathBuf],
     pub files: &'a [std::path::PathBuf],
     pub action: Option<RecentAction>,
@@ -109,7 +112,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
     (
         Text::MenuFile,
         &[
-            &[OpenFile, OpenFolder, OpenGallery],
+            &[OpenFile, OpenFolder, OpenGallery, PinnedFolders],
             &[
                 GoToFile,
                 OpenRecentFolder,
@@ -476,6 +479,14 @@ fn show_items(
                 crate::chrome::separator(ui);
             }
             for id in *group {
+                if *id == PinnedFolders {
+                    let response = pins::submenu(ui, requested, ancestor, recent);
+                    items.push((response.id, response.enabled()));
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
+                    continue;
+                }
                 if matches!(id, MediaOrder | DirectoryOrder) {
                     let response = order::submenu(
                         ui,
@@ -1246,6 +1257,67 @@ mod tests {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn file_menu_lists_pins_without_recent_history_and_keeps_paths_distinct() {
+        use egui::accesskit::{Action, ActionRequest, TreeId};
+        let context = crate::fonts::test_context();
+        context.enable_accesskit();
+        context.global_style_mut(crate::chrome::style);
+        let target = std::path::PathBuf::from("C:/Photos/Selected");
+        let mut data = MenuData {
+            pins: std::sync::Arc::new(vec![target.clone()]),
+            ..Default::default()
+        };
+        let mut frame = |events| {
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960., 750.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.menu_button("Menu", |ui| {
+                        show_section_with_recent(
+                            ui,
+                            CommandContext::default(),
+                            &ShortcutBindings::default(),
+                            Some(Section::File),
+                            &mut data,
+                        );
+                    });
+                },
+            );
+            (
+                output.platform_output.accesskit_update.expect("tree"),
+                data.pin_action.take(),
+            )
+        };
+        for label in ["Menu", "Pinned folders", "Selected"] {
+            for _ in 0..2 {
+                frame(vec![]);
+            }
+            let (tree, _) = frame(vec![]);
+            let id = tree
+                .nodes
+                .iter()
+                .find(|(_, n)| n.label() == Some(label))
+                .expect(label)
+                .0;
+            let (_, action) = frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
+                target_tree: TreeId::ROOT,
+                target_node: id,
+                action: Action::Click,
+                data: None,
+            })]);
+            if label == "Selected" {
+                assert_eq!(action, Some(pins::Action::Open(target.clone(), false)));
             }
         }
     }

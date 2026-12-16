@@ -58,6 +58,7 @@ pub const fn command_text(command: CommandId) -> Text {
 
         CommandId::SearchEverything => Text::SearchEverything,
         CommandId::GoToFile => Text::CommandGoToFile,
+        CommandId::PinnedFolders => Text::PinnedFolders,
         CommandId::ToggleFolderPin => Text::CommandToggleFolderPin,
         CommandId::OpenRecentFolder => Text::CommandOpenRecentFolder,
         CommandId::FocusSearch => Text::CommandFocusSearch,

@@ -8,6 +8,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
     match command {
         OpenFile => "load|import|読み込み|ファイルを開く",
         OpenFolder => "directory|browse folder|フォルダーを開く|ディレクトリ",
+        PinnedFolders => "favorite folders|pins|ピン留め|お気に入り|フォルダ",
         OpenGallery => "recent files|library|history grid|履歴一覧|ギャラリー",
         ToggleReuseFolderTab => "reuse tab|same folder tab|タブ再利用",
         ReuseFolderTabOff => "separate tabs|new tabs|タブ再利用しない",

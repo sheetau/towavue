@@ -67,6 +67,7 @@ pub fn start(
     owner: Arc<impl HasWindowHandle + Send + Sync + 'static>,
     language: Language,
     action: Action,
+    prompting: impl Fn(bool) + Send + 'static,
     notify: impl FnOnce(Outcome) + Send + 'static,
 ) -> std::result::Result<(), dialog::DialogError> {
     let handle = dialog::dialog_owner(owner.as_ref())?;
@@ -78,13 +79,18 @@ pub fn start(
                 OleInitialize(None)?;
             }
             let _apartment = dialog::DialogApartment;
-            Ok(run(HWND(handle as *mut _), language, action).unwrap_or(Outcome::Failed))
+            Ok(run(HWND(handle as *mut _), language, action, prompting).unwrap_or(Outcome::Failed))
         },
         move |result| notify(result.unwrap_or(Outcome::Failed)),
     )
 }
 
-fn run(owner: HWND, language: Language, action: Action) -> Result<Outcome> {
+fn run(
+    owner: HWND,
+    language: Language,
+    action: Action,
+    prompting: impl Fn(bool),
+) -> Result<Outcome> {
     let explore = matches!(action, Action::Explore(_));
     match action {
         Action::Copy(path) => {
@@ -157,7 +163,12 @@ fn run(owner: HWND, language: Language, action: Action) -> Result<Outcome> {
                     &folder,
                     &protected,
                     || sequence() == Some(expected),
-                    |from, to| dialog::replace_existing(owner, language, from, to),
+                    |from, to| {
+                        prompting(true);
+                        let result = dialog::replace_existing(owner, language, from, to);
+                        prompting(false);
+                        result
+                    },
                 ));
             }
             return Ok(match paste::inspect(&paths) {

@@ -25,6 +25,7 @@ pub(super) struct State {
     inspecting: Option<u32>,
     preview: Option<Outcome>,
     pending: Option<Request>,
+    prompting: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -38,6 +39,12 @@ struct Request {
 impl State {
     pub fn busy(&self) -> bool {
         self.pending.is_some()
+    }
+    pub fn loading(&self) -> bool {
+        self.busy() && !self.prompting
+    }
+    pub fn set_prompting(&mut self, waiting: bool) {
+        self.prompting = self.busy() && waiting;
     }
     fn available(&self) -> bool {
         self.sequence.is_some() && matches!(self.preview, None | Some(Outcome::Count(_)))
@@ -270,9 +277,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Phase::Other => Phase::Other,
             _ => Phase::Publish,
         };
-        if file_clipboard::start(owner, self.language(), action, move |outcome| {
-            notify(AppEvent::ShellFiles(phase, outcome))
-        })
+        let prompts = Arc::clone(&self.notify);
+        if file_clipboard::start(
+            owner,
+            self.language(),
+            action,
+            move |visible| prompts(AppEvent::FilePastePrompt(visible)),
+            move |outcome| notify(AppEvent::ShellFiles(phase, outcome)),
+        )
         .is_err()
         {
             self.shell_finished(failure, Outcome::Failed);
@@ -296,6 +308,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             return;
         }
+        self.original_files.set_prompting(false);
         let Some(req) = self.original_files.pending.take() else {
             return;
         };

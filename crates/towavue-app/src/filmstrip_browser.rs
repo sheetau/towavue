@@ -51,6 +51,7 @@ pub(super) enum Action {
     History(bool),
     FocusCurrent,
     TogglePin,
+    Pinned(crate::menu::pins::Action),
     Menu(crate::thumbnail_menu::Intent),
 }
 
@@ -60,6 +61,7 @@ pub(super) struct Browser {
     pub navigation: [bool; 2],
     pub current_path: Option<PathBuf>,
     pub pinned: bool,
+    pub pins: Arc<Vec<PathBuf>>,
     pub notice: Option<String>,
     tab: Option<towavue_core::TabId>,
     views: std::collections::BTreeMap<towavue_core::TabId, View>,
@@ -395,6 +397,7 @@ impl Browser {
                             self.notice.is_none(),
                         );
                         if let Some(path) = path.filter(|_| self.notice.is_none()) {
+                            let response = response.help_path(&path);
                             if response.clicked() {
                                 target = Some(Action::FocusCurrent);
                             }
@@ -532,8 +535,22 @@ impl Browser {
                     egui::pos2(name.left() + chrome::ICON_SIZE / 2.0, name.center().y),
                     Vec2::splat(chrome::ICON_SIZE),
                 );
-                if crate::browser_controls::folder_pin(ui, pin, path, self.pinned).clicked() {
+                let response = crate::browser_controls::folder_pin(ui, pin, path, self.pinned);
+                if response.clicked() {
                     *target = Some(Action::TogglePin);
+                }
+                if let Some((action, _)) = crate::tab_menu::popup_with_pointer(
+                    ui,
+                    &response,
+                    &response,
+                    response.secondary_clicked(),
+                    |ui| {
+                        let width = ui.ctx().content_rect().width()
+                            - egui::Frame::menu(ui.style()).total_margin().sum().x;
+                        crate::menu::pins::rows(ui, &self.pins, width).0
+                    },
+                ) {
+                    *target = Some(Action::Pinned(action));
                 }
                 name.min.x = pin.right() + 2.0;
             }

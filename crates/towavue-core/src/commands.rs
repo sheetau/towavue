@@ -9,6 +9,7 @@ pub enum CommandId {
     OpenFile,
     OpenFolder,
     OpenGallery,
+    PinnedFolders,
     ToggleReuseFolderTab,
     ReuseFolderTabOff,
     ReuseFolderTabAll,
@@ -233,6 +234,7 @@ impl CommandId {
         match self {
             Self::OpenFile => "open_file",
             Self::OpenGallery => "open_gallery",
+            Self::PinnedFolders => "pinned_folders",
             Self::ToggleGroupDroppedImages => "toggle_group_dropped_images",
             Self::ToggleEverythingDialogs => "toggle_everything_dialogs",
             Self::ToggleTabIcons => "toggle_tab_icons",
@@ -983,6 +985,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ToggleFullscreen, &[]),
     command(CommandId::OpenFolder, &[]),
     command(CommandId::OpenGallery, &[]),
+    command(CommandId::PinnedFolders, &[]),
     command(CommandId::ToggleReuseFolderTab, &[]),
     command(CommandId::ReuseFolderTabOff, &[]),
     command(CommandId::ReuseFolderTabAll, &[]),

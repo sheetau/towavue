@@ -133,7 +133,7 @@ impl Background {
             let reload = ui.add_enabled(
                 self.reload,
                 egui::Button::new(Text::CommandReloadFolderOrder.in_language(language))
-                    .shortcut_text(&self.shortcut),
+                    .shortcut_text(menu::shortcut_text(ui, self.shortcut.clone(), self.reload)),
             );
             items.push((reload.id, reload.enabled()));
             if reload.clicked() {
@@ -143,7 +143,7 @@ impl Background {
             for (label, choice) in [
                 (Text::CopyFolderLocation, Choice::Path),
                 (Text::OpenFolderLocation, Choice::Explore),
-                (Text::FolderProps, Choice::Properties),
+                (Text::FileProps, Choice::Properties),
             ] {
                 if choice == Choice::Properties {
                     chrome::separator(ui);

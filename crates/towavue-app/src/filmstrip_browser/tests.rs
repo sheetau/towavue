@@ -1710,6 +1710,44 @@ fn browser_header_has_only_search_input_and_preserves_breadcrumbs_on_blank_click
 }
 
 #[test]
+fn empty_search_collapses_on_toggle_hide_and_folder_change() {
+    let context = context(1.);
+    let mut browser = Browser::default();
+    browser.sync_folder(Path::new("C:/Pictures"), &context);
+    browser.worker_failed = true;
+    let size = egui::vec2(960., 400.);
+    for _ in 0..3 {
+        frame(&context, &mut browser, size, vec![]);
+    }
+    let search = node(&frame(&context, &mut browser, size, vec![]).0, "Search").center();
+    for action in 0..3 {
+        click(&context, &mut browser, size, search);
+        frame(&context, &mut browser, size, vec![]);
+        assert!(context.text_edit_focused());
+        match action {
+            0 => {
+                click(&context, &mut browser, size, search);
+            }
+            1 => browser.hide(Some(&context)),
+            _ => browser.sync_folder(Path::new("C:/Other"), &context),
+        }
+        let output = frame(&context, &mut browser, size, vec![]).0;
+        assert!(!context.text_edit_focused());
+        node(&output, if action == 2 { "Other" } else { "Pictures" });
+    }
+    click(&context, &mut browser, size, search);
+    frame(
+        &context,
+        &mut browser,
+        size,
+        vec![egui::Event::Text("photo".into())],
+    );
+    browser.hide(Some(&context));
+    frame(&context, &mut browser, size, vec![]);
+    assert_eq!(browser.query, "photo");
+}
+
+#[test]
 fn browser_lazy_cascade_reaches_descendants_without_opening_empty_parent() {
     let Some(root) = crate::tests::isolated_test_root(
         "filmstrip_browser::tests::browser_lazy_cascade_reaches_descendants_without_opening_empty_parent",

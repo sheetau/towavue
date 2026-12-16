@@ -34,7 +34,7 @@ fn key(key: egui::Key) -> egui::Event {
 }
 
 #[test]
-fn search_opens_with_keyboard_and_restores_status_only_on_explicit_close() {
+fn search_preserves_queries_but_restores_status_on_empty_blur() {
     for density in [1.0, 1.25, 2.0] {
         let context = crate::fonts::test_context();
         context.global_style_mut(crate::chrome::style);
@@ -111,13 +111,17 @@ fn search_opens_with_keyboard_and_restores_status_only_on_explicit_close() {
         );
         request_search_focus(&context);
         frame(vec![]);
+        frame(vec![egui::Event::Text("x".into())]);
+        frame(vec![key(egui::Key::Backspace)]);
+        assert!(query.borrow().is_empty());
+        assert!(context.memory(|memory| memory.has_focus(id)));
         context.memory_mut(|memory| memory.surrender_focus(id));
         frame(vec![]);
         assert!(
-            context
+            !context
                 .data(|data| data.get_temp::<bool>(id.with("editing")))
                 .unwrap_or(false),
-            "explicit close restores status content"
+            "empty search gives the status slot back on blur"
         );
     }
 }

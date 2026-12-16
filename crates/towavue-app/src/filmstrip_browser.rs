@@ -66,6 +66,7 @@ pub(super) struct Browser {
     tab: Option<towavue_core::TabId>,
     views: std::collections::BTreeMap<towavue_core::TabId, View>,
     search_focused: bool,
+    search_id: Option<egui::Id>,
     restore_search_focus: bool,
     folder: PathBuf,
     pub query: String,
@@ -142,6 +143,14 @@ impl Browser {
     }
 
     pub fn hide(&mut self, context: Option<&Context>) {
+        if self.query.is_empty() {
+            self.search_focused = false;
+            self.restore_search_focus = false;
+            if let (Some(context), Some(id)) = (context, self.search_id.take()) {
+                context.memory_mut(|memory| memory.surrender_focus(id));
+                context.data_mut(|data| data.remove::<bool>(id.with("editing")));
+            }
+        }
         if let Some(id) = self.menu_open.take()
             && let Some(context) = context
         {
@@ -156,19 +165,17 @@ impl Browser {
         self.prepare_pointer = None;
     }
 
-    pub fn sync_selection_folder(&mut self, folder: &Path, context: &Context) {
+    pub fn sync_folder(&mut self, folder: &Path, context: &Context) {
         if self.folder != folder {
-            let query = std::mem::take(&mut self.query);
-            self.sync_folder(folder, context);
-            self.query = query;
+            self.query.clear();
+            self.sync_selection_folder(folder, context);
         }
     }
 
-    pub fn sync_folder(&mut self, folder: &Path, context: &Context) {
+    pub fn sync_selection_folder(&mut self, folder: &Path, context: &Context) {
         if self.folder != folder {
             self.hide(Some(context));
             self.folder = folder.to_owned();
-            self.query.clear();
             self.source = None;
             self.projected = None;
         }
@@ -348,6 +355,7 @@ impl Browser {
                     ),
                 );
                 let search_id = ui.id().with(("filmstrip-search", self.tab));
+                self.search_id = Some(search_id);
                 if self.restore_search_focus && ui.is_enabled() {
                     ui.data_mut(|data| data.insert_temp(search_id.with("editing"), true));
                     ui.memory_mut(|memory| memory.request_focus(search_id));

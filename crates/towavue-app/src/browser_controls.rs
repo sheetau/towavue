@@ -210,7 +210,7 @@ pub(super) fn search_active(ui: &Ui, id: Id, query: &str) -> bool {
             .unwrap_or(false)
 }
 
-/// Search replaces the adjacent status content until explicitly closed.
+/// Empty editors give the status slot back on blur. A live query stays visible.
 pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut String) -> bool {
     let requested = ui.is_enabled()
         && ui.data_mut(|data| {
@@ -303,7 +303,16 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
             false,
             crate::localization::text(ui.ctx(), crate::localization::Text::Cancel),
         );
-        if close_button.clicked()
+        // Keep the editor through a press on its own controls. Otherwise
+        // the Search release would reopen the empty field that just blurred.
+        let empty_blur = ui.is_enabled()
+            && !opened
+            && query.is_empty()
+            && !ui.memory(|memory| memory.has_focus(id))
+            && !button.is_pointer_button_down_on()
+            && !close_button.is_pointer_button_down_on();
+        if empty_blur
+            || close_button.clicked()
             || (response.has_focus()
                 && ui
                     .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)))

@@ -13,6 +13,7 @@ pub(super) struct FolderSource {
     worker: Option<towavue_runtime_windows::FolderOrderProvider>,
     generation: Option<u64>,
     pub watcher: Option<towavue_runtime_windows::FolderWatcher>,
+    refresh_on_focus: bool,
 }
 
 type LocalDate = (u16, u16, u16);
@@ -154,8 +155,32 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             let generation = worker.request(folder.clone());
             folder.map(|_| generation)
         });
+        if source.path.is_none() {
+            self.refresh_gallery_source();
+        }
         self.refresh_title();
         self.request_redraw();
+    }
+
+    pub(super) fn gallery_focus_changed(&mut self, focused: bool) {
+        // A first focus event already has the startup request. Recheck only
+        // after leaving a visible Gallery, e.g. to delete files in Explorer.
+        if !focused {
+            self.gallery_folder.refresh_on_focus = self.gallery_active();
+        } else if std::mem::take(&mut self.gallery_folder.refresh_on_focus) {
+            self.refresh_gallery_source();
+        }
+    }
+
+    pub(super) fn refresh_gallery_source(&mut self) {
+        if !self.gallery_active() {
+            return;
+        }
+        if self.gallery_folder.path.is_some() {
+            self.refresh_gallery_folder();
+        } else if let Some(recent) = &self.recent_files {
+            recent.refresh_gallery();
+        }
     }
 
     pub(super) fn reorder_gallery_folder(&mut self) {
@@ -576,6 +601,16 @@ mod tests {
         app.media_order.direction = SortDirection::Descending;
         app.reorder_gallery_folder();
         check(&mut app, [1, 0]);
+        // Refresh without relying on a directory watcher or resetting the search.
+        app.gallery_folder.watcher = None;
+        app.gallery_focus_changed(false);
+        std::fs::remove_file(&images[2]).expect("remove fixture");
+        app.gallery_focus_changed(true);
+        let generation = app.gallery_folder.generation.expect("folder refresh");
+        app.gallery_focus_changed(true);
+        assert_eq!(app.gallery_folder.generation, Some(generation));
+        check(&mut app, [1, 0]);
+        assert!(!app.gallery_has_path(&images[2]));
         app.set_gallery_folder(None);
         check(&mut app, [1, 0]);
     }

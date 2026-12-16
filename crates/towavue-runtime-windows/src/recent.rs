@@ -158,6 +158,7 @@ impl RecentFiles {
                 let mut archive = StoredHistory::default();
                 let mut clear = false;
                 let mut refresh_gallery = true;
+                let mut initial_scan = true;
                 let mut missing_files = Vec::new();
                 loop {
                     // A successfully opened source must not retain an older missing mark.
@@ -248,8 +249,8 @@ impl RecentFiles {
                         }
                     };
                     // Deliver newest-first history before any source filesystem call.
-                    // The last confirmed presence mask remains usable during a refresh;
-                    // only a changed completed mask needs a second snapshot/notification.
+                    // Keep the previous mask during refresh. At startup, report confirmed
+                    // gaps near the front before a slow older path can stall the scan.
                     publish(&missing_files);
                     if refresh_gallery
                         && let Some(missing) = missing_paths(
@@ -262,8 +263,15 @@ impl RecentFiles {
                                     || !mailbox.commands.is_empty()
                             },
                             &mut exists,
+                            |prefix| {
+                                if initial_scan && prefix.len() > missing_files.len() {
+                                    missing_files = prefix.to_vec();
+                                    publish(&missing_files);
+                                }
+                            },
                         )
                     {
+                        initial_scan = false;
                         if missing != missing_files {
                             missing_files = missing;
                             publish(&missing_files);
@@ -502,9 +510,14 @@ fn missing_paths(
     paths: &[RecentEntry],
     mut interrupted: impl FnMut() -> bool,
     exists: &mut impl FnMut(&Path) -> std::io::Result<bool>,
+    mut report: impl FnMut(&[PathBuf]),
 ) -> Option<Vec<PathBuf>> {
     let mut missing = Vec::new();
-    for entry in paths.iter().filter(|entry| entry.kind == RecentKind::File) {
+    for (index, entry) in paths
+        .iter()
+        .filter(|entry| entry.kind == RecentKind::File)
+        .enumerate()
+    {
         // Do not make an open, clear or shutdown wait for the entire archive.
         // An individual synchronous filesystem query can still block on Windows.
         if interrupted() {
@@ -512,6 +525,13 @@ fn missing_paths(
         }
         if matches!(exists(&entry.path), Ok(false)) {
             missing.push(entry.path.clone());
+            if missing.len() == 1 {
+                report(&missing);
+            }
+        }
+        // Bound extra history snapshots independently of archive size.
+        if index == 63 && missing.len() > 1 {
+            report(&missing);
         }
     }
     Some(missing)
@@ -1114,7 +1134,7 @@ mod tests {
             let (notified, updates) = mpsc::channel();
             let (entered, probes) = mpsc::channel();
             let (release, gate) = mpsc::channel();
-            let mut first = true;
+            let mut probes_left = if clear { 1 } else { 2 };
             let started = Instant::now();
             let recent = RecentFiles::with_presence_probe(
                 path.clone(),
@@ -1122,8 +1142,8 @@ mod tests {
                     let _ = notified.send(());
                 },
                 move |source| {
-                    if first {
-                        first = false;
+                    if probes_left > 0 {
+                        probes_left -= 1;
                         entered.send(source.to_owned()).expect("probe entered");
                         gate.recv_timeout(Duration::from_secs(5))
                             .expect("release probe");
@@ -1154,10 +1174,35 @@ mod tests {
                 assert!(recent.take_completed().is_none());
             }
             release.send(()).expect("release");
-            updates
-                .recv_timeout(Duration::from_secs(5))
-                .expect("final notification");
-            let final_update = recent.take_completed().expect("final snapshot");
+            if !clear {
+                assert_eq!(
+                    probes
+                        .recv_timeout(Duration::from_secs(5))
+                        .expect("second probe"),
+                    expected[1].path
+                );
+                updates
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("first missing");
+                let prefix = recent.take_completed().expect("early missing source");
+                assert_eq!(
+                    prefix.missing_files,
+                    std::slice::from_ref(&expected[0].path)
+                );
+                assert_eq!(prefix.gallery_entries, expected);
+                release.send(()).expect("release second probe");
+            }
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let final_update = loop {
+                updates
+                    .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                    .expect("final notification");
+                if let Some(update) = recent.take_completed()
+                    && update.missing_files.len() == expected.len()
+                {
+                    break update;
+                }
+            };
             if clear {
                 assert!(final_update.entries.is_empty());
                 assert_eq!(final_update.gallery_entries, expected);
@@ -1520,7 +1565,7 @@ mod tests {
         let months_ms = started.elapsed().as_secs_f64() * 1000.0;
         let started = std::time::Instant::now();
         assert_eq!(
-            missing_paths(&stored, || false, &mut |path| path.try_exists())
+            missing_paths(&stored, || false, &mut |path| path.try_exists(), |_| {})
                 .expect("presence scan")
                 .len(),
             FILE_LIMIT
@@ -1534,7 +1579,8 @@ mod tests {
                     queries += 1;
                     queries == 17
                 },
-                &mut |path| path.try_exists()
+                &mut |path| path.try_exists(),
+                |_| {},
             )
             .is_none()
         );

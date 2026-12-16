@@ -2009,6 +2009,12 @@ where
         let path = match canonical_shell_path(&path) {
             Ok(path) => path,
             Err(error) => {
+                if error.kind() == std::io::ErrorKind::NotFound
+                    && self.gallery_active()
+                    && self.gallery_has_path(&path)
+                {
+                    self.refresh_gallery_source();
+                }
                 self.set_status(towavue_core::localization::formatted::open_failed(
                     language,
                     &path.display().to_string(),
@@ -2160,6 +2166,9 @@ where
                             && kind == towavue_runtime_windows::RecentKind::File
                         {
                             self.remove_picker_entry(path.clone(), kind);
+                            if self.gallery_active() && self.gallery_has_path(&path) {
+                                self.refresh_gallery_source();
+                            }
                         }
                         self.set_status(towavue_core::localization::formatted::open_failed(
                             language,
@@ -8391,8 +8400,8 @@ where
                     self.retain_image_tab();
                     self.retain_playback_tab();
                     self.clear_active_media();
-                } else if let Some(recent) = &self.recent_files {
-                    recent.refresh_gallery();
+                } else {
+                    self.refresh_gallery_source();
                 }
             }
             CommandId::CheckForUpdates => (self.notify)(AppEvent::Update(updates::Action::Check)),
@@ -10191,6 +10200,7 @@ where
 
     fn activate_tab(&mut self, id: TabId) {
         if self.tabs.active_id() == Some(id) {
+            self.refresh_gallery_source();
             return;
         }
         let before = (
@@ -10827,9 +10837,6 @@ where
         self.filmstrip_browser
             .switch_tab(None, self.ui_context.as_ref());
         self.keyboard_settings.cancel_capture();
-        if let Some(recent) = &self.recent_files {
-            recent.refresh_gallery();
-        }
         resume::record(self, true);
         self.resume_open = None;
         self.resume_owner = None;
@@ -10854,6 +10861,7 @@ where
         self.refresh_status_file_details();
         self.playlist.clear();
         self.media_kind = None;
+        self.refresh_gallery_source();
         self.timeline_open = false;
         self.waveform = None;
         self.waveform_detail = waveform_detail::Detail::default();
@@ -13876,7 +13884,9 @@ where
         // Releases must reach held navigation even when egui, a popup or focus
         // restoration consumes keyboard input. Synthetic releases cancel only.
         match &event {
+            WindowEvent::Focused(true) => self.gallery_focus_changed(true),
             WindowEvent::Focused(false) => {
+                self.gallery_focus_changed(false);
                 self.cancel_image_repeats();
                 self.finish_path_gesture(None);
             }

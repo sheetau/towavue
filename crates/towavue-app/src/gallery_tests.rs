@@ -476,6 +476,26 @@ fn gallery_activation_refreshes_missing_cards_but_preserves_history_and_loaded_t
             .iter()
             .all(|label| label != "restored.bmp")
     );
+    // Explorer can move a file while the same Gallery tab stays selected.
+    tab_transfer::tests::bitmap(&source);
+    app.gallery_focus_changed(false);
+    app.gallery_focus_changed(true);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !app.gallery_has_path(&source) {
+        app.handle_app_event(AppEvent::RecentFilesReady);
+        assert!(Instant::now() < deadline, "restored source on focus");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    std::fs::remove_file(&source).expect("remove fixture");
+    app.handle_ui_action(UiAction::OpenMedia(source.clone(), true));
+    wait(&mut app, &source);
+    assert!(app.gallery_active());
+    assert!(
+        !visible_cards(&mut app)
+            .iter()
+            .any(|label| label == "source.bmp")
+    );
+    assert_eq!(std::fs::read(&history).expect("history retained"), original);
     let missing = app.gallery_missing_files.clone();
     app.clear_confirmed_history();
     assert_eq!(app.gallery_missing_files, missing);

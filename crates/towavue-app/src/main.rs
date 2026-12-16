@@ -12540,12 +12540,7 @@ where
                 tab,
                 instance: self.media_generation,
             });
-            if source.is_some_and(FolderSnapshot::is_image_selection) {
-                self.filmstrip_browser
-                    .sync_selection_folder(folder, context);
-            } else {
-                self.filmstrip_browser.sync_folder(folder, context);
-            }
+            self.filmstrip_browser.sync_folder(folder, context);
             self.filmstrip_browser.pins = self.pinned_folders();
             self.filmstrip_browser.pinned = self.filmstrip_browser.pins.iter().any(|p| p == folder);
             self.filmstrip_browser.current_path = self.path.clone();

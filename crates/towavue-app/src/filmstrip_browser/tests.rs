@@ -1221,8 +1221,15 @@ fn browser_projection_preserves_shell_identity_order_and_caches_between_paints()
         [source.items[1].clone()]
     );
     assert_eq!(source.items.len(), 4);
-    browser.sync_folder(Path::new("C:/other"), &context(1.0));
-    assert!(browser.query.is_empty());
+    let next = snapshot(Path::new("C:/other"));
+    browser.sync_folder(&next.folder_path, &context(1.0));
+    assert_eq!(browser.query, "alpha");
+    assert!(browser.snapshot().is_none());
+    browser.project(None);
+    assert_eq!(
+        browser.project(Some(&next)).0.expect("new folder").items,
+        [next.items[1].clone()]
+    );
     assert_eq!(
         browser.filter, None,
         "an unavailable hidden filter is retired"
@@ -1745,6 +1752,10 @@ fn empty_search_collapses_on_toggle_hide_and_folder_change() {
     browser.hide(Some(&context));
     frame(&context, &mut browser, size, vec![]);
     assert_eq!(browser.query, "photo");
+    browser.sync_folder(Path::new("C:/Pictures"), &context);
+    let output = frame(&context, &mut browser, size, vec![]).0;
+    assert_eq!(browser.query, "photo");
+    node(&output, "Cancel");
 }
 
 #[test]

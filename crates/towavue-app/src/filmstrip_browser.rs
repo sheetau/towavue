@@ -167,13 +167,7 @@ impl Browser {
 
     pub fn sync_folder(&mut self, folder: &Path, context: &Context) {
         if self.folder != folder {
-            self.query.clear();
-            self.sync_selection_folder(folder, context);
-        }
-    }
-
-    pub fn sync_selection_folder(&mut self, folder: &Path, context: &Context) {
-        if self.folder != folder {
+            // The query belongs to the tab. Only the listing belongs to the folder.
             self.hide(Some(context));
             self.folder = folder.to_owned();
             self.source = None;

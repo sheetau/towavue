@@ -589,24 +589,42 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 })
                             })
                             .flatten();
+                            let selection = self.visual_selection_status();
+                            let dragging = selection.is_some()
+                                && matches!(
+                                    self.view_drag,
+                                    Some(
+                                        ViewDrag::Selection { .. } | ViewDrag::MoveSelection { .. }
+                                    )
+                                );
                             let mut path_link = false;
                             let mut path_tooltip = false;
                             let mut export_link = None;
                             let mut reading_adjustment = None;
+                            let mut metrics = None;
+                            let mut media_label =
+                                |mut name: String, mut tooltip: String, order: Option<&str>| {
+                                    let base = name.len();
+                                    if let Some(value) = &selection {
+                                        name.push_str(" · ");
+                                        let start = name.len();
+                                        name.push_str(value);
+                                        if dragging {
+                                            metrics = Some(start..name.len());
+                                        }
+                                    }
+                                    if let Some(notice) = order {
+                                        name.push_str(" · ");
+                                        name.push_str(notice);
+                                    }
+                                    tooltip.push_str(&name[base..]);
+                                    (name, chrome::MUTED, tooltip)
+                                };
                             let (text, color, tooltip) = if let Some(message) =
-                                self.visual_selection_status().filter(|_| {
-                                    matches!(
-                                        self.view_drag,
-                                        Some(
-                                            ViewDrag::Selection { .. }
-                                                | ViewDrag::MoveSelection { .. }
-                                        )
-                                    )
-                                }) {
+                                selection_hint.filter(|_| !dragging)
+                            {
                                 (message.clone(), chrome::FOREGROUND, message)
-                            } else if let Some(message) = selection_hint {
-                                (message.clone(), chrome::FOREGROUND, message)
-                            } else if let Some(message) = self.status_notice() {
+                            } else if !dragging && let Some(message) = self.status_notice() {
                                 reading_adjustment = self.reading_adjustment_hint();
                                 export_link =
                                     self.export_notice.as_ref().map(|(shown, _)| *shown).filter(
@@ -622,25 +640,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 path_tooltip = true;
                                 path_link =
                                     !self.current_source_deleted() && !self.update_is_held();
-                                let mut suffix = self
-                                    .visual_selection_status()
-                                    .map_or_else(String::new, |value| format!(" · {value}"));
-                                if let Some(notice) = self.folder_order_notice() {
-                                    suffix.push_str(" · ");
-                                    suffix.push_str(notice);
-                                }
-                                (
-                                    format!(
-                                        "{}{}{suffix}",
-                                        self.deleted_path_prefix(),
-                                        display_name_with_parent(path)
-                                    ),
-                                    chrome::MUTED,
-                                    format!(
-                                        "{}{}{suffix}",
-                                        self.deleted_path_prefix(),
-                                        path.display()
-                                    ),
+                                let prefix = self.deleted_path_prefix();
+                                media_label(
+                                    format!("{prefix}{}", display_name_with_parent(path)),
+                                    format!("{prefix}{}", path.display()),
+                                    self.folder_order_notice(),
                                 )
                             } else if self.media_kind.is_none()
                                 && !self.keyboard_settings_active()
@@ -657,16 +661,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     ),
                                 )
                             } else if self.current_document_untitled() {
-                                let suffix = self
-                                    .visual_selection_status()
-                                    .map_or_else(String::new, |value| format!(" · {value}"));
-                                (
-                                    format!("{}{suffix}", image_paste::DEFAULT_NAME),
-                                    chrome::MUTED,
-                                    format!(
-                                        "{}{suffix}",
-                                        localization::Text::StatusPasted.in_language(language)
-                                    ),
+                                media_label(
+                                    image_paste::DEFAULT_NAME.into(),
+                                    localization::Text::StatusPasted
+                                        .in_language(language)
+                                        .into(),
+                                    None,
                                 )
                             } else {
                                 (
@@ -685,7 +685,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 )
                             };
                             let reading_hint = self.reading_drag.is_some();
-                            let label: egui::WidgetText = if let Some(hint) = &reading_adjustment {
+                            let label: egui::WidgetText = if let Some(range) = metrics {
+                                let mut job = egui::text::LayoutJob::default();
+                                for (part, tint) in [
+                                    (&text[..range.start], color),
+                                    (&text[range.clone()], chrome::FOREGROUND),
+                                    (&text[range.end..], color),
+                                ] {
+                                    if !part.is_empty() {
+                                        job.append(
+                                            part,
+                                            0.,
+                                            egui::TextFormat {
+                                                font_id: egui::FontId::proportional(
+                                                    chrome::TEXT_LG,
+                                                ),
+                                                color: tint,
+                                                ..Default::default()
+                                            },
+                                        );
+                                    }
+                                }
+                                job.into()
+                            } else if let Some(hint) = &reading_adjustment {
                                 hint.layout(12.0).into()
                             } else if reading_hint {
                                 fonts::reading_hint(&text, 12.0, color).into()

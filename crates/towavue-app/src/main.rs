@@ -21533,12 +21533,12 @@ mod tests {
                     crop.height
                 );
                 assert_eq!(
-                    tree.nodes
-                        .iter()
-                        .any(|(_, node)| node.label().or_else(|| node.value())
-                            == Some(expected.as_str())),
+                    tree.nodes.iter().any(|(_, node)| node
+                        .label()
+                        .or_else(|| node.value())
+                        .is_some_and(|value| value.contains(&format!("focus.png · {expected}")))),
                     !fullscreen,
-                    "drag metrics do not reveal fullscreen status: {expected}"
+                    "drag metrics follow the path without revealing fullscreen status: {expected}"
                 );
                 frame(&mut app, vec![button(end, false)]);
                 let expected = format!(

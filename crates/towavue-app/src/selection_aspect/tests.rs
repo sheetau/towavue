@@ -60,16 +60,36 @@ fn verify_video_selection_zoom<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mu
             .accesskit_update
             .expect("status tree");
         assert!(
-            tree.nodes.iter().any(
-                |(_, node)| node.label().or_else(|| node.value()).is_some_and(|text| {
-                    if app.view_drag.is_some() {
-                        text == expected
-                    } else {
-                        text.contains(&format!(" · {expected}"))
-                    }
-                })
-            ),
+            tree.nodes.iter().any(|(_, node)| node
+                .label()
+                .or_else(|| node.value())
+                .is_some_and(|text| { text.contains(&format!(" · {expected}")) })),
             "drag metrics or released path suffix: {expected}"
+        );
+        let galley = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) if text.galley.text().contains(expected) => {
+                    Some(&text.galley)
+                }
+                _ => None,
+            })
+            .expect("selection label");
+        let highlighted: String = galley
+            .job
+            .sections
+            .iter()
+            .filter(|section| section.format.color == chrome::FOREGROUND)
+            .map(|section| &galley.text()[section.byte_range.start.0..section.byte_range.end.0])
+            .collect();
+        assert_eq!(
+            highlighted,
+            if app.view_drag.is_some() {
+                expected
+            } else {
+                ""
+            }
         );
         app.status_message = notice;
         app.pending_folder = pending_folder;

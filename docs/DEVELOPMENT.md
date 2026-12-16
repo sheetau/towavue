@@ -577,7 +577,7 @@ The old README, architecture, roadmap, UX ledger, and known-gaps snapshots are r
 
 Start with RELEASING for production builds and the dashboard for current release evidence. The remaining records describe installer contracts, pinned inputs and historical audits; they do not independently qualify a new release.
 
-For changes to codec selection, native builds or distribution, check the [codec patent position](../CODEC-PATENTS.txt) against the actual payload and follow the [release checks](RELEASING.md#codec-patent-statement-from-109).
+For changes to codec selection, native builds or distribution, check the [codec patent position](../CODEC-PATENTS.txt) against the actual payload and follow the [release checks](RELEASING.md#codec-patent-statement-from-110).
 
 - [DISTRIBUTION](DISTRIBUTION.md): packaging decisions and audit entry point.
 - [RELEASING](RELEASING.md): clean-source production asset assembly, generated material bindings, signing and exact-package checks.

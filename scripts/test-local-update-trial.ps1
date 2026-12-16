@@ -41,7 +41,12 @@ $errorOutput = Join-Path $root 'tamper.stderr.log'
 $process = Start-Process -FilePath $VerifierExe -ArgumentList ('"' + $tampered + '" "' + $trial.version + '"') -WindowStyle Hidden -PassThru -RedirectStandardOutput $output -RedirectStandardError $errorOutput
 [void]$process.Handle
 $process.WaitForExit()
-if ($process.ExitCode -eq 0 -or -not ([IO.File]::ReadAllText($errorOutput).Contains('hash does not match'))) { throw 'Native verifier did not reject the actual altered Setup.' }
+if ($process.ExitCode -eq 0) { throw 'Native verifier accepted the altered Setup.' }
+# Rust reports the localization key on stderr. Older verifiers used English text.
+$diagnostic = [IO.File]::ReadAllText($errorOutput)
+if (-not ($diagnostic.Contains('Text(UpdateSignedHashMismatch)') -or $diagnostic.Contains('hash does not match'))) {
+    throw "Expected a signed hash mismatch for the altered Setup, got: $diagnostic"
+}
 $script:refusals++
 if ((Get-ReleaseTree $cache).tree_sha256 -cne $before) { throw 'Original authenticated cache changed during tamper trial.' }
 $result = [ordered]@{scope='Isolated local cache preparation only; no production cache, registration, private key or application process changed.';native_verified=$true;refusals=$refusals;original_preserved=$true;trial=$trial}

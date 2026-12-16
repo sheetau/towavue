@@ -205,11 +205,22 @@ $package = Join-Path $BuildDirectory 'prerequisite/vc_redist.x64.exe'
 $readerPath = Join-Path $BuildDirectory 'prerequisite/scripts/get-vc-redist-status.ps1'
 $before = & $readerPath -PackagePath $package | ConvertFrom-Json
 Assert-True $before.package_verified 'Packaged Microsoft binary was not verified.'
+function Start-SetupInspection([string]$HostPath, [string]$Arguments, [string]$Stdout, [string]$Stderr) {
+    # Match Setup: let each Windows PowerShell host find its own built-in
+    # modules. PowerShell 7's search path can hide Get-FileHash from 5.1.
+    $saved = [Environment]::GetEnvironmentVariable('PSModulePath','Process')
+    try {
+        [Environment]::SetEnvironmentVariable('PSModulePath',$null,'Process')
+        Start-Process -FilePath $HostPath -ArgumentList $Arguments -WorkingDirectory $trialRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $Stdout -RedirectStandardError $Stderr
+    } finally {
+        [Environment]::SetEnvironmentVariable('PSModulePath',$saved,'Process')
+    }
+}
 foreach ($relative in @('System32','SysWOW64')) {
     $powershell = Join-Path $env:SystemRoot "$relative/WindowsPowerShell/v1.0/powershell.exe"
     $wrapper = Join-Path $BuildDirectory 'prerequisite/scripts/prerequisite.ps1'
     $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Mode Inspect -PackagePath "{1}"' -f $wrapper,$package
-    $process = Start-Process -FilePath $powershell -ArgumentList $arguments -WorkingDirectory $trialRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $trialRoot "$relative-inspect.txt") -RedirectStandardError (Join-Path $trialRoot "$relative-error.txt")
+    $process = Start-SetupInspection $powershell $arguments (Join-Path $trialRoot "$relative-inspect.txt") (Join-Path $trialRoot "$relative-error.txt")
     [void]$process.Handle
     if (-not $process.WaitForExit(15000)) { throw "Read-only prerequisite still running; do not restart: PID $($process.Id), start UTC $($process.StartTime.ToUniversalTime().ToString('o'))." }
     $expected = if ($before.state -eq 'satisfied') { 0 } elseif ($before.state -eq 'required') { 10 } else { 20 }
@@ -220,7 +231,7 @@ foreach ($relative in @('System32','SysWOW64')) {
     $registrationArguments = '-STA -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "{0}" -Mode Inspect -InstallDirectory "{1}" -OwnershipId {2} -SizeKiB {3}' -f $registrationWrapper,$payload,$ownership,$sizeKiB
     if ($production) { $registrationArguments += ' -ProductVersion ' + $pins.release_version }
     $registrationOutput = Join-Path $trialRoot "$relative-registration.txt"
-    $process = Start-Process -FilePath $powershell -ArgumentList $registrationArguments -WorkingDirectory $trialRoot -WindowStyle Hidden -PassThru -RedirectStandardOutput $registrationOutput -RedirectStandardError (Join-Path $trialRoot "$relative-registration-error.txt")
+    $process = Start-SetupInspection $powershell $registrationArguments $registrationOutput (Join-Path $trialRoot "$relative-registration-error.txt")
     [void]$process.Handle
     if (-not $process.WaitForExit(15000)) { throw "Read-only registration still running; do not restart: PID $($process.Id), start UTC $($process.StartTime.ToUniversalTime().ToString('o'))." }
     if ($process.ExitCode -eq 20 -and (Get-Content -LiteralPath $registrationOutput -Raw -Encoding UTF8).Contains('existing registration or shortcut')) {

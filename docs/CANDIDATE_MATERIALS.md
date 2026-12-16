@@ -1,6 +1,6 @@
 # Evaluated candidate: source and notice binding
 
-For 1.0.9 use the [release procedure](RELEASING.md) and its 91-file runtime. This page records the earlier qualification candidate.
+For 1.1.0 use the [release procedure](RELEASING.md) and its 91-file runtime. This page records the earlier qualification candidate.
 
 The collector joins the evaluated application's source snapshot and the fixed thirteen-kit catalog into one movable offline directory. It checks the actual executable and all 94 runtime files, but copies only source/notice materials. This is not Setup.exe, runtime adoption, public delivery or a complete linked SBOM.
 

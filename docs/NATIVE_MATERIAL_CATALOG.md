@@ -1,6 +1,6 @@
 # Application and native material catalog
 
-For release 1.0.9 onward, use [Releasing](RELEASING.md) and the [two replacement kit digests](native-release-1.0.9.json). The runtime catalog selects 68 original owners and 76 notices after excluding the replaced ZVBI package and the removed OpenH264, Kvazaar and Crypto++ packages. The following evaluation counts describe the earlier build.
+For release 1.1.0 onward, use [Releasing](RELEASING.md) and the [two replacement kit digests](native-release-1.1.0.json). The runtime catalog selects 68 original owners and 76 notices after excluding the replaced ZVBI package and the removed OpenH264, Kvazaar and Crypto++ packages. The following evaluation counts describe the earlier build.
 
 The offline catalog collects original notices, corresponding sources and input manifests for one identified evaluation build. The catalog for application candidate `f91b4498` contains 2,875 files totaling 842,769,539 bytes. FILES.json has SHA256 `b88f1c6b624897e96fa39921a58710b6ed38f629c752198c99917b86b84f8c6c`. This refresh updated the application identity and output location. The twelve native kits and nine original application files retained their hashes. Earlier catalogs through v11 remain historical records.
 

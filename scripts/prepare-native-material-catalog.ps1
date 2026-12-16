@@ -69,7 +69,7 @@ function Assert-Kit($Tree, $Kit) {
 function Get-Link([string]$Path) { return (($Path.Split('/') | ForEach-Object { [uri]::EscapeDataString($_) }) -join '/') }
 
 $excluded = @($inventory.excluded_package)
-if ($inventory.release_version -and [version]$inventory.release_version -ge [version]'1.0.9') {
+if ($inventory.release_version -and [version]$inventory.release_version -ge [version]'1.1.0') {
     $excluded += @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-kvazaar','mingw-w64-x86_64-crypto++')
 }
 $packages = @($audit.packages | Where-Object name -NotIn $excluded)

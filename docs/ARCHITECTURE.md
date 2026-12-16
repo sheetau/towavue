@@ -502,7 +502,7 @@ Maximized media and utility tab input extends through the top gutter to the clie
 
 ## Distribution boundary
 
-From 1.0.9, the local licenses and sources guide and the source companion link to the same [codec patent position](../CODEC-PATENTS.txt). Exclude OpenH264 from development, CI, tests, builds, installation, updates and runtime. Never compile, link, bundle, load or fetch it, including Cisco binaries, optional modules and fallbacks. Historical audit records and upstream references in unmodified source archives are provenance only. Explicitly disable the wrapper in the native FFmpeg build and verify the enabled codec lists, binary imports and staged files.
+From 1.1.0, the local licenses and sources guide and the source companion link to the same [codec patent position](../CODEC-PATENTS.txt). Exclude OpenH264 from development, CI, tests, builds, installation, updates and runtime. Never compile, link, bundle, load or fetch it, including Cisco binaries, optional modules and fallbacks. Historical audit records and upstream references in unmodified source archives are provenance only. Explicitly disable the wrapper in the native FFmpeg build and verify the enabled codec lists, binary imports and staged files.
 
 Keep HEVC playback through D3D11VA and software decoding. Exclude all HEVC encoders, the raw HEVC muxer and the HEVC metadata writer from development, CI and release runtimes. Retain HEVC input parsing, packet conversion for decoding and existing container support. Only isolated test corpus preparation may use a separate HEVC encoder. Never load or ship that tool with the application.
 

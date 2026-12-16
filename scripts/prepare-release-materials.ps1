@@ -23,8 +23,8 @@ if ([Diagnostics.FileVersionInfo]::GetVersionInfo($Executable).ProductVersion -c
 $executableRecord = Get-ReleaseRecord $Executable 'towavue.exe'
 $catalogInput = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-material-catalog.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($catalogInput.kits.Count -ne 13) { throw 'Unexpected native material kit coverage.' }
-if ([version]$identity.version -ge [version]'1.0.9') {
-    $current = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-release-1.0.9.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if ([version]$identity.version -ge [version]'1.1.0') {
+    $current = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-release-1.1.0.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $catalogInput.package_count = $current.package_count
     $catalogInput.package_notice_count = $current.package_notice_count
     foreach ($replacement in $current.kits) {

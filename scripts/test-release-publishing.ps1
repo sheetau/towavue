@@ -57,12 +57,12 @@ $notes = Get-TowavueDraftNotes $artifacts "- First release.`n"
 $expectedLink = '[Download towavue for Windows 11 x64](https://github.com/sheetau/towavue/releases/download/v1.0.0/towavue-1.0.0-windows-x64-setup.exe)'
 if (-not $notes.complete.EndsWith("**$expectedLink**`n`n- First release.`n") -or $notes.pending.Contains($expectedLink)) { throw 'Only completed drafts should link to the verified installer for this tag.' }
 $current = Clone-Value $artifacts
-$current.receipt.product_version = '1.0.9'
-$current.receipt.tag = 'v1.0.9'
+$current.receipt.product_version = '1.1.0'
+$current.receipt.tag = 'v1.1.0'
 $currentNotes = Get-TowavueDraftNotes $current '- Test release.'
 $policyLink = "[Codec patent position](https://github.com/sheetau/towavue/blob/$($receipt.source_commit)/CODEC-PATENTS.txt)"
 if (-not $currentNotes.complete.Contains($policyLink) -or $currentNotes.pending.Contains($policyLink) -or $notes.complete.Contains($policyLink)) {
-    throw 'Only completed releases from 1.0.9 should link to the patent statement at their source commit.'
+    throw 'Only completed releases from 1.1.0 should link to the patent statement at their source commit.'
 }
 $legacy = Clone-Value $artifacts
 $legacy.receipt.assets = @($legacy.receipt.assets[0])

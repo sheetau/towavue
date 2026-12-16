@@ -77,7 +77,7 @@ Extract into a new, short ASCII path. The cross-root installation trial returned
 
 ## Link order and runtime graph
 
-For 1.0.9 use the [current native build](NATIVE_FFMPEG_BUILD.md) with 327 packages and no VVenC prefix. The following counts and codec selections describe the earlier experiment.
+For 1.1.0 use the [current native build](NATIVE_FFMPEG_BUILD.md) with 327 packages and no VVenC prefix. The following counts and codec selections describe the earlier experiment.
 
 The final spirv-headers package brought the environment to 330 packages. Two early FFmpeg builds were rejected. Choosing aribb24 through pkg-config had still allowed the linker to locate the old MSYS2 library. The corrected build puts aribb24, LCEVC, librist, uavs3d and VVenC ahead of MSYS2 in the compiler and linker searches. avcodec then contained the two required ARIB definitions and no import of libaribb24-0.dll.
 

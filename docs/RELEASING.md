@@ -12,7 +12,7 @@ The generated application kit contains LICENSE-APACHE and NOTICE; the installed 
 
 After changing license packaging, run `scripts/test-application-license.ps1 -PreparedDirectory <retained-release-build>` for material-only fixtures, then `test-local-setup.ps1` on the exact new Setup during release qualification. The latter checks the installed NOTICE, guide links and installer-source coverage. Material fixtures do not qualify a new release executable.
 
-## Codec patent statement from 1.0.9
+## Codec patent statement from 1.1.0
 
 [CODEC-PATENTS.txt](../CODEC-PATENTS.txt) states the project's position on its distribution of towavue for Windows. Keep it separate from LICENSE-APACHE, NOTICE and the original third-party terms.
 
@@ -23,7 +23,7 @@ After changing license packaging, run `scripts/test-application-license.ps1 -Pre
 
 ## Build exact local assets
 
-Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. Exclude all development runtimes. From 1.0.9, use the [replacement kit digests](native-release-1.0.9.json) for FFmpeg and scoped ZVBI, plus the ten other native kits from the [baseline catalog](native-material-catalog.json). Rebuild the app kit for each release. The selected runtime has 91 files including 81 package DLLs from 68 owners, scoped ZVBI and nine FFmpeg files. The older package audit and recipes retain historical evidence. Check the selected files in RUNTIME.json and BINDING.json.
+Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. Exclude all development runtimes. From 1.1.0, use the [replacement kit digests](native-release-1.1.0.json) for FFmpeg and scoped ZVBI, plus the ten other native kits from the [baseline catalog](native-material-catalog.json). Rebuild the app kit for each release. The selected runtime has 91 files including 81 package DLLs from 68 owners, scoped ZVBI and nine FFmpeg files. The older package audit and recipes retain historical evidence. Check the selected files in RUNTIME.json and BINDING.json.
 
 The existing signing key must be available to the current Windows user. Assembly reads it from LocalApplicationData/towavue-release/update-signing-key.dpapi and checks it against the public key in the checkout. It never generates or replaces that identity. Keep private files outside the checkout and release output.
 
@@ -35,7 +35,7 @@ Run from PowerShell, replacing the local input paths:
   -NativeMaterialsDirectory 'path/to/retained-native-materials' `
   -VcRedist 'path/to/vc_redist.x64.exe' `
   -NsisArchive 'path/to/nsis-3.12.zip' `
-  -OutputDirectory 'target/release-1.0.9-attempt1'
+  -OutputDirectory 'target/release-1.1.0-attempt1'
 ```
 
 The output must be new, with an existing parent. The command builds the Windows x64 Release application offline, snapshots it, regenerates current Rust notices and exact Git source, verifies/copies native materials and the selected 94-file runtime, creates the source companion, compiles production Setup and runs non-installing package checks. It signs the exact Setup's canonical metadata and writes checksums. `RELEASE.json` is written last; its absence means the attempt is incomplete. Failed attempts are retained for diagnosis; use a fresh output name for a retry.
@@ -88,9 +88,9 @@ Once the owner publishes the release as latest, [the stable Setup link](https://
 Use `-CheckOnly` to build and perform read-only GitHub preflight without a push, tag or draft change. For an already completed build, use:
 
 ```powershell
-.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.9-attempt1' -CheckOnly
+.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.1.0-attempt1' -CheckOnly
 # After qualification, upload the same verified build:
-.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.0.9-attempt1'
+.\scripts\publish-release.ps1 -PreparedDirectory 'target/release-1.1.0-attempt1'
 ```
 
 The prepared build must match the current clean commit. Retrying that same command verifies the existing draft's source tag, ownership marker, stable channel, exact asset names, sizes and server SHA-256 digests. It uploads only missing assets. Identical uploaded files are kept; different files, unrelated/edited drafts and all published releases are refused. A known empty GitHub `starter` placeholder can be removed and retried only on the matching draft. There is no `--clobber`, forced tag update or published-asset replacement. If code or notes change, create and qualify a new build before attempting another draft; the command does not silently retarget an existing version.

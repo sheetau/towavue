@@ -2,7 +2,7 @@ towavue Setup sources
 
 This archive contains the exact installer build sources and input manifests
 recorded in SOURCES.json, plus LICENSE-APACHE and NOTICE for these sources.
-From release 1.0.9, CODEC-PATENTS.txt describes the project's position on
+From release 1.1.0, CODEC-PATENTS.txt describes the project's position on
 the bundled codecs. The installed guide links to the same text offline.
 The historical MIT text under third-party/towavue-legacy/ is retained only
 for earlier application payloads; see that directory's README.md.
@@ -16,8 +16,8 @@ From that directory, run Windows PowerShell with the following external inputs:
 docs/setup-inputs.json pins the application/native source companion and its
 binary binding. Extract that companion separately to read BINDING.json and
 the application/native build instructions. Supply the matching executable and
-the exact runtime files in BINDING.json (91 from 1.0.9). Do not use a whole
-compiler prefix/bin directory. Starting with 1.0.9, Setup excludes OpenH264,
+the exact runtime files in BINDING.json (91 from 1.1.0). Do not use a whole
+compiler prefix/bin directory. Starting with 1.1.0, Setup excludes OpenH264,
 HEVC encoders and VVC. It retains HEVC playback and never downloads a codec.
 docs/nsis-inputs.json and docs/vc-redist-inputs.json identify the original
 portable compiler and Microsoft prerequisite package by size/hash/version.

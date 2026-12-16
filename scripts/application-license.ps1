@@ -6,7 +6,7 @@ function Get-TowavueLicenseProfile([string]$ReleaseVersion) {
     }
     if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.2') {
         $materials = @('LICENSE-APACHE','NOTICE')
-        if ([version]$ReleaseVersion -ge [version]'1.0.9') { $materials += 'CODEC-PATENTS.txt' }
+        if ([version]$ReleaseVersion -ge [version]'1.1.0') { $materials += 'CODEC-PATENTS.txt' }
         return [pscustomobject]@{id='Apache-2.0';materials=$materials}
     }
     return [pscustomobject]@{id='MIT OR Apache-2.0';materials=@('LICENSE-MIT','LICENSE-APACHE')}
@@ -14,12 +14,12 @@ function Get-TowavueLicenseProfile([string]$ReleaseVersion) {
 
 # Setup archives include this helper. Preserve verification of earlier manifests.
 function Get-TowavueRuntimeCount([string]$ReleaseVersion) {
-    if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.0.9') { return 91 }
+    if ($ReleaseVersion -and [version]$ReleaseVersion -ge [version]'1.1.0') { return 91 }
     return 94
 }
 
 function Assert-TowavueCodecPolicy([string]$ReleaseVersion, $Files) {
-    if (-not $ReleaseVersion -or [version]$ReleaseVersion -lt [version]'1.0.9') { return }
+    if (-not $ReleaseVersion -or [version]$ReleaseVersion -lt [version]'1.1.0') { return }
     foreach ($file in $Files) {
         if ($file.name -match 'openh264' -or $file.imports.name -match 'openh264') {
             throw 'OpenH264 is prohibited in the runtime and its imports.'

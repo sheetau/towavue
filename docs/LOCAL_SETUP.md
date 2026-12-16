@@ -4,7 +4,7 @@ For production asset assembly and publication, see [Releasing](RELEASING.md). Th
 
 ## Production identity and version transitions
 
-From 1.0.9, bind 91 runtime files plus the executable. Setup must exclude OpenH264, HEVC encoders and VVC. An update removes the obsolete owned DLLs for OpenH264, Kvazaar and Crypto++ through the normal inventory transaction. Keep the rollback copy until commit, preserve unknown files and reject modified owned files according to the existing update rules. Never obtain a replacement codec from Cisco. The installed codec statement describes FFmpeg playback and Windows Media Foundation export.
+From 1.1.0, bind 91 runtime files plus the executable. Setup must exclude OpenH264, HEVC encoders and VVC. An update removes the obsolete owned DLLs for OpenH264, Kvazaar and Crypto++ through the normal inventory transaction. Keep the rollback copy until commit, preserve unknown files and reject modified owned files according to the existing update rules. Never obtain a replacement codec from Cisco. The installed codec statement describes FFmpeg playback and Windows Media Foundation export.
 
 Interactive production Setup offers **Launch towavue**, checked by default, on Finish. It launches once only when the checked Finish action is accepted. The option is hidden after restoration or prerequisite result 3010; silent Setup never launches the app, because the authenticated updater owns restart. Historical evaluation/fixture installers retain their no-launch behavior.
 

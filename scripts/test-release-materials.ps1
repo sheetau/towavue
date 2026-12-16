@@ -20,14 +20,14 @@ function Assert-Refused([scriptblock]$Action, [string]$Expected) {
 $obsolete = [pscustomobject]@{name='libOpenH264-7.dll'}
 $linked = [pscustomobject]@{name='avcodec-63.dll';imports=@($obsolete)}
 Assert-TowavueCodecPolicy '1.0.8' @($obsolete,$linked)
-if ((Get-TowavueRuntimeCount '1.0.8') -ne 94 -or (Get-TowavueRuntimeCount '1.0.9') -ne 91) { throw 'Runtime profile mismatch.' }
-Assert-Refused { Assert-TowavueCodecPolicy '1.0.9' @($obsolete) } 'OpenH264 is prohibited'
+if ((Get-TowavueRuntimeCount '1.0.8') -ne 94 -or (Get-TowavueRuntimeCount '1.1.0') -ne 91) { throw 'Runtime profile mismatch.' }
+Assert-Refused { Assert-TowavueCodecPolicy '1.1.0' @($obsolete) } 'OpenH264 is prohibited'
 Assert-Refused { Assert-TowavueCodecPolicy '1.1.0' @($linked) } 'OpenH264 is prohibited'
 foreach ($name in @('libkvazaar-7.dll','libvvenc.dll','libvvdec.dll','libx265-209.dll')) {
     $blocked = [pscustomobject]@{name=$name}
     $dependency = [pscustomobject]@{name='avcodec-63.dll';imports=@($blocked)}
     Assert-TowavueCodecPolicy '1.0.8' @($blocked,$dependency)
-    Assert-Refused { Assert-TowavueCodecPolicy '1.0.9' @($blocked) } 'HEVC encoders and VVC'
+    Assert-Refused { Assert-TowavueCodecPolicy '1.1.0' @($blocked) } 'HEVC encoders and VVC'
     Assert-Refused { Assert-TowavueCodecPolicy '1.1.0' @($dependency) } 'HEVC encoders and VVC'
 }
 foreach ($version in @('0.0.0','1.0.0','65535.65535.65535')) { Assert-ReleaseVersion $version }

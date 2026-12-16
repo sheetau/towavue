@@ -16,7 +16,7 @@ The project chose a Windows-native route to simplify debugging and maintenance. 
 
 ## Isolated CI relink probe
 
-The original manual workflow used the historical BtbN image and its enabled codec set. It was retired in 1.0.9 to exclude all OpenH264 acquisition routes. Use the [native builder](NATIVE_FFMPEG_BUILD.md) for current checks.
+The original manual workflow used the historical BtbN image and its enabled codec set. It was retired in 1.1.0 to exclude all OpenH264 acquisition routes. Use the [native builder](NATIVE_FFMPEG_BUILD.md) for current checks.
 
 Run `34176348521` verified the source inputs but stopped on `manifest unknown` while pulling the image. The manifest request returned 404. Saved manifest and configuration digests matched and all 17 layer HEAD requests returned the expected sizes. No container build or reconstruction of those layers was verified.
 

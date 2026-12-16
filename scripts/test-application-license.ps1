@@ -35,7 +35,7 @@ Assert-Refused { Assert-TowavueReleaseLicense $repositoryRoot '1.0.1' } 'Applica
 
 # Reuse verified notice/runtime bytes and a historical EXE as a material-only
 # fixture. These version labels do not produce or qualify a release executable.
-foreach ($version in @('1.0.1','1.0.2','1.0.8','1.0.9','1.1.0')) {
+foreach ($version in @('1.0.1','1.0.2','1.0.8','1.1.0','1.1.1')) {
     $manifest = Get-Content -LiteralPath (Join-Path $materials 'app-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
     $manifest.release_version = $version
     $manifest.candidate = Get-ReleaseRecord $executable 'towavue.exe'
@@ -59,7 +59,7 @@ foreach ($version in @('1.0.1','1.0.2','1.0.8','1.0.9','1.1.0')) {
     $html = Get-TowavueLicenseLinks $version $links
     Assert-True ($html.Contains('href="LICENSE-APACHE"')) 'Apache link missing.'
     $guide = Get-TowavueCodecPatentGuide $links
-    if ([version]$version -ge [version]'1.0.9') {
+    if ([version]$version -ge [version]'1.1.0') {
         Assert-True ($guide -and $guide.Contains('href="CODEC-PATENTS.txt">codec patent position</a>')) 'Codec patent position link missing.'
         $missingLink = $links.Clone()
         $missingLink.Remove('CODEC-PATENTS.txt')
@@ -71,12 +71,12 @@ foreach ($version in @('1.0.1','1.0.2','1.0.8','1.0.9','1.1.0')) {
         Assert-True ($html.Contains('href="NOTICE"') -and -not $html.Contains('href="LICENSE-MIT"')) 'Current links offer a stale license or omit NOTICE.'
         Assert-True (-not (Test-Path -LiteralPath (Join-Path $arguments.OutputDirectory 'LICENSE-MIT'))) 'Current kit includes historical MIT.'
     }
-    if ($version -in @('1.0.2','1.0.9')) {
+    if ($version -in @('1.0.2','1.1.0')) {
         $links.Remove('NOTICE')
         Assert-Refused { Get-TowavueLicenseLinks $version $links } 'Missing application license link: NOTICE'
         $original = $manifest | ConvertTo-Json -Depth 12
         $mutations = @('missing-notice','corrupt-notice','stale-mit')
-        if ($version -eq '1.0.9') { $mutations += @('missing-policy','corrupt-policy') }
+        if ($version -eq '1.1.0') { $mutations += @('missing-policy','corrupt-policy') }
         foreach ($mutation in $mutations) {
             $changed = $original | ConvertFrom-Json
             $message = switch ($mutation) {
@@ -109,4 +109,4 @@ foreach ($version in @('1.0.1','1.0.2','1.0.8','1.0.9','1.1.0')) {
         }
     }
 }
-Write-Output "PASS: 1.0.2 license and 1.0.9 codec patent boundaries, exact copies, guide links, missing/corrupt notices and stale MIT refusals. Material-only fixtures, not release qualification. Evidence: $testRoot"
+Write-Output "PASS: 1.0.2 license and 1.1.0 codec patent boundaries, exact copies, guide links, missing/corrupt notices and stale MIT refusals. Material-only fixtures, not release qualification. Evidence: $testRoot"

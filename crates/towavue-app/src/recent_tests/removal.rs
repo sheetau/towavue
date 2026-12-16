@@ -139,3 +139,51 @@ fn picker_removes_derived_folders_and_files_without_closing_dirty_media() {
         source_bytes
     );
 }
+
+#[test]
+fn opening_a_missing_picker_file_removes_only_its_history_entry() {
+    let Some(root) = tests::isolated_test_root(
+        "recent_tests::removal::opening_a_missing_picker_file_removes_only_its_history_entry",
+    ) else {
+        return;
+    };
+    let removed = root.join("removed.bmp");
+    let present = root.join("present.bmp");
+    let history = root.join("recent.txt");
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let worker = RecentFiles::new(history.clone(), || {}).expect("worker");
+    for file in [&present, &removed] {
+        tab_transfer::tests::bitmap(file);
+        worker.record(file.clone());
+    }
+    app.recent_files = Some(worker);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while app.recent_paths.len() != 2 {
+        app.handle_app_event(AppEvent::RecentFilesReady);
+        assert!(Instant::now() < deadline, "initial picker history");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let owner = app.tabs.active_id();
+    std::fs::remove_file(&removed).expect("delete fixture");
+    app.handle_ui_action(UiAction::Recent(RecentAction::Open(
+        removed.clone(),
+        RecentKind::File,
+        OpenTarget::Tab,
+    )));
+    assert_eq!(app.recent_paths, std::slice::from_ref(&present));
+    assert_eq!(app.tabs.active_id(), owner);
+    assert!(app.gallery_paths.contains(&removed));
+    drop(app.recent_files.take());
+    let worker = RecentFiles::new(history, || {}).expect("reopen history");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Some(update) = worker.take_completed() {
+            assert!(update.error.is_none());
+            assert_eq!(menu::history_files(update.entries), [present]);
+            assert!(menu::history_files(update.gallery_entries).contains(&removed));
+            break;
+        }
+        assert!(Instant::now() < deadline, "reloaded picker history");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}

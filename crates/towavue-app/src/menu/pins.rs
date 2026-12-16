@@ -98,6 +98,7 @@ pub(crate) fn rows(ui: &mut egui::Ui, paths: &[PathBuf], available: f32) -> (Opt
                 egui::Sense::hover(),
             );
             let split = (rect.right() - button).max(rect.left());
+            let background = ui.painter().add(egui::Shape::Noop);
             let mut name = ui.new_child(
                 egui::UiBuilder::new()
                     .id_salt(path)
@@ -106,10 +107,28 @@ pub(crate) fn rows(ui: &mut egui::Ui, paths: &[PathBuf], available: f32) -> (Opt
             let row = name
                 .add_sized(
                     name.available_size(),
-                    egui::Button::new(crate::folder_navigation::folder_name(path)).truncate(),
+                    egui::Button::new((
+                        crate::folder_navigation::folder_name(path),
+                        egui::Atom::grow(),
+                    ))
+                    .gap(0.)
+                    .fill(egui::Color32::TRANSPARENT)
+                    .truncate(),
                 )
                 .help_path(path);
             let pin = crate::browser_controls::folder_pin(ui, rect.with_min_x(split), path, true);
+            // Paint one menu highlight but keep independent open and unpin hit targets.
+            let visuals = ui.style().interact(
+                if pin.hovered() || pin.has_focus() || pin.is_pointer_button_down_on() {
+                    &pin
+                } else {
+                    &row
+                },
+            );
+            ui.painter().set(
+                background,
+                egui::Shape::rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill),
+            );
             items.push((row.id, row.enabled()));
             if row.gained_focus() {
                 row.scroll_to_me(None);

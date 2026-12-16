@@ -480,10 +480,14 @@ fn show_items(
             }
             for id in *group {
                 if *id == PinnedFolders {
-                    let response = pins::submenu(ui, requested, ancestor, recent);
-                    items.push((response.id, response.enabled()));
-                    if response.gained_focus() {
-                        response.scroll_to_me(None);
+                    for response in [
+                        recent_submenu(ui, requested, ancestor, recent),
+                        pins::submenu(ui, requested, ancestor, recent),
+                    ] {
+                        items.push((response.id, response.enabled()));
+                        if response.gained_focus() {
+                            response.scroll_to_me(None);
+                        }
                     }
                     continue;
                 }
@@ -625,60 +629,6 @@ fn show_items(
                 }
                 chosen = chosen.or(command);
             }
-            if title == Text::MenuFile && index == 0 {
-                if recent.files.is_empty() && recent.folders.is_empty() {
-                    let id = egui::containers::menu::SubMenu::id_from_widget_id(ui.next_auto_id());
-                    egui::containers::menu::MenuState::from_ui(ui, |state, _| {
-                        if state.open_item == Some(id) {
-                            state.open_item = None;
-                        }
-                    });
-                    let label = text(ui.ctx(), Text::OpenRecent);
-                    let row = ui
-                        .add_enabled_ui(false, |ui| {
-                            crate::chrome::menu_button(ui, label, |_| ()).response
-                        })
-                        .inner;
-                    items.push((row.id, false));
-                    continue;
-                }
-                let category = ui.next_auto_id();
-                if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
-                    let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
-                    egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
-                    egui::containers::menu::MenuState::from_ui(ui, |state, _| {
-                        state.open_item = Some(id)
-                    });
-                }
-                let root = egui::containers::menu::find_menu_root(ui);
-                let parent = ui.ctx().read_response(root.id).expect("parent menu").rect;
-                let screen = ui.ctx().content_rect();
-                // Match the submenu's two-point gap outside the parent's frame.
-                // Constraining against the whole viewport makes egui slide a wide
-                // child back over its parent instead of placing it alongside.
-                let right = screen.right() - parent.right();
-                let left = parent.left() - screen.left();
-                // Keep the normal left-to-right cascade away from its root menu.
-                let side_width = if ancestor.is_some_and(|root| root.right() <= parent.left()) {
-                    right
-                } else {
-                    right.max(left)
-                };
-                let available_width = side_width - 2.0 - 1.0 / ui.ctx().pixels_per_point();
-                let menu = crate::chrome::menu_button(ui, text(ui.ctx(), Text::OpenRecent), |ui| {
-                    show_recent(ui, recent, available_width)
-                });
-                items.push((menu.response.id, menu.response.enabled()));
-                if menu.response.gained_focus() {
-                    menu.response.scroll_to_me(None);
-                }
-                if menu.inner == Some(true) {
-                    egui::containers::menu::MenuState::from_ui(ui, |state, _| {
-                        state.open_item = None
-                    });
-                    menu.response.request_focus();
-                }
-            }
         }
         if title == Text::MenuView {
             crate::chrome::separator(ui);
@@ -763,6 +713,57 @@ fn language_menu(
 }
 
 pub(crate) const RECENT_MENU_LIMIT: usize = 10;
+
+fn recent_submenu(
+    ui: &mut egui::Ui,
+    requested: Option<egui::Id>,
+    ancestor: Option<egui::Rect>,
+    recent: &mut MenuData<'_>,
+) -> egui::Response {
+    if recent.files.is_empty() && recent.folders.is_empty() {
+        let id = egui::containers::menu::SubMenu::id_from_widget_id(ui.next_auto_id());
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| {
+            if state.open_item == Some(id) {
+                state.open_item = None;
+            }
+        });
+        let label = text(ui.ctx(), Text::OpenRecent);
+        return ui
+            .add_enabled_ui(false, |ui| {
+                crate::chrome::menu_button(ui, label, |_| ()).response
+            })
+            .inner;
+    }
+    let category = ui.next_auto_id();
+    if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
+        let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
+        egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
+    }
+    let root = egui::containers::menu::find_menu_root(ui);
+    let parent = ui.ctx().read_response(root.id).expect("parent menu").rect;
+    let screen = ui.ctx().content_rect();
+    // Match the submenu's two-point gap outside the parent's frame.
+    // Constraining against the whole viewport makes egui slide a wide
+    // child back over its parent instead of placing it alongside.
+    let right = screen.right() - parent.right();
+    let left = parent.left() - screen.left();
+    // Keep the normal left-to-right cascade away from its root menu.
+    let side_width = if ancestor.is_some_and(|root| root.right() <= parent.left()) {
+        right
+    } else {
+        right.max(left)
+    };
+    let available_width = side_width - 2.0 - 1.0 / ui.ctx().pixels_per_point();
+    let menu = crate::chrome::menu_button(ui, text(ui.ctx(), Text::OpenRecent), |ui| {
+        show_recent(ui, recent, available_width)
+    });
+    if menu.inner == Some(true) {
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = None);
+        menu.response.request_focus();
+    }
+    menu.response
+}
 
 fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f32) -> bool {
     crate::chrome::menu(ui);
@@ -1304,12 +1305,18 @@ mod tests {
                 frame(vec![]);
             }
             let (tree, _) = frame(vec![]);
-            let id = tree
-                .nodes
-                .iter()
-                .find(|(_, n)| n.label() == Some(label))
-                .expect(label)
-                .0;
+            let node = |label: &str| {
+                tree.nodes
+                    .iter()
+                    .find(|(_, n)| n.label() == Some(label))
+                    .expect(label)
+            };
+            if label == "Pinned folders" {
+                let recent = node("Open Recent").1.bounds().expect("recent bounds");
+                let pins = node(label).1.bounds().expect("pin bounds");
+                assert!(pins.y0 >= recent.y1 && pins.y0 - recent.y1 < 5.);
+            }
+            let id = node(label).0;
             let (_, action) = frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {
                 target_tree: TreeId::ROOT,
                 target_node: id,

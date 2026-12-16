@@ -2342,7 +2342,10 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
         let mut browser = Browser::default();
         browser.sync_folder(Path::new("C:/Pictures"), &context);
         browser.worker_failed = true;
-        browser.pins = Arc::new(vec![folder.clone()]);
+        browser.pins = Arc::new(vec![
+            folder.clone(),
+            PathBuf::from("C:/Other/A much wider name"),
+        ]);
         let size = egui::vec2(960., 400.);
         let mut render = |events| action_frame(&context, &mut browser, size, events);
         for _ in 0..3 {
@@ -2372,7 +2375,31 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
         }
         let output = render(vec![]).0;
         let row = node(&output, "Selected");
-        assert!(node(&output, "Unpin folder: Selected").left() >= row.right() - 0.5);
+        let pin = node(&output, "Unpin folder: Selected");
+        assert!(pin.left() >= row.right() - 0.5);
+        let left = |label: &str| {
+            output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos.x),
+                    _ => None,
+                })
+                .expect("folder name")
+        };
+        assert!((left("Selected") - left("A much wider name")).abs() <= 1.);
+        for hover in [row.center(), pin.center()] {
+            render(vec![egui::Event::PointerMoved(hover)]);
+            let hovered = render(vec![]).0;
+            assert!(
+                hovered.shapes.iter().any(|s| matches!(&s.shape,
+                    egui::Shape::Rect(r) if r.fill == chrome::HOVER
+                        && r.rect.contains(row.left_center() + egui::vec2(1., 0.))
+                        && r.rect.contains(pin.right_center() - egui::vec2(1., 0.))
+                )),
+                "full row hover at {hover:?}"
+            );
+        }
         let point = node(&output, label).center();
         render(press(point, button, true));
         assert_eq!(

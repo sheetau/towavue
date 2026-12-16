@@ -2108,33 +2108,33 @@ where
         self.request_redraw();
     }
 
+    fn remove_picker_entry(&mut self, path: PathBuf, kind: towavue_runtime_windows::RecentKind) {
+        use towavue_runtime_windows::RecentKind;
+        let paths = match kind {
+            RecentKind::File => &mut self.recent_paths,
+            RecentKind::Folder => &mut self.recent_folders,
+        };
+        let before = paths.len();
+        paths.retain(|old| *old != path);
+        if paths.len() == before {
+            return;
+        }
+        if kind == RecentKind::File {
+            self.viewed_media.forget_picker(Some(&path));
+        }
+        if let Some(recent) = &self.recent_files {
+            recent.remove_from_picker(path, kind);
+        }
+        self.request_redraw();
+    }
+
     fn handle_recent_action(&mut self, action: menu::RecentAction) {
         let language = self.language();
         if self.modal_input_blocked() {
             return;
         }
         match action {
-            menu::RecentAction::Remove(path, kind) => {
-                let listed = match kind {
-                    towavue_runtime_windows::RecentKind::File => self.recent_paths.contains(&path),
-                    towavue_runtime_windows::RecentKind::Folder => {
-                        self.recent_folders.contains(&path)
-                    }
-                };
-                if listed && let Some(recent) = &self.recent_files {
-                    recent.remove_from_picker(path.clone(), kind);
-                }
-                match kind {
-                    towavue_runtime_windows::RecentKind::File => {
-                        self.viewed_media.forget_picker(Some(&path));
-                        self.recent_paths.retain(|old| *old != path);
-                    }
-                    towavue_runtime_windows::RecentKind::Folder => {
-                        self.recent_folders.retain(|old| *old != path)
-                    }
-                }
-                self.request_redraw();
-            }
+            menu::RecentAction::Remove(path, kind) => self.remove_picker_entry(path, kind),
             menu::RecentAction::Clear => self.open_native_prompt(FallbackPrompt::ClearRecent),
             menu::RecentAction::Open(path, kind, target) => {
                 if target == menu::OpenTarget::Tab
@@ -2154,6 +2154,13 @@ where
                 let path = match canonical_shell_path(&path) {
                     Ok(path) => path,
                     Err(error) => {
+                        // Reuse the open attempt. Search-only hits and transient IO errors
+                        // must not change history or suppress a pending visit.
+                        if error.kind() == std::io::ErrorKind::NotFound
+                            && kind == towavue_runtime_windows::RecentKind::File
+                        {
+                            self.remove_picker_entry(path.clone(), kind);
+                        }
                         self.set_status(towavue_core::localization::formatted::open_failed(
                             language,
                             &path.display().to_string(),

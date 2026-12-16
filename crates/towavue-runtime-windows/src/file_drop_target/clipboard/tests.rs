@@ -9,7 +9,9 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
         OleInitialize(None)?;
     }
     let _apartment = dialog::DialogApartment;
-    let root = std::env::temp_dir().join(format!("towavue-clipboard-{}", std::process::id()));
+    // Shell data objects expand short paths such as RUNNER~1 in the CI temp directory.
+    let temporary = crate::canonical_shell_path(&std::env::temp_dir())?;
+    let root = temporary.join(format!("towavue-clipboard-{}", std::process::id()));
     fs::create_dir(&root)?;
     let folder = root.join("out");
     fs::create_dir(&folder)?;

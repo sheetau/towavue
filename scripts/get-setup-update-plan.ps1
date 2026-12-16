@@ -23,7 +23,7 @@ if ($InstallDirectory -eq $IncomingPayloadDirectory -or
     $InstallDirectory.StartsWith($IncomingPayloadDirectory + '\',[StringComparison]::OrdinalIgnoreCase) -or
     $IncomingPayloadDirectory.StartsWith($InstallDirectory + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Installed and incoming payload directories must not overlap.' }
 
-function Read-Inventory([string]$Root,[string]$OwnershipId) {
+function Read-Inventory([string]$Root,[string]$OwnershipId,[string]$Label) {
     $record = Get-Record $Root 'licenses/INSTALLED-FILES.json'
     $inventory = Get-Content -LiteralPath (Join-Path $Root $record.name) -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($inventory.schema_version -notin @(1,2) -or -not $inventory.files -or $inventory.files -isnot [array]) { throw 'Invalid update inventory schema.' }
@@ -44,6 +44,7 @@ function Read-Inventory([string]$Root,[string]$OwnershipId) {
         $files.Add($file.name,$file)
     }
     if (-not $files.ContainsKey('towavue.exe')) { throw 'Update inventory has no application executable.' }
+    $verified = 0
     foreach ($name in $files.Keys) {
         $parent = $name
         while ($parent.Contains('/')) {
@@ -52,6 +53,10 @@ function Read-Inventory([string]$Root,[string]$OwnershipId) {
         }
         $actual = Get-Record $Root $name
         if ($actual.bytes -ne $files[$name].bytes -or $actual.sha256 -cne $files[$name].sha256) { throw "Update file differs from its recorded bytes; preserve the replacement: $name" }
+        $verified++
+        if ($verified % 250 -eq 0 -or $verified -eq $files.Count) {
+            Write-Verbose "Verified $Label files: $verified of $($files.Count)."
+        }
     }
     $files.Add($record.name,$record)
     if ($version -and [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $Root 'towavue.exe')).ProductVersion -cne $version) { throw 'Application version differs from its production inventory.' }
@@ -76,8 +81,8 @@ if (-not $sameDirectory -and $values.directory -match '^[A-Za-z]:\\' -and (Test-
     $sameDirectory = [TowavueUpdatePaths]::Expand($values.directory) -eq $InstallDirectory
 }
 if ($values.id -cnotmatch '^towavue-(local|release)-[0-9a-f]{64}$' -or -not $sameDirectory) { throw 'Installation marker belongs to another payload or directory.' }
-$oldInventory = Read-Inventory $InstallDirectory $values.id
-$newInventory = Read-Inventory $IncomingPayloadDirectory $IncomingOwnershipId
+$oldInventory = Read-Inventory $InstallDirectory $values.id 'installed'
+$newInventory = Read-Inventory $IncomingPayloadDirectory $IncomingOwnershipId 'incoming'
 if ([bool]$oldInventory.version -ne [bool]$newInventory.version) { throw 'Production and evaluation payloads cannot replace each other.' }
 if ($newInventory.version -and [version]$newInventory.version -le [version]$oldInventory.version) { throw 'Production updates must have a newer version.' }
 $oldFiles = $oldInventory.files

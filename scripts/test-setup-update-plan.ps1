@@ -89,6 +89,10 @@ Assert-True ($plan.actions.Count -eq 5 -and $plan.old_metadata.Count -eq 2 -and 
 Assert-True (-not @($plan.actions | Where-Object { $_.name -eq 'user-media.txt' }).Count) 'User file was claimed by updater.'
 Assert-True ((Get-Snapshot $pair) -ceq $before) 'Successful plan modified files.'
 $repeat = & $planner @pair
+$stream = @(& $planner @pair -Verbose 4>&1)
+$progress = @($stream | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] } | ForEach-Object { $_.Message })
+Assert-True ($progress -contains 'Verified installed files: 3 of 3.' -and $progress -contains 'Verified incoming files: 3 of 3.') 'Missing inventory progress.'
+Assert-True (($stream | Where-Object { $_ -is [string] }) -ceq $repeat) 'Progress changed the plan output.'
 Push-Location $env:TEMP
 try { Assert-True ((& $planner @pair) -ceq $repeat) 'Working directory changed the plan.' } finally { Pop-Location }
 Copy-Item -LiteralPath (Join-Path $pair.IncomingPayloadDirectory 'towavue.exe') -Destination (Join-Path $pair.InstallDirectory 'towavue.exe')
@@ -140,6 +144,27 @@ try {
 }
 finally { $locked.Dispose() }
 & $planner @pair | Out-Null
+# A previously verified directory must not authorize a later link at the same path.
+$recordsRoot = Join-Path $trialRoot 'record-checks'
+$nested = Join-Path $recordsRoot 'nested'
+$moved = Join-Path $recordsRoot 'moved'
+Write-Trial (Join-Path $nested 'file.dll') 'verified'
+$record = Get-Record $recordsRoot 'nested/file.dll'
+Assert-True ($record.bytes -eq 8) 'Nested inventory file changed.'
+function Expect-RecordFailure([string]$Name,[string]$Message) {
+    $rejected = $false
+    try { Get-Record $recordsRoot $Name | Out-Null }
+    catch { if ($Message -and -not $_.Exception.Message.Contains($Message)) { throw }; $rejected = $true }
+    Assert-True $rejected "Invalid inventory file was accepted: $Name"
+}
+Expect-RecordFailure 'nested' 'Missing update file'
+Expect-RecordFailure 'nested/file.dll/child' ''
+Expect-RecordFailure 'nested/missing.dll' 'Missing update file'
+Expect-RecordFailure ('nested/' + ('x' * 260)) ''
+Rename-Item -LiteralPath $nested -NewName 'moved'
+New-Item -ItemType Junction -Path $nested -Target $moved | Out-Null
+Expect-RecordFailure 'nested/file.dll' 'reparse points'
+Expect-RecordFailure 'nested' 'reparse points'
 $pair = New-Pair 'junction'
 $junction = Join-Path (Split-Path -Parent $pair.InstallDirectory) 'junction'
 New-Item -ItemType Junction -Path $junction -Target $pair.InstallDirectory | Out-Null

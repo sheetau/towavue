@@ -4,6 +4,7 @@ if (-not ('TowavueUpdatePaths' -as [type])) {
     Add-Type @'
 using System;
 using System.ComponentModel;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 public static class TowavueUpdatePaths {
@@ -20,6 +21,21 @@ public static class TowavueUpdatePaths {
             }
         }
     }
+    // Get-Record requires an existing file. Check every component on each pass,
+    // without a provider lookup per ancestor or any cached trust across files.
+    public static void CheckInventoryFile(string path, string name) {
+        for (string current = path; current != null; current = Path.GetDirectoryName(current)) {
+            FileAttributes attributes;
+            try { attributes = File.GetAttributes(current); }
+            catch (FileNotFoundException) { throw new FileNotFoundException("Missing update file: " + name); }
+            catch (DirectoryNotFoundException) { throw new DirectoryNotFoundException("Missing update file: " + name); }
+            if ((attributes & FileAttributes.ReparsePoint) != 0)
+                throw new IOException("Update paths must not traverse reparse points.");
+            bool directory = (attributes & FileAttributes.Directory) != 0;
+            if (current == path && directory) throw new IOException("Missing update file: " + name);
+            if (current != path && !directory) throw new IOException("Update path ancestor is not a directory.");
+        }
+    }
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     private static extern uint GetLongPathNameW(string path, StringBuilder output, uint size);
     public static string Expand(string path) {
@@ -32,8 +48,11 @@ public static class TowavueUpdatePaths {
 }
 '@
 }
-function Assert-LocalPath([string]$Path) {
+function Assert-LocalRoot([string]$Path) {
     if ($Path -notmatch '^[A-Za-z]:[\\/]' -or $Path.TrimEnd('\','/').Length -le 2) { throw 'Use an absolute dedicated local directory.' }
+}
+function Assert-LocalPath([string]$Path) {
+    Assert-LocalRoot $Path
     $current = $Path
     while ($current) {
         if (Test-Path -LiteralPath $current) {
@@ -56,8 +75,8 @@ function Assert-Name([string]$Name) {
 }
 function Get-Record([string]$Root,[string]$Name) {
     $path = Join-Path $Root $Name
-    Assert-LocalPath $path
-    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing update file: $Name" }
+    Assert-LocalRoot $path
+    [TowavueUpdatePaths]::CheckInventoryFile($path,$Name)
     if ([TowavueUpdatePaths]::Expand($path) -ne $path) { throw 'Update inventory uses a short-name alias.' }
     $item = Get-Item -LiteralPath $path
     return [pscustomobject]@{name=$Name;bytes=$item.Length;sha256=(Get-FileHash -LiteralPath $path).Hash.ToLowerInvariant()}

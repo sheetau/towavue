@@ -375,22 +375,25 @@ impl Browser {
                         .notice
                         .clone()
                         .or_else(|| path.as_deref().map(crate::display_name));
-                    let name_width = name
+                    // Reserve a share for the name before shortening breadcrumbs.
+                    // The final slot can also use any space the crumbs leave free.
+                    let reserved = name
                         .as_ref()
                         .map_or(0.0, |name| crate::status_bar::width(ui, name))
                         .min(((search.right() - left) * 0.4).max(0.0));
                     let address = Rect::from_min_max(
                         egui::pos2(left, search.top()),
                         egui::pos2(
-                            (search.right() - name_width - chrome::TAB_PADDING - 2.0).max(left),
+                            (search.right() - reserved - chrome::TAB_PADDING - 2.0).max(left),
                             search.bottom(),
                         ),
                     );
                     let end = self.address_bar(ui, address, &mut target);
                     if let Some(name) = name {
-                        let slot = Rect::from_min_size(
-                            egui::pos2(end + chrome::TAB_PADDING, search.top()),
-                            egui::vec2(name_width, 24.0),
+                        let start = (end + chrome::TAB_PADDING).min(search.right());
+                        let slot = Rect::from_min_max(
+                            egui::pos2(start, search.top()),
+                            search.right_bottom(),
                         );
                         let response = crate::status_bar::item_at(
                             ui,

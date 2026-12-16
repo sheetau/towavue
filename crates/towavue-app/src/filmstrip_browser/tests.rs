@@ -2448,6 +2448,42 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
 }
 
 #[test]
+fn filmstrip_filename_uses_space_left_by_short_breadcrumbs() {
+    for density in [1.0, 1.25, 2.0] {
+        let context = context(density);
+        let mut browser = Browser::default();
+        browser.sync_folder(Path::new("C:/Pictures"), &context);
+        browser.worker_failed = true;
+        browser.counts.values = [124, 100, 23, 1];
+        let name = format!("{}.png", "W".repeat(54));
+        browser.current_path = Some(browser.folder.join(&name));
+        for (width, elided) in [(1280., false), (640., true)] {
+            let size = egui::vec2(width, 400.);
+            let mut output = egui::FullOutput::default();
+            for _ in 0..3 {
+                output = frame(&context, &mut browser, size, vec![]).0;
+            }
+            let slot = node(&output, &name);
+            let filters = node(&output, "All");
+            assert!(node(&output, "Pictures").right() < slot.left());
+            assert!(slot.right() < filters.left());
+            let text = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(text) if text.galley.job.text == name => Some(text),
+                    _ => None,
+                })
+                .expect("displayed filename");
+            assert_eq!(text.galley.elided, elided, "{density}x at {width}");
+            if elided {
+                assert!(filters.left() - slot.right() < 24.0);
+            }
+        }
+    }
+}
+
+#[test]
 fn filmstrip_filename_has_full_path_help_only_while_visible() {
     let context = context(1.25);
     context.global_style_mut(|style| {

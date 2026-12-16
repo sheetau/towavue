@@ -93,6 +93,7 @@ impl CommandPalette {
                             format!("{title} ({action})")
                         },
                     );
+                    let title = self.original_files.title(definition.id, &title);
                     let background = ui.painter().add(egui::Shape::Noop);
                     let mut atoms = egui::Atoms::new((
                         highlight::label(
@@ -117,6 +118,9 @@ impl CommandPalette {
                             ui.set_max_width(
                                 (context.content_rect().width() - 32.0).clamp(1.0, 588.0),
                             );
+                            if let Some(hint) = self.original_files.hint(definition.id, language) {
+                                ui.label(hint);
+                            }
                             ui.add(
                                 egui::Label::new(crate::hover_help::shortcut(&title, &shortcut))
                                     .wrap(),

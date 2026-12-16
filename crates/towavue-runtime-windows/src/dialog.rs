@@ -101,7 +101,7 @@ pub enum FileDialogKind {
 
 // Resolve and restore on the UI thread, before any modal worker positions its
 // window. Each worker retains the owning Arc until the native dialog returns.
-fn dialog_owner(owner: &impl HasWindowHandle) -> Result<isize, DialogError> {
+pub(crate) fn dialog_owner(owner: &impl HasWindowHandle) -> Result<isize, DialogError> {
     let handle = owner
         .window_handle()
         .map_err(|_| DialogError::OwnerUnavailable)?;
@@ -376,6 +376,43 @@ pub fn confirm_file_delete(
     )
 }
 
+pub(crate) fn replace_existing(
+    owner: HWND,
+    language: Language,
+    source: &std::path::Path,
+    destination: &std::path::Path,
+) -> windows::core::Result<bool> {
+    let title = wide(Text::CommandPasteFiles.in_language(language));
+    let instruction = wide(Text::PasteConflict.in_language(language));
+    let message = wide(&format!(
+        "{}\n→ {}",
+        source.display(),
+        destination.display()
+    ));
+    let labels = button_labels(
+        language,
+        [(IDYES.0, Text::PasteReplace), (IDCANCEL.0, Text::PasteSkip)],
+    );
+    let buttons = labels.each_ref().map(button_view);
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        hwndParent: owner,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        pszWindowTitle: PCWSTR(title.as_ptr()),
+        pszMainInstruction: PCWSTR(instruction.as_ptr()),
+        pszContent: PCWSTR(message.as_ptr()),
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        nDefaultButton: IDCANCEL.0,
+        ..Default::default()
+    };
+    let mut button = IDCANCEL.0;
+    // SAFETY: the STA worker retains the owner and all button and path buffers
+    // until the synchronous call returns. Escape and close both mean Skip.
+    unsafe { TaskDialogIndirect(&config, Some(&mut button), None, None) }?;
+    Ok(button == IDYES.0)
+}
+
 fn clear_recent_message(
     language: Language,
     scope: &str,
@@ -623,7 +660,7 @@ fn unsaved_prompt_buttons(
         .collect()
 }
 
-fn start_dialog_worker<T: Send + 'static>(
+pub(crate) fn start_dialog_worker<T: Send + 'static>(
     choose: impl FnOnce() -> Result<T, DialogError> + Send + 'static,
     notify: impl FnOnce(Result<T, DialogError>) + Send + 'static,
 ) -> Result<(), DialogError> {
@@ -667,7 +704,7 @@ pub fn cursor_position_in_window(owner: &impl HasWindowHandle) -> Option<(i32, i
         .then_some((point.x, point.y))
 }
 
-struct DialogApartment;
+pub(crate) struct DialogApartment;
 
 #[cfg(feature = "presentation-verification")]
 fn trace_dialog_stage(stage: &str) {

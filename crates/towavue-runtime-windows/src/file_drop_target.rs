@@ -46,6 +46,7 @@ use windows::{
 };
 use winit::{event::WindowEvent, window::Window};
 
+pub mod clipboard;
 mod description;
 mod image;
 mod source;
@@ -551,15 +552,16 @@ fn point(at: &POINTL) -> POINT {
 }
 
 fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
+    data.as_ref().map(file_paths).unwrap_or_default()
+}
+
+fn file_paths(data: &IDataObject) -> Vec<PathBuf> {
     let format = FORMATETC {
         cfFormat: CF_HDROP.0,
         dwAspect: DVASPECT_CONTENT.0,
         lindex: -1,
         tymed: TYMED_HGLOBAL.0 as u32,
         ..Default::default()
-    };
-    let Some(data) = data.as_ref() else {
-        return Vec::new();
     };
     // SAFETY: GetData transfers one medium. Read the requested HDROP without
     // retaining its pointers, then release it through its supplied owner.
@@ -574,9 +576,11 @@ fn files(data: &Ref<IDataObject>) -> Vec<PathBuf> {
                 let length = DragQueryFileW(drop, index, None) as usize;
                 let mut buffer = vec![0; length + 1];
                 let copied = DragQueryFileW(drop, index, Some(&mut buffer)) as usize;
-                if copied != 0 {
-                    paths.push(OsString::from_wide(&buffer[..copied]).into());
+                if copied == 0 || copied != length {
+                    paths.clear();
+                    break;
                 }
+                paths.push(OsString::from_wide(&buffer[..copied]).into());
             }
         }
         ReleaseStgMedium(&mut medium);

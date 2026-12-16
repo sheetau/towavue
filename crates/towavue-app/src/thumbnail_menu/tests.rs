@@ -341,6 +341,16 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 ),
             ]);
         }
+        if scope == Scope::Filmstrip {
+            choices.insert(
+                3,
+                (
+                    Text::CommandCopyFile.in_language(language),
+                    Action::Original,
+                ),
+            );
+            choices.push((Text::FileProps.in_language(language), Action::Properties));
+        }
         for (index, (label, expected)) in choices.into_iter().enumerate() {
             let (_, tree) = frame(vec![], owner);
             let (target, node) = tree

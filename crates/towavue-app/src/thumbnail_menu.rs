@@ -26,6 +26,8 @@ pub(crate) enum Action {
     Window,
     Tab,
     Copy,
+    Original,
+    Properties,
     Reveal,
     RemoveHistory,
     File(file_operations::Kind),
@@ -80,6 +82,18 @@ pub(crate) fn show(
                 }
                 chrome::separator(ui);
             }
+            if scope == Scope::Filmstrip {
+                let row = ui
+                    .add_enabled(
+                        path.is_absolute(),
+                        egui::Button::new(Text::CommandCopyFile.in_language(language)),
+                    )
+                    .on_hover_text(Text::OriginalFileHint.in_language(language));
+                items.push((row.id, row.enabled()));
+                if row.clicked() {
+                    chosen = Some(Action::Original);
+                }
+            }
             for (label, action) in [
                 (
                     Text::CommandCopyFilePath.in_language(language),
@@ -129,6 +143,17 @@ pub(crate) fn show(
                             chosen = Some(Action::File(kind));
                         }
                     }
+                }
+            }
+            if scope == Scope::Filmstrip {
+                chrome::separator(ui);
+                let row = ui.add_enabled(
+                    path.is_absolute(),
+                    egui::Button::new(Text::FileProps.in_language(language)),
+                );
+                items.push((row.id, row.enabled()));
+                if row.clicked() {
+                    chosen = Some(Action::Properties);
                 }
             }
             keyboard.finish(ui, items);
@@ -255,11 +280,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     }
                 }
                 Action::Reveal => self.reveal_path(path),
-                Action::RemoveHistory | Action::File(_) => {}
+                Action::RemoveHistory | Action::File(_) | Action::Properties | Action::Original => {
+                }
             }
             return;
         }
         match intent.action {
+            Action::Original | Action::Properties
+                if intent.scope == Scope::Filmstrip && path.is_absolute() =>
+            {
+                use towavue_runtime_windows::file_clipboard::Action as Shell;
+                self.start_shell(if intent.action == Action::Original {
+                    Shell::Copy(path)
+                } else {
+                    Shell::Properties(path)
+                });
+            }
             Action::Copy => {
                 if let Some(context) = &self.ui_context {
                     context.copy_text(format!("\"{}\"", path.display()));
@@ -305,7 +341,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     menu::OpenTarget::Replace
                 },
             )),
-            Action::RemoveHistory | Action::File(_) => {}
+            Action::RemoveHistory | Action::File(_) | Action::Properties | Action::Original => {}
         }
     }
 }

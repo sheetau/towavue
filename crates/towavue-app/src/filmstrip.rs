@@ -155,6 +155,7 @@ impl RecentGrid {
 }
 
 pub struct Filmstrip {
+    pub(crate) background: Option<crate::original_files::Background>,
     pub(crate) grid_mode: bool,
     restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
@@ -205,6 +206,10 @@ pub struct Filmstrip {
 }
 
 impl Filmstrip {
+    pub fn selected_path(&self) -> Option<&Path> {
+        self.selection.as_deref()
+    }
+
     pub fn filter_changed(&mut self) {
         self.cancel_drag();
         self.layout = Default::default();
@@ -223,6 +228,7 @@ impl Filmstrip {
 
     pub fn new(cache: PreviewCache, notify: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         Ok(Self {
+            background: None,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
             generation: 0,
@@ -1281,6 +1287,14 @@ impl Filmstrip {
                 if ui.is_sizing_pass() {
                     context.request_discard("resolve filmstrip sizing before presentation");
                 }
+                let menu_response = self.background.as_ref().map(|menu| {
+                    let id = ui.make_persistent_id((
+                        "filmstrip-background",
+                        menu.owner.tab,
+                        menu.owner.instance,
+                    ));
+                    ui.interact(screen, id, egui::Sense::hover())
+                });
                 if !enabled || egui::Popup::is_any_open(context) {
                     let opacity = ui.opacity();
                     ui.disable();
@@ -1306,6 +1320,9 @@ impl Filmstrip {
                 };
                 if snapshot.items.is_empty() {
                     self.card_paths.clear();
+                    if let (Some(menu), Some(response)) = (&self.background, &menu_response) {
+                        menu.show(ui, response, &[], actions);
+                    }
                     ui.painter().text(
                         screen.center() - egui::vec2(0.0, header_height * 0.5),
                         Align2::CENTER_CENTER,
@@ -1767,6 +1784,9 @@ impl Filmstrip {
                 }
                 if let Some(bar) = context.read_response(output.id.with(0usize)) {
                     self.swipe.exclusions.push(bar.interact_rect);
+                }
+                if let (Some(menu), Some(response)) = (&self.background, &menu_response) {
+                    menu.show(ui, response, &self.swipe.exclusions, actions);
                 }
             });
         if editing && snapshot.is_some() {

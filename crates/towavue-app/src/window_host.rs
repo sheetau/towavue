@@ -723,7 +723,22 @@ impl WindowHost {
             Event::Window(key, AppEvent::SourceSavePublished(serial, result)) => {
                 self.finish_source_publication(key, serial, result)
             }
-            Event::Window(key, event) => {
+            Event::Window(key, mut event) => {
+                if let AppEvent::ShellFiles(
+                    crate::original_files::Phase::Validate { protected, .. },
+                    _,
+                ) = &mut event
+                {
+                    for (other, app) in &self.windows {
+                        if *other != key {
+                            protected.extend(
+                                app.tabs.tabs().iter().filter_map(|tab| {
+                                    tab.target.current_path().map(Path::to_owned)
+                                }),
+                            );
+                        }
+                    }
+                }
                 if let Some(app) = self.windows.get_mut(&key).filter(|app| !app.exit_requested) {
                     app.handle_app_event(event);
                 }

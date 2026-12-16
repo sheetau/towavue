@@ -69,6 +69,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
         } {
             values.insert(TogglePause, label.in_language(language).to_owned());
         }
+        self.palette.original_files = self.original_labels();
         self.palette.next_values = values;
     }
 }

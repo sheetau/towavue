@@ -66,6 +66,7 @@ mod metadata_export;
 mod native_import_tests;
 #[cfg(test)]
 mod native_input_tests;
+mod original_files;
 mod overlay_input;
 mod paint_snapshot;
 mod palette;
@@ -377,6 +378,7 @@ enum UiAction {
     ScrubImage(PathBuf, u64, egui::Id),
     OpenGalleryBackground(PathBuf),
     ThumbnailMenu(thumbnail_menu::Intent),
+    FilmstripBackground(original_files::Intent),
     TimelineMenu(timeline_menu::Intent),
     Recent(menu::RecentAction),
     OpenFilmstripMedia(PathBuf, bool),
@@ -411,6 +413,10 @@ enum UiAction {
 }
 
 enum AppEvent {
+    ShellFiles(
+        original_files::Phase,
+        towavue_runtime_windows::file_clipboard::Outcome,
+    ),
     NativeFileDrag(Vec<WindowEvent>, Option<(i32, i32)>),
     FileDragFinished(Option<String>),
     Redraw,
@@ -1152,6 +1158,7 @@ struct Application<N> {
     viewing_cursor: cursor::ViewingCursor,
     platform_cursor: egui::CursorIcon,
     media_cursors: Option<cursor::MediaCursors>,
+    original_files: original_files::State,
     file_operations: file_operations::State,
     save_picker: Option<save_as::Picker>,
     pending_dialog: Option<DialogIntent>,
@@ -1491,6 +1498,7 @@ where
             viewing_cursor: cursor::ViewingCursor::default(),
             platform_cursor: egui::CursorIcon::Default,
             media_cursors: None,
+            original_files: Default::default(),
             file_operations: file_operations::State::default(),
             save_picker: None,
             pending_dialog: None,
@@ -3696,6 +3704,7 @@ where
             return;
         }
         match event {
+            AppEvent::ShellFiles(phase, result) => self.shell_finished(phase, result),
             AppEvent::FileDragFinished(error) => {
                 if let Some(message) = error {
                     self.set_status(message);
@@ -4542,6 +4551,7 @@ where
     }
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        self.observe_file_clipboard(root.ctx());
         tab_icons::set(root.ctx(), self.shows_tab_icons());
         transparency::set(root.ctx(), self.shows_transparency_background());
         self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
@@ -5977,6 +5987,7 @@ where
                             change: None,
                         },
                         choices: menu::Choices {
+                            original_files: self.original_labels(),
                             media_order: self.media_order,
                             directory_order: self.directory_order,
                             order_change: None,
@@ -7963,6 +7974,7 @@ where
                 }
             }
             UiAction::Recent(action) => self.handle_recent_action(action),
+            UiAction::FilmstripBackground(intent) => self.background_action(intent),
             UiAction::ThumbnailMenu(intent) => self.handle_thumbnail_menu(intent),
             UiAction::TimelineMenu(intent) => self.handle_timeline_menu(intent),
             UiAction::RevealExport(shown) => {
@@ -8355,6 +8367,9 @@ where
                 if let Some(id) = self.tabs.active_id() {
                     self.request_guarded(GuardedAction::CloseTab(id));
                 }
+            }
+            CommandId::CopyFile | CommandId::PasteFiles | CommandId::FileProperties => {
+                self.original_command(command)
             }
             CommandId::ReopenClosedTab => self.reopen_closed_tab(),
             CommandId::CloseOtherTabs
@@ -10268,7 +10283,7 @@ where
                 return;
             }
         }
-        if self.file_operations.busy() {
+        if self.file_operations.busy() || self.original_files.busy() {
             self.set_status(
                 localization::Text::FileOperationBeforeLeaving
                     .in_language(language)
@@ -12280,6 +12295,8 @@ where
                 })
             }),
             source_deleted: self.current_source_deleted(),
+            has_file_target: self.has_file_target(),
+            can_paste_files: self.can_paste_files(),
             source_untitled: self.current_document_untitled(),
             has_unsaved_edits: self
                 .tabs
@@ -12315,6 +12332,7 @@ where
             || self.update_notice.is_some()
             || self.update_is_held() && !same_update
             || self.file_operations.busy()
+            || self.original_files.busy()
             || self.keyboard_settings.edit.is_some()
             || self.resize_dialog.is_some()
             || self.color_dialog.is_some()
@@ -12442,6 +12460,7 @@ where
         let deleted = self
             .displayed_tab
             .and_then(|id| self.deleted_sources.get(&id));
+        self.filmstrip.background = enabled.then(|| self.background_menu()).flatten();
         let held = deleted.map(|deleted| {
             self.filmstrip
                 .deleted_snapshot(deleted, self.folder_snapshot.as_ref())

@@ -24,7 +24,7 @@ pub(crate) const ORDER_DIRECTIONS: [(SortDirection, Text); 2] = [
     (SortDirection::Descending, Text::OrderDescending),
 ];
 
-pub(super) fn submenu(
+pub(crate) fn submenu(
     ui: &mut egui::Ui,
     folders: bool,
     requested: Option<egui::Id>,

@@ -9,6 +9,7 @@ fn silent_verification() -> bool {
 mod drag_ghost;
 mod file_drop_target;
 pub use file_drop_target::FileDropTarget;
+pub use file_drop_target::clipboard as file_clipboard;
 mod tab_cursor;
 pub use drag_ghost::DragGhost;
 pub use tab_cursor::{DropCursor, TabDragCursor};

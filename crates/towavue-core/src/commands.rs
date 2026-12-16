@@ -151,6 +151,9 @@ pub enum CommandId {
     CloseTabsRight,
     CloseAllTabs,
     ReopenClosedTab,
+    CopyFile,
+    PasteFiles,
+    FileProperties,
     CopyFilePath,
     RevealFile,
     ToggleFolderPin,
@@ -256,6 +259,9 @@ impl CommandId {
             Self::CloseTabsRight => "close_tabs_right",
             Self::CloseAllTabs => "close_all_tabs",
             Self::ReopenClosedTab => "reopen_closed_tab",
+            Self::CopyFile => "copy_file",
+            Self::PasteFiles => "paste_files",
+            Self::FileProperties => "file_properties",
             Self::CopyFilePath => "copy_file_path",
             Self::ToggleFolderPin => "toggle_folder_pin",
             Self::RevealFile => "reveal_file",
@@ -638,6 +644,8 @@ pub struct CommandContext {
     pub has_unsaved_edits: bool,
     pub save_options_changed: bool,
     pub source_deleted: bool,
+    pub has_file_target: bool,
+    pub can_paste_files: bool,
     pub source_untitled: bool,
     pub can_history_back: bool,
     pub can_history_forward: bool,
@@ -681,6 +689,11 @@ impl CommandDefinition {
             || self.id == CommandId::DisplayLanguage && context.language_saving
         {
             return false;
+        }
+        match self.id {
+            CommandId::CopyFile | CommandId::FileProperties => return context.has_file_target,
+            CommandId::PasteFiles => return context.can_paste_files,
+            _ => {}
         }
         if self.id == CommandId::DuplicateTab && (context.source_untitled || context.source_deleted)
         {
@@ -1132,6 +1145,9 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::CloseTabsRight, ANY_MEDIA),
     command(CommandId::CloseAllTabs, ANY_MEDIA),
     command(CommandId::ReopenClosedTab, &[]),
+    command(CommandId::CopyFile, ANY_MEDIA),
+    command(CommandId::PasteFiles, ANY_MEDIA),
+    command(CommandId::FileProperties, ANY_MEDIA),
     command(CommandId::CopyFilePath, ANY_MEDIA),
     command(CommandId::RevealFile, ANY_MEDIA),
     command(CommandId::ToggleFolderPin, ANY_MEDIA),

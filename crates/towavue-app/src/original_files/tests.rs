@@ -1,0 +1,178 @@
+use super::*;
+use towavue_core::{FolderMediaItem, FolderSnapshotSource, ShellIdentity};
+
+fn listing(root: &Path) -> FolderSnapshot {
+    FolderSnapshot {
+        folder_path: root.to_owned(),
+        folder_identity: ShellIdentity::new(vec![]),
+        items: ["current.png", "target.png"]
+            .map(|name| FolderMediaItem {
+                identity: ShellIdentity::new(vec![]),
+                path: root.join(name),
+                kind: MediaKind::Image,
+            })
+            .into(),
+        source: FolderSnapshotSource::LiveExplorerView,
+        sort_columns: vec![],
+        generation: 1,
+        captured_at: std::time::SystemTime::UNIX_EPOCH,
+    }
+}
+
+#[test]
+fn original_commands_require_current_targets_and_recheck_before_publication() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "original_files::tests::original_commands_require_current_targets_and_recheck_before_publication",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let path = root.join("current.png");
+    let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+    app.path = Some(path.clone());
+    app.media_kind = Some(MediaKind::Image);
+    app.displayed_tab = Some(tab);
+    app.original_files.sequence = Some(42);
+    assert_eq!(app.original_path(), Some(path.as_path()));
+    assert!(!app.can_paste_files());
+    let mut snapshot = listing(&root);
+    app.folder_snapshot = Some(snapshot.clone());
+    assert!(app.can_paste_files());
+    app.shell_finished(Phase::Preview(41), Outcome::Cut);
+    assert!(app.can_paste_files());
+    app.shell_finished(Phase::Preview(42), Outcome::Cut);
+    assert!(!app.can_paste_files());
+    app.shell_finished(Phase::Preview(42), Outcome::Count(3));
+    let labels = app.original_labels();
+    assert!(labels.title(CommandId::PasteFiles, "Paste").contains("(3)"));
+    assert_eq!(
+        labels.hint(CommandId::PasteFiles, app.language()),
+        Some(root.display().to_string())
+    );
+    snapshot.source = FolderSnapshotSource::DroppedImages;
+    snapshot.items[1].path = root.join("other/target.png");
+    app.folder_snapshot = Some(snapshot);
+    assert!(!app.can_paste_files());
+    app.filmstrip_open = true;
+    assert!(!app.has_file_target());
+    app.original_files.pending = Some(Request {
+        tab,
+        generation: app.media_generation,
+        folder: root,
+        sequence: 42,
+    });
+    app.shell_finished(
+        Phase::Validate {
+            sequence: 42,
+            protected: vec![],
+        },
+        Outcome::Count(1),
+    );
+    assert!(!app.original_files.busy());
+    assert!(app.status_message.is_none());
+}
+
+#[test]
+fn background_menu_is_available_on_gaps_and_empty_results() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "original_files::tests::background_menu_is_available_on_gaps_and_empty_results",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let path = root.join("current.png");
+    let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+    app.path = Some(path.clone());
+    app.media_kind = Some(MediaKind::Image);
+    app.displayed_tab = Some(tab);
+    app.filmstrip_open = true;
+    app.folder_snapshot = Some(listing(&root));
+    app.original_files.sequence = Some(42);
+    app.original_files.preview = Some(Outcome::Count(3));
+    for empty in [false, true] {
+        let mut snapshot = listing(&root);
+        if empty {
+            snapshot.items.clear();
+        }
+        let context = crate::fonts::test_context();
+        context.enable_accesskit();
+        context.global_style_mut(chrome::style);
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960., 576.));
+        let body = rect.shrink2(egui::vec2(0., 40.));
+        app.filmstrip.background = app.background_menu();
+        let mut frame = |events| {
+            let mut actions = Vec::new();
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(rect),
+                    events,
+                    ..Default::default()
+                },
+                |_| {
+                    app.filmstrip.show_legacy_horizontal(
+                        &context,
+                        body,
+                        Some(&snapshot),
+                        Some(&path),
+                        true,
+                        &mut actions,
+                    )
+                },
+            );
+            (
+                output.platform_output.accesskit_update.expect("tree"),
+                actions,
+            )
+        };
+        let press = |pos, button, pressed| {
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ]
+        };
+        for _ in 0..3 {
+            frame(vec![]);
+        }
+        for point in [egui::pos2(480., 20.), egui::pos2(480., 80.)] {
+            for down in [true, false] {
+                assert!(
+                    frame(press(point, egui::PointerButton::Secondary, down))
+                        .1
+                        .is_empty()
+                );
+            }
+            assert_eq!(egui::Popup::is_any_open(&context), body.contains(point));
+        }
+        let (tree, _) = frame(vec![]);
+        let labels: Vec<_> = tree
+            .nodes
+            .iter()
+            .filter_map(|(_, node)| node.label())
+            .collect();
+        let paste = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.label() == Some("Paste files here (3)"))
+            .unwrap_or_else(|| panic!("missing paste {labels:?}"));
+        assert!(
+            labels.contains(&"Media order") && labels.contains(&"Folder properties"),
+            "{labels:?}"
+        );
+        let bounds = paste.1.bounds().expect("paste row");
+        let center = egui::pos2(
+            ((bounds.x0 + bounds.x1) * 0.5) as f32,
+            ((bounds.y0 + bounds.y1) * 0.5) as f32,
+        );
+        frame(press(center, egui::PointerButton::Primary, true));
+        let (_, actions) = frame(press(center, egui::PointerButton::Primary, false));
+        assert!(
+            matches!(actions.as_slice(), [UiAction::FilmstripBackground(_)]),
+            "paste dispatch"
+        );
+    }
+}

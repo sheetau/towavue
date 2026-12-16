@@ -139,15 +139,28 @@ pub(super) fn publish(data: &IDataObject, label: Option<&str>) {
 }
 
 pub(super) fn write_description(data: &IDataObject, value: DROPDESCRIPTION) -> bool {
-    // SAFETY: the registered format has a fixed-size packed UTF-16 payload.
+    write_value(data, CFSTR_DROPDESCRIPTION, value)
+}
+
+pub(super) fn write_copy_effect(data: &IDataObject) -> bool {
+    write_value(
+        data,
+        windows::Win32::UI::Shell::CFSTR_PREFERREDDROPEFFECT,
+        DROPEFFECT_COPY.0,
+    )
+}
+
+// Only called with fixed-size, pointer-free Shell payloads.
+pub(super) fn write_value<T: Copy>(data: &IDataObject, name: PCWSTR, value: T) -> bool {
+    // SAFETY: the registered format has a fixed-size payload.
     // Shell file objects require ownership of custom formats. Transfer the
     // medium on success and release it here only if publication fails.
     unsafe {
-        let id = RegisterClipboardFormatW(CFSTR_DROPDESCRIPTION);
+        let id = RegisterClipboardFormatW(name);
         if id == 0 {
             return false;
         }
-        let Ok(memory) = GlobalAlloc(GHND, size_of::<DROPDESCRIPTION>()) else {
+        let Ok(memory) = GlobalAlloc(GHND, size_of::<T>()) else {
             return false;
         };
         let mut medium = STGMEDIUM {
@@ -155,7 +168,7 @@ pub(super) fn write_description(data: &IDataObject, value: DROPDESCRIPTION) -> b
             u: STGMEDIUM_0 { hGlobal: memory },
             ..Default::default()
         };
-        let ptr = GlobalLock(memory).cast::<DROPDESCRIPTION>();
+        let ptr = GlobalLock(memory).cast::<T>();
         if !ptr.is_null() {
             ptr.write_unaligned(value);
             let _ = GlobalUnlock(memory);
@@ -178,7 +191,7 @@ pub(super) fn write_description(data: &IDataObject, value: DROPDESCRIPTION) -> b
 /// # Safety
 /// Every bit pattern must be valid for T. The clipboard format must represent
 /// the requested fixed-size prefix without any borrowed pointers.
-unsafe fn read_value<T: Copy>(data: &IDataObject, name: PCWSTR) -> Option<T> {
+pub(super) unsafe fn read_value<T: Copy>(data: &IDataObject, name: PCWSTR) -> Option<T> {
     // SAFETY: validate the medium and allocation before copying unaligned
     // bytes. The caller guarantees T is valid even for a foreign payload.
     unsafe {

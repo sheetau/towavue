@@ -3,6 +3,7 @@ use towavue_core::RepeatMode;
 use towavue_runtime_windows::VideoExportQuality;
 
 pub(crate) struct Choices {
+    pub original_files: crate::original_files::Labels,
     pub media_order: towavue_core::ListingOrder,
     pub directory_order: towavue_core::ListingOrder,
     pub order_change: Option<(bool, towavue_core::ListingOrder)>,
@@ -25,6 +26,7 @@ pub(crate) struct Choices {
 impl Default for Choices {
     fn default() -> Self {
         Self {
+            original_files: Default::default(),
             media_order: Default::default(),
             directory_order: Default::default(),
             order_change: None,

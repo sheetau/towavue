@@ -11,7 +11,7 @@ mod image_choices_tests;
 #[cfg(test)]
 mod language_tests;
 mod numeric;
-mod order;
+pub(crate) mod order;
 pub(crate) use numeric::SeekSettings;
 pub(crate) use order::{ORDER_DIRECTIONS, order_keys, order_label};
 mod sizing;
@@ -128,7 +128,14 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ToggleHardwareEncode,
             ],
             &[RenameFile, MoveFile, DeleteFile],
-            &[CopyFilePath, RevealFile, ToggleFolderPin],
+            &[
+                CopyFile,
+                PasteFiles,
+                CopyFilePath,
+                RevealFile,
+                FileProperties,
+                ToggleFolderPin,
+            ],
             &[
                 DuplicateTab,
                 CloseTab,
@@ -565,11 +572,18 @@ fn show_items(
                 } else {
                     definition.title_in(language(ui.ctx()))
                 };
+                let title = recent.choices.original_files.title(*id, title);
                 let button = egui::Button::new(title).shortcut_text(
                     shortcut_text(ui, shortcuts.label(*id, context), enabled)
                         .atom_max_width(shortcut_width),
                 );
                 let response = ui.add_enabled(enabled, button);
+                if let Some(hint) = recent.choices.original_files.hint(*id, language(ui.ctx())) {
+                    response
+                        .clone()
+                        .on_disabled_hover_text(&hint)
+                        .on_hover_text(hint);
+                }
                 items.push((response.id, response.enabled()));
                 if response.gained_focus() {
                     response.scroll_to_me(None);
@@ -851,7 +865,7 @@ pub(crate) struct MenuKeyboard {
     rows: crate::chrome::MenuRows,
     active: bool,
     left: bool,
-    right: bool,
+    pub(crate) right: bool,
     requested_focus: Option<egui::Id>,
     initial_move: Option<bool>,
 }

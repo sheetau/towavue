@@ -20,6 +20,7 @@ impl GestureHint {
 
 #[derive(Clone, Copy, PartialEq)]
 enum LoadingOwner {
+    PasteFiles,
     Media(Option<TabId>, u64),
     ImageEdit(Option<TabId>, u64),
     Folder(u64),
@@ -88,15 +89,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         } else {
             None
         };
-        let pending = label
-            .map(|label| {
+        let pending = self
+            .original_files
+            .busy()
+            .then(|| {
                 (
-                    LoadingOwner::Media(
-                        self.tabs.active().map(|tab| tab.id),
-                        self.media_generation,
-                    ),
-                    label,
+                    LoadingOwner::PasteFiles,
+                    Text::PastingFiles.in_language(language),
                 )
+            })
+            .or_else(|| {
+                label.map(|label| {
+                    (
+                        LoadingOwner::Media(
+                            self.tabs.active().map(|tab| tab.id),
+                            self.media_generation,
+                        ),
+                        label,
+                    )
+                })
             })
             .or_else(|| {
                 self.image_edit_pending.then(|| {

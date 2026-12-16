@@ -92,6 +92,7 @@ impl<'a> PickerQuery<'a> {
 }
 
 pub struct CommandPalette {
+    original_files: crate::original_files::Labels,
     next_values: std::collections::BTreeMap<CommandId, String>,
     step: Option<options::Step>,
     query: String,
@@ -117,6 +118,7 @@ pub struct CommandPalette {
 impl Default for CommandPalette {
     fn default() -> Self {
         Self {
+            original_files: Default::default(),
             next_values: Default::default(),
             step: None,
             query: ">".into(),

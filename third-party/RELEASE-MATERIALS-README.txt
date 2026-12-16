@@ -5,7 +5,7 @@ Earlier versions retain their MIT OR Apache-2.0 terms; their application kit
 contains both license texts. Third-party components retain their own terms
 and original notices, independently of the application's license selection.
 
-From 1.0.9, CODEC-PATENTS.txt in this kit explains the project's position
+From 1.1.0, CODEC-PATENTS.txt in this kit explains the project's position
 on codec patents for its distribution of towavue for Windows. The
 statement leaves all licenses and their patent grants unchanged.
 
@@ -28,7 +28,7 @@ Obtain ordinary Cargo dependencies from their recorded sources; this is not
 an offline Cargo cache or a claim of bit-identical executable reproduction.
 The separate native kits retain sources, patches and build inputs. Compatible
 FFmpeg DLL replacement is not blocked by a startup hash allowlist.
-From 1.0.9, H.264 decoding uses native FFmpeg and H.264 encoding uses
+From 1.1.0, H.264 decoding uses native FFmpeg and H.264 encoding uses
 Windows Media Foundation. No OpenH264 module is included or downloaded.
 The runtime retains HEVC playback and excludes HEVC encoders and VVC.
 Older package inventories are retained for provenance.

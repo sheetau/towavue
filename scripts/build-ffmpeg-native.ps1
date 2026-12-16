@@ -17,7 +17,7 @@ $features = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/ffmpeg-nat
 $baseline = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-runtime-package-audit.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $toolchain = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-toolchain-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $media = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/msys2-media-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-# The archived package audit describes the pre-1.1.0 runtime.
+# Exclude retired packages from the archived runtime inventory.
 $baseline.packages = @($baseline.packages | Where-Object name -NotIn @('mingw-w64-x86_64-openh264','mingw-w64-x86_64-kvazaar','mingw-w64-x86_64-crypto++'))
 $baseline.runtime = @($baseline.runtime | Where-Object name -NotIn @('libopenh264-7.dll','libkvazaar-7.dll','libcryptopp.dll'))
 $codec = $baseline.runtime | Where-Object name -eq 'avcodec-63.dll'

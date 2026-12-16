@@ -267,8 +267,8 @@
     },
     {
       "name": "scripts/build-ffmpeg-native.ps1",
-      "bytes": 17631,
-      "sha256": "ecd0623638de50cba4354e7a11df32872ed8d159bc8c82b386b6b287e730a99d"
+      "bytes": 17633,
+      "sha256": "85e74d3a632e48cb589ed0eae1a0c95b906b3e992af7765bdaaa3cddc47c276d"
     },
     {
       "name": "scripts/test-ffmpeg-native-features.ps1",

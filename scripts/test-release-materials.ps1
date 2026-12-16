@@ -17,6 +17,16 @@ function Assert-Refused([scriptblock]$Action, [string]$Expected) {
     }
     throw "Expected refusal: $Expected"
 }
+# A retained kit can still match its digest after a checked-in builder changes.
+$inputs = Get-Content -LiteralPath (Join-Path $repositoryRoot 'docs/native-ffmpeg-material-inputs.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+if (-not $inputs.repository_materials.Count) { throw 'Missing FFmpeg repository materials.' }
+foreach ($record in $inputs.repository_materials) {
+    Assert-ReleaseFile (Join-Path $repositoryRoot $record.name) $record
+}
+$guide = Get-Content -LiteralPath (Join-Path $repositoryRoot 'third-party/RELEASE-MATERIALS-README.txt') -Raw -Encoding UTF8
+foreach ($topic in @('CODEC-PATENTS.txt','H.264 decoding')) {
+    if (-not $guide.Contains("From 1.1.0, $topic")) { throw "Incorrect release boundary for $topic." }
+}
 $obsolete = [pscustomobject]@{name='libOpenH264-7.dll'}
 $linked = [pscustomobject]@{name='avcodec-63.dll';imports=@($obsolete)}
 Assert-TowavueCodecPolicy '1.0.8' @($obsolete,$linked)

@@ -17,7 +17,7 @@ The collector extracts regular files and directories to an isolated tree, saves 
 
 ## Contents and limits
 
-The kit contains 54 files totaling 44,030,324 bytes. It includes the unchanged archives, patches, 19 original notices or related source files, builders, fixtures, pinned inputs and instructions. BUILD.json records 94 configure flags, 327 installed packages and 120 prefix inputs. RUNTIME.json records hashes, import names and types for 91 runtime files. Machine-specific paths become placeholders. INPUTS.json keeps the original record hashes. EVIDENCE.json marks successful completion. Executables, DLLs and static libraries stay outside the kit.
+The kit contains 54 files totaling 44,030,326 bytes. It includes the unchanged archives, patches, 19 original notices or related source files, builders, fixtures, pinned inputs and instructions. BUILD.json records 94 configure flags, 327 installed packages and 120 prefix inputs. RUNTIME.json records hashes, import names and types for 91 runtime files. Machine-specific paths become placeholders. INPUTS.json keeps the original record hashes. EVIDENCE.json marks successful completion. Executables, DLLs and static libraries stay outside the kit.
 
 The originals cover ARIB's LGPLv3 text and LGPL-2.1-or-later header, LCEVC's COPYING and Clear BSD terms, and librist's bundled MbedTLS 3.6.6 and cJSON. The earlier recipe investigation considered MbedTLS 4.2. The candidate used 3.6.6. Assess component terms and patents individually.
 

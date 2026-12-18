@@ -351,6 +351,56 @@ fn choose(host: &mut WindowHost, key: WindowKey, action: Action) {
 }
 
 #[test]
+fn focus_checks_are_silent_and_manual_checks_reach_the_active_owner() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "window_host::updates::tests::focus_checks_are_silent_and_manual_checks_reach_the_active_owner",
+    ) else {
+        return;
+    };
+    let (mut host, first, second) = host();
+    host.last_active_window = Some(second);
+    host.update_status("unchanged");
+    host.check_updates_on_focus();
+    let deadline = host.updates.next_check;
+    host.check_updates_on_focus();
+    assert!(host.updates.checking && host.updates.focus_check);
+    assert_eq!(deadline, host.updates.next_check);
+    host.update_event(UpdateEvent::Error {
+        message: "offline".into(),
+        startup: false,
+        operation: None,
+    });
+    assert!(!host.updates.checking);
+    assert_eq!(
+        host.windows[&first]
+            .status_message
+            .as_ref()
+            .expect("unchanged status")
+            .0,
+        "unchanged"
+    );
+    host.check_updates_on_focus();
+    choose(&mut host, second, Action::Check);
+    assert!(host.updates.manual_pending);
+    host.update_event(UpdateEvent::Current);
+    assert!(host.updates.checking && host.updates.manual && !host.updates.manual_pending);
+    ready(&mut host, UpdatePhase::Ready, false);
+    assert!(host.windows[&first].update_notice.is_none());
+    assert!(host.windows[&second].update_notice.is_some());
+    choose(&mut host, second, Action::Dismiss);
+    let periodic = host.updates.next_check;
+    host.check_updates_on_focus();
+    assert!(host.updates.focus_check);
+    ready(&mut host, UpdatePhase::Ready, false);
+    assert_eq!(periodic, host.updates.next_check);
+    assert!(!host.updates.checking && host.updates.notice.is_none());
+    choose(&mut host, second, Action::Check);
+    assert!(host.updates.manual);
+    ready(&mut host, UpdatePhase::Ready, false);
+    assert!(host.windows[&second].native_prompt.is_some());
+}
+
+#[test]
 fn downloaded_notice_waits_for_a_native_owner_window() {
     let Some(_root) = crate::tests::isolated_test_root(
         "window_host::updates::tests::downloaded_notice_waits_for_a_native_owner_window",

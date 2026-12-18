@@ -976,6 +976,9 @@ impl ApplicationHandler<Event> for WindowHost {
                     .filter(|window| window.id() == window_id)
                     .map(|_| *key)
             });
+            if self.last_active_window.is_some() {
+                self.check_updates_on_focus();
+            }
         }
         if let Some(app) = self.native_window(window_id) {
             app.window_event(event_loop, window_id, event);

@@ -125,7 +125,7 @@ pub(super) fn get(
                 PCWSTR::null(),
                 PCWSTR::null(),
                 ptr::null(),
-                WINHTTP_FLAG_SECURE,
+                WINHTTP_FLAG_SECURE | WINHTTP_FLAG_REFRESH,
             )
         })?;
         // SAFETY: bounded native buffers and synchronous calls on owned handles.

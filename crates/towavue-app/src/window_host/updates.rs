@@ -30,6 +30,9 @@ pub(super) struct Updates {
     unavailable: Option<String>,
     checking: bool,
     manual: bool,
+    manual_pending: bool,
+    focus_check: bool,
+    dismissed: Option<ReleaseVersion>,
     next_check: Option<Instant>,
     notice: Option<Notice>,
     attempt: Option<Attempt>,
@@ -78,6 +81,9 @@ impl WindowHost {
         self.updates.unavailable = None;
         self.updates.checking = false;
         self.updates.manual = false;
+        self.updates.manual_pending = false;
+        self.updates.focus_check = false;
+        self.updates.dismissed = None;
         self.updates.cancelling = None;
         self.updates.deferring = false;
         self.updates.notice = None;
@@ -97,7 +103,30 @@ impl WindowHost {
         self.update_status(text.in_language(self.language.settings.display));
     }
 
+    pub(super) fn check_updates_on_focus(&mut self) {
+        if self.updates.startup
+            || self.updates.shutdown_requested
+            || self.updates.checking
+            || self.updates.notice.is_some()
+        {
+            return;
+        }
+        let periodic = self.updates.next_check;
+        self.check_updates(false);
+        self.updates.focus_check = self.updates.checking;
+        if periodic.is_some() {
+            self.updates.next_check = periodic;
+        }
+    }
+
     fn check_updates(&mut self, manual: bool) {
+        // An automatic request may already have resolved "latest" or skipped a
+        // deferred cache. Run one explicit check if it returns without a notice.
+        if manual && (self.updates.startup || self.updates.checking) {
+            self.updates.manual_pending = !self.updates.manual;
+            self.update_status_text(Text::UpdateChecking);
+            return;
+        }
         if !self.updates.enabled {
             if manual {
                 self.update_status(self.updates.unavailable.clone().unwrap_or_else(|| {
@@ -115,6 +144,7 @@ impl WindowHost {
         {
             return;
         }
+        self.updates.focus_check = false;
         self.updates.checking = true;
         self.updates.manual = manual;
         self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
@@ -133,7 +163,7 @@ impl WindowHost {
         match action {
             Action::Check => self.check_updates(true),
             Action::Dismiss => {
-                self.updates.notice = None;
+                self.updates.dismissed = self.updates.notice.take().map(|notice| notice.version);
                 for app in self.windows.values_mut() {
                     app.update_notice = None;
                 }
@@ -302,6 +332,9 @@ impl WindowHost {
                 self.updates.checking = false;
                 self.updates.manual = false;
                 self.updates.next_check = None;
+                if std::mem::take(&mut self.updates.manual_pending) {
+                    self.update_status_text(Text::UpdateInstalledOnly);
+                }
             }
             UpdateEvent::Unavailable(message) => {
                 self.updates.startup = false;
@@ -309,6 +342,7 @@ impl WindowHost {
                 self.updates.checking = false;
                 self.updates.manual = false;
                 self.updates.next_check = None;
+                self.updates.manual_pending = false;
                 let message = towavue_core::localization::formatted::update_unavailable(
                     self.language.settings.display,
                     &message.message(self.language.settings.display),
@@ -319,7 +353,8 @@ impl WindowHost {
             UpdateEvent::StartupComplete => {
                 self.updates.startup = false;
                 self.updates.enabled = true;
-                self.check_updates(false);
+                let manual = std::mem::take(&mut self.updates.manual_pending);
+                self.check_updates(manual);
             }
             UpdateEvent::InstallationInProgress => {
                 self.updates.startup = false;
@@ -336,6 +371,16 @@ impl WindowHost {
                 startup,
             } => {
                 self.updates.enabled = true;
+                // Closing a native dialog returns focus to its owner. Don't
+                // reopen the same notice on that event or later focus changes.
+                let focus = std::mem::take(&mut self.updates.focus_check);
+                if focus && !self.updates.manual_pending && self.updates.dismissed == Some(version)
+                {
+                    self.updates.checking = false;
+                    return;
+                }
+                self.updates.manual_pending = false;
+                self.updates.dismissed = None;
                 self.updates.checking = false;
                 self.updates.manual = false;
                 self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
@@ -351,10 +396,13 @@ impl WindowHost {
             }
             UpdateEvent::Current => {
                 self.updates.checking = false;
-                if self.updates.manual {
+                self.updates.focus_check = false;
+                if std::mem::take(&mut self.updates.manual_pending) {
+                    self.check_updates(true);
+                } else if self.updates.manual {
                     self.update_status_text(Text::UpdateCurrent);
+                    self.updates.manual = false;
                 }
-                self.updates.manual = false;
             }
             UpdateEvent::Deferred => {
                 self.updates.deferring = false;
@@ -441,10 +489,15 @@ impl WindowHost {
                     self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
                 }
                 self.updates.manual = false;
-                self.update_status(towavue_core::localization::formatted::update_unavailable(
-                    self.language.settings.display,
-                    &message.message(self.language.settings.display),
-                ));
+                let quiet = std::mem::take(&mut self.updates.focus_check);
+                if operation.is_none() && std::mem::take(&mut self.updates.manual_pending) {
+                    self.check_updates(true);
+                } else if !quiet || operation.is_some() {
+                    self.update_status(towavue_core::localization::formatted::update_unavailable(
+                        self.language.settings.display,
+                        &message.message(self.language.settings.display),
+                    ));
+                }
             }
         }
         self.advance_update();
@@ -513,9 +566,13 @@ impl WindowHost {
             if !shown
                 && self.file_operation.is_none()
                 && self.source_save.is_none()
-                && let Some(app) = self.windows.values_mut().find(|app| {
-                    (app.window.is_some() || headless_prompt) && app.update_can_prompt()
-                })
+                && let Some((_, app)) = self
+                    .windows
+                    .iter_mut()
+                    .filter(|(_, app)| {
+                        (app.window.is_some() || headless_prompt) && app.update_can_prompt()
+                    })
+                    .min_by_key(|(key, _)| (Some(**key) != self.last_active_window, **key))
             {
                 app.update_notice = Some(notice);
                 app.open_native_prompt(FallbackPrompt::UpdateNotice(notice));

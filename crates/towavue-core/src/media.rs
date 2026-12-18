@@ -12,7 +12,7 @@ impl MediaKind {
         (
             Self::Image,
             &[
-                "apng", "avif", "bmp", "gif", "jpeg", "jpg", "png", "tif", "tiff", "webp",
+                "apng", "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "tif", "tiff", "webp",
             ],
         ),
         (
@@ -48,7 +48,7 @@ mod tests {
             MediaKind::from_path(Path::new("photo.JPEG")),
             Some(MediaKind::Image)
         );
-        for path in ["animation.apng", "ANIMATION.APNG"] {
+        for path in ["animation.apng", "ANIMATION.APNG", "icon.ICO"] {
             assert_eq!(
                 MediaKind::from_path(Path::new(path)),
                 Some(MediaKind::Image)

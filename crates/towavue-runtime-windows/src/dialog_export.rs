@@ -13,6 +13,7 @@ use windows::core::{Interface, Ref};
 pub(super) enum SaveFilter {
     Media { choices: Choices, audio_only: bool },
     Frame,
+    Icon,
     SaveAs { choices: Choices },
 }
 
@@ -64,6 +65,10 @@ pub(super) unsafe fn prepare_save_dialog(
             },
         ),
         SaveFilter::SaveAs { choices } => (choices, Text::NativeSaveAsTitle.in_language(language)),
+        SaveFilter::Icon => (
+            Choices::new(vec![Format::FramePng], std::path::Path::new("icon.png"))?,
+            Text::NativeSaveAsTitle.in_language(language),
+        ),
         SaveFilter::Frame => (
             Choices::new(vec![Format::FramePng], std::path::Path::new("frame.png"))?,
             Text::NativeFrameTitle.in_language(language),

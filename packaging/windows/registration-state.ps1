@@ -33,7 +33,7 @@ public static class TowavueShellNotification {
     } catch { Write-Warning "Shell icon refresh could not be sent: $($_.Exception.Message)" }
 }
 
-function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$RegistrySubKey,[string]$ProductVersion='1.0.2') {
+function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$RegistrySubKey,[string]$ProductVersion='1.1.1') {
     # Test registrations are confined beneath their existing private namespace.
     $prefix = if ($RegistrySubKey -cmatch '^Software\\towavue\\InstallerTests\\[0-9a-f]{32}$') { $RegistrySubKey + '\ShellRegistration\' } elseif ($RegistrySubKey -ceq 'Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue') { '' } else { throw 'Shell registration is outside the owned namespace.' }
     $exe = Join-Path $InstallDirectory 'towavue.exe'
@@ -58,6 +58,7 @@ function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$Regist
         Video=@('3gp','avi','m2ts','m4v','mkv','mov','mp4','mpeg','mpg','mts','ogv','ts','webm','wmv')
         Audio=@('aac','aiff','alac','flac','m4a','mp3','oga','ogg','opus','wav','wma')
     }
+    if ([version]$ProductVersion -ge [version]'1.1.1') { $groups.Image += 'ico' }
     # Negative identifiers name stable PE icon resources, not group positions.
     $fileIcons = @{Image=2;Video=3;Audio=4}
     foreach ($kind in $groups.Keys) {
@@ -87,8 +88,29 @@ function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$Regist
     return $records.ToArray()
 }
 
-function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[string]$RegistrySubKey,[string]$ProductVersion='1.0.2') {
-    $records = @(Get-TowavueAssociationRecords $InstallDirectory $RegistrySubKey $(if ($Mode -eq 'Remove') { '1.0.2' } else { $ProductVersion }))
+function Remove-TowavueAssociationValues($base,[string]$RegistrySubKey,[array]$records) {
+    [array]::Reverse($records)
+    foreach ($record in $records) {
+        $key = $base.OpenSubKey($record.path,$true)
+        try {
+            if ($key -and $key.GetValueNames() -contains $record.name -and $key.GetValueKind($record.name) -eq 'String' -and $key.GetValue($record.name) -ceq $record.value) { $key.DeleteValue($record.name,$false) }
+        } finally { if ($key) { $key.Dispose() } }
+        # Empty-only pruning, never recursive deletion of shared classes.
+        $path = $record.path
+        $stop = if ($RegistrySubKey -like 'Software\towavue\InstallerTests\*') { $RegistrySubKey } else { 'Software' }
+        while ($path -and $path -ine $stop) {
+            $key = $base.OpenSubKey($path)
+            $empty = $key -and $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0
+            if ($key) { $key.Dispose() }
+            if (-not $empty) { break }
+            $base.DeleteSubKey($path,$false)
+            $path = $path.Substring(0,$path.LastIndexOf('\'))
+        }
+    }
+}
+
+function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[string]$RegistrySubKey,[string]$ProductVersion='1.1.1') {
+    $records = @(Get-TowavueAssociationRecords $InstallDirectory $RegistrySubKey $(if ($Mode -eq 'Remove') { '1.1.1' } else { $ProductVersion }))
     $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32.RegistryView]::Registry64)
     try {
         $binding = $base.OpenSubKey($records[0].path)
@@ -108,15 +130,14 @@ function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[str
                 } finally { if ($key) { $key.Dispose() } }
             }
             if ($Mode -eq 'Inspect') { return }
-            if ([version]$ProductVersion -lt [version]'1.0.2' -and $owned) {
-                # A rollback to an older executable must retire only our media
-                # icon values, since those PE resources do not exist before 1.0.2.
-                foreach ($record in @(Get-TowavueAssociationRecords $InstallDirectory $RegistrySubKey | Where-Object { $_.path.EndsWith('\DefaultIcon') })) {
-                    $key = $base.OpenSubKey($record.path,$true)
-                    try {
-                        if ($key -and $key.GetValueNames() -contains '' -and $key.GetValueKind('') -eq 'String' -and $key.GetValue('') -ceq $record.value) { $key.DeleteValue('',$false) }
-                    } finally { if ($key) { $key.Dispose() } }
-                }
+            if ($owned -and [version]$ProductVersion -lt [version]'1.1.1') {
+                # Retire only unchanged values absent from the destination version.
+                # This covers ICO before 1.1.1 and the media icons before 1.0.2.
+                $keep = @{}
+                foreach ($record in $records) { $keep[$record.path+'|'+$record.name] = $true }
+                $obsolete = @(Get-TowavueAssociationRecords $InstallDirectory $RegistrySubKey |
+                    Where-Object { -not $keep.ContainsKey($_.path+'|'+$_.name) })
+                Remove-TowavueAssociationValues $base $RegistrySubKey $obsolete
             }
             foreach ($record in $records) {
                 $key = $base.CreateSubKey($record.path)
@@ -124,24 +145,7 @@ function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[str
             }
         } elseif ($Mode -eq 'Remove') {
             if (-not $owned) { return }
-            [array]::Reverse($records)
-            foreach ($record in $records) {
-                $key = $base.OpenSubKey($record.path,$true)
-                try {
-                    if ($key -and $key.GetValueNames() -contains $record.name -and $key.GetValueKind($record.name) -eq 'String' -and $key.GetValue($record.name) -ceq $record.value) { $key.DeleteValue($record.name,$false) }
-                } finally { if ($key) { $key.Dispose() } }
-                # Empty-only pruning, never recursive deletion of shared classes.
-                $path = $record.path
-                $stop = if ($RegistrySubKey -like 'Software\towavue\InstallerTests\*') { $RegistrySubKey } else { 'Software' }
-                while ($path -and $path -ine $stop) {
-                    $key = $base.OpenSubKey($path)
-                    $empty = $key -and $key.ValueCount -eq 0 -and $key.SubKeyCount -eq 0
-                    if ($key) { $key.Dispose() }
-                    if (-not $empty) { break }
-                    $base.DeleteSubKey($path,$false)
-                    $path = $path.Substring(0,$path.LastIndexOf('\'))
-                }
-            }
+            Remove-TowavueAssociationValues $base $RegistrySubKey $records
         } else { throw 'Unsupported Shell registration operation.' }
     } finally { $base.Dispose() }
 }

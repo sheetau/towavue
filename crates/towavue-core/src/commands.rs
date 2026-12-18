@@ -634,6 +634,7 @@ pub struct CommandContext {
     pub playback_blocked: bool,
     pub timeline_open: bool,
     pub animated_image: bool,
+    pub icon_image: bool,
     pub animation_timeline: bool,
     pub has_time_selection: bool,
     pub has_visual_selection: bool,
@@ -698,6 +699,27 @@ impl CommandDefinition {
             _ => {}
         }
         if self.id == CommandId::DuplicateTab && (context.source_untitled || context.source_deleted)
+        {
+            return false;
+        }
+        if context.icon_image
+            && matches!(
+                self.id,
+                CommandId::Save
+                    | CommandId::MetadataExportOptions
+                    | CommandId::ApplyCrop
+                    | CommandId::RotateClockwise
+                    | CommandId::RotateCounterclockwise
+                    | CommandId::RotateFineClockwise
+                    | CommandId::RotateFineCounterclockwise
+                    | CommandId::FlipHorizontal
+                    | CommandId::FlipVertical
+                    | CommandId::ResizeImage
+                    | CommandId::FreeRotateImage
+                    | CommandId::AdjustImageColor
+                    | CommandId::Undo
+                    | CommandId::Redo
+            )
         {
             return false;
         }

@@ -208,77 +208,86 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .unwrap_or(0)
                 + 1
         );
-        egui::Frame::NONE
-            .inner_margin(egui::Margin::symmetric(5, 0))
-            .show(ui, |ui| {
-                let width = ui
-                    .painter()
-                    .layout_no_wrap(
-                        label.clone(),
-                        egui::FontId::proportional(chrome::TEXT_LG),
-                        chrome::MUTED,
-                    )
-                    .size()
-                    .x
-                    + 18.0;
-                let (rect, _) =
-                    ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
-                let popup = ui.id().with(("video-track-popup", owner));
-                let response = browser_controls::selector_button(
-                    ui,
-                    rect,
-                    ui.id().with(("video-track", owner)),
-                    popup,
-                    &label,
-                );
-                chrome::menu_popup(&response, popup)
-                    .align(egui::RectAlign::TOP_START)
-                    .gap(2.0)
-                    .show_menu(|ui| {
-                        let choices: Vec<_> = catalog
-                            .tracks
-                            .iter()
-                            .enumerate()
-                            .map(|(index, track)| {
-                                (track.id, track_label(self.language(), index, track))
-                            })
-                            .collect();
-                        let font = egui::TextStyle::Button.resolve(ui.style());
-                        let width = choices
-                            .iter()
-                            .map(|(_, label)| {
-                                ui.painter()
-                                    .layout_no_wrap(label.clone(), font.clone(), chrome::FOREGROUND)
-                                    .size()
-                                    .x
-                            })
-                            .fold(0.0, f32::max)
-                            + ui.spacing().interact_size.y
-                            + 2.0 * ui.spacing().button_padding.x;
-                        ui.set_width(width.ceil().min(ui.available_width()));
-                        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                        egui::ScrollArea::vertical()
-                            .max_height(
-                                (rect.top() - ui.ctx().content_rect().top() - 12.0).max(22.0),
-                            )
-                            .show_popup_styled(
-                                ui,
-                                f32::from(ui.spacing().menu_margin.right),
-                                |ui| {
-                                    for (id, label) in choices {
-                                        let mut checked = Some(id) == selected;
-                                        if chrome::menu_checkbox(ui, &mut checked, label).clicked()
-                                        {
-                                            actions
-                                                .push(UiAction::VideoTrack(owner.0, owner.1, id));
-                                            ui.close();
-                                        }
-                                    }
-                                },
-                            );
-                    });
-            });
+        entry_selector(
+            ui,
+            ("video-track", owner),
+            label,
+            selected,
+            || {
+                catalog
+                    .tracks
+                    .iter()
+                    .enumerate()
+                    .map(|(index, track)| (track.id, track_label(self.language(), index, track)))
+                    .collect()
+            },
+            |id| actions.push(UiAction::VideoTrack(owner.0, owner.1, id)),
+        );
     }
+}
+
+pub(super) fn entry_selector<T: Copy + PartialEq>(
+    ui: &mut egui::Ui,
+    owner: (&str, (Option<TabId>, u64)),
+    label: String,
+    selected: Option<T>,
+    choices: impl FnOnce() -> Vec<(T, String)>,
+    mut choose: impl FnMut(T),
+) {
+    egui::Frame::NONE
+        .inner_margin(egui::Margin::symmetric(5, 0))
+        .show(ui, |ui| {
+            let width = ui
+                .painter()
+                .layout_no_wrap(
+                    label.clone(),
+                    egui::FontId::proportional(chrome::TEXT_LG),
+                    chrome::MUTED,
+                )
+                .size()
+                .x
+                + 18.0;
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+            let popup = ui.id().with(("selector-popup", owner));
+            let response = browser_controls::selector_button(
+                ui,
+                rect,
+                ui.id().with(("selector", owner)),
+                popup,
+                &label,
+            );
+            chrome::menu_popup(&response, popup)
+                .align(egui::RectAlign::TOP_START)
+                .gap(2.0)
+                .show_menu(|ui| {
+                    let choices = choices();
+                    let font = egui::TextStyle::Button.resolve(ui.style());
+                    let width = choices
+                        .iter()
+                        .map(|(_, label)| {
+                            ui.painter()
+                                .layout_no_wrap(label.clone(), font.clone(), chrome::FOREGROUND)
+                                .size()
+                                .x
+                        })
+                        .fold(0.0, f32::max)
+                        + ui.spacing().interact_size.y
+                        + 2.0 * ui.spacing().button_padding.x;
+                    ui.set_width(width.ceil().min(ui.available_width()));
+                    ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
+                    egui::ScrollArea::vertical()
+                        .max_height((rect.top() - ui.ctx().content_rect().top() - 12.0).max(22.0))
+                        .show_popup_styled(ui, f32::from(ui.spacing().menu_margin.right), |ui| {
+                            for (id, label) in choices {
+                                let mut checked = Some(id) == selected;
+                                if chrome::menu_checkbox(ui, &mut checked, label).clicked() {
+                                    choose(id);
+                                    ui.close();
+                                }
+                            }
+                        });
+                });
+        });
 }
 
 #[cfg(test)]

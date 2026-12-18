@@ -66,7 +66,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 })?;
                 stage = PickerStage::Preparing;
             }
-            FileDialogKind::SaveFrame { suggested_name } => {
+            FileDialogKind::SaveFrame { suggested_name, .. } => {
                 self.palette.open_save(
                     suggested_name,
                     self.path
@@ -320,7 +320,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let mut location = None;
         if let Some((name, path)) = hint
             && let FileDialogKind::SaveExport { suggested_name, .. }
-            | FileDialogKind::SaveFrame { suggested_name } = &mut kind
+            | FileDialogKind::SaveFrame { suggested_name, .. } = &mut kind
         {
             *suggested_name = name;
             location = path;

@@ -134,18 +134,44 @@ impl ExportJob {
         operations: Vec<EditOperation>,
         notify: impl Fn(ExportEvent) + Send + Sync + 'static,
     ) -> Result<Self, ExportError> {
+        Self::start_frame_worker(target, notify, move |target, cancelled| {
+            if frame.source_path() != input.path() {
+                Err(ExportError::Message(Text::ExportFrameInputChanged))
+            } else if same_path(input.logical_path(), target) {
+                Err(ExportError::SameAsSource)
+            } else {
+                frame::export_cancellable(&frame, target, &operations, cancelled)
+            }
+        })
+    }
+
+    /// Encode the displayed icon pixels without reopening the source to decode it.
+    pub fn start_icon_frame(
+        image: Arc<crate::DecodedImage>,
+        index: usize,
+        input: crate::MediaInput,
+        target: PathBuf,
+        notify: impl Fn(ExportEvent) + Send + Sync + 'static,
+    ) -> Result<Self, ExportError> {
+        Self::start_frame_worker(target, notify, move |target, cancelled| {
+            if same_path(input.logical_path(), target) {
+                return Err(ExportError::SameAsSource);
+            }
+            frame::export_icon(&image, index, input.path(), target, cancelled)
+        })
+    }
+
+    fn start_frame_worker(
+        target: PathBuf,
+        notify: impl Fn(ExportEvent) + Send + 'static,
+        export: impl FnOnce(&Path, &AtomicBool) -> Result<ExportOutcome, ExportError> + Send + 'static,
+    ) -> Result<Self, ExportError> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
         let thread = thread::Builder::new()
             .name("towavue-frame-export".into())
             .spawn(move || {
-                let result = if frame.source_path() != input.path() {
-                    Err(ExportError::Message(Text::ExportFrameInputChanged))
-                } else if same_path(input.logical_path(), &target) {
-                    Err(ExportError::SameAsSource)
-                } else {
-                    frame::export_cancellable(&frame, &target, &operations, &worker_cancelled)
-                };
+                let result = export(&target, &worker_cancelled);
                 if result.is_ok() {
                     crate::shell::notify_published_file(&target);
                 }

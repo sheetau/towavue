@@ -44,6 +44,7 @@ mod gallery_tests;
 mod guide;
 mod hold_speed;
 mod hover_help;
+mod icon_entries;
 mod image_animation;
 mod image_color;
 mod image_handoff;
@@ -344,6 +345,7 @@ enum UiAction {
     Language(localization::Language),
     AudioTrack(Option<TabId>, u64, towavue_core::AudioTrackSelection),
     VideoTrack(Option<TabId>, u64, towavue_core::VideoTrackId),
+    IconEntry(Option<TabId>, u64, usize),
     PaletteCommand(CommandId),
     Number(Option<TabId>, u64, palette::numeric_value::Field, i32),
     Subtitle(Option<TabId>, u64, subtitles::Action),
@@ -825,7 +827,7 @@ impl ImageTextureCache {
         }
         let image = ImagePresentation::from_decoded_frame(context, path, decoded, 0, options)?;
         let bytes = image_texture_reservation(image.texture.size());
-        if !image.decoded.is_animated() && bytes <= self.byte_limit {
+        if image.decoded.frames.len() == 1 && bytes <= self.byte_limit {
             // Match the three-spread decoded cache without increasing its pixel budget.
             while self.entries.len() >= 30
                 || self.entries.iter().map(|image| image.bytes).sum::<usize>() + bytes
@@ -908,7 +910,8 @@ impl ImagePresentation {
     }
 
     fn dimensions(&self) -> (u32, u32) {
-        self.decoded.dimensions()
+        let frame = &self.decoded.frames[self.frame_index];
+        (frame.width, frame.height)
     }
 
     fn update_sampling(&mut self, options: TextureOptions) {
@@ -4441,7 +4444,7 @@ where
                 if towavue_runtime_windows::burst_enabled()
                     && let Some(image) = &self.image
                 {
-                    let frame = &image.decoded.frames[0];
+                    let frame = &image.decoded.frames[image.frame_index];
                     let client = self.window.as_ref().expect("window exists").inner_size();
                     let scale = self.image_view.logical_scale(
                         (frame.width, frame.height),
@@ -4467,7 +4470,7 @@ where
             && !towavue_runtime_windows::burst_enabled()
             && let Some(image) = &self.image
         {
-            let frame = &image.decoded.frames[0];
+            let frame = &image.decoded.frames[image.frame_index];
             let client = self.window.as_ref().expect("window exists").inner_size();
             // Per-application requests remain distinct when multiple windows share
             // one event-loop thread. The initial-process stage markers are separate.
@@ -8006,6 +8009,11 @@ where
                 self.scrub_image(path, generation, owner);
             }
             UiAction::Language(language) => (self.notify)(AppEvent::Language(language)),
+            UiAction::IconEntry(tab, generation, index) => {
+                if tab == self.displayed_tab && generation == self.image_generation {
+                    self.select_icon_entry(index);
+                }
+            }
             UiAction::VideoTrack(tab, generation, selection) => {
                 if tab == self.displayed_tab && generation == self.media_generation {
                     self.select_video_track(selection);
@@ -9434,6 +9442,9 @@ where
     }
 
     fn push_edit(&mut self, operation: EditOperation) {
+        if self.is_icon_document() {
+            return;
+        }
         let language = self.language();
         if self.image_handoff.is_some() {
             return;
@@ -9850,6 +9861,9 @@ where
     }
 
     fn export_current(&mut self, force_dialog: bool, continuation: Option<GuardedAction>) -> bool {
+        if self.is_icon_document() {
+            return continuation.is_none() && self.export_icon_entry();
+        }
         self.export_current_output(force_dialog, continuation, ExportOutput::Media)
     }
 
@@ -12331,6 +12345,7 @@ where
             playback_blocked: self.state.after_play_pause().is_none()
                 || self.playback_duration() == Some(Duration::ZERO),
             timeline_open: self.timeline_is_visible(),
+            icon_image: self.is_icon_document(),
             animated_image: self
                 .image
                 .as_ref()

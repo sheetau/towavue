@@ -104,7 +104,10 @@ fn current_frame_export_keeps_clicked_picture_edits_save_state_and_owner_guards(
             let intent = app
                 .capture_frame_export()
                 .expect("capture command-time picture");
-            let time = intent.frame.source_time();
+            let Snapshot::Video(frame) = &intent.frame else {
+                panic!("video snapshot")
+            };
+            let time = frame.source_time();
             let operations = intent.operations.clone();
             app.pending_dialog = Some(DialogIntent::ExportFrame(intent));
             advance(app.session.as_mut().expect("session"));
@@ -287,10 +290,13 @@ fn current_frame_export_keeps_clicked_picture_edits_save_state_and_owner_guards(
             app.session = Some(session);
             let intent = app.capture_frame_export().expect("retained frame command");
             assert_eq!(intent.input.logical_path(), self.source);
-            assert_eq!(intent.frame.source_path(), backup);
+            let Snapshot::Video(frame) = &intent.frame else {
+                panic!("video snapshot")
+            };
+            assert_eq!(frame.source_path(), backup);
             let expected = towavue_runtime_windows::edited_video_frame_png(
                 &backup,
-                intent.frame.source_time(),
+                frame.source_time(),
                 &intent.operations,
                 &|| false,
             )
@@ -348,4 +354,115 @@ fn current_frame_export_keeps_clicked_picture_edits_save_state_and_owner_guards(
         .expect("owned event loop")
         .run_app(&mut trial)
         .expect("native trial");
+}
+
+#[test]
+fn icon_selection_exports_only_the_chosen_still_without_replacing_the_document() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "frame_export::tests::icon_selection_exports_only_the_chosen_still_without_replacing_the_document",
+    ) else {
+        return;
+    };
+    let source = root.join("multi.ICO");
+    let original = include_bytes!("../../assets/towavue.ico");
+    std::fs::write(&source, original).expect("fixture");
+    let decoded = Arc::new(towavue_runtime_windows::decode_image(&source).expect("open ICO"));
+    let (tx, rx) = mpsc::channel();
+    let mut app = Application::new(None, move |event| {
+        let _ = tx.send(event);
+    })
+    .expect("app");
+    let tab = app.tabs.open_new(source.clone(), MediaKind::Image);
+    app.displayed_tab = Some(tab);
+    app.path = Some(source.clone());
+    app.media_kind = Some(MediaKind::Image);
+    let context = fonts::test_context();
+    context.enable_accesskit();
+    app.ui_context = Some(context.clone());
+    app.image = Some(
+        app.load_image_presentation(&context, &source, decoded.clone(), app.image_sampling())
+            .expect("icon"),
+    );
+    assert_eq!(app.image.as_ref().expect("loaded").dimensions(), (256, 256));
+    assert!(!app.command_context().animated_image);
+    assert!(app.command_context().icon_image);
+    let enabled = |id| {
+        command_definitions()
+            .iter()
+            .find(|d| d.id == id)
+            .expect("command")
+            .is_enabled(app.command_context())
+    };
+    assert!(enabled(CommandId::ExportAs));
+    for id in [
+        CommandId::Save,
+        CommandId::RotateClockwise,
+        CommandId::ApplyCrop,
+        CommandId::ResizeImage,
+        CommandId::ToggleTimeline,
+    ] {
+        assert!(!enabled(id));
+    }
+    let stale = app.capture_icon_entry().expect("capture").1;
+    app.handle_ui_action(UiAction::IconEntry(
+        Some(tab),
+        app.image_generation.wrapping_add(1),
+        4,
+    ));
+    assert_eq!(app.image.as_ref().expect("loaded").frame_index, 0);
+    use crate::video_rotation::tests::{access, node};
+    let mut draw = |events| {
+        let mut actions = Vec::new();
+        let result = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(640.0, 480.0),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| {
+                app.draw_status_bar(ui, &mut actions, &mut Vec::new());
+            },
+        );
+        for action in actions {
+            app.handle_ui_action(action);
+        }
+        result
+            .platform_output
+            .accesskit_update
+            .expect("selector tree")
+    };
+    let initial = draw(vec![]);
+    draw(vec![access(node(&initial, "256×256"), None)]);
+    let menu = draw(vec![]);
+    draw(vec![access(node(&menu, "32×32"), None)]);
+    let selected_tree = draw(vec![]);
+    node(&selected_tree, "32×32");
+    let selected = app.image.as_ref().expect("selected");
+    assert_eq!(selected.dimensions(), (32, 32));
+    assert_eq!(selected.texture.size(), [32, 32]);
+    assert!(selected.next_frame_at.is_none());
+    assert_eq!(app.image_copy_request().expect("copy").frame_index, 4);
+    let target = root.join("chosen.png");
+    stale.finish(&mut app, Ok(Some(target.clone())));
+    assert!(app.active_export.is_none() && !target.exists());
+    let (suggested, intent) = app.capture_icon_entry().expect("selected entry");
+    assert_eq!(suggested, "multi-32x32-5.png");
+    app.pending_dialog = Some(DialogIntent::ExportFrame(intent));
+    app.finish_dialog(Ok(Some(target.clone())));
+    assert!(app.active_export.is_some());
+    crate::audio_export_tests::drain_export(&mut app, &rx);
+    assert!(app.export_error.is_none());
+    let output = towavue_runtime_windows::decode_image(&target).expect("PNG");
+    assert_eq!(output.format, "PNG");
+    assert_eq!(output.frames.len(), 1);
+    assert_eq!(output.dimensions(), (32, 32));
+    assert_eq!(output.frames[0].rgba, decoded.frames[4].rgba);
+    assert_eq!(app.path.as_ref(), Some(&source));
+    assert_eq!(
+        std::fs::read(&source).expect("original"),
+        original.as_slice()
+    );
 }

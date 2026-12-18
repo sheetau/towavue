@@ -55,7 +55,17 @@ try {
         Assert-True ((Read-Value $entry) -ceq $entry.value) 'Rollback changed legacy associations.'
     }
     Invoke-TowavueAssociations Install $install $registry '1.0.2'
-    foreach ($entry in $icons) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'Upgrade did not restore media icons.' }
+    $ico = @($records | Where-Object { $_.name -eq '.ico' -or $_.name -eq 'towavue.ico' -or $_.path -match '\\(towavue\.ico|\.ico)(\\|$)' })
+    Assert-True ($ico.Count -gt 10) 'ICO association set is incomplete.'
+    foreach ($entry in $icons | Where-Object { $_ -notin $ico }) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'Upgrade did not restore media icons.' }
+    Invoke-TowavueAssociations Install $install $registry '1.1.1'
+    foreach ($entry in $ico) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'ICO upgrade failed.' }
+    Invoke-TowavueAssociations Install $install $registry '1.1.0'
+    Invoke-TowavueAssociations Install $install $registry '1.1.0'
+    foreach ($entry in $ico) { Assert-True ($null -eq (Read-Value $entry)) 'Rollback retained an ICO association.' }
+    foreach ($entry in @(Get-TowavueAssociationRecords $install $registry '1.1.0')) {
+        Assert-True ((Read-Value $entry) -ceq $entry.value) 'Rollback changed a retained association.'
+    }
     $key = $base.OpenSubKey($icons[0].path,$true)
     try { $key.SetValue('','Owner icon replacement') } finally { $key.Dispose() }
     Invoke-TowavueAssociations Install $install $registry '1.0.1'

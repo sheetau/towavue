@@ -515,6 +515,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .disabled_help_text(
                                 localization::Text::ReadingUnsavedHelp.in_language(language),
                             );
+                        self.draw_icon_entries(ui, actions);
                         if let Some(position) = &info.image_position
                             && item(ui, RichText::new(position).size(chrome::TEXT_LG), true)
                                 .help_text(info.folder_tooltip())

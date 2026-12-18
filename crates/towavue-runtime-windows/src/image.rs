@@ -16,6 +16,7 @@ pub(crate) mod avif;
 mod bmp_preview;
 #[cfg(test)]
 mod icc_cost;
+mod ico;
 mod jpeg_preview;
 mod jpeg_static;
 pub(crate) mod jpeg_wic_preview;
@@ -155,7 +156,11 @@ impl DecodedImage {
     }
 
     pub fn is_animated(&self) -> bool {
-        self.frames.len() > 1
+        !self.is_icon() && self.frames.len() > 1
+    }
+
+    pub fn is_icon(&self) -> bool {
+        self.format == "ICO"
     }
 }
 
@@ -207,6 +212,7 @@ pub(crate) fn first_animation_frame(
             .map_err(ImageDecodeError::Open)?;
         let mut preview = |_, _, _: &[u8]| {};
         let frames = match reader.format() {
+            Some(ImageFormat::Ico) => ico::decode(reader.into_inner(), byte_limit, current, true)?,
             Some(ImageFormat::Gif) => {
                 let mut decoder = GifDecoder::new(reader.into_inner())?;
                 decoder.set_limits(image::Limits::default())?;
@@ -255,7 +261,7 @@ pub(crate) fn decode_image_for_prefetch(
             .map_err(ImageDecodeError::Open)?;
         let format = reader.format().ok_or(ImageDecodeError::UnknownFormat)?;
         let frame = match format {
-            ImageFormat::Gif => return Ok(None),
+            ImageFormat::Gif | ImageFormat::Ico => return Ok(None),
             ImageFormat::Avif => {
                 let Some(frame) = avif::decode_static(path, byte_limit, is_current)? else {
                     return Ok(None);
@@ -318,6 +324,10 @@ pub(crate) fn decode_image_with_preview(
             .map_err(ImageDecodeError::Open)?;
         let format = reader.format().ok_or(ImageDecodeError::UnknownFormat)?;
         let (frames, animation_plays) = match format {
+            ImageFormat::Ico => (
+                ico::decode(reader.into_inner(), byte_limit, is_current, false)?,
+                1,
+            ),
             ImageFormat::Avif => avif::decode(path, byte_limit, is_current, preview, false)?,
             ImageFormat::Jpeg => (
                 vec![jpeg_static::decode(
@@ -520,6 +530,7 @@ fn format_name(format: ImageFormat) -> &'static str {
     match format {
         ImageFormat::Avif => "AVIF",
         ImageFormat::Bmp => "BMP",
+        ImageFormat::Ico => "ICO",
         ImageFormat::Gif => "GIF",
         ImageFormat::Jpeg => "JPEG",
         ImageFormat::Png => "PNG",

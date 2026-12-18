@@ -143,8 +143,69 @@ pub(super) fn export_cancellable(
     operations: &[EditOperation],
     cancelled: &AtomicBool,
 ) -> Result<ExportOutcome, ExportError> {
+    publish_frame(
+        frame.source_path(),
+        Some(&frame.source.stamp),
+        target,
+        cancelled,
+        || {
+            crate::decode::frame_png::edited_video_track_frame_png(
+                frame.source_path(),
+                frame.track,
+                frame.time,
+                operations,
+                &|| cancelled.load(Ordering::Relaxed),
+            )
+            .map_err(|error| {
+                if matches!(error, crate::DecodeError::ConsumerClosed) {
+                    ExportError::Cancelled
+                } else {
+                    crate::ExportFailure::decode(None, error).into()
+                }
+            })
+        },
+    )
+}
+
+pub(super) fn export_icon(
+    image: &crate::DecodedImage,
+    index: usize,
+    source: &Path,
+    target: &Path,
+    cancelled: &AtomicBool,
+) -> Result<ExportOutcome, ExportError> {
+    let frame = image
+        .frames
+        .get(index)
+        .filter(|f| {
+            image.is_icon()
+                && (1..=256).contains(&f.width)
+                && (1..=256).contains(&f.height)
+                && f.rgba.len() == (f.width * f.height * 4) as usize
+        })
+        .ok_or(ExportError::Message(Text::ImageRequestedFrameMissing))?;
+    publish_frame(source, None, target, cancelled, || {
+        let mut png = Vec::new();
+        let mut encoder = png::Encoder::new(&mut png, frame.width, frame.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        let failure = |e| ExportError::Output(io::Error::other(e));
+        let mut writer = encoder.write_header().map_err(failure)?;
+        writer.write_image_data(&frame.rgba).map_err(failure)?;
+        writer.finish().map_err(failure)?;
+        Ok(png)
+    })
+}
+
+fn publish_frame(
+    source: &Path,
+    expected: Option<&Stamp>,
+    target: &Path,
+    cancelled: &AtomicBool,
+    encode: impl FnOnce() -> Result<Vec<u8>, ExportError>,
+) -> Result<ExportOutcome, ExportError> {
     check_cancelled(cancelled)?;
-    if same_path(frame.source_path(), target) {
+    if same_path(source, target) {
         return Err(ExportError::SameAsSource);
     }
     if target
@@ -153,15 +214,15 @@ pub(super) fn export_cancellable(
     {
         return Err(ExportError::Message(Text::ExportFramePngRequired));
     }
-    let lease = SourceLease::open(frame.source_path()).map_err(ExportError::Output)?;
-    if lease.source.stamp != frame.source.stamp {
+    let lease = SourceLease::open(source).map_err(ExportError::Output)?;
+    if expected.is_some_and(|stamp| lease.source.stamp != *stamp) {
         return Err(ExportError::Message(Text::ExportFrameSourceChanged));
     }
     match File::open(target) {
         Ok(file)
             if Stamp::read(&file)
                 .map_err(ExportError::Output)?
-                .same_file(&frame.source.stamp) =>
+                .same_file(&lease.source.stamp) =>
         {
             return Err(ExportError::SameAsSource);
         }
@@ -170,20 +231,7 @@ pub(super) fn export_cancellable(
         Err(error) => return Err(ExportError::Output(error)),
     }
     let staging = StagedExport::new(target)?;
-    let png = crate::decode::frame_png::edited_video_track_frame_png(
-        frame.source_path(),
-        frame.track,
-        frame.time,
-        operations,
-        &|| cancelled.load(Ordering::Relaxed),
-    )
-    .map_err(|error| {
-        if matches!(error, crate::DecodeError::ConsumerClosed) {
-            ExportError::Cancelled
-        } else {
-            crate::ExportFailure::decode(None, error).into()
-        }
-    })?;
+    let png = encode()?;
     check_cancelled(cancelled)?;
     let mut output = OpenOptions::new()
         .create_new(true)

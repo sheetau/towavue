@@ -96,6 +96,7 @@ pub enum FileDialogKind {
     },
     SaveFrame {
         suggested_name: String,
+        icon: bool,
     },
 }
 
@@ -767,11 +768,18 @@ fn dialog_thread(
                     location,
                 )
             }
-            FileDialogKind::SaveFrame { suggested_name } => export_save::show_located_save_dialog(
+            FileDialogKind::SaveFrame {
+                suggested_name,
+                icon,
+            } => export_save::show_located_save_dialog(
                 language,
                 &suggested_name,
                 owner_handle,
-                SaveFilter::Frame,
+                if icon {
+                    SaveFilter::Icon
+                } else {
+                    SaveFilter::Frame
+                },
                 location,
             ),
         }

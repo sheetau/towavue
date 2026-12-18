@@ -58,7 +58,9 @@ Updates are checked automatically, or through **Help > Check for updates**. Afte
 
 ## Media support
 
-Images include PNG, APNG, JPEG, GIF, WebP, BMP, TIFF, and AVIF, including supported animations. FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FLAC, WAV, and Opus. Codec and profile support depends on the file; export formats have their own color, timing, and animation limits. Viewing a format does not guarantee lossless export to it. HDR tone mapping and embedded ICC profile conversion are not currently supported.
+Images include PNG, APNG, JPEG, GIF, WebP, BMP, TIFF, and AVIF, including supported animations. You can also open ICO files and choose a size in the status bar when an icon contains multiple images. **Save as** (Ctrl+Shift+S) exports the selected image as a PNG with transparency preserved and leaves the ICO open and unchanged.
+
+FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FLAC, WAV, and Opus. Codec and profile support depends on the file; export formats have their own color, timing, and animation limits. Viewing a format does not guarantee lossless export to it. HDR tone mapping and embedded ICC profile conversion are not currently supported.
 
 ## Useful shortcuts
 

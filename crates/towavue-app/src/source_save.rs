@@ -124,7 +124,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn save_source(&mut self, continuation: Option<GuardedAction>) -> bool {
         let display_language = self.language();
-        if self.modal_input_blocked()
+        if self.is_icon_document()
+            || self.modal_input_blocked()
             || self.active_export.is_some()
             || self.image_loading
             || self.image_edit_pending

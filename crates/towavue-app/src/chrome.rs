@@ -603,44 +603,8 @@ pub fn tab_drop_gap(tabs: &[Rect], strip: Rect, pointer: Pos2) -> Option<(usize,
     Some((gap, x.clamp(strip.left() + 1.0, strip.right() - 1.0)))
 }
 
-pub fn logo(ui: &Ui, rect: Rect, selected: Option<crate::menu::Section>, highlighted: bool) {
-    use crate::menu::Section;
-    let density = ui.ctx().pixels_per_point();
-    let snap = |p: Pos2| (p.to_vec2() * density).round().to_pos2() / density;
-    let rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(ICON_SIZE));
-    let bounds = Rect::from_min_max(snap(rect.min), snap(rect.max));
-    let point = |x, y| bounds.min + egui::vec2(x, y) * (bounds.size() / 8.01);
-    let joint = point(2.89, 2.89);
-    let right = selected == Some(Section::File);
-    let diagonal = selected == Some(Section::Edit);
-    let down = selected == Some(Section::View);
-    // Each short arm belongs to two arrows. Give it one fade so switching
-    // between them keeps it lit without overpainting its antialiased edges.
-    let mut rays = [
-        (point(0.68, 0.68), right || down),
-        (point(0.09, 3.99), right || diagonal),
-        (point(3.99, 0.09), down || diagonal),
-        (point(0.94, 7.83), right),
-        (point(7.83, 7.83), diagonal),
-        (point(7.83, 0.94), down),
-    ]
-    .map(|(end, active)| (end, active, FAINT));
-    for (index, (_, active, color)) in rays.iter_mut().enumerate() {
-        let lit = *active || (selected.is_none() && !highlighted);
-        let amount = ui.ctx().animate_value_with_time(
-            ui.id().with(("logo-ray", index)),
-            if lit { 1.0 } else { 0.0 },
-            0.08,
-        );
-        *color = FAINT.lerp_to_gamma(FOREGROUND, amount);
-    }
-    // Paint the selected arrow last at the joint, even as it starts to fade in.
-    rays.sort_by_key(|(_, active, color)| (*active, color.r()));
-    for (end, _, color) in rays {
-        ui.painter()
-            .line_segment([joint, end], Stroke::new(1.0 / density, color));
-    }
-}
+mod logo;
+pub use logo::logo;
 
 #[cfg(test)]
 mod tests {
@@ -1196,40 +1160,6 @@ mod tests {
                     "tabs may only overflow after reaching the minimum width"
                 );
             }
-        }
-    }
-    #[test]
-    fn menu_logo_keeps_the_svg_geometry_and_one_physical_pixel_strokes() {
-        for density in [1.0, 1.25, 2.0] {
-            let context = crate::fonts::test_context();
-            context.set_pixels_per_point(density);
-            let rect = Rect::from_min_size(Pos2::ZERO, egui::Vec2::splat(16.0));
-            let output = context.run_ui(Default::default(), |ui| {
-                super::logo(ui, rect, None, false);
-            });
-            let mut ends = Vec::new();
-            for shape in output.shapes {
-                if let egui::Shape::LineSegment { points, stroke } = shape.shape {
-                    assert_eq!(stroke.color, super::FOREGROUND);
-                    assert!((stroke.width * density - 1.0).abs() < 0.001);
-                    let svg = |p: Pos2| (p.to_vec2() * (801.0 / 16.0)).round();
-                    assert_eq!(svg(points[0]), egui::vec2(289.0, 289.0));
-                    let end = svg(points[1]);
-                    ends.push((end.x as i32, end.y as i32));
-                }
-            }
-            ends.sort_unstable();
-            assert_eq!(
-                ends,
-                [
-                    (9, 399),
-                    (68, 68),
-                    (94, 783),
-                    (399, 9),
-                    (783, 94),
-                    (783, 783)
-                ]
-            );
         }
     }
 }

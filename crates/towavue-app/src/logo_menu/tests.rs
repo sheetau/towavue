@@ -856,99 +856,64 @@ fn logo_reopens_different_submenus_after_closed_frames_at_compact_sizes_and_dpi(
     }
 }
 
+fn artwork(output: &egui::FullOutput) -> Vec<(egui::TextureId, egui::Color32)> {
+    output
+        .shapes
+        .iter()
+        .filter_map(|shape| {
+            let egui::Shape::Mesh(mesh) = &shape.shape else {
+                return None;
+            };
+            let rect = mesh.calc_bounds();
+            (rect.max.x < 30.0
+                && rect.max.y < 32.0
+                && rect.size() == egui::Vec2::splat(chrome::ICON_SIZE))
+            .then(|| (mesh.texture_id, mesh.vertices[0].color))
+        })
+        .collect()
+}
+
 #[test]
-fn menu_logo_fades_in_place_and_paints_each_selected_arrow_last() {
+fn menu_logo_switches_tint_and_arrow_immediately() {
     let Some(root) = crate::tests::isolated_test_root(
-        "logo_menu::tests::menu_logo_fades_in_place_and_paints_each_selected_arrow_last",
+        "logo_menu::tests::menu_logo_switches_tint_and_arrow_immediately",
     ) else {
         return;
     };
     let (mut app, origin) = setup(&root);
     let size = egui::vec2(640.0, 480.0);
-    let rays = |output: &egui::FullOutput| {
-        let lines: Vec<_> = output
-            .shapes
-            .iter()
-            .filter_map(|shape| match &shape.shape {
-                egui::Shape::LineSegment { points, stroke }
-                    if points.iter().all(|p| p.distance(origin) < 13.0) =>
-                {
-                    Some((*points, stroke.color))
-                }
-                _ => None,
-            })
-            .collect();
-        assert_eq!(lines.len(), 6);
-        lines
-    };
-    let idle = rays(&frame(&mut app, size, vec![]));
-    assert!(idle.iter().all(|(_, color)| *color == chrome::FOREGROUND));
-    let mut settle = |events| {
-        let mut output = frame(&mut app, size, events);
-        for _ in 0..12 {
-            output = frame(&mut app, size, vec![]);
-        }
-        output
-    };
-    let hover = rays(&settle(vec![egui::Event::PointerMoved(origin)]));
-    assert!(hover.iter().all(|(_, color)| *color == chrome::FAINT));
-    assert_eq!(rays(&settle(vec![pointer(origin, true)])), hover);
-
-    // Identify rays by their fixed endpoint, independent of paint order.
-    let ray = |points| {
-        idle.iter()
-            .position(|(p, _)| *p == points)
-            .expect("fixed geometry")
-    };
-    let mut previous = Vec::new();
+    let idle = artwork(&frame(&mut app, size, vec![]));
+    assert_eq!(idle.len(), 1);
+    let base = idle[0].0;
+    assert_eq!(idle[0].1, chrome::FOREGROUND);
+    for event in [egui::Event::PointerMoved(origin), pointer(origin, true)] {
+        assert_eq!(
+            artwork(&frame(&mut app, size, vec![event])),
+            [(base, chrome::MUTED)]
+        );
+    }
+    let mut arrows = Vec::new();
     let mut target = origin;
-    for (delta, expected) in [
-        (egui::vec2(24.0, 0.0), [0, 1, 3]),
-        (egui::vec2(24.0, 24.0), [1, 2, 4]),
-        (egui::vec2(0.0, 24.0), [0, 2, 5]),
+    for delta in [
+        egui::vec2(24.0, 0.0),
+        egui::vec2(24.0, 24.0),
+        egui::vec2(0.0, 24.0),
     ] {
         target = origin + delta;
-        frame(&mut app, size, vec![egui::Event::PointerMoved(target)]);
-        let mut fading = false;
-        for _ in 0..12 {
-            let output = frame(&mut app, size, vec![]);
-            for (i, (points, color)) in rays(&output).into_iter().enumerate() {
-                let id = ray(points);
-                let active = expected.contains(&id);
-                assert_eq!(active, i >= 3);
-                if active && previous.contains(&id) {
-                    assert_eq!(color, chrome::FOREGROUND, "shared ray must stay lit");
-                }
-                fading |= active && color != chrome::FOREGROUND && color != chrome::FAINT;
-            }
-        }
-        assert!(fading);
-        let held = frame(&mut app, size, vec![]);
-        for (points, color) in rays(&held) {
-            assert_eq!(
-                color,
-                if expected.contains(&ray(points)) {
-                    chrome::FOREGROUND
-                } else {
-                    chrome::FAINT
-                }
-            );
-        }
-        assert!(
-            held.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::from_millis(80)
-        );
-        previous = expected.to_vec();
+        let held = artwork(&frame(
+            &mut app,
+            size,
+            vec![egui::Event::PointerMoved(target)],
+        ));
+        assert_eq!(held.len(), 2);
+        assert_eq!(held[0], (base, chrome::FAINT));
+        assert_eq!(held[1].1, chrome::FOREGROUND);
+        assert!(!arrows.contains(&held[1].0));
+        arrows.push(held[1].0);
     }
     frame(&mut app, size, vec![key(egui::Key::Escape)]);
     frame(&mut app, size, vec![pointer(target, false)]);
-    for _ in 0..12 {
-        frame(&mut app, size, vec![]);
-    }
-    let restored = frame(&mut app, size, vec![]);
-    assert_eq!(rays(&restored), idle);
-    assert!(
-        restored.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::from_millis(80)
-    );
+    assert_eq!(artwork(&frame(&mut app, size, vec![])), idle);
 }
 
 pub(crate) fn hardware_round_trip<N: Fn(AppEvent) + Send + Sync + 'static>(
@@ -1173,19 +1138,6 @@ fn pointer_menu_dismissal_does_not_leave_logo_focused_or_highlighted() {
             .as_ref()
             .expect("tree");
         let logo = node(tree, "towavue menu");
-        let artwork = |output: &egui::FullOutput| -> Vec<egui::Shape> {
-            output
-                .shapes
-                .iter()
-                .filter(|shape| {
-                    matches!(&shape.shape,
-                egui::Shape::Path(path) if path.points.iter().all(|p| p.x < 30.0 && p.y < 32.0))
-                        || matches!(&shape.shape, egui::Shape::LineSegment { points, .. }
-                            if points.iter().all(|p| p.x < 30.0 && p.y < 32.0))
-                })
-                .map(|shape| shape.shape.clone())
-                .collect()
-        };
         let idle = artwork(&initial);
         assert!(!idle.is_empty());
         frame(

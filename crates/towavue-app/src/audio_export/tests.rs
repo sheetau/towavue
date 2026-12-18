@@ -63,7 +63,7 @@ fn japanese_audio_options_choose_the_same_encoder_settings_and_keep_compact_acti
         assert_eq!(actions, [Some(setting())]);
         assert_eq!(
             summary(setting(), Language::Japanese),
-            "ピーク -1 dBFS / モノラル"
+            "ピーク（-1 dBFS） / モノラル"
         );
     }
 }

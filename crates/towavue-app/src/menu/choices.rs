@@ -73,7 +73,7 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             Text::ImageInterpolation,
             &[
                 (ToggleImageInterpolation, Text::StatusSmooth),
-                (ToggleImageInterpolation, Text::StatusNearest),
+                (ToggleImageInterpolation, Text::Nearest),
             ],
         ),
         ToggleImageMinification => (
@@ -86,35 +86,35 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
         ToggleGroupDroppedImages => (
             Text::CommandGroupDroppedImages,
             &[
-                (ToggleGroupDroppedImages, Text::ReuseFolderTabOff),
+                (ToggleGroupDroppedImages, Text::Off),
                 (ToggleGroupDroppedImages, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleEverythingDialogs => (
             Text::CommandToggleEverythingDialogs,
             &[
-                (ToggleEverythingDialogs, Text::ReuseFolderTabOff),
+                (ToggleEverythingDialogs, Text::Off),
                 (ToggleEverythingDialogs, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleTabIcons => (
             Text::CommandToggleTabIcons,
             &[
-                (ToggleTabIcons, Text::ReuseFolderTabOff),
+                (ToggleTabIcons, Text::Off),
                 (ToggleTabIcons, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleTransparencyBackground => (
             Text::CommandToggleTransparencyBackground,
             &[
-                (ToggleTransparencyBackground, Text::ReuseFolderTabOff),
+                (ToggleTransparencyBackground, Text::Off),
                 (ToggleTransparencyBackground, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleReuseFolderTab => (
             Text::CommandToggleReuseFolderTab,
             &[
-                (ReuseFolderTabOff, Text::ReuseFolderTabOff),
+                (ReuseFolderTabOff, Text::Off),
                 (ReuseFolderTabAll, Text::ReuseFolderTabAll),
                 (ReuseFolderTabSameKind, Text::ReuseFolderTabSameKind),
             ],
@@ -138,7 +138,7 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
         CycleAudioRepeat => (
             Text::AudioRepeat,
             &[
-                (AudioRepeatOff, Text::RepeatOff),
+                (AudioRepeatOff, Text::Off),
                 (AudioRepeatAll, Text::RepeatAll),
                 (AudioRepeatOne, Text::RepeatOne),
                 (AudioStopAfterTrack, Text::StopAfterTrack),
@@ -272,18 +272,18 @@ pub(super) fn submenu(
             | ToggleGroupDroppedImages
     );
     let selected = match command {
-        ToggleImageInterpolation if choices.nearest_images => Text::StatusNearest,
+        ToggleImageInterpolation if choices.nearest_images => Text::Nearest,
         ToggleImageInterpolation => Text::StatusSmooth,
         ToggleImageMinification if choices.high_quality_minification => Text::QualityHigh,
         ToggleImageMinification => Text::MinificationFast,
         ToggleGroupDroppedImages if choices.group_dropped_images => Text::ReuseFolderTabOn,
-        ToggleGroupDroppedImages => Text::ReuseFolderTabOff,
+        ToggleGroupDroppedImages => Text::Off,
         ToggleEverythingDialogs if choices.everything_dialogs => Text::ReuseFolderTabOn,
-        ToggleEverythingDialogs => Text::ReuseFolderTabOff,
+        ToggleEverythingDialogs => Text::Off,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,
         ToggleTransparencyBackground if choices.transparency_background => Text::ReuseFolderTabOn,
-        ToggleTabIcons => Text::ReuseFolderTabOff,
-        ToggleTransparencyBackground => Text::ReuseFolderTabOff,
+        ToggleTabIcons => Text::Off,
+        ToggleTransparencyBackground => Text::Off,
         _ => {
             rows.iter()
                 .find(|(id, _)| *id == selected)

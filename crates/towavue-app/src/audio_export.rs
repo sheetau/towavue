@@ -34,9 +34,7 @@ impl TrackChoice {
 pub(super) fn summary(options: AudioExportOptions, display_language: Language) -> String {
     let normalization = match options.normalization {
         AudioNormalization::Off => Text::NormalizationOff.in_language(display_language).into(),
-        AudioNormalization::Peak => Text::NormalizationPeakSummary
-            .in_language(display_language)
-            .into(),
+        AudioNormalization::Peak => Text::NormalizationPeak.in_language(display_language).into(),
         AudioNormalization::Loudness(target) => formatted::loudness_summary(
             display_language,
             f64::from(target.integrated_tenths) / 10.0,
@@ -177,7 +175,7 @@ impl AudioExportDialog {
                             .min_row_height(chrome::CONTROL_HEIGHT)
                             .show(ui, |ui| {
                                 let normalization = [
-                                    (AudioNormalization::Off, Text::RepeatOff),
+                                    (AudioNormalization::Off, Text::Off),
                                     (AudioNormalization::Peak, Text::NormalizationPeak),
                                     (
                                         AudioNormalization::Loudness(

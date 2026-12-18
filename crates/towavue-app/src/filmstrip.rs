@@ -1312,7 +1312,7 @@ impl Filmstrip {
                     ui.painter().text(
                         screen.center() - egui::vec2(0.0, header_height * 0.5),
                         Align2::CENTER_CENTER,
-                        localization::text(ui.ctx(), Text::LoadingFolderOrderEllipsis),
+                        localization::text(ui.ctx(), Text::LoadingFolderOrderNotice),
                         FontId::proportional(crate::chrome::TEXT_LG),
                         crate::chrome::FOREGROUND,
                     );

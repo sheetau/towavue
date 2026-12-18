@@ -63,7 +63,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn folder_order_notice(&self) -> Option<&'static str> {
         (matches!(self.pending_folder, Some((_, FolderIntent::Refresh(_))))
             && self.folder_notice_delay(Instant::now()).is_none())
-        .then(|| Text::LoadingOrderNotice.in_language(self.language()))
+        .then(|| Text::LoadingFolderOrderNotice.in_language(self.language()))
     }
 
     pub(super) fn sync_taskbar_progress(&mut self) {
@@ -137,7 +137,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.save_picker.as_ref()?.pending().map(|serial| {
                     (
                         LoadingOwner::SavePicker(serial),
-                        Text::NativeSaveAsTitle.in_language(language),
+                        Text::CommandExportAs.in_language(language),
                     )
                 })
             })
@@ -551,13 +551,13 @@ pub(super) fn show_status(
 
 pub(super) fn status(language: Language, export: &ActiveExport, now: Instant) -> String {
     if !export.job.cancellable() {
-        return Text::PublishingFileStatus.in_language(language).into();
+        return Text::PublishingFile.with_ellipsis(language);
     }
     if export.cancelling {
         if export.job.is_save() {
             Text::CancellingSave.in_language(language).to_owned()
         } else {
-            Text::CancellingExport.in_language(language).to_owned()
+            Text::ExportCancellingPhase.with_ellipsis(language)
         }
     } else if export.encoded.is_zero() {
         formatted::preparation_elapsed(

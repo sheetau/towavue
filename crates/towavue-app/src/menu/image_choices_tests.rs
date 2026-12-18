@@ -85,7 +85,7 @@ fn choices_stay_open_for_repeated_pointer_and_keyboard_changes_and_close_outside
             modifiers: egui::Modifiers::NONE,
         };
         for (label, expected) in [
-            (Text::StatusNearest, true),
+            (Text::Nearest, true),
             (Text::StatusSmooth, false),
             (Text::StatusSmooth, false),
         ] {
@@ -295,9 +295,9 @@ fn image_choices_keep_custom_shortcuts_before_arrows_and_current_state_is_a_no_o
                             }
                             let output = frame(vec![]).0;
                             let labels = if command == ToggleImageInterpolation {
-                                [Text::StatusSmooth, Text::StatusNearest]
+                                [Text::StatusSmooth, Text::Nearest]
                             } else if command == ToggleReuseFolderTab {
-                                [Text::ReuseFolderTabOff, Text::ReuseFolderTabOn]
+                                [Text::Off, Text::ReuseFolderTabOn]
                             } else {
                                 [Text::MinificationFast, Text::QualityHigh]
                             };

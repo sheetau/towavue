@@ -52,7 +52,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ToggleTabIcons => Text::CommandToggleTabIcons,
         CommandId::ToggleTransparencyBackground => Text::CommandToggleTransparencyBackground,
         CommandId::ToggleReuseFolderTab => Text::CommandToggleReuseFolderTab,
-        CommandId::ReuseFolderTabOff => Text::ReuseFolderTabOff,
+        CommandId::ReuseFolderTabOff => Text::Off,
         CommandId::ReuseFolderTabAll => Text::ReuseFolderTabAll,
         CommandId::ReuseFolderTabSameKind => Text::ReuseFolderTabSameKind,
 
@@ -202,7 +202,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ReopenClosedTab => Text::CommandReopenClosedTab,
         CommandId::CopyFile => Text::CommandCopyFile,
         CommandId::PasteFiles => Text::CommandPasteFiles,
-        CommandId::FileProperties => Text::CommandFileProperties,
+        CommandId::FileProperties => Text::Properties,
         CommandId::CopyFilePath => Text::CommandCopyFilePath,
         CommandId::RevealFile => Text::CommandRevealFile,
         CommandId::CopyImage => Text::CommandCopyImage,

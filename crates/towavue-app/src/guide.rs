@@ -126,7 +126,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
             .map(ToString::to_string)
             .unwrap_or_else(|| {
                 let menu = match id {
-                    OpenFile | GoToFile | OpenGallery => Text::MenuFile,
+                    OpenFile | GoToFile | OpenGallery => Text::File,
                     _ => Text::MenuView,
                 };
                 format!(

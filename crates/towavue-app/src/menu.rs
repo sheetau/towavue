@@ -110,7 +110,7 @@ pub(crate) fn history_files(
 
 const MENUS: &[(Text, &[&[CommandId]])] = &[
     (
-        Text::MenuFile,
+        Text::File,
         &[
             &[OpenFile, OpenFolder, OpenGallery, PinnedFolders],
             &[
@@ -344,7 +344,7 @@ impl Section {
 
     pub(crate) fn key(self) -> Text {
         match self {
-            Self::File => Text::MenuFile,
+            Self::File => Text::File,
             Self::Edit => Text::MenuEdit,
             Self::View => Text::MenuView,
         }
@@ -1152,7 +1152,7 @@ mod tests {
                                             );
                                             show_items(
                                                 ui,
-                                                Text::MenuFile,
+                                                Text::File,
                                                 CommandContext::default(),
                                                 &crate::shortcuts::defaults(),
                                                 &mut MenuData {
@@ -1621,8 +1621,8 @@ mod tests {
         navigate(egui::Key::ArrowDown, false, "Open folder");
         navigate(egui::Key::ArrowDown, false, "Open Gallery");
         // Empty Open Recent is skipped by keyboard navigation.
-        navigate(egui::Key::ArrowDown, false, "Search Files and Folders");
-        navigate(egui::Key::ArrowDown, false, "Search Folders");
+        navigate(egui::Key::ArrowDown, false, "Search files and folders");
+        navigate(egui::Key::ArrowDown, false, "Search folders");
         navigate(egui::Key::ArrowDown, false, "Search Everything");
         navigate(egui::Key::ArrowDown, false, "Close tab");
         navigate(egui::Key::ArrowDown, false, "Reopen closed tab");

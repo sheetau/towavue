@@ -182,7 +182,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     return Text::DropOpen;
                 };
                 if self.dirty_audio_folder(folder) {
-                    return Text::DropNewTab;
+                    return Text::OpenNewTab;
                 }
                 for tab in self.tabs.tabs() {
                     if matches!(&tab.target, TabTarget::AudioFolder { folder: open, .. } if open == folder)
@@ -196,9 +196,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         };
                     }
                 }
-                Text::DropNewTab
+                Text::OpenNewTab
             }
-            Some(_) => Text::DropNewTab,
+            Some(_) => Text::OpenNewTab,
             None => Text::DropOpen,
         }
     }
@@ -458,16 +458,16 @@ mod tests {
         let mut app = Application::new(None, |_| {}).expect("app");
         let track = root.join("a.wav");
         let image = root.join("b.png");
-        assert_eq!(app.drop_label(&track), Text::DropNewTab);
+        assert_eq!(app.drop_label(&track), Text::OpenNewTab);
         app.tabs.open_external(track.clone(), MediaKind::Audio);
         let active = app.tabs.open_external(image.clone(), MediaKind::Image);
-        assert_eq!(app.drop_label(&image), Text::DropNewTab);
+        assert_eq!(app.drop_label(&image), Text::OpenNewTab);
         assert_eq!(app.drop_label(&track), Text::DropSwitchTab);
         assert_eq!(
             app.drop_label(&root.join("next.wav")),
             Text::DropExistingTab
         );
-        assert_eq!(app.drop_label(&root.join("clip.mp4")), Text::DropNewTab);
+        assert_eq!(app.drop_label(&root.join("clip.mp4")), Text::OpenNewTab);
         assert_eq!(app.drop_label(&root.join("clip.srt")), Text::DropSubtitle);
         assert_eq!(app.drop_label(&root), Text::DropOpen);
         assert_eq!(app.tabs.active_id(), Some(active));

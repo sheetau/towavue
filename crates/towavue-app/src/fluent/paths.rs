@@ -1546,56 +1546,5 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
-        Kind::PinOff => vec![{
-            let mut path = PathBuilder::new();
-            path.move_to(9.56016, 10.2673);
-            path.line_to(14.1464, 14.8536);
-            path.cubic_to(14.3417, 15.0488, 14.6583, 15.0488, 14.8536, 14.8536);
-            path.cubic_to(15.0488, 14.6583, 15.0488, 14.3417, 14.8536, 14.1464);
-            path.line_to(1.85355, 1.14645);
-            path.cubic_to(1.65829, 0.951184, 1.34171, 0.951184, 1.14645, 1.14645);
-            path.cubic_to(0.951184, 1.34171, 0.951184, 1.65829, 1.14645, 1.85355);
-            path.line_to(5.73223, 6.43934);
-            path.line_to(5.6526, 6.58876);
-            path.line_to(2.8419, 7.52566);
-            path.cubic_to(2.6775, 7.58046, 2.5532, 7.71648, 2.51339, 7.88513);
-            path.cubic_to(2.47357, 8.05378, 2.52392, 8.23102, 2.64646, 8.35356);
-            path.line_to(4.79291, 10.5);
-            path.line_to(2.14645, 13.1465);
-            path.line_to(2.0, 14.0);
-            path.line_to(2.85356, 13.8536);
-            path.line_to(5.50002, 11.2071);
-            path.line_to(7.64646, 13.3536);
-            path.cubic_to(7.76899, 13.4761, 7.94623, 13.5264, 8.11489, 13.4866);
-            path.cubic_to(8.28354, 13.4468, 8.41955, 13.3225, 8.47435, 13.1581);
-            path.line_to(9.41143, 10.3469);
-            path.line_to(9.56016, 10.2673);
-            path.close();
-            path.move_to(8.82138, 9.52849);
-            path.line_to(8.76403, 9.5592);
-            path.cubic_to(8.65137, 9.61951, 8.56608, 9.72066, 8.52567, 9.84189);
-            path.line_to(7.7815, 12.0744);
-            path.line_to(3.92562, 8.21851);
-            path.line_to(6.15812, 7.47435);
-            path.cubic_to(6.27966, 7.43383, 6.38101, 7.34822, 6.44126, 7.23516);
-            path.line_to(6.47143, 7.17854);
-            path.line_to(8.82138, 9.52849);
-            path.close();
-            path.move_to(12.7178, 7.4426);
-            path.line_to(10.6636, 8.54227);
-            path.line_to(11.4024, 9.28105);
-            path.line_to(13.1897, 8.32422);
-            path.cubic_to(14.0759, 7.84981, 14.2538, 6.65509, 13.5443, 5.94304);
-            path.line_to(10.0589, 2.44509);
-            path.cubic_to(9.34701, 1.73062, 8.14697, 1.90828, 7.67261, 2.79838);
-            path.line_to(6.71556, 4.59421);
-            path.line_to(7.45476, 5.33341);
-            path.line_to(8.55511, 3.26869);
-            path.cubic_to(8.71323, 2.97199, 9.11324, 2.91277, 9.35055, 3.15093);
-            path.line_to(12.836, 6.64888);
-            path.cubic_to(13.0725, 6.88623, 13.0131, 7.28446, 12.7178, 7.4426);
-            path.close();
-            path.finish().expect("pinned Fluent path")
-        }],
     }
 }

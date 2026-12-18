@@ -72,7 +72,7 @@ impl Warning {
         formatted::configuration_fallback(
             language,
             &details,
-            Text::MenuFile.in_language(language),
+            Text::File.in_language(language),
             Text::CommandReloadShortcuts.in_language(language),
         )
     }

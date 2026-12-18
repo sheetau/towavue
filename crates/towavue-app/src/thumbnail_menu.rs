@@ -27,6 +27,7 @@ pub(crate) enum Action {
     Tab,
     Copy,
     Original,
+    Folder(original_files::FolderAction),
     Properties,
     Reveal,
     RemoveHistory,
@@ -49,6 +50,19 @@ pub(crate) fn show(
     owner: Option<Owner>,
     actions: &mut Vec<UiAction>,
 ) {
+    if let Some(intent) = show_context(ui, response, path, scope, owner, None) {
+        actions.push(UiAction::ThumbnailMenu(intent));
+    }
+}
+
+pub(crate) fn show_context(
+    ui: &egui::Ui,
+    response: &egui::Response,
+    path: &Path,
+    scope: Scope,
+    owner: Option<Owner>,
+    folder: Option<(&original_files::Labels, bool)>,
+) -> Option<Intent> {
     let language = localization::language(ui.ctx());
     let popup = egui::Popup::default_response_id(response);
     let owner_id = popup.with("thumbnail-owner");
@@ -59,7 +73,7 @@ pub(crate) fn show(
             != Some(owner)
     {
         egui::Popup::close_id(ui.ctx(), popup);
-        return;
+        return None;
     }
     let chosen =
         tab_menu::popup_with_pointer(ui, response, response, response.secondary_clicked(), |ui| {
@@ -71,8 +85,8 @@ pub(crate) fn show(
             if !matches!(scope, Scope::Playlist | Scope::Status) {
                 for (label, action) in [
                     (Text::ThumbnailOpen.in_language(language), Action::Open),
-                    (Text::ThumbnailTab.in_language(language), Action::Tab),
-                    (Text::ThumbnailWindow.in_language(language), Action::Window),
+                    (Text::OpenNewTab.in_language(language), Action::Tab),
+                    (Text::OpenNewWindow.in_language(language), Action::Window),
                 ] {
                     let response = ui.button(label);
                     items.push((response.id, response.enabled()));
@@ -94,20 +108,30 @@ pub(crate) fn show(
                     chosen = Some(Action::Original);
                 }
             }
-            for (label, action) in [
-                (
-                    Text::CommandCopyFilePath.in_language(language),
-                    Action::Copy,
-                ),
-                (
-                    Text::CommandRevealFile.in_language(language),
-                    Action::Reveal,
-                ),
-            ] {
-                let response = ui.button(label);
-                items.push((response.id, response.enabled()));
-                if response.clicked() {
-                    chosen = Some(action);
+            if let Some((labels, pinned)) = folder {
+                let target = Some(path);
+                let paste = original_files::paste_row(ui, labels, target, &mut items);
+                chrome::separator(ui);
+                let rows = original_files::folder_rows(ui, target, pinned, &mut items);
+                if let Some(action) = paste.or(rows) {
+                    chosen = Some(Action::Folder(action));
+                }
+            } else {
+                for (label, action) in [
+                    (
+                        Text::CommandCopyFilePath.in_language(language),
+                        Action::Copy,
+                    ),
+                    (
+                        Text::CommandRevealFile.in_language(language),
+                        Action::Reveal,
+                    ),
+                ] {
+                    let response = ui.button(label);
+                    items.push((response.id, response.enabled()));
+                    if response.clicked() {
+                        chosen = Some(action);
+                    }
                 }
             }
             if !matches!(scope, Scope::Folder | Scope::GalleryFolder) {
@@ -116,7 +140,7 @@ pub(crate) fn show(
             match scope {
                 Scope::Folder | Scope::GalleryFolder => {}
                 Scope::Gallery => {
-                    let response = ui.button(Text::RemoveHistory.in_language(language));
+                    let response = ui.button(Text::RemoveRecentlyOpened.in_language(language));
                     items.push((response.id, response.enabled()));
                     if response.clicked() {
                         chosen = Some(Action::RemoveHistory);
@@ -125,15 +149,15 @@ pub(crate) fn show(
                 Scope::Filmstrip | Scope::Playlist | Scope::Status => {
                     for (label, kind) in [
                         (
-                            Text::ThumbnailRename.in_language(language),
+                            Text::CommandRenameFile.in_language(language),
                             file_operations::Kind::Rename,
                         ),
                         (
-                            Text::ThumbnailMove.in_language(language),
+                            Text::CommandMoveFile.in_language(language),
                             file_operations::Kind::Move,
                         ),
                         (
-                            Text::ThumbnailDelete.in_language(language),
+                            Text::CommandDeleteFile.in_language(language),
                             file_operations::Kind::Delete,
                         ),
                     ] {
@@ -149,7 +173,7 @@ pub(crate) fn show(
                 chrome::separator(ui);
                 let row = ui.add_enabled(
                     path.is_absolute(),
-                    egui::Button::new(Text::FileProps.in_language(language)),
+                    egui::Button::new(Text::Properties.in_language(language)),
                 );
                 items.push((row.id, row.enabled()));
                 if row.clicked() {
@@ -168,14 +192,12 @@ pub(crate) fn show(
         ui.ctx()
             .data_mut(|data| data.remove::<Option<Owner>>(owner_id));
     }
-    if let Some((action, _)) = chosen {
-        actions.push(UiAction::ThumbnailMenu(Intent {
-            owner,
-            scope,
-            path: path.to_owned(),
-            action,
-        }));
-    }
+    chosen.map(|(action, _)| Intent {
+        owner,
+        scope,
+        path: path.to_owned(),
+        action,
+    })
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
@@ -274,14 +296,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         *intent = FolderIntent::Window(Some(owner.tab), owner.instance);
                     }
                 }
-                Action::Copy => {
-                    if let Some(context) = &self.ui_context {
-                        context.copy_text(format!("\"{}\"", path.display()));
-                    }
-                }
-                Action::Reveal => self.reveal_path(path),
-                Action::RemoveHistory | Action::File(_) | Action::Properties | Action::Original => {
-                }
+                Action::Folder(original_files::FolderAction::Explore) => self.reveal_path(path),
+                Action::Folder(action) => self.folder_action(path, action),
+                _ => {}
             }
             return;
         }
@@ -341,7 +358,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     menu::OpenTarget::Replace
                 },
             )),
-            Action::RemoveHistory | Action::File(_) | Action::Properties | Action::Original => {}
+            Action::Folder(_)
+            | Action::RemoveHistory
+            | Action::File(_)
+            | Action::Properties
+            | Action::Original => {}
         }
     }
 }

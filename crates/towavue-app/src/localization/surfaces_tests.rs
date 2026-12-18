@@ -231,8 +231,7 @@ fn japanese_export_notices_keep_destination_links_and_cancelled_continuations() 
                 let size = egui::vec2(1000.0, 300.0);
                 let output = settle(&mut app, Surface::Status, size);
                 assert_eq!(output.pixels_per_point, density);
-                let event =
-                    test_ui::action(&output, "書き出したファイルをエクスプローラーで表示", None);
+                let event = test_ui::action(&output, "エクスプローラーで表示", None);
                 let (_, actions) = paint(&mut app, Surface::Status, size, vec![event]);
                 assert!(
                     matches!(actions.as_slice(), [UiAction::RevealExport(stamp)] if *stamp == shown)

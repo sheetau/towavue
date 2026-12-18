@@ -407,9 +407,9 @@ fn media_reference_layouts_reach_the_gpu() {
                         if menu_scene && frame == 3 {
                             assert!(egui::Popup::is_any_open(&context));
                             let label = if scene == "image-gallery-menu" {
-                                "Remove from history"
+                                "Remove from Recently Opened"
                             } else {
-                                "Delete file…"
+                                "Delete file"
                             };
                             assert!(ui.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)), "scope action is painted");
                         }

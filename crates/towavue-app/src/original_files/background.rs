@@ -2,7 +2,8 @@ use super::*;
 
 pub(crate) struct Background {
     pub(crate) owner: thumbnail_menu::Owner,
-    labels: Labels,
+    pub(crate) labels: Labels,
+    pinned: bool,
     order: towavue_core::ListingOrder,
     shortcut: String,
     reload: bool,
@@ -17,11 +18,8 @@ pub(crate) struct Intent {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Choice {
-    Paste(u32),
+    Folder(FolderAction),
     Reload,
-    Path,
-    Explore,
-    Properties,
     Order(towavue_core::ListingOrder),
 }
 
@@ -34,6 +32,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 instance: self.media_generation,
             },
             labels: self.original_labels(),
+            pinned: self.current_folder_pinned(),
             order: self.media_order,
             shortcut: self.shortcuts.label(CommandId::ReloadFolderOrder, context),
             reload: command_definitions()
@@ -55,24 +54,102 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match intent.action {
             Choice::Order(order) => self.handle_ui_action(UiAction::SetListingOrder(false, order)),
             Choice::Reload => self.dispatch_command(CommandId::ReloadFolderOrder, false),
-            _ => {
-                let Some(folder) = intent.folder else { return };
-                match intent.action {
-                    Choice::Paste(seq) if self.original_files.sequence == Some(seq) => {
-                        self.dispatch_command(CommandId::PasteFiles, false)
-                    }
-                    Choice::Path => {
-                        if let Some(context) = &self.ui_context {
-                            context.copy_text(format!("\"{}\"", folder.display()));
-                        }
-                    }
-                    Choice::Explore => self.start_shell(Action::Explore(folder)),
-                    Choice::Properties => self.start_shell(Action::Properties(folder)),
-                    _ => {}
+            Choice::Folder(action) => {
+                if let Some(folder) = intent.folder {
+                    self.folder_action(folder, action);
                 }
             }
         }
     }
+
+    pub(crate) fn folder_action(&mut self, folder: PathBuf, action: FolderAction) {
+        if !folder.is_absolute() {
+            return;
+        }
+        match action {
+            FolderAction::Paste(seq) => self.paste_files_into(&folder, seq),
+            FolderAction::Pin(pin) => {
+                if self.pinned_folders().contains(&folder) != pin {
+                    self.set_folder_pin(folder, pin);
+                }
+            }
+            FolderAction::Path => {
+                if let Some(context) = &self.ui_context {
+                    context.copy_text(format!("\"{}\"", folder.display()));
+                }
+            }
+            FolderAction::Explore => self.start_shell(Action::Explore(folder)),
+            FolderAction::Properties => self.start_shell(Action::Properties(folder)),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FolderAction {
+    Paste(u32),
+    Pin(bool),
+    Path,
+    Explore,
+    Properties,
+}
+
+pub(crate) fn paste_row(
+    ui: &mut egui::Ui,
+    labels: &Labels,
+    folder: Option<&Path>,
+    items: &mut Vec<(egui::Id, bool)>,
+) -> Option<FolderAction> {
+    let language = localization::language(ui.ctx());
+    let label = Text::CommandPasteFiles.in_language(language);
+    let title = labels
+        .count
+        .map_or_else(|| label.to_owned(), |n| format!("{label} ({n})"));
+    let paste = ui.add_enabled(
+        folder.is_some() && labels.sequence.is_some() && labels.reason.is_none(),
+        egui::Button::new(title),
+    );
+    items.push((paste.id, paste.enabled()));
+    let clicked = paste.clicked();
+    let hint = labels.paste_hint(folder);
+    paste.on_disabled_hover_text(&hint).on_hover_text(hint);
+    labels.sequence.filter(|_| clicked).map(FolderAction::Paste)
+}
+
+pub(crate) fn folder_rows(
+    ui: &mut egui::Ui,
+    folder: Option<&Path>,
+    pinned: bool,
+    items: &mut Vec<(egui::Id, bool)>,
+) -> Option<FolderAction> {
+    let language = localization::language(ui.ctx());
+    let mut chosen = None;
+    let pin = if pinned {
+        Text::UnpinFolder
+    } else {
+        Text::CommandToggleFolderPin
+    };
+    for (label, choice) in [
+        (pin, FolderAction::Pin(!pinned)),
+        (Text::CopyFolderLocation, FolderAction::Path),
+        (Text::CommandRevealFile, FolderAction::Explore),
+        (Text::Properties, FolderAction::Properties),
+    ] {
+        if choice == FolderAction::Properties {
+            chrome::separator(ui);
+        }
+        let row = ui.add_enabled(
+            folder.is_some(),
+            egui::Button::new(label.in_language(language)),
+        );
+        items.push((row.id, row.enabled()));
+        if row.clicked() {
+            chosen = Some(choice);
+        }
+        if let Some(folder) = folder {
+            row.on_hover_text(folder.display().to_string());
+        }
+    }
+    chosen
 }
 
 impl Background {
@@ -96,26 +173,13 @@ impl Background {
             return;
         }
         let language = localization::language(ui.ctx());
-        let folder = self.labels.folder.as_ref();
+        let folder = self.labels.folder.as_deref();
         let selected = tab_menu::popup_with_pointer(ui, response, response, requested, |ui| {
             chrome::menu(ui);
             ui.set_min_width(190.);
             let keyboard = menu::MenuKeyboard::begin(ui);
             let mut items = Vec::new();
-            let mut chosen = None;
-            let label = Text::PasteHere.in_language(language);
-            let title = self
-                .labels
-                .count
-                .map_or_else(|| label.to_owned(), |n| format!("{label} ({n})"));
-            let paste = ui.add_enabled(self.labels.reason.is_none(), egui::Button::new(title));
-            items.push((paste.id, paste.enabled()));
-            if paste.clicked() {
-                chosen = self.labels.sequence.map(Choice::Paste);
-            }
-            if let Some(hint) = self.labels.hint(CommandId::PasteFiles, language) {
-                paste.on_disabled_hover_text(&hint).on_hover_text(hint);
-            }
+            let mut chosen = paste_row(ui, &self.labels, folder, &mut items).map(Choice::Folder);
             chrome::separator(ui);
             let mut choices = menu::Choices {
                 media_order: self.order,
@@ -140,25 +204,8 @@ impl Background {
                 chosen = Some(Choice::Reload);
             }
             chrome::separator(ui);
-            for (label, choice) in [
-                (Text::CopyFolderLocation, Choice::Path),
-                (Text::OpenFolderLocation, Choice::Explore),
-                (Text::FileProps, Choice::Properties),
-            ] {
-                if choice == Choice::Properties {
-                    chrome::separator(ui);
-                }
-                let row = ui.add_enabled(
-                    folder.is_some(),
-                    egui::Button::new(label.in_language(language)),
-                );
-                items.push((row.id, row.enabled()));
-                if row.clicked() {
-                    chosen = Some(choice);
-                }
-                if let Some(folder) = folder {
-                    row.on_hover_text(folder.display().to_string());
-                }
+            if let Some(action) = folder_rows(ui, folder, self.pinned, &mut items) {
+                chosen = Some(Choice::Folder(action));
             }
             keyboard.finish(ui, items);
             if chosen.is_some() {
@@ -169,7 +216,7 @@ impl Background {
         if let Some((action, _)) = selected {
             actions.push(UiAction::FilmstripBackground(Intent {
                 owner: self.owner,
-                folder: folder.cloned(),
+                folder: folder.map(Path::to_owned),
                 action,
             }));
         }

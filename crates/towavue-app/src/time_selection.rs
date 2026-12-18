@@ -25,21 +25,21 @@ fn describe_focus(response: &Response, enabled: bool, label: &str, value: f64, t
         response.ctx.data_mut(|data| {
             let key = "time-selection-focus-hint".into();
             if enabled && response.enabled() {
+                let (label, value) = if time {
+                    (
+                        label.trim_end_matches(Text::SecondsSuffix.in_language(language)),
+                        crate::format_time_precise(MediaTime::from_nanoseconds(
+                            (value * 1e9) as i64,
+                        )),
+                    )
+                } else {
+                    (label, format!("{value:.3}"))
+                };
                 data.insert_temp(
                     key,
                     (
                         response.id,
-                        if time {
-                            formatted::time_focus(
-                                language,
-                                label.trim_end_matches(Text::SecondsSuffix.in_language(language)),
-                                &crate::format_time_precise(MediaTime::from_nanoseconds(
-                                    (value * 1e9) as i64,
-                                )),
-                            )
-                        } else {
-                            formatted::value_focus(language, label, value)
-                        },
+                        formatted::adjustment_focus(language, label, &value),
                     ),
                 );
             } else {

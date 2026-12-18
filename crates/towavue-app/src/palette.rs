@@ -577,7 +577,7 @@ impl CommandPalette {
                             .hint_text(if self.save.is_some() {
                                 Text::SavePickerFolder.in_language(language)
                             } else if self.everything {
-                                Text::EverythingHint.in_language(language)
+                                Text::SearchEverything.in_language(language)
                             } else if self.step.is_some() {
                                 Text::PaletteOptionHint.in_language(language)
                             } else if folder_mode {
@@ -607,12 +607,12 @@ impl CommandPalette {
                             (
                                 false,
                                 crate::fluent::Kind::DocumentArrowRight,
-                                Text::GalleryOpenFile,
+                                Text::CommandOpenFile,
                             ),
                             (
                                 true,
                                 crate::fluent::Kind::FolderOpen,
-                                Text::GalleryOpenFolder,
+                                Text::CommandOpenFolder,
                             ),
                         ] {
                             if (self.picker == PickerMode::Destination && !folders)
@@ -621,7 +621,7 @@ impl CommandPalette {
                                 continue;
                             }
                             let label = if self.save.is_some() {
-                                Text::NativeSaveAsTitle
+                                Text::CommandExportAs
                             } else {
                                 label
                             }
@@ -680,9 +680,9 @@ impl CommandPalette {
                         } else if command_mode {
                             Text::SearchCommands.in_language(language)
                         } else if self.folder_mode() {
-                            Text::SearchRecentFolders.in_language(language)
+                            Text::CommandOpenRecentFolder.in_language(language)
                         } else {
-                            Text::SearchFiles.in_language(language)
+                            Text::CommandGoToFile.in_language(language)
                         },
                     );
                     node.add_action(egui::accesskit::Action::SetValue);

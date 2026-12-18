@@ -83,9 +83,9 @@ impl MetadataSourceScope {
     pub fn message(&self, language: towavue_core::localization::Language) -> String {
         use towavue_core::localization::{Text, formatted};
         match self {
-            Self::File => Text::MetadataSourceFile.in_language(language).into(),
+            Self::File => Text::File.in_language(language).into(),
             Self::Video => Text::MetadataSourceVideo.in_language(language).into(),
-            Self::Audio => Text::MetadataSourceAudio.in_language(language).into(),
+            Self::Audio => Text::Audio.in_language(language).into(),
             Self::PngText => Text::MetadataSourcePngText.in_language(language).into(),
             Self::Xmp(format) => formatted::metadata_source_xmp(language, format.label()),
             Self::XmpLanguage(format, tag) => {

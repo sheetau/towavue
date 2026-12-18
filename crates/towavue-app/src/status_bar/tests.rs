@@ -219,7 +219,7 @@ fn gallery_search_replaces_status_content_without_a_media_header() {
     let output = frame(&mut app, vec![]).0;
     let search = target(
         &output,
-        localization::Text::FilmstripSearch.in_language(app.language()),
+        localization::Text::MenuSearch.in_language(app.language()),
     );
     assert!(search.y > 370.0);
     click(&mut app, search);

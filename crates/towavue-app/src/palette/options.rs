@@ -293,7 +293,6 @@ impl CommandPalette {
                             ui,
                             rect.with_min_x(right - 20.).with_max_x(right),
                             path,
-                            true,
                         );
                         response.clone().help_path(path);
                         if button.clicked() && !query_changed {

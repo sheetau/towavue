@@ -372,8 +372,8 @@ fn opening_folder_replaces_old_notices_and_new_notices_replace_loading() {
     app.set_status("Latest notice".into());
     assert_eq!(app.status_notice().as_deref(), Some("Latest notice"));
     app.open_folder_path(root.clone());
-    let opening = localization::Text::OpeningFolderNotice.in_language(app.language());
-    assert_eq!(app.status_notice().as_deref(), Some(opening));
+    let opening = localization::Text::OpeningFolder.with_ellipsis(app.language());
+    assert_eq!(app.status_notice().as_deref(), Some(opening.as_str()));
     app.set_status("Newer notice".into());
     assert_eq!(app.status_notice().as_deref(), Some("Newer notice"));
     settle(&mut app);
@@ -390,7 +390,7 @@ fn opening_folder_replaces_old_notices_and_new_notices_replace_loading() {
     tab_transfer::tests::install(&mut app, path, tab_transfer::tests::decoded(false));
     app.set_status("Old notice before navigation".into());
     app.navigate_folder(towavue_core::FolderNavigation::FirstChild);
-    assert_eq!(app.status_notice().as_deref(), Some(opening));
+    assert_eq!(app.status_notice().as_deref(), Some(opening.as_str()));
     settle(&mut app);
-    assert_ne!(app.status_notice().as_deref(), Some(opening));
+    assert_ne!(app.status_notice().as_deref(), Some(opening.as_str()));
 }

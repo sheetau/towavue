@@ -468,7 +468,7 @@ fn text_input_rows_with_id(
 
 fn filter_name(filter: ResampleFilter, display_language: Language) -> &'static str {
     match filter {
-        ResampleFilter::Nearest => Text::FilterNearest.in_language(display_language),
+        ResampleFilter::Nearest => Text::Nearest.in_language(display_language),
         ResampleFilter::Bilinear => Text::FilterBilinear.in_language(display_language),
         ResampleFilter::Bicubic => Text::FilterBicubic.in_language(display_language),
         ResampleFilter::Lanczos => Text::FilterLanczos.in_language(display_language),

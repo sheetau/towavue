@@ -50,7 +50,6 @@ pub(super) enum Action {
     Folder(PathBuf, bool),
     History(bool),
     FocusCurrent,
-    TogglePin,
     Pinned(crate::menu::pins::Action),
     Menu(crate::thumbnail_menu::Intent),
 }
@@ -60,7 +59,6 @@ pub(super) struct Browser {
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
     pub current_path: Option<PathBuf>,
-    pub pinned: bool,
     pub pins: Arc<Vec<PathBuf>>,
     pub notice: Option<String>,
     tab: Option<towavue_core::TabId>,
@@ -240,6 +238,7 @@ impl Browser {
         screen: Rect,
         show_separator: bool,
         enabled: bool,
+        labels: Option<&crate::original_files::Labels>,
     ) -> Option<Action> {
         let mut target = None;
         let header = Rect::from_min_size(
@@ -359,7 +358,7 @@ impl Browser {
                     ui,
                     search,
                     search_id,
-                    localization::text(context, Text::FilmstripSearch),
+                    localization::text(context, Text::MenuSearch),
                     &mut self.query,
                 );
                 if !crate::browser_controls::search_active(ui, search_id, &self.query) {
@@ -382,7 +381,7 @@ impl Browser {
                             search.bottom(),
                         ),
                     );
-                    let end = self.address_bar(ui, address, &mut target);
+                    let end = self.address_bar(ui, address, labels, &mut target);
                     if let Some(name) = name {
                         let start = (end + chrome::TAB_PADDING).min(search.right());
                         let slot = Rect::from_min_max(
@@ -444,15 +443,25 @@ impl Browser {
         target
     }
 
-    fn address_bar(&mut self, ui: &mut Ui, outer: Rect, target: &mut Option<Action>) -> f32 {
+    fn address_bar(
+        &mut self,
+        ui: &mut Ui,
+        outer: Rect,
+        labels: Option<&crate::original_files::Labels>,
+        target: &mut Option<Action>,
+    ) -> f32 {
         let language = localization::language(ui.ctx());
         self.menu_floor = ui.ctx().content_rect().top() + chrome::TITLE_HEIGHT;
         let available = outer.width().max(0.0);
-        let mut paths: Vec<_> = self.folder.ancestors().map(Path::to_owned).collect();
+        let mut paths: Vec<_> = self
+            .folder
+            .ancestors()
+            .map(|p| (p.to_owned(), self.pins.iter().any(|pin| pin == p)))
+            .collect();
         paths.reverse();
         let mut widths: Vec<_> = paths
             .iter()
-            .map(|path| {
+            .map(|(path, pinned)| {
                 let text = crate::folder_navigation::folder_name(path);
                 ui.painter()
                     .layout_no_wrap(
@@ -462,7 +471,7 @@ impl Browser {
                     )
                     .size()
                     .x
-                    + if path == &self.folder {
+                    + if *pinned {
                         chrome::ICON_SIZE + 2.0
                     } else {
                         0.0
@@ -510,7 +519,7 @@ impl Browser {
                     let entries: Vec<_> = paths[..first]
                         .iter()
                         .rev()
-                        .map(|path| (path.as_path(), Some(true)))
+                        .map(|(path, _)| (path.as_path(), Some(true)))
                         .collect();
                     self.folder_rows(ui, &entries, 0, target);
                 });
@@ -525,7 +534,7 @@ impl Browser {
             if rect.width() < 2.0 {
                 break;
             }
-            let path = &paths[index];
+            let (path, pinned) = &paths[index];
             let has_children = self.has_children(path);
             let split = (rect.right()
                 - if has_children {
@@ -535,14 +544,17 @@ impl Browser {
                 })
             .max(rect.left());
             let mut name = Rect::from_min_max(rect.min, egui::pos2(split, rect.bottom()));
-            if path == &self.folder && name.width() >= chrome::ICON_SIZE + 2.0 {
+            let pinned = *pinned;
+            if pinned && name.width() >= chrome::ICON_SIZE + 2.0 {
                 let pin = Rect::from_center_size(
                     egui::pos2(name.left() + chrome::ICON_SIZE / 2.0, name.center().y),
                     Vec2::splat(chrome::ICON_SIZE),
                 );
-                let response = crate::browser_controls::folder_pin(ui, pin, path, self.pinned);
+                let response = crate::browser_controls::folder_pin(ui, pin, path);
                 if response.clicked() {
-                    *target = Some(Action::TogglePin);
+                    *target = Some(Action::Pinned(crate::menu::pins::Action::Unpin(
+                        path.clone(),
+                    )));
                 }
                 if let Some((action, _)) = crate::tab_menu::popup_with_pointer(
                     ui,
@@ -574,16 +586,16 @@ impl Browser {
                 })
                 .inner
                 .help_path(path);
-            let mut menu_actions = Vec::new();
-            crate::thumbnail_menu::show(
-                ui,
-                &name_response,
-                path,
-                crate::thumbnail_menu::Scope::Folder,
-                self.owner,
-                &mut menu_actions,
-            );
-            if let Some(crate::UiAction::ThumbnailMenu(intent)) = menu_actions.pop() {
+            if let Some(labels) = labels
+                && let Some(intent) = crate::thumbnail_menu::show_context(
+                    ui,
+                    &name_response,
+                    path,
+                    crate::thumbnail_menu::Scope::Folder,
+                    self.owner,
+                    Some((labels, pinned)),
+                )
+            {
                 *target = Some(Action::Menu(intent));
             }
             let arrow_response = has_children.then(|| {

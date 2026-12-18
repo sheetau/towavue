@@ -515,7 +515,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .disabled_help_text(
                                 localization::Text::ReadingUnsavedHelp.in_language(language),
                             );
-                        self.draw_icon_entries(ui, actions);
                         if let Some(position) = &info.image_position
                             && item(ui, RichText::new(position).size(chrome::TEXT_LG), true)
                                 .help_text(info.folder_tooltip())
@@ -523,6 +522,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         {
                             actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
                         }
+                        self.draw_icon_entries(ui, actions);
                     }
                     let remaining = ui.available_width();
                     let budget = if self.active_export.is_some() {
@@ -748,13 +748,20 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                             }) {
                                                 localization::Text::ExportLinkOpenHelp
                                                     .in_language(language)
-                                            } else if export_link.is_some() {
-                                                localization::Text::ExportLinkRevealHelp
+                                            } else {
+                                                ""
+                                            };
+                                            let reveal = if export_link.is_some() {
+                                                localization::Text::CommandRevealFile
                                                     .in_language(language)
                                             } else {
                                                 ""
                                             };
-                                            ui.label(format!("{tooltip}{hint}"));
+                                            if reveal.is_empty() {
+                                                ui.label(tooltip);
+                                            } else {
+                                                ui.label(format!("{tooltip}\n{reveal}{hint}"));
+                                            }
                                         }
                                     });
                             if path_link && response.clicked() {
@@ -777,8 +784,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     egui::WidgetInfo::labeled(
                                         egui::WidgetType::Button,
                                         response.enabled(),
-                                        localization::Text::RevealExportedFile
-                                            .in_language(language),
+                                        localization::Text::CommandRevealFile.in_language(language),
                                     )
                                 });
                                 if response.clicked() {

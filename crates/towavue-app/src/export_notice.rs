@@ -104,7 +104,7 @@ mod tests {
             .as_ref()?
             .nodes
             .iter()
-            .find(|(_, node)| node.label() == Some("Show exported file in Explorer"))
+            .find(|(_, node)| node.label() == Some("Reveal in File Explorer"))
             .map(|(id, node)| {
                 assert_eq!(node.role(), egui::accesskit::Role::Button);
                 let bounds = node.bounds().expect("link bounds");

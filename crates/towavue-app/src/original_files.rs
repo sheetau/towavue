@@ -17,7 +17,7 @@ pub(super) enum Phase {
     Other,
 }
 
-pub(super) use background::{Background, Intent};
+pub(super) use background::{Background, FolderAction, Intent, folder_rows, paste_row};
 
 #[derive(Default)]
 pub(super) struct State {
@@ -32,6 +32,7 @@ pub(super) struct State {
 struct Request {
     tab: TabId,
     generation: u64,
+    origin: PathBuf,
     folder: PathBuf,
     sequence: u32,
 }
@@ -89,22 +90,21 @@ impl Labels {
                 Text::OriginalFileHint.in_language(language)
             )),
             CommandId::FileProperties => Some(self.file.as_ref()?.display().to_string()),
-            CommandId::PasteFiles => {
-                let mut hint = self
-                    .folder
-                    .as_ref()
-                    .map(|path| path.display().to_string())
-                    .unwrap_or_default();
-                if let Some(reason) = &self.reason {
-                    if !hint.is_empty() {
-                        hint.push('\n');
-                    }
-                    hint.push_str(reason);
-                }
-                Some(hint)
-            }
+            CommandId::PasteFiles => Some(self.paste_hint(self.folder.as_deref())),
             _ => None,
         }
+    }
+    fn paste_hint(&self, folder: Option<&Path>) -> String {
+        let mut hint = folder
+            .map(|path| path.display().to_string())
+            .unwrap_or_default();
+        if let Some(reason) = &self.reason {
+            if !hint.is_empty() {
+                hint.push('\n');
+            }
+            hint.push_str(reason);
+        }
+        hint
     }
 }
 
@@ -223,23 +223,43 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    fn paste_request(&self, folder: &Path, sequence: u32) -> Option<Request> {
+        let origin = self.paste_folder()?;
+        if self.modal_input_blocked()
+            || self.original_files.busy()
+            || !self.original_files.available()
+            || self.original_files.sequence != Some(sequence)
+            || (folder != origin
+                && !(self.filmstrip_open && origin.starts_with(folder) && folder.is_absolute()))
+        {
+            return None;
+        }
+        Some(Request {
+            tab: self.tabs.active_id()?,
+            generation: self.media_generation,
+            origin: origin.to_owned(),
+            folder: folder.to_owned(),
+            sequence,
+        })
+    }
+
+    fn paste_files_into(&mut self, folder: &Path, sequence: u32) {
+        if let Some(request) = self.paste_request(folder, sequence) {
+            self.original_files.pending = Some(request);
+            self.start_shell(Action::Inspect(sequence));
+        }
+    }
+
     pub(super) fn original_command(&mut self, command: CommandId) {
         if self.modal_input_blocked() {
             return;
         }
         if command == CommandId::PasteFiles {
-            if let (Some(tab), Some(folder), Some(sequence)) = (
-                self.tabs.active_id(),
-                self.paste_folder(),
+            if let (Some(folder), Some(sequence)) = (
+                self.paste_folder().map(Path::to_owned),
                 self.original_files.sequence,
             ) {
-                self.original_files.pending = Some(Request {
-                    tab,
-                    generation: self.media_generation,
-                    folder: folder.to_owned(),
-                    sequence,
-                });
-                self.start_shell(Action::Inspect(sequence));
+                self.paste_files_into(&folder, sequence);
             }
         } else if let Some(path) = self.original_path().map(Path::to_owned) {
             if self.filmstrip_open
@@ -314,7 +334,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         if self.tabs.active_id() != Some(req.tab)
             || self.media_generation != req.generation
-            || self.paste_folder() != Some(&req.folder)
+            || self.paste_folder() != Some(&req.origin)
         {
             return;
         }
@@ -342,23 +362,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             (Phase::Publish, Outcome::Pasted(report)) => {
                 let count = report.copied.len();
+                // A breadcrumb paste does not change the view or use its filters.
+                let current = req.folder == req.origin;
                 let browser = &self.filmstrip_browser;
                 let query = towavue_core::FileQuery::new(&browser.query, None);
-                let hidden = report
-                    .copied
-                    .iter()
-                    .filter(|file| {
-                        self.folder_snapshot
-                            .as_ref()
-                            .is_some_and(FolderSnapshot::is_image_selection)
-                            || self.filmstrip_open
-                                && (!query.matches_path(file, false)
-                                    || browser.filter.is_some_and(|kind| {
-                                        Some(kind) != MediaKind::from_path(file)
-                                    }))
-                    })
-                    .count();
-                if count > 0 {
+                let hidden = if current {
+                    report
+                        .copied
+                        .iter()
+                        .filter(|file| {
+                            self.folder_snapshot
+                                .as_ref()
+                                .is_some_and(FolderSnapshot::is_image_selection)
+                                || self.filmstrip_open
+                                    && (!query.matches_path(file, false)
+                                        || browser.filter.is_some_and(|kind| {
+                                            Some(kind) != MediaKind::from_path(file)
+                                        }))
+                        })
+                        .count()
+                } else {
+                    0
+                };
+                if current && count > 0 {
                     self.filmstrip.preserve_after_file_operation(
                         self.ui_context.as_ref(),
                         &req.folder,
@@ -366,7 +392,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     );
                     self.refresh_folder_snapshot_from_disk();
                 }
-                if count != 1 || report.skipped + report.failed + hidden > 0 {
+                if !current || count != 1 || report.skipped + report.failed + hidden > 0 {
                     let mut summary =
                         format!("{} {count}", Text::PastedFiles.in_language(language));
                     for (label, n) in [
@@ -378,6 +404,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         if n > 0 {
                             summary.push_str(&format!(" · {} {n}", label.in_language(language)));
                         }
+                    }
+                    if !current {
+                        summary.push_str(&format!(" · {}", req.folder.display()));
                     }
                     self.set_status(summary);
                 }

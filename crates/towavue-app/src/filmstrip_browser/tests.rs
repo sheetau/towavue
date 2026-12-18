@@ -419,90 +419,106 @@ fn directory_tree_prepares_before_submenus_open_and_leaf_rows_never_get_arrows()
 }
 
 #[test]
-fn breadcrumb_context_menu_has_five_safe_actions_and_retains_the_folder_target() {
-    let context = context(1.0);
-    let mut browser = Browser::default();
-    let path = PathBuf::from("C:/Pictures/Folder");
-    browser.sync_folder(&path, &context);
-    browser.worker_failed = true;
-    let mut tabs = towavue_core::TabSet::default();
-    browser.owner = Some(crate::thumbnail_menu::Owner {
-        tab: tabs.open_gallery(),
-        instance: 7,
-    });
-    let size = egui::vec2(1000.0, 500.0);
-    for _ in 0..3 {
-        action_frame(&context, &mut browser, size, vec![]);
-    }
-    let output = action_frame(&context, &mut browser, size, vec![]).0;
-    let position = node(&output, "Folder").center();
-    for pressed in [true, false] {
-        action_frame(
+fn breadcrumb_menu_includes_folder_actions_and_retains_the_folder_target() {
+    use crate::original_files::FolderAction;
+    use crate::thumbnail_menu::Action as Menu;
+    for (label, expected) in [
+        (Text::OpenNewTab, Menu::Tab),
+        (
+            Text::CommandToggleFolderPin,
+            Menu::Folder(FolderAction::Pin(true)),
+        ),
+        (Text::Properties, Menu::Folder(FolderAction::Properties)),
+        (Text::CommandRevealFile, Menu::Folder(FolderAction::Explore)),
+    ] {
+        let context = context(1.0);
+        let mut browser = Browser::default();
+        let path = PathBuf::from("C:/Pictures/Folder");
+        browser.sync_folder(&path.join("Child"), &context);
+        browser.worker_failed = true;
+        let mut tabs = towavue_core::TabSet::default();
+        browser.owner = Some(crate::thumbnail_menu::Owner {
+            tab: tabs.open_gallery(),
+            instance: 7,
+        });
+        let size = egui::vec2(1000.0, 500.0);
+        for _ in 0..3 {
+            action_frame(&context, &mut browser, size, vec![]);
+        }
+        let output = action_frame(&context, &mut browser, size, vec![]).0;
+        let position = node(&output, "Folder").center();
+        for pressed in [true, false] {
+            action_frame(
+                &context,
+                &mut browser,
+                size,
+                vec![
+                    egui::Event::PointerMoved(position),
+                    egui::Event::PointerButton {
+                        pos: position,
+                        button: egui::PointerButton::Secondary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ],
+            );
+        }
+        for _ in 0..3 {
+            action_frame(&context, &mut browser, size, vec![]);
+        }
+        let output = action_frame(&context, &mut browser, size, vec![]).0;
+        for text in [
+            Text::ThumbnailOpen,
+            Text::OpenNewTab,
+            Text::OpenNewWindow,
+            Text::CommandPasteFiles,
+            Text::CommandToggleFolderPin,
+            Text::CopyFolderLocation,
+            Text::CommandRevealFile,
+            Text::Properties,
+        ] {
+            node(&output, text.in_language(localization::Language::English));
+        }
+        let tree = output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("menu tree");
+        for text in [
+            Text::CommandRenameFile,
+            Text::CommandMoveFile,
+            Text::CommandDeleteFile,
+        ] {
+            assert!(
+                !tree.nodes.iter().any(|(_, node)| node.label()
+                    == Some(text.in_language(localization::Language::English)))
+            );
+        }
+        let target = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| {
+                node.label() == Some(label.in_language(localization::Language::English))
+            })
+            .expect("folder action")
+            .0;
+        let (_, action) = action_frame(
             &context,
             &mut browser,
             size,
-            vec![
-                egui::Event::PointerMoved(position),
-                egui::Event::PointerButton {
-                    pos: position,
-                    button: egui::PointerButton::Secondary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
+            vec![egui::Event::AccessKitActionRequest(
+                egui::accesskit::ActionRequest {
+                    action: egui::accesskit::Action::Click,
+                    target_tree: egui::accesskit::TreeId::ROOT,
+                    target_node: target,
+                    data: None,
                 },
-            ],
+            )],
+        );
+        assert!(
+            matches!(action, Some(Action::Menu(crate::thumbnail_menu::Intent { path: target, action, scope: crate::thumbnail_menu::Scope::Folder, .. })) if target == path && action == expected)
         );
     }
-    for _ in 0..3 {
-        action_frame(&context, &mut browser, size, vec![]);
-    }
-    let output = action_frame(&context, &mut browser, size, vec![]).0;
-    for text in [
-        Text::ThumbnailOpen,
-        Text::ThumbnailTab,
-        Text::ThumbnailWindow,
-        Text::CommandCopyFilePath,
-        Text::CommandRevealFile,
-    ] {
-        node(&output, text.in_language(localization::Language::English));
-    }
-    let tree = output
-        .platform_output
-        .accesskit_update
-        .as_ref()
-        .expect("menu tree");
-    for text in [
-        Text::ThumbnailRename,
-        Text::ThumbnailMove,
-        Text::ThumbnailDelete,
-    ] {
-        assert!(!tree.nodes.iter().any(
-            |(_, node)| node.label() == Some(text.in_language(localization::Language::English))
-        ));
-    }
-    let target = tree
-        .nodes
-        .iter()
-        .find(|(_, node)| {
-            node.label() == Some(Text::ThumbnailTab.in_language(localization::Language::English))
-        })
-        .expect("new tab")
-        .0;
-    let (_, action) = action_frame(
-        &context,
-        &mut browser,
-        size,
-        vec![egui::Event::AccessKitActionRequest(
-            egui::accesskit::ActionRequest {
-                action: egui::accesskit::Action::Click,
-                target_tree: egui::accesskit::TreeId::ROOT,
-                target_node: target,
-                data: None,
-            },
-        )],
-    );
-    assert!(
-        matches!(action, Some(Action::Menu(crate::thumbnail_menu::Intent { path: target, action: crate::thumbnail_menu::Action::Tab, scope: crate::thumbnail_menu::Scope::Folder, .. })) if target == path)
-    );
 }
 
 #[test]
@@ -602,7 +618,7 @@ fn blocked_browser_keeps_control_colors_and_popups_cover_every_strip_surface() {
                         ..Default::default()
                     },
                     |_| {
-                        browser.show(&context, screen, true, enabled);
+                        browser.show(&context, screen, true, enabled, None);
                     },
                 );
             }
@@ -673,7 +689,7 @@ fn blocked_browser_keeps_control_colors_and_popups_cover_every_strip_surface() {
                             ui.label("Popup");
                         })
                         .expect("popup");
-                    browser.show(&context, screen, true, true);
+                    browser.show(&context, screen, true, true, None);
 
                     for point in [egui::pos2(200.0, 30.0), egui::pos2(500.0, 370.0)] {
                         if context.cumulative_frame_nr() > 9 {
@@ -818,20 +834,28 @@ fn browser_middle_clicks_crumbs_and_cascade_rows_and_history_buttons_have_a_gap(
         }
         action
     };
-    let pin = node(&output, "Pin Current Folder: Current");
+    assert!(
+        !output
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("breadcrumb tree")
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label().is_some_and(
+                |text| text.ends_with(": Current") && text.to_lowercase().contains("pin")
+            ))
+    );
+    browser.pins = Arc::new(vec![folder.to_path_buf()]);
+    output = frame(&context, &mut browser, size, vec![]).0;
+    let pin = node(&output, "Unpin folder: Current");
     assert_eq!(pin.size(), Vec2::splat(16.0));
     assert_eq!(node(&output, "Current").left() - pin.right(), 2.0);
     assert_eq!(
         activate(&mut browser, pin.center(), egui::PointerButton::Primary),
-        Some(Action::TogglePin)
-    );
-    browser.pinned = true;
-    assert_eq!(
-        node(
-            &frame(&context, &mut browser, size, vec![]).0,
-            "Unpin folder: Current"
-        ),
-        pin
+        Some(Action::Pinned(crate::menu::pins::Action::Unpin(
+            folder.to_path_buf()
+        )))
     );
     assert_eq!(
         activate(
@@ -1079,11 +1103,7 @@ fn frame(
         output,
         action.and_then(|action| match action {
             Action::Folder(path, _) => Some(path),
-            Action::History(_)
-            | Action::Menu(_)
-            | Action::FocusCurrent
-            | Action::TogglePin
-            | Action::Pinned(_) => None,
+            Action::History(_) | Action::Menu(_) | Action::FocusCurrent | Action::Pinned(_) => None,
         }),
     )
 }
@@ -1109,7 +1129,13 @@ fn action_frame(
     }
     let output = context.run_ui(input, |ui| {
         target = browser
-            .show(ui.ctx(), ui.ctx().content_rect(), true, true)
+            .show(
+                ui.ctx(),
+                ui.ctx().content_rect(),
+                true,
+                true,
+                Some(&Default::default()),
+            )
             .or(target.take());
     });
     (output, target)
@@ -2394,6 +2420,7 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
         browser.pins = Arc::new(vec![
             folder.clone(),
             PathBuf::from("C:/Other/A much wider name"),
+            browser.folder.clone(),
         ]);
         let size = egui::vec2(960., 400.);
         let mut render = |events| action_frame(&context, &mut browser, size, events);
@@ -2411,7 +2438,7 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
                 },
             ]
         };
-        let point = node(&render(vec![]).0, "Pin Current Folder: Pictures").center();
+        let point = node(&render(vec![]).0, "Unpin folder: Pictures").center();
         for down in [true, false] {
             assert!(
                 render(press(point, egui::PointerButton::Secondary, down))

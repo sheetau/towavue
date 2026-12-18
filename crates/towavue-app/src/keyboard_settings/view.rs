@@ -91,7 +91,7 @@ impl KeyboardSettings {
                 (
                     command_width,
                     keys_width,
-                    Text::KeyboardBindings.in_language(display_language),
+                    Text::CommandOpenKeyboardSettings.in_language(display_language),
                 ),
                 (
                     command_width + keys_width,

@@ -49,15 +49,70 @@ fn original_commands_require_current_targets_and_recheck_before_publication() {
         labels.hint(CommandId::PasteFiles, app.language()),
         Some(root.display().to_string())
     );
+    let parent = root.parent().expect("test parent");
+    assert!(app.paste_request(parent, 42).is_none());
+    app.filmstrip_open = true;
+    let pin = thumbnail_menu::Intent {
+        owner: Some(thumbnail_menu::Owner {
+            tab,
+            instance: app.media_generation,
+        }),
+        scope: thumbnail_menu::Scope::Folder,
+        path: parent.to_owned(),
+        action: thumbnail_menu::Action::Folder(FolderAction::Pin(true)),
+    };
+    app.handle_thumbnail_menu(thumbnail_menu::Intent {
+        owner: Some(thumbnail_menu::Owner {
+            tab,
+            instance: app.media_generation + 1,
+        }),
+        ..pin.clone()
+    });
+    assert!(!app.pinned_folders().contains(&pin.path));
+    app.handle_thumbnail_menu(pin.clone());
+    assert!(app.pinned_folders().contains(&pin.path));
+    assert!(!app.current_folder_pinned());
+    app.handle_thumbnail_menu(thumbnail_menu::Intent {
+        action: thumbnail_menu::Action::Folder(FolderAction::Pin(false)),
+        ..pin.clone()
+    });
+    assert!(!app.pinned_folders().contains(&pin.path));
+    assert!(app.paste_request(&root.join("other"), 42).is_none());
+    assert!(app.paste_request(parent, 41).is_none());
+    let req = app.paste_request(parent, 42).expect("ancestor paste");
+    assert_eq!(req.origin, root);
+    assert_eq!(req.folder, parent);
+    assert_eq!(
+        labels.paste_hint(Some(parent)),
+        parent.display().to_string()
+    );
+    app.original_files.pending = Some(req);
+    assert!(app.paste_request(parent, 42).is_none());
+    app.shell_finished(
+        Phase::Publish,
+        Outcome::Pasted(file_clipboard::Report {
+            copied: vec![parent.join("target.png")],
+            ..Default::default()
+        }),
+    );
+    assert!(
+        app.status_message
+            .take()
+            .expect("ancestor paste report")
+            .0
+            .contains(&parent.display().to_string())
+    );
+    assert_eq!(app.path, Some(path));
+    assert!(app.pending_folder.is_none());
     snapshot.source = FolderSnapshotSource::DroppedImages;
     snapshot.items[1].path = root.join("other/target.png");
     app.folder_snapshot = Some(snapshot);
     assert!(!app.can_paste_files());
-    app.filmstrip_open = true;
     assert!(!app.has_file_target());
     app.original_files.pending = Some(Request {
         tab,
         generation: app.media_generation,
+        origin: root.clone(),
         folder: root,
         sequence: 42,
     });
@@ -163,10 +218,13 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
         let paste = tree
             .nodes
             .iter()
-            .find(|(_, node)| node.label() == Some("Paste files here (3)"))
+            .find(|(_, node)| node.label() == Some("Paste files into folder (3)"))
             .unwrap_or_else(|| panic!("missing paste {labels:?}"));
         assert!(
-            labels.contains(&"Media order") && labels.contains(&"Properties"),
+            labels.contains(&"Media order")
+                && labels.contains(&"Properties")
+                && labels.contains(&"Pin folder")
+                && labels.contains(&"Reveal in File Explorer"),
             "{labels:?}"
         );
         let bounds = paste.1.bounds().expect("paste row");

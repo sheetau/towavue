@@ -474,9 +474,9 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                             }
                             if !history && available.is_empty() {
                                 let message = if self.gallery_folder.generation.is_some() {
-                                    Text::LoadingFolderOrderEllipsis
+                                    Text::LoadingFolderOrderNotice
                                 } else {
-                                    Text::GalleryNoMatchingFiles
+                                    Text::NoMatchingFiles
                                 };
                                 ui.add(
                                     egui::Label::new(
@@ -493,7 +493,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                 ui.label(crate::localization::text(
                                     ui.ctx(),
                                     crate::browser_controls::query_error(&expression, history)
-                                        .unwrap_or(Text::GalleryNoMatchingFiles),
+                                        .unwrap_or(Text::NoMatchingFiles),
                                 ));
                             }
                             let mut grid = self.filmstrip.show_recent_with_policy(
@@ -679,13 +679,13 @@ mod tests {
                 matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == message.in_language(Language::English))
             })
         };
-        assert!(has(&pending, Text::LoadingFolderOrderEllipsis));
-        assert!(!has(&pending, Text::GalleryNoMatchingFiles));
+        assert!(has(&pending, Text::LoadingFolderOrderNotice));
+        assert!(!has(&pending, Text::NoMatchingFiles));
         // Compare identical empty listings with and without a pending request.
         let generation = app.gallery_folder.generation.take();
         let empty = frame(&mut app, window, vec![]);
-        assert!(!has(&empty, Text::LoadingFolderOrderEllipsis));
-        assert!(has(&empty, Text::GalleryNoMatchingFiles));
+        assert!(!has(&empty, Text::LoadingFolderOrderNotice));
+        assert!(has(&empty, Text::NoMatchingFiles));
         app.gallery_folder.generation = generation;
         let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
         while app.gallery_folder.generation.is_some() && std::time::Instant::now() < end {

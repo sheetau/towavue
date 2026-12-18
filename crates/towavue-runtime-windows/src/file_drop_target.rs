@@ -442,7 +442,7 @@ impl IDropTarget_Impl for Handler_Impl {
                         Some(towavue_core::MediaKind::Image | towavue_core::MediaKind::Video)
                     )
                 {
-                    Text::DropNewTab
+                    Text::OpenNewTab
                 } else {
                     Text::DropOpen
                 }

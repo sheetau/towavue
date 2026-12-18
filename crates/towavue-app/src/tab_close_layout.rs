@@ -155,7 +155,7 @@ mod tests {
                     let x = tree
                         .nodes
                         .iter()
-                        .find(|(_, node)| node.label() == Some("Search Files and Folders"))
+                        .find(|(_, node)| node.label() == Some("Search files and folders"))
                         .expect("add button")
                         .1
                         .bounds()

@@ -64,10 +64,10 @@ pub(super) unsafe fn prepare_save_dialog(
                 Text::NativeExportTitle.in_language(language)
             },
         ),
-        SaveFilter::SaveAs { choices } => (choices, Text::NativeSaveAsTitle.in_language(language)),
+        SaveFilter::SaveAs { choices } => (choices, Text::CommandExportAs.in_language(language)),
         SaveFilter::Icon => (
             Choices::new(vec![Format::FramePng], std::path::Path::new("icon.png"))?,
-            Text::NativeSaveAsTitle.in_language(language),
+            Text::CommandExportAs.in_language(language),
         ),
         SaveFilter::Frame => (
             Choices::new(vec![Format::FramePng], std::path::Path::new("frame.png"))?,
@@ -309,7 +309,7 @@ impl IFileDialogEvents_Impl for SaveEvents_Impl {
                     PCWSTR(wide(&message).as_ptr()),
                     PCWSTR(
                         wide(if self.accepted.is_some() {
-                            Text::NativeSaveAsTitle.in_language(language)
+                            Text::CommandExportAs.in_language(language)
                         } else {
                             Text::NativeExportTypeTitle.in_language(language)
                         })

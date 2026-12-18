@@ -205,10 +205,12 @@ fn when_label_in(command: &CommandDefinition, language: Language) -> String {
     let mut terms = Vec::new();
     for kind in command.media_kinds {
         let name = match kind {
-            MediaKind::Image => Text::WhenImage.in_language(language),
-            MediaKind::Video => Text::WhenVideo.in_language(language),
-            MediaKind::Audio => Text::WhenAudio.in_language(language),
-        };
+            MediaKind::Image => Text::Image,
+            MediaKind::Video => Text::Video,
+            MediaKind::Audio => Text::Audio,
+        }
+        .in_language(language)
+        .to_lowercase();
         let enabled = |reading_mode, timeline_open| {
             command.is_enabled(CommandContext {
                 media_kind: Some(*kind),
@@ -223,13 +225,13 @@ fn when_label_in(command: &CommandDefinition, language: Language) -> String {
         };
         let base = if *kind == MediaKind::Image {
             match (enabled(false, false), enabled(true, false)) {
-                (true, true) => name.to_owned(),
+                (true, true) => name,
                 (true, false) => format!("{name} && !{reading}"),
                 (false, true) => format!("{name} && {reading}"),
                 _ => continue,
             }
         } else if enabled(false, false) {
-            name.to_owned()
+            name
         } else if enabled(false, true) {
             format!("{name} && {timeline}")
         } else {

@@ -7,7 +7,6 @@ mod paths;
 pub(crate) enum Kind {
     Search,
     Pin,
-    PinOff,
     ChevronUp,
     ChevronRight,
     ChevronDown,
@@ -288,7 +287,6 @@ mod tests {
             Kind::Move,
             Kind::Search,
             Kind::Pin,
-            Kind::PinOff,
             Kind::ChevronUp,
             Kind::ChevronRight,
             Kind::ChevronLeft,

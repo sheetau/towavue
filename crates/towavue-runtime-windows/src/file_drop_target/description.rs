@@ -32,13 +32,13 @@ pub(super) fn batch_label(paths: &[PathBuf], language: Language, group: bool) ->
             paths.len()
         ));
     }
-    for (label, count) in [Text::GalleryImages, Text::GalleryVideos, Text::GalleryAudio]
+    for (label, count) in [Text::Image, Text::Video, Text::Audio]
         .into_iter()
         .zip(counts)
     {
         if count > 0 {
             let mut part = format!("{} {count}", label.in_language(language));
-            if label == Text::GalleryImages && count > 1 && group {
+            if label == Text::Image && count > 1 && group {
                 part.push(' ');
                 part.push_str(Text::DropImageGroup.in_language(language));
             }

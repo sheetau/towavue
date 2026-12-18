@@ -8,7 +8,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             if enabled {
                 Text::ReuseFolderTabOn
             } else {
-                Text::ReuseFolderTabOff
+                Text::Off
             }
         };
         let mut values = std::collections::BTreeMap::new();
@@ -40,7 +40,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                 if self.nearest_images {
                     Text::StatusSmooth
                 } else {
-                    Text::StatusNearest
+                    Text::Nearest
                 },
             ),
             (
@@ -88,7 +88,7 @@ mod tests {
         let language = app.language();
         assert_eq!(
             app.palette.next_values[&CommandId::ToggleImageInterpolation],
-            Text::StatusNearest.in_language(language)
+            Text::Nearest.in_language(language)
         );
         assert_eq!(
             app.palette.next_values[&CommandId::ToggleVideoRepeat],
@@ -108,7 +108,7 @@ mod tests {
         );
         assert_eq!(
             app.palette.next_values[&CommandId::ToggleVideoRepeat],
-            Text::ReuseFolderTabOff.in_language(language)
+            Text::Off.in_language(language)
         );
         assert_eq!(
             app.palette.next_values[&CommandId::TogglePause],

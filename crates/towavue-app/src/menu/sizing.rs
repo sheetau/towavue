@@ -82,7 +82,7 @@ pub(super) fn items(
         width = width.max(row(label, &shortcut, submenu));
     }
     let extras: &[Text] = match title {
-        Text::MenuFile => &[Text::OpenRecent],
+        Text::File => &[Text::OpenRecent],
         Text::MenuView => &[
             Text::MenuImageJump,
             Text::MenuVideoSeek,

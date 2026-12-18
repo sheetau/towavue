@@ -556,12 +556,6 @@ pub fn reading_drag_failed(error: &str) -> String {
     format!("No se pudo iniciar el arrastre en modo lectura: {error}")
 }
 
-pub fn image_resample_notice(error: &str) -> String {
-    format!(
-        "No se pudo remuestrear la imagen: {error} · Use Deshacer para restaurar la edición anterior."
-    )
-}
-
 pub fn image_load_failed(error: &str) -> String {
     format!("No se pudo cargar la imagen: {error}")
 }
@@ -616,12 +610,8 @@ pub fn status_modified(value: &str) -> String {
     format!("Modificado (local): {value}")
 }
 
-pub fn time_focus(label: &str, time: &str) -> String {
-    format!("{label}: {time} · ←/→ ajustan")
-}
-
-pub fn value_focus(label: &str, value: f64) -> String {
-    format!("{label}: {value:.3} · ←/→ ajustan")
+pub fn adjustment_focus(label: &str, value: &str) -> String {
+    format!("{label}: {value} · ←/→ ajustan")
 }
 
 pub fn timeline_length(value: &str) -> String {

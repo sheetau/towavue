@@ -264,7 +264,7 @@ fn select(
         .is_some_and(|id| alpha.is_none_or(|alpha| alpha.id != id))
     {
         return Err(invalid(
-            Text::AvifValidationInvalidPremultipliedAlphaReference,
+            Text::ExportValidationInvalidPremultipliedAlphaReference,
         ));
     }
 

@@ -306,8 +306,8 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
         }
         let mut choices = vec![
             (Text::ThumbnailOpen.in_language(language), Action::Open),
-            (Text::ThumbnailTab.in_language(language), Action::Tab),
-            (Text::ThumbnailWindow.in_language(language), Action::Window),
+            (Text::OpenNewTab.in_language(language), Action::Tab),
+            (Text::OpenNewWindow.in_language(language), Action::Window),
             (
                 Text::CommandCopyFilePath.in_language(language),
                 Action::Copy,
@@ -322,21 +322,21 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
         }
         if scope == Scope::Gallery {
             choices.push((
-                Text::RemoveHistory.in_language(language),
+                Text::RemoveRecentlyOpened.in_language(language),
                 Action::RemoveHistory,
             ));
         } else if scope != Scope::GalleryFolder {
             choices.extend([
                 (
-                    Text::ThumbnailRename.in_language(language),
+                    Text::CommandRenameFile.in_language(language),
                     Action::File(file_operations::Kind::Rename),
                 ),
                 (
-                    Text::ThumbnailMove.in_language(language),
+                    Text::CommandMoveFile.in_language(language),
                     Action::File(file_operations::Kind::Move),
                 ),
                 (
-                    Text::ThumbnailDelete.in_language(language),
+                    Text::CommandDeleteFile.in_language(language),
                     Action::File(file_operations::Kind::Delete),
                 ),
             ]);
@@ -349,7 +349,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                     Action::Original,
                 ),
             );
-            choices.push((Text::FileProps.in_language(language), Action::Properties));
+            choices.push((Text::Properties.in_language(language), Action::Properties));
         }
         for (index, (label, expected)) in choices.into_iter().enumerate() {
             let (_, tree) = frame(vec![], owner);
@@ -401,13 +401,14 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
             assert_eq!(
                 tree.nodes
                     .iter()
-                    .any(|(_, n)| n.label() == Some(Text::RemoveHistory.in_language(language))),
+                    .any(|(_, n)| n.label()
+                        == Some(Text::RemoveRecentlyOpened.in_language(language))),
                 scope == Scope::Gallery
             );
             assert_eq!(
                 tree.nodes
                     .iter()
-                    .any(|(_, n)| n.label() == Some(Text::ThumbnailDelete.in_language(language))),
+                    .any(|(_, n)| n.label() == Some(Text::CommandDeleteFile.in_language(language))),
                 !matches!(scope, Scope::Gallery | Scope::GalleryFolder)
             );
             assert_eq!(
@@ -487,7 +488,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                         == Some(if scope == Scope::Playlist {
                             Text::CommandRevealFile.in_language(language)
                         } else {
-                            Text::ThumbnailTab.in_language(language)
+                            Text::OpenNewTab.in_language(language)
                         })),
             "ArrowDown advances exactly one menu action"
         );

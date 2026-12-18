@@ -36,8 +36,7 @@
     "Settings": "assets/Settings/SVG/ic_fluent_settings_16_regular.svg",
     "Circle": "assets/Circle/SVG/ic_fluent_circle_16_filled.svg",
     "TabDismiss": "assets/Dismiss/SVG/ic_fluent_dismiss_12_regular.svg",
-    "Pin": "assets/Pin/SVG/ic_fluent_pin_16_regular.svg",
-    "PinOff": "assets/Pin Off/SVG/ic_fluent_pin_off_16_regular.svg"
+    "Pin": "assets/Pin/SVG/ic_fluent_pin_16_regular.svg"
   },
   "sha256": {
     "ic_fluent_play_16_filled.svg": "8e605c988e57d87d25d95bcd4653fa992d157ea43516c3726510c33c8790dfc9",
@@ -76,7 +75,6 @@
     "ic_fluent_settings_16_regular.svg": "40ff3be0796d839fcfa2876c9ee4c585260e884bc864aa523c9159a0134c06ba",
     "ic_fluent_circle_16_filled.svg": "efc73a2aeae0e79df80a39b8827f5b1662432c7779c2131eaf2845898ea4f4bd",
     "ic_fluent_dismiss_12_regular.svg": "9cb867edadde0ef072b60c784e54c940a21d4f39c450a4ce8f3e5e6156c92d35",
-    "ic_fluent_pin_16_regular.svg": "5bae220eab97aa3675f01e5e42e1402c90c19cb83228870e2f1ee9e496a33280",
-    "ic_fluent_pin_off_16_regular.svg": "6c30501162d8a5386b125d7fa018fdc999c679d6b095e8252a6f85eb50e49c7e"
+    "ic_fluent_pin_16_regular.svg": "5bae220eab97aa3675f01e5e42e1402c90c19cb83228870e2f1ee9e496a33280"
   }
 }

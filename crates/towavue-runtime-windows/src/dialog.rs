@@ -653,7 +653,7 @@ fn unsaved_prompt_buttons(
     ));
     labels.push((IDCANCEL.0, Text::Cancel));
     if active_export_cancellable == Some(true) {
-        labels.push((IDCANCEL_EXPORT, Text::CancelCurrentExport));
+        labels.push((IDCANCEL_EXPORT, Text::CancelExport));
     }
     labels
         .into_iter()

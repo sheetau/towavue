@@ -116,7 +116,7 @@ pub(crate) fn rows(ui: &mut egui::Ui, paths: &[PathBuf], available: f32) -> (Opt
                     .truncate(),
                 )
                 .help_path(path);
-            let pin = crate::browser_controls::folder_pin(ui, rect.with_min_x(split), path, true);
+            let pin = crate::browser_controls::folder_pin(ui, rect.with_min_x(split), path);
             // Paint one menu highlight but keep independent open and unpin hit targets.
             let visuals = ui.style().interact(
                 if pin.hovered() || pin.has_focus() || pin.is_pointer_button_down_on() {

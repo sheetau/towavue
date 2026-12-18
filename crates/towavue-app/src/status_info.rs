@@ -238,7 +238,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             if let Some((index, count)) = position {
                 let value = format!("{} / {}", index + 1, count);
                 let kind = if self.reading_mode && self.media_kind == Some(MediaKind::Image) {
-                    Text::StatusImage.in_language(language)
+                    Text::Image.in_language(language)
                 } else {
                     Text::StatusItem.in_language(language)
                 };
@@ -277,7 +277,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             let (short, help) = if self.nearest_images {
                 (
-                    Text::StatusNearest.in_language(language),
+                    Text::Nearest.in_language(language),
                     Text::StatusNearestHelp.in_language(language),
                 )
             } else {

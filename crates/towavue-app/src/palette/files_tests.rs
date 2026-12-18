@@ -1424,8 +1424,8 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
                 .expect(label)
         };
         let input = bounds(Text::SearchEverything.in_language(localization::language(&context)));
-        let file = bounds(Text::GalleryOpenFile.in_language(localization::language(&context)));
-        let folder = bounds(Text::GalleryOpenFolder.in_language(localization::language(&context)));
+        let file = bounds(Text::CommandOpenFile.in_language(localization::language(&context)));
+        let folder = bounds(Text::CommandOpenFolder.in_language(localization::language(&context)));
         for button in [file, folder] {
             assert_eq!(button.width(), button.height());
             assert_eq!((button.y0, button.y1), (input.y0, input.y1));
@@ -1625,12 +1625,12 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     assert!(
         nodes
             .iter()
-            .any(|(_, node)| node.label() == Some(Text::NativeSaveAsTitle.in_language(language)))
+            .any(|(_, node)| node.label() == Some(Text::CommandExportAs.in_language(language)))
     );
     assert!(
         !nodes
             .iter()
-            .any(|(_, node)| node.label() == Some(Text::GalleryOpenFile.in_language(language)))
+            .any(|(_, node)| node.label() == Some(Text::CommandOpenFile.in_language(language)))
     );
     assert_eq!(
         palette.save.as_ref().expect("save fields").name,

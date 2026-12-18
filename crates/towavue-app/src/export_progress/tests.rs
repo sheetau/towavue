@@ -411,7 +411,7 @@ fn folder_order_notice_waits_for_its_request_and_preserves_explicit_feedback() {
         output.viewport_output[&egui::ViewportId::ROOT].repaint_delay <= LOADING_DELAY,
         "slow refresh must wake even without a fullscreen toolbar"
     );
-    assert!(output.shapes.iter().all(|shape| !matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains("Loading order"))));
+    assert!(output.shapes.iter().all(|shape| !matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text().contains("Loading folder order"))));
     app.pending_folder = None;
     assert!(
         app.status_notice().is_none() && app.folder_notice_delay(started + LOADING_DELAY).is_none(),
@@ -424,7 +424,7 @@ fn folder_order_notice_waits_for_its_request_and_preserves_explicit_feedback() {
         app.status_notice().is_none(),
         "refresh does not replace the path"
     );
-    assert_eq!(app.folder_order_notice(), Some("Loading order…"));
+    assert_eq!(app.folder_order_notice(), Some("Loading folder order…"));
     app.refresh_folder_snapshot();
     assert!(
         app.status_notice().is_none(),
@@ -1294,7 +1294,7 @@ fn folder_order_refresh_appends_muted_path_text_without_a_progress_bar() {
             let size = egui::vec2(960.0, 540.0);
             app.pending_folder = Some((7, FolderIntent::Refresh(path.clone())));
             app.folder_refresh_started = Instant::now() - Duration::from_secs(1);
-            let notice = Text::LoadingOrderNotice.in_language(language);
+            let notice = Text::LoadingFolderOrderNotice.in_language(language);
             for (frame, waiting) in [true, true, false, true].into_iter().enumerate() {
                 app.pending_folder =
                     waiting.then(|| (7 + frame as u64, FolderIntent::Refresh(path.clone())));

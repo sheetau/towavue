@@ -122,7 +122,7 @@ impl SourceLease {
             || Stamp::read(&self.file)? != self.source.stamp
         {
             return Err(io::Error::other(crate::RecoveryDetail::from(
-                towavue_core::localization::Text::FrameSourceChanged,
+                towavue_core::localization::Text::ExportFrameSourceChanged,
             )));
         }
         Ok(())

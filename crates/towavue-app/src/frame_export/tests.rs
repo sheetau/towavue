@@ -411,6 +411,20 @@ fn icon_selection_exports_only_the_chosen_still_without_replacing_the_document()
     ));
     assert_eq!(app.image.as_ref().expect("loaded").frame_index, 0);
     use crate::video_rotation::tests::{access, node};
+    use towavue_core::{FolderMediaItem, FolderSnapshotSource, ShellIdentity};
+    app.folder_snapshot = Some(FolderSnapshot {
+        folder_path: root.clone(),
+        folder_identity: ShellIdentity::new(vec![]),
+        items: vec![FolderMediaItem {
+            identity: ShellIdentity::new(vec![1]),
+            path: source.clone(),
+            kind: MediaKind::Image,
+        }],
+        source: FolderSnapshotSource::NaturalNameFallback,
+        sort_columns: vec![],
+        generation: 1,
+        captured_at: std::time::SystemTime::UNIX_EPOCH,
+    });
     let mut draw = |events| {
         let mut actions = Vec::new();
         let result = context.run_ui(
@@ -435,6 +449,18 @@ fn icon_selection_exports_only_the_chosen_still_without_replacing_the_document()
             .expect("selector tree")
     };
     let initial = draw(vec![]);
+    let bounds = |label| {
+        let target = node(&initial, label);
+        initial
+            .nodes
+            .iter()
+            .find(|(id, _)| *id == target)
+            .expect("status node")
+            .1
+            .bounds()
+            .expect("status bounds")
+    };
+    assert!(bounds("1 / 1").x1 <= bounds("256×256").x0);
     draw(vec![access(node(&initial, "256×256"), None)]);
     let menu = draw(vec![]);
     draw(vec![access(node(&menu, "32×32"), None)]);

@@ -9,6 +9,13 @@ macro_rules! messages {
         pub enum Text { $($key,)* }
 
         impl Text {
+            #[cfg(test)]
+            const ALL: &'static [Self] = &[$(Self::$key,)*];
+
+            pub fn with_ellipsis(self, language: Language) -> String {
+                format!("{}…", self.in_language(language))
+            }
+
             pub const fn in_language(self, language: Language) -> &'static str {
                 match (self, language) {
                     $((Self::$key, Language::English) => $english,
@@ -42,7 +49,6 @@ messages! {
     FileDestinationFolder => ("destination folder is unavailable", "保存先のフォルダーを利用できません", "папка назначения недоступна"),
     FilePathNull => ("path contains a null character", "パスにヌル文字が含まれています", "путь содержит нулевой символ"),
     FrameSourceRegularFile => ("frame source is not a regular file", "フレームの元ファイルが通常のファイルではありません", "исходный файл кадра не является обычным файлом"),
-    FrameSourceChanged => ("the frame source changed; reopen it before exporting", "フレームの元ファイルが変更されました。開き直してから書き出してください", "исходный файл кадра изменился; откройте его заново перед экспортом"),
     ShellSelectedPath => ("Windows could not resolve the selected path.", "Windowsで選択したパスを解決できませんでした。", "Windows не удалось разрешить выбранный путь."),
     ShellApplicationDirectory => ("The application directory is unavailable.", "アプリのフォルダーを利用できません。", "Папка приложения недоступна."),
     HelperApplicationDirectory => ("application executable has no parent directory", "アプリの実行ファイルに親フォルダーがありません", "у исполняемого файла приложения нет родительской папки"),
@@ -124,9 +130,7 @@ messages! {
     FrameImageValidationPngRequiresIntegerSamplesOfAtMost16Bits => ("PNG requires integer samples of at most 16 bits", "PNGには16ビット以下の整数サンプルが必要です", "PNG требует целочисленные выборки не более 16 бит"),
     FrameImageValidationUnknownSourcePixelFormat => ("unknown source pixel format", "元の画素形式が不明です", "неизвестный формат пикселей источника"),
     FrameImageValidationUnsupportedSourceColorMatrix => ("unsupported source color matrix", "元の色変換行列に対応していません", "неподдерживаемая матрица цвета источника"),
-    MetadataSourceFile => ("File", "ファイル", "Файл"),
     MetadataSourceVideo => ("Video", "映像", "Видео"),
-    MetadataSourceAudio => ("Audio", "音声", "Аудио"),
     MetadataSourcePngText => ("PNG text", "PNGテキスト", "Текст PNG"),
     ExportPngValidationContext => ("PNG decode validation", "PNGのデコード検証", "Проверка декодирования PNG"),
     ExportTrimProbeContext => ("trim output contains no readable media", "トリミング後の出力からメディアを読み取れません", "обрезанный вывод не содержит читаемого медиа"),
@@ -182,7 +186,6 @@ messages! {
     AvifValidationInvalidOrFractionalCleanApertureExtent => ("invalid or fractional clean aperture extent", "表示領域のサイズが不正か、整数ではありません", "Некорректные или дробные размеры чистой апертуры"),
     AvifValidationInvalidPitmVersion => ("invalid pitm version", "pitmのバージョンが不正です", "Некорректная версия pitm"),
     AvifValidationInvalidPremultipliedAlphaItem => ("invalid premultiplied alpha item", "乗算済みアルファのアイテムが不正です", "Некорректный элемент с предумноженной альфой"),
-    AvifValidationInvalidPremultipliedAlphaReference => ("invalid premultiplied-alpha reference", "乗算済みアルファの参照が不正です", "Некорректная ссылка на предумноженную альфу"),
     AvifValidationInvalidPrimaryItem => ("invalid primary item", "主アイテムが不正です", "Некорректный основной элемент"),
     AvifValidationInvalidPropertyAssociationSize => ("invalid property association size", "プロパティの関連付けのサイズが不正です", "Некорректный размер связи свойств"),
     AvifValidationInvalidPropertyIndex => ("invalid property index", "プロパティインデックスが不正です", "Некорректный индекс свойства"),
@@ -525,7 +528,6 @@ messages! {
     TransferSourceNotReady => ("source window is not ready", "移動元のウィンドウの準備が整っていません", "окно-источник не готово"),
     TransferUiNotReady => ("source UI is not ready", "移動元の画面の準備が整っていません", "интерфейс источника не готов"),
     TransferAvailableWindow => ("drop on an available window", "利用できるウィンドウにドロップしてください", "перетащите на доступное окно"),
-    TransferMediaOpenFailed => ("The media could not be opened", "メディアを開けませんでした", "Не удалось открыть медиафайл"),
     TransferMonitorUnavailable => ("Could not query destination monitor work area", "移動先のモニターの作業領域を取得できません", "Не удалось получить рабочую область монитора назначения"),
     GraphicsRecoveryWindowUnavailable => ("window was unavailable during graphics recovery", "描画の復旧中にウィンドウを利用できなくなりました", "окно было недоступно во время восстановления графики"),
     RenderUnsupportedWindow => ("the window is not backed by a Win32 HWND", "このウィンドウにはWin32のウィンドウハンドルがありません", "окно не привязано к Win32 HWND"),
@@ -540,8 +542,6 @@ messages! {
     UpdateStageNotEmpty => ("Update download requires an empty staging file", "更新のダウンロード先には空の一時ファイルが必要です", "Для загрузки обновления нужен пустой промежуточный файл"),
     UpdateSignedSizeMismatch => ("Update file size does not match signed metadata", "更新ファイルのサイズが署名済みの情報と一致しません", "Размер файла обновления не соответствует подписанным метаданным"),
     UpdateSignedHashMismatch => ("Update file hash does not match signed metadata", "更新ファイルのハッシュが署名済みの情報と一致しません", "Хеш файла обновления не соответствует подписанным метаданным"),
-    UpdateSignatureSizeInvalid => ("Invalid update signature size", "更新署名のサイズが不正です", "Некорректный размер подписи обновления"),
-    UpdateSignatureInvalid => ("Update signature verification failed", "更新ファイルの署名を検証できませんでした", "Не удалось проверить подпись обновления"),
     UpdateCacheStateInvalid => ("Invalid update cache state", "更新キャッシュの状態が不正です", "Некорректное состояние кеша обновления"),
     UpdateStageIdentityInvalid => ("Invalid update stage identity", "更新用一時領域の識別情報が不正です", "Некорректный идентификатор этапа обновления"),
     UpdateCachePhaseUnknown => ("Unknown update cache phase", "更新キャッシュの処理段階を認識できません", "Неизвестная фаза кеша обновления"),
@@ -600,7 +600,6 @@ messages! {
     ImageRequestedFrameMissing => ("decoded image did not contain the requested frame", "読み込んだ画像に指定したフレームがありません", "в декодированном изображении не было запрошенного кадра"),
     ImageViewUnavailable => ("Image view is unavailable", "画像の表示領域を利用できません", "Просмотр изображения недоступен"),
     RecoverBeforeImageEdit => ("The original source needs recovery. Reopen the recovered file before editing or exporting.", "元ファイルの復旧が必要です。復旧したファイルを開き直してから編集や書き出しを行ってください。", "Исходный источник требует восстановления. Откройте восстановленный файл заново перед правкой или экспортом."),
-    GalleryNoMatchingFiles => ("No matching files.", "該当するファイルはありません。", "Нет подходящих файлов."),
     DeletedPrefix => ("(deleted) ", "（削除済み） ", "(удалён) "),
     FilmstripCurrentSuffix => (" (current item)", " （表示中）", " (текущий элемент)"),
     InvalidTimelineHistory => ("Invalid timeline history", "タイムラインの編集履歴が不正です", "Некорректная история таймлайна"),
@@ -683,7 +682,6 @@ messages! {
     SelectionTopPixels => ("Selection top (pixels)", "選択範囲の上端（ピクセル）", "Верхняя граница выделения (пиксели)"),
     SelectionBottomPixels => ("Selection bottom (pixels)", "選択範囲の下端（ピクセル）", "Нижняя граница выделения (пиксели)"),
     CurrentTrackSuffix => (" (current track)", "（現在の曲）", " (текущая дорожка)"),
-    PlaybackRepeatOff => ("Repeat off", "リピート：オフ", "Повтор выкл"),
     PlaybackRepeatAll => ("Repeat all", "リピート：全曲", "Повторить все"),
     StopAfterTrack => ("Stop after this track", "この曲で停止", "Остановить после этого трека"),
     StopAfterTrackToOff => ("Stop after this track · Switch to sequential playback", "この曲で停止 · 通常の順送りに切り替え", "Остановить после этого трека — переключить на обычное воспроизведение"),
@@ -759,7 +757,6 @@ messages! {
     TrimEndpointUnchanged => ("Trim unchanged: this endpoint is already selected", "この端点はすでに選択されています。トリミングは変更していません", "Обрезка не изменена: эта граница уже выбрана"),
     TrimCleared => ("Trim cleared · source playback", "トリミングを解除しました · 元の範囲を再生", "Обрезка снята · воспроизведение источника"),
     OpeningLicenseGuide => ("Opening license and source materials...", "ライセンスとソースコードの資料を開いています…", "Открытие лицензии и материалов по исходному коду..."),
-    FileDialogOwnerUnavailable => ("The file dialog's owner window is unavailable.", "ファイルダイアログの親ウィンドウを利用できません。", "Окно-владелец диалога выбора файла недоступно."),
     ExportAlreadyRunning => ("An export is already running. Wait for it or choose Cancel export.", "書き出しを実行中です。完了を待つか「書き出しをキャンセル」を選択してください。", "Экспорт уже выполняется. Дождитесь его завершения или выберите «Отменить экспорт»."),
     SaveAsChooseAgain => ("Save as requires an accepted destination. Choose Save as again.", "保存先が確定していません。もう一度「名前を付けて保存」を選択してください。", "Для «Сохранить как» нужно выбрать место назначения. Выберите «Сохранить как» ещё раз."),
     RecoverBeforeExport => ("The original source needs recovery. Reopen the recovered file before exporting.", "元ファイルの復旧が必要です。復旧したファイルを開き直してから書き出してください。", "Исходный источник требует восстановления. Откройте восстановленный файл заново перед экспортом."),
@@ -784,24 +781,12 @@ messages! {
     EmptyTimelinePreview => ("Empty timeline · Undo restores deleted time", "タイムラインが空です · 「元に戻す」で削除した時間範囲を復元できます", "Пустой таймлайн · «Отменить» восстановит удалённое время"),
     ExportAlreadyFinished => ("Export already finished; automatic leaving cancelled.", "書き出しはすでに完了しています。書き出し後の移動・終了は取り消しました。", "Экспорт уже завершён; автоматический выход отменён."),
     ResamplingImage => ("Resampling image…", "画像を再サンプリング中…", "Пересэмплирование изображения…"),
-    LoadingImagesNotice => ("Loading images…", "画像を読み込み中…", "Загрузка изображений…"),
     NoImagePages => ("No image pages available", "表示できる画像ページがありません", "Нет доступных страниц изображений"),
-    LoadingMediaNotice => ("Loading media…", "メディアを読み込み中…", "Загрузка медиа…"),
-    OpeningFolderNotice => ("Opening folder…", "フォルダーを開いています…", "Открытие папки…"),
-    LoadingOrderNotice => ("Loading order…", "並び順を読み込み中…", "Загрузка порядка…"),
     FullscreenHint => ("Fullscreen — Bottom edge for controls · Escape/Enter to return", "全画面表示 — 下端で操作ボタンを表示 · Escape／Enterで戻る", "Полный экран — нижний край для элементов управления · Escape/Enter для возврата"),
-    ExportFailed => ("Export failed", "書き出しに失敗しました", "Ошибка экспорта"),
-    ExportEditsKept => ("Your edits and existing files have been kept.", "編集内容と既存のファイルは保持されています。", "Ваши правки и существующие файлы сохранены."),
-    UnsavedEdits => ("Unsaved edits", "未保存の編集", "Несохранённые изменения"),
-    SavePastedQuestion => ("Save this image to a file?", "この画像をファイルに保存しますか？", "Сохранить это изображение в файл?"),
-    SaveSourceQuestion => ("Save over the source file?", "元のファイルに上書き保存しますか？", "Сохранить поверх файла источника?"),
-    UndoKeptInTabs => ("Undo is kept in open tabs.", "開いているタブでは、保存後も編集を元に戻せます。", "Отмена сохраняется в открытых вкладках."),
-    CancelCurrentExport => ("Cancel current export", "実行中の書き出しをキャンセル", "Отменить текущий экспорт"),
     MainMenu => ("towavue menu", "towavue メニュー", "меню towavue"),
     MainMenuDragHelp => ("towavue menu · drag → File / ↘ Edit / ↓ View", "towavue メニュー · ドラッグ → ファイル／↘ 編集／↓ 表示", "меню towavue · перетащите → Файл / ↘ Правка / ↓ Вид"),
     TabPlayingMuted => ("Playing audio — Muted", "音声を再生中 — ミュート", "Воспроизведение аудио — без звука"),
     TabPlayingAudio => ("Playing audio", "音声を再生中", "Воспроизведение аудио"),
-    TabUnsavedSuffix => (" — Unsaved changes", " — 未保存の変更があります", " — несохранённые изменения"),
     Pause => ("Pause", "一時停止", "Пауза"),
     PlayReplay => ("Play / replay", "再生／もう一度再生", "Воспроизвести / повторить"),
     TimelineEmptyHelp => ("No playable time remains in the timeline", "タイムラインに再生できる時間範囲がありません", "В таймлайне не осталось времени для воспроизведения"),
@@ -815,17 +800,11 @@ messages! {
     ReadingUnsavedHelp => ("Save or undo unsaved edits before entering reading mode", "読書モードに入る前に、未保存の編集を保存するか元に戻してください", "Сохраните или отмените несохранённые правки, прежде чем войти в режим чтения"),
     ShortcutEditHint => ("Double-click a command to edit its keybinding", "コマンドをダブルクリックしてキー割り当てを編集", "Дважды щёлкните команду, чтобы изменить её сочетание клавиш"),
     OpenToBegin => ("Open a file or folder to begin", "ファイルまたはフォルダーを開いてください", "Откройте файл или папку, чтобы начать"),
-    ExportLinkOpenHelp => ("\nClick: show file in Explorer\nMiddle-click: open file in a new tab", "\nクリック：エクスプローラーでファイルを表示\n中クリック：新しいタブでファイルを開く", "\nЩелчок: показать файл в Explorer\nЩелчок средней кнопкой: открыть файл в новой вкладке"),
-    ExportLinkRevealHelp => ("\nClick: show file in Explorer", "\nクリック：エクスプローラーでファイルを表示", "\nЩелчок: показать файл в Explorer"),
-    RevealExportedFile => ("Show exported file in Explorer", "書き出したファイルをエクスプローラーで表示", "Показать экспортированный файл в Explorer"),
+    ExportLinkOpenHelp => ("\nMiddle-click: open file in a new tab", "\n中クリック：新しいタブでファイルを開く", "\nЩелчок средней кнопкой: открыть файл в новой вкладке"),
     ImagePosition => ("Image position", "画像の位置", "Позиция изображения"),
     SelectionPlaybackHelp => ("Selection playback; Space pauses or resumes, Escape returns to full range", "選択範囲の再生。Spaceで一時停止／再開、Escapeで全範囲に戻ります", "Воспроизведение выделения; Space приостанавливает или возобновляет, Escape возвращает к полному диапазону"),
     LoadingWaveform => ("Loading waveform…", "波形を読み込み中…", "Загрузка формы волны…"),
     RefiningWaveform => ("Refining waveform…", "波形を詳細化中…", "Уточнение формы волны…"),
-    StatusDisplay => ("Display", "表示", "Отображение"),
-    StatusPlayback => ("Playback", "再生", "Воспроизведение"),
-    StatusEdits => ("Edits", "編集", "Правки"),
-    StatusFolder => ("Folder", "フォルダー", "Папка"),
     StatusModified => ("Modified (local)", "更新日時（ローカル）", "Изменено (локально)"),
     StatusFit => ("Fit", "全体表示", "Вписать"),
     StatusFitHelp => ("Fit within the window", "ウィンドウ内に全体を表示", "Вписать в окно"),
@@ -839,9 +818,8 @@ messages! {
     StatusUnsaved => ("Unsaved", "未保存", "Не сохранено"),
     StatusUnsavedHelp => ("Unsaved changes", "未保存の変更があります", "Несохранённые изменения"),
     StatusPasted => ("Pasted image without a saved file", "まだファイルに保存していない貼り付け画像", "Вставленное изображение без сохранённого файла"),
-    StatusImage => ("Image", "画像", "Изображение"),
     StatusItem => ("Item", "項目", "Элемент"),
-    StatusNearest => ("Nearest", "最近傍", "Ближайший сосед"),
+    Nearest => ("Nearest", "最近傍", "Ближайший сосед"),
     StatusNearestHelp => ("Nearest-neighbor magnification (sharp pixel edges)", "最近傍補間による拡大（ピクセルの輪郭をくっきり表示）", "Увеличение методом ближайшего соседа (резкие края пикселей)"),
     StatusSmooth => ("Smooth", "なめらか", "Сглаживание"),
     StatusSmoothHelp => ("Smooth magnification (filtered)", "補間によるなめらかな拡大", "Сглаживание при увеличении (фильтрация)"),
@@ -865,10 +843,8 @@ messages! {
     TimelineIn => ("In", "開始", "В"),
     TimelineOut => ("Out", "終了", "Выход"),
     NoPreview => ("No preview", "プレビューなし", "Нет предпросмотра"),
-    LoadingFolderOrderEllipsis => ("Loading folder order…", "フォルダーの並び順を読み込み中…", "Загрузка порядка папки…"),
+    LoadingFolderOrderNotice => ("Loading folder order…", "フォルダーの並び順を読み込み中…", "Загрузка порядка папки…"),
     Deleted => ("Deleted", "削除済み", "Удалено"),
-    DeletedRetainedHelp => ("\nDeleted file retained in this tab. Save to recreate it.", "\n削除済みのファイルをこのタブで保持しています。保存するとファイルを再作成します。", "\nУдалённый файл сохранён в этой вкладке. Сохраните, чтобы создать его заново."),
-    ThumbnailDragHelp => ("\nDrag beyond the thumbnail band, then outside the window to open in a new window.", "\nサムネイルの帯から外へドラッグし、そのままウィンドウの外へ出すと新規ウィンドウで開きます。", "\nПеретащите за пределы полосы миниатюр, а затем за пределы окна, чтобы открыть в новом окне."),
     CaptionMinimize => ("Minimize window", "ウィンドウを最小化", "Свернуть окно"),
     CaptionMaximize => ("Maximize window", "ウィンドウを最大化", "Развернуть окно"),
     CaptionRestore => ("Restore window", "ウィンドウを元のサイズに戻す", "Восстановить окно"),
@@ -902,7 +878,6 @@ messages! {
     LoadingImages => ("Loading images", "画像を読み込み中", "Загрузка изображений"),
     LoadingMedia => ("Loading media", "メディアを読み込み中", "Загрузка медиа"),
     OpeningFolder => ("Opening folder", "フォルダーを開いています", "Открытие папки"),
-    LoadingFolderOrder => ("Loading folder order", "フォルダーの並び順を読み込み中", "Загрузка порядка папок"),
     PreparingAudioAnalysis => ("Preparing audio analysis", "音声解析を準備中", "Подготовка анализа аудио"),
     PreparingOutput => ("Preparing output", "出力を準備中", "Подготовка вывода"),
     Saving => ("Saving", "保存中", "Сохранение"),
@@ -914,9 +889,7 @@ messages! {
     CancelExport => ("Cancel export", "書き出しをキャンセル", "Отменить экспорт"),
     CancellationRequested => ("Cancellation requested", "キャンセルを要求しました", "Запрошена отмена"),
     PublishingFile => ("Publishing the saved file", "保存したファイルを反映中", "Публикация сохранённого файла"),
-    PublishingFileStatus => ("Publishing the saved file…", "保存したファイルを反映中…", "Публикация сохранённого файла…"),
     CancellingSave => ("Cancelling save…", "保存をキャンセル中…", "Отмена сохранения…"),
-    CancellingExport => ("Cancelling export…", "書き出しをキャンセル中…", "Отмена экспорта…"),
     AnalyzingAudio => ("Analyzing audio", "音声を解析中", "Анализ аудио"),
     Encoded => ("Encoded", "エンコード済み", "Закодировано"),
     LoadingProgress => ("Loading progress", "処理の進捗", "Ход операции"),
@@ -927,25 +900,17 @@ messages! {
     AnalyzingAudioEstimated => ("Analyzing audio (estimated progress)", "音声を解析中（進捗は推定値）", "Анализ аудио (приблизительный прогресс)"),
     EncodingEstimated => ("Encoding (estimated progress)", "エンコード中（進捗は推定値）", "Кодирование (приблизительный прогресс)"),
     Gallery => ("Gallery", "ギャラリー", "Галерея"),
-    GalleryOpenFile => ("Open File…", "ファイルを開く…", "Открыть файл…"),
-    GalleryOpenFolder => ("Open Folder…", "フォルダーを開く…", "Открыть папку…"),
     GalleryDrop => ("Drop media files or a folder here to begin.", "メディアファイルやフォルダーをここにドロップして開きます。", "Перетащите сюда медиафайлы или папку, чтобы начать."),
     GallerySearch => ("Search Gallery", "ギャラリーを検索", "Поиск по галерее"),
-    FilmstripSearch => ("Search", "検索:", "Поиск"),
-    FilmstripAddress => ("Folder address", "フォルダーのアドレス", "Адрес папки"),
     FilmstripSubfolders => ("Subfolders", "子フォルダー", "Подпапки"),
-    FilmstripClear => ("Clear", "消去", "Очистить"),
     FilmstripLoadingFolders => ("Loading folders…", "フォルダーを読み込み中…", "Загрузка папок…"),
-    FilmstripNoFolders => ("No subfolders", "子フォルダーはありません", "Подпапок нет"),
     FilmstripFolderUnavailable => ("Folder unavailable", "フォルダーを読み込めません", "Папка недоступна"),
     FilmstripFolderLimit => ("More folders: enter an address to navigate", "他のフォルダーへはアドレスを入力してください", "Больше папок: введите адрес для перехода"),
     GalleryFilter => ("Filter media types", "メディアの種類で絞り込む", "Фильтр типов медиа"),
     GalleryAll => ("All", "すべて", "Все"),
-    GalleryImages => ("Image", "画像", "Изображение"),
-    GalleryVideos => ("Video", "動画", "Видео"),
-    GalleryAudio => ("Audio", "音声", "Аудио"),
-    GalleryClearHelp => ("Clear Gallery search (Escape)", "ギャラリーの検索を消去（Escape）", "Очистить поиск по галерее (Escape)"),
-    GalleryClear => ("Clear Gallery search", "ギャラリーの検索を消去", "Очистить поиск по галерее"),
+    Image => ("Image", "画像", "Изображение"),
+    Video => ("Video", "動画", "Видео"),
+    Audio => ("Audio", "音声", "Аудио"),
     PaletteTitle => ("Command palette", "コマンドパレット", "Командная палитра"),
     PaletteOptionHint => ("Filter options…", "選択肢を絞り込む…", "Фильтр параметров…"),
     PaletteSeekStepHint => ("Seek interval in seconds (1–60)", "シーク量を秒単位で入力（1〜60）", "Шаг перемотки в секундах (1–60)"),
@@ -961,8 +926,6 @@ messages! {
     PaletteFileHint => ("Search files and folders (Ctrl for new window, Alt for same tab)", "ファイルとフォルダーを検索（Ctrlで新規ウィンドウ、Altで同じタブ）", "Поиск файлов и папок (Ctrl — новое окно, Alt — та же вкладка)"),
     PaletteHelp => ("Up / Down: select   Page Up / Down: page   Enter: open/run   Ctrl: new window   Alt: same tab   Esc: close", "↑ / ↓：選択   Page Up / Down：ページ移動   Enter：開く／実行   Ctrl：新規ウィンドウ   Alt：同じタブ   Esc：閉じる", "Вверх / Вниз: выбор   Page Up / Down: страница   Enter: открыть/запустить   Ctrl: новое окно   Alt: та же вкладка   Esc: закрыть"),
     SearchCommands => ("Search commands", "コマンドを検索", "Поиск команд"),
-    SearchRecentFolders => ("Search folders", "フォルダーを検索", "Поиск папок"),
-    SearchFiles => ("Search files and folders", "ファイルとフォルダーを検索", "Поиск файлов и папок"),
     PickerFilters => ("@  Current folder    folder:  Folders only    @ folder:  Direct subfolders    >  Commands", "@  現在の階層    folder:  フォルダーのみ    @ folder:  直下のフォルダー    >  コマンド", "@  Текущая папка    folder:  Только папки    @ folder:  Прямые подпапки    >  Команды"),
     SearchingEverything => ("Searching Everything...", "Everything を検索中...", "Поиск в Everything..."),
     SearchingSubfolders => ("Searching subfolders...", "サブフォルダーを検索中...", "Поиск в подпапках..."),
@@ -983,12 +946,8 @@ messages! {
     RemoveRecentlyOpened => ("Remove from Recently Opened", "最近開いた履歴から削除", "Удалить из недавно открытых"),
     DismissSearchResult => ("Dismiss search result", "検索結果から除外", "Скрыть результат поиска"),
     ThumbnailOpen => ("Open", "開く", "Открыть"),
-    ThumbnailWindow => ("Open in new window", "新規ウィンドウで開く", "Открыть в новом окне"),
-    ThumbnailTab => ("Open in new tab", "新規タブで開く", "Открыть в новой вкладке"),
-    RemoveHistory => ("Remove from history", "履歴から削除", "Удалить из истории"),
-    ThumbnailRename => ("Rename file…", "ファイル名を変更…", "Переименовать файл…"),
-    ThumbnailMove => ("Move file…", "ファイルを移動…", "Переместить файл…"),
-    ThumbnailDelete => ("Delete file…", "ファイルを削除…", "Удалить файл…"),
+    OpenNewWindow => ("Open in new window", "新規ウィンドウで開く", "Открыть в новом окне"),
+    OpenNewTab => ("Open in new tab", "新規タブで開く", "Открыть в новой вкладке"),
     TimelineDelete => ("Delete", "削除", "Удалить"),
     TimelineCrop => ("Crop", "切り抜き", "Обрезка"),
     MuteAudioTrack => ("Mute track", "トラックをミュート", "Отключить аудиодорожку"),
@@ -1018,7 +977,6 @@ messages! {
     NativeRename => ("Rename", "名前を変更", "Переименовать"),
     NativeExportAudioTitle => ("Export audio only (video edits remain unchanged)", "音声のみ書き出し（動画の編集内容は変更しません）", "Экспортировать только аудио (правки видео останутся без изменений)"),
     NativeExportTitle => ("Export as", "名前を付けて書き出し", "Экспортировать как"),
-    NativeSaveAsTitle => ("Save as", "名前を付けて保存", "Сохранить как"),
     NativeFrameTitle => ("Export current edited frame", "現在の編集済みフレームを書き出し", "Экспортировать текущий кадр с правками"),
     NativeExportTypeTitle => ("Export file type", "書き出し形式", "Тип файла экспорта"),
     NativeChooseSupportedType => ("Choose a supported file type.", "対応するファイル形式を選択してください。", "Выберите поддерживаемый тип файла."),
@@ -1086,7 +1044,6 @@ messages! {
     MetadataImageInput => ("Image metadata requires PNG, JPEG or WebP input.", "画像のメタデータ編集にはPNG、JPEG、WebPの入力が必要です。", "Метаданные изображения требуют входной файл PNG, JPEG или WebP."),
     MetadataMustBeReadable => ("Image metadata must be readable before applying options.", "設定を適用するには、画像のメタデータを読み取れる必要があります。", "Метаданные изображения должны быть прочитаны перед применением параметров."),
     WaitMetadataInspection => ("Wait for image metadata inspection before applying options.", "画像のメタデータの読み取りが完了してから設定を適用してください。", "Дождитесь проверки метаданных изображения перед применением параметров."),
-    MetadataExportTitle => ("Metadata export options", "メタデータの書き出し設定", "Метаданные экспорта"),
     MetadataField => ("Metadata field", "メタデータの項目", "Метаданные поле"),
     PngCreationTimeHelp => ("Creation Time (text, no date conversion)", "Creation Time（テキスト。日付の変換なし）", "Creation Time (текст, без преобразования даты)"),
     XmpTitleHelp => ("dc:title (language alternatives)", "dc:title（言語別の値）", "dc:title (языковые варианты)"),
@@ -1134,7 +1091,6 @@ messages! {
     HeightInPixels => ("Height in pixels", "高さをピクセルで指定", "Высота в пиксели"),
     KeepAspectRatio => ("Keep aspect ratio", "縦横比を維持", "Сохранять пропорции"),
     ResamplingFilter => ("Resample", "再サンプル", "Передискретизация"),
-    FilterNearest => ("Nearest", "ニアレストネイバー", "Ближайший"),
     FilterBilinear => ("Bilinear", "バイリニア", "Билинейный"),
     FilterBicubic => ("Bicubic", "バイキュービック", "Бикубический"),
     FilterLanczos => ("Lanczos", "Lanczos", "Ланцош"),
@@ -1143,7 +1099,6 @@ messages! {
     VideoResizeLimits => ("Use even dimensions from 16 to 16384 px, up to 128 Mi px", "各辺は16～16384pxの偶数、総画素数は128 Mipx以内で指定してください", "Используйте чётные размеры от 16 до 16384 px, до 128 Mi px"),
     VideoResizeEven => ("Use even dimensions from 16 to 16384 px", "各辺は16～16384pxの偶数で指定してください", "Используйте чётные размеры от 16 до 16384 px"),
     ResizeVideoChanged => ("Resize cancelled because the video changed", "動画が変わったため、サイズ変更をキャンセルしました", "Изменение размера отменено: видео изменилось"),
-    RotateDragTip => ("Tip: hold Alt and drag horizontally on the image.", "Altを押しながら画像上を左右にドラッグしても回転できます。", "Совет: удерживайте Alt и перетаскивайте изображение по горизонтали."),
     RotationAngleHelp => ("Angle in degrees (clockwise, 0.1 degree steps)", "角度（時計回り、0.1度単位）", "Угол в градусах (по часовой стрелке, шаг 0,1 градуса)"),
     RotationAngleInput => ("Rotation angle in degrees", "回転角度（度）", "Угол поворота в градусах"),
     RotationAngle => ("Angle", "角度", "Угол"),
@@ -1157,7 +1112,6 @@ messages! {
     WaitVideoFrameEdit => ("Wait for a video frame before editing", "動画のフレームを取得してから編集してください", "Дождитесь кадра видео перед редактированием"),
     VideoRendererUnavailable => ("Video renderer is unavailable", "動画の描画機能を利用できません", "Видеорендерер недоступен"),
     NormalizationOff => ("Normalization off", "正規化なし", "Нормализация выкл"),
-    NormalizationPeakSummary => ("Peak -1 dBFS", "ピーク -1 dBFS", "Пик -1 dBFS"),
     KeepChannels => ("Keep channels", "チャンネルを維持", "Оставить каналы"),
     Mono => ("Mono", "モノラル", "Моно"),
     Stereo => ("Stereo", "ステレオ", "Стерео"),
@@ -1176,7 +1130,7 @@ messages! {
     WaitExportForAudioOptions => ("Wait for the current export or cancel it before changing export options.", "書き出し設定を変更するには、現在の書き出しの完了を待つかキャンセルしてください。", "Дождитесь завершения текущего экспорта или отмените его перед изменением параметров экспорта."),
     AudioOptionsSourceChanged => ("Audio export options cancelled because the source changed.", "元のファイルが変わったため、音声の書き出し設定をキャンセルしました。", "Параметры экспорта аудио отменены: источник изменился."),
     MenuSearch => ("Search", "検索", "Поиск"),
-    MenuFile => ("File", "ファイル", "Файл"),
+    File => ("File", "ファイル", "Файл"),
     MenuEdit => ("Edit", "編集", "Правка"),
     MenuView => ("View", "表示", "Вид"),
     MenuHelp => ("Help", "ヘルプ", "Справка"),
@@ -1197,7 +1151,7 @@ messages! {
     VolumeStepFive => ("5%", "5%", "5%"),
     VolumeStepTen => ("10%", "10%", "10%"),
     AudioRepeat => ("Audio repeat", "音声のリピート", "Повтор аудио"),
-    RepeatOff => ("Off", "オフ", "Выкл"),
+    Off => ("Off", "オフ", "Выкл"),
     RepeatAll => ("All", "全曲", "Все"),
     RepeatOne => ("One", "1曲", "Один"),
     FolderNavigation => ("Folder navigation", "フォルダー内の移動", "Навигация по папке"),
@@ -1215,7 +1169,6 @@ messages! {
     FolderLoop => ("Loop at ends", "端でループ", "Зацикливать на концах"),
     RecordingKeysHelp => ("Recording keys — press up to four strokes. Escape clears the search.", "キーを記録中 — 最大4回のキー操作を入力できます。Escapeで検索を消去します。", "Запись клавиш — нажмите до четырёх комбинаций. Escape очищает поиск."),
     KeyboardCommand => ("Command", "コマンド", "Команда"),
-    KeyboardBindings => ("Keybindings", "キー割り当て", "Сочетания клавиш"),
     KeyboardWhen => ("When", "有効な条件", "Когда"),
     NoMatchingShortcuts => ("No matching keyboard shortcuts", "該当するキーボードショートカットはありません", "Нет подходящих сочетаний клавиш"),
     EditKeybinding => ("Edit keybinding", "キー割り当てを編集", "Изменить сочетание"),
@@ -1231,9 +1184,6 @@ messages! {
     PressKeyCombination => ("Press desired key combination and then press ENTER.", "割り当てるキーを押してから、Enterで確定してください。", "Нажмите нужное сочетание клавиш, затем нажмите ENTER."),
     ShortcutsSaved => ("Keyboard shortcuts saved", "キーボードショートカットを保存しました", "Сочетания клавиш сохранены"),
     WhenAlways => ("Always", "常に", "Всегда"),
-    WhenImage => ("image", "画像", "изображение"),
-    WhenVideo => ("video", "動画", "видео"),
-    WhenAudio => ("audio", "音声", "аудио"),
     WhenReading => ("reading", "読書モード", "чтение"),
     WhenTimeline => ("timeline", "タイムライン", "таймлайн"),
     WhenTimeSelection => ("; time selection", "; 時間範囲の選択あり", "; выделение времени"),
@@ -1264,7 +1214,6 @@ messages! {
     CommandToggleTabIcons => ("Tab icons", "タブアイコン", "Показывать значки вкладок"),
     CommandToggleTransparencyBackground => ("Transparency background", "透過部分の背景", "Фон прозрачных областей"),
     CommandToggleReuseFolderTab => ("Reuse tabs for files in the same folder", "同じフォルダのファイルはタブを再利用", "Повторно использовать вкладку папки"),
-    ReuseFolderTabOff => ("Off", "オフ", "Выкл"),
     ReuseFolderTabOn => ("On", "オン", "Вкл"),
     ReuseFolderTabAll => ("All types", "全種でオン", "Все"),
     ReuseFolderTabSameKind => ("Same type", "同種でオン", "Тот же тип"),
@@ -1272,15 +1221,14 @@ messages! {
     CommandOpenGallery => ("Open Gallery", "ギャラリーを開く", "Открыть галерею"),
     SearchEverything => ("Search Everything", "Everything で検索", "Поиск в Everything"),
     EverythingUnavailable => ("Everything is unavailable or did not respond", "Everything に接続できないか、応答がありません", "Everything недоступен или не отвечает"),
-    EverythingHint => ("Search Everything", "Everything を検索", "Поиск в Everything"),
     EverythingHelp => ("Examples: ext:jpg;png  video: !draft  folder: holiday\nModified date: dm:today", "例：ext:jpg;png  video: !draft  folder: holiday\n更新日：dm:today", "Примеры: ext:jpg;png  video: !draft  folder: holiday\nДата изменения: dm:today"),
-    CommandGoToFile => ("Search Files and Folders", "ファイルとフォルダーを検索", "Искать файлы и папки"),
+    CommandGoToFile => ("Search files and folders", "ファイルとフォルダーを検索", "Искать файлы и папки"),
     CommandFocusSearch => ("Focus Search", "検索にフォーカス", "Поиск"),
     CommandSearchCurrentFiles => ("Search Current Folder", "現在の階層を検索", "Поиск в текущей папке"),
     CommandSearchCurrentFolders => ("Search Folders in Current Folder", "現在の階層でフォルダーを検索", "Искать папки в текущей папке"),
-    CommandToggleFolderPin => ("Pin Current Folder", "現在のフォルダーをピン留め", "Закрепить текущую папку"),
+    CommandToggleFolderPin => ("Pin folder", "フォルダーをピン留め", "Закрепить папку"),
     UnpinFolder => ("Unpin folder", "フォルダーのピン留めを解除", "Открепить папку"),
-    CommandOpenRecentFolder => ("Search Folders", "フォルダーを検索", "Искать папки"),
+    CommandOpenRecentFolder => ("Search folders", "フォルダーを検索", "Искать папки"),
     CommandShowLicenses => ("Show licenses and sources", "ライセンスとソースを表示", "Лицензии"),
     CommandWelcome => ("Getting started", "使い方ガイド", "Начало работы"),
     GuideBack => ("Back", "戻る", "Назад"),
@@ -1304,7 +1252,6 @@ messages! {
     GuideTimeline => ("Edit video and audio tracks on the timeline.", "タイムラインで動画・音声のトラックを編集", "Монтаж видео и аудио на шкале времени"),
     GuideVideoMouse => ("In a video, scroll to adjust volume. Hold the left mouse button for 2× playback.", "動画ではホイールの上下で音量調整。左クリックの長押しで2倍速再生。", "В видео меняйте громкость колёсиком. Удерживайте левую кнопку мыши для скорости 2×."),
     GuideVideo => ("In a video, scroll to adjust volume. Hold the left mouse button or Space for 2× playback.", "動画ではホイールの上下で音量調整。左クリックまたは Space の長押しで2倍速再生。", "В видео меняйте громкость колёсиком. Удерживайте левую кнопку мыши или пробел для скорости 2×."),
-    DropNewTab => ("Open in a new tab", "新規タブで開く", "Открыть в новой вкладке"),
     DropExistingTab => ("Open in the existing tab", "既存のタブで開く", "Открыть в существующей вкладке"),
     DropSwitchTab => ("Switch to the open tab", "開いているタブに切り替え", "Перейти на открытую вкладку"),
     DropOpen => ("Open in towavue", "towavue で開く", "Открыть в towavue"),
@@ -1443,10 +1390,10 @@ messages! {
     SpeedEditChanged => ("The timeline changed. Open Speed / Duration again.", "タイムラインが変わりました。速度 / 時間を開き直してください。", "Таймлайн изменился. Откройте «Скорость / Длительность» снова."),
     CommandResetRate => ("Reset playback rate", "再生速度をリセット", "Сбросить скорость"),
     CommandDeleteFile => ("Delete file", "ファイルを削除", "Удалить файл"),
-    CommandRenameFile => ("Rename file...", "ファイル名を変更...", "Переименовать файл"),
-    CommandMoveFile => ("Move file...", "ファイルを移動...", "Переместить файл"),
+    CommandRenameFile => ("Rename file…", "ファイル名を変更…", "Переименовать файл…"),
+    CommandMoveFile => ("Move file…", "ファイルを移動…", "Переместить файл…"),
     CommandSave => ("Save", "保存", "Сохранить файл"),
-    CommandExportAs => ("Save as", "名前を付けて保存", "Сохранить копию как..."),
+    CommandExportAs => ("Save as", "名前を付けて保存", "Сохранить как"),
     CommandAudioExportOptions => ("Audio export options", "音声の書き出し設定", "Параметры экспорта аудио"),
     CommandMetadataExportOptions => ("Metadata export options", "メタデータの書き出し設定", "Параметры экспорта метаданных"),
     CommandExportAudio => ("Export audio only", "音声のみを書き出し", "Экспортировать аудио"),
@@ -1469,14 +1416,11 @@ messages! {
     CommandReopenClosedTab => ("Reopen closed tab", "閉じたタブを開き直す", "Восстановить закрытую вкладку"),
     CommandCopyFile => ("Copy file", "ファイルをコピー", "Копировать файл"),
     CommandPasteFiles => ("Paste files into folder", "フォルダーにファイルを貼り付け", "Вставить файлы в папку"),
-    CommandFileProperties => ("File properties", "ファイルのプロパティ", "Свойства файла"),
     OriginalFileHint => ("Copies the original file without unsaved edits.", "未保存の編集を反映せずに元ファイルをコピーします。", "Копирует исходный файл без несохранённых изменений."),
-    FileProps => ("Properties", "プロパティ", "Свойства"),
-    PasteHere => ("Paste files here", "ここにファイルを貼り付け", "Вставить файлы сюда"),
+    Properties => ("Properties", "プロパティ", "Свойства"),
     NoPinnedFolders => ("No pinned folders", "ピン留めしたフォルダーはありません", "Нет закреплённых папок"),
     PinnedFolders => ("Pinned folders", "ピン留めしたフォルダー", "Закреплённые папки"),
     CopyFolderLocation => ("Copy folder path", "フォルダーのパスをコピー", "Копировать путь к папке"),
-    OpenFolderLocation => ("Open in Explorer", "エクスプローラーで開く", "Открыть в проводнике"),
     PasteConflict => ("A file with this name already exists.", "同じ名前のファイルが既にあります。", "Файл с таким именем уже существует."),
     PasteReplace => ("Replace", "置換", "Заменить"),
     PasteSkip => ("Skip", "スキップ", "Пропустить"),
@@ -1540,3 +1484,62 @@ messages! {
     CommandResizeVideo => ("Resize / resample video", "動画のサイズ変更／再サンプリング", "Изменить размер / передискретизировать видео"),
     CommandStepAudioBackward => ("Step audio backward (10 ms)", "音声を10ms戻す", "Шаг аудио назад (10 мс)"),
     CommandStepAudioForward => ("Step audio forward (10 ms)", "音声を10ms進める", "Шаг аудио вперёд (10 мс)"),}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn shared_labels_have_one_translation_key() {
+        use Text::*;
+        let mut labels = HashMap::new();
+        let mut translations = HashMap::new();
+        let normalize = |text: &str| {
+            text.chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+                .to_lowercase()
+        };
+        for &key in Text::ALL {
+            for language in [
+                Language::English,
+                Language::Japanese,
+                Language::Russian,
+                Language::Spanish,
+            ] {
+                assert!(
+                    !key.in_language(language).trim().is_empty(),
+                    "{key:?} in {language:?}"
+                );
+            }
+            // Only distinct meanings or grammatical roles may share an English label.
+            if matches!(
+                key,
+                MetadataSourceVideo // video stream vs media kind
+                | MetadataTrack // track number vs audio stream
+                | RepeatAll // repeat the playlist vs all media types
+                | DeletedPrefix // inflected adjective before a filename
+                | NativeRenameTitle // noun in the dialog title vs imperative command
+                | GuideBack // guide page vs folder history
+            ) {
+                continue;
+            }
+            let translated = [Language::Japanese, Language::Russian, Language::Spanish]
+                .map(|language| normalize(key.in_language(language)));
+            if translated.iter().all(|label| !label.is_empty())
+                && let Some(old) = translations.insert(translated, key)
+            {
+                panic!("{old:?} and {key:?} have identical translations in all three languages");
+            }
+            let label = normalize(key.in_language(Language::English));
+            if !label.is_empty()
+                && let Some(old) = labels.insert(label, key)
+            {
+                panic!(
+                    "Reuse the same translation for {old:?} and {key:?} or document the difference"
+                );
+            }
+        }
+    }
+}

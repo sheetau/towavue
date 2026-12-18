@@ -45,6 +45,9 @@ macro_rules! templates {
                 Language::Spanish => spanish::$name($($arg),*),
             }
         })*
+
+        #[cfg(test)]
+        const TEMPLATES: &[(&str, &str)] = &[$((stringify!($name), $english),)*];
     };
     (@ru $english:literal, $russian:literal) => { $russian };
     (@ru $english:literal) => { $english };
@@ -178,7 +181,6 @@ templates! {
     detach_failed(error: &str) => ("Could not detach tab: {error}", "タブを別のウィンドウに移動できませんでした: {error}", "Не удалось отсоединить вкладку: {error}"),
     new_window_failed(error: &str) => ("Could not open new window: {error}", "新しいウィンドウを開けませんでした: {error}", "Не удалось открыть новое окно: {error}"),
     reading_drag_failed(error: &str) => ("Could not start reading drag: {error}", "読書モードのドラッグ操作を開始できませんでした: {error}", "Не удалось начать перетаскивание в режиме чтения: {error}"),
-    image_resample_notice(error: &str) => ("Could not resample image: {error} · Undo to restore the previous edit.", "画像を再サンプリングできませんでした: {error} · 「元に戻す」で前の編集状態に戻せます。", "Не удалось изменить размер изображения: {error} · Нажмите «Отменить», чтобы вернуть предыдущее изменение."),
     image_load_failed(error: &str) => ("Could not load image: {error}", "画像を読み込めませんでした: {error}", "Не удалось загрузить изображение: {error}"),
     reading_pages_failed(count: usize, errors: &str) => ("Could not load {count} reading page(s): {errors}", "読書ページを{count}件読み込めませんでした: {errors}", "Не удалось загрузить страницы чтения ({count}): {errors}"),
     playback_failed(error: &str) => ("Could not play media: {error}", "メディアを再生できませんでした: {error}", "Не удалось воспроизвести медиафайл: {error}"),
@@ -192,8 +194,7 @@ templates! {
     status_frames(count: usize) => ("{count} frames", "{count}フレーム", "{count} кадры"),
     status_animation_frames(count: usize) => ("{count} animation frames", "アニメーションのフレーム数: {count}", "{count} анимация кадры"),
     status_modified(value: &str) => ("Modified (local): {value}", "更新日時（ローカル）: {value}", "Изменён (локально): {value}"),
-    time_focus(label: &str, time: &str) => ("{label}: {time} · Left/Right adjust", "{label}: {time} · ←／→で調整", "{label}: {time} · настройка стрелками ←/→"),
-    value_focus(label: &str, value: f64) => ("{label}: {value:.3} · Left/Right adjust", "{label}: {value:.3} · ←／→で調整", "{label}: {value:.3} · настройка стрелками ←/→"),
+    adjustment_focus(label: &str, value: &str) => ("{label}: {value} · Left/Right adjust", "{label}: {value} · ←／→で調整", "{label}: {value} · настройка стрелками ←/→"),
     timeline_length(value: &str) => ("Length {value}", "長さ {value}", "Длина {value}"),
     timeline_gain(value: f64) => ("Gain {value:+.1} dB", "ゲイン {value:+.1} dB", "Усиление {value:+.1} дБ"),
     preview_unavailable(error: &str) => ("\nPreview unavailable: {error}", "\nプレビューを表示できません: {error}", "\nПредпросмотр недоступен: {error}"),
@@ -241,4 +242,26 @@ templates! {
     also_used_by(commands: &str) => ("Also used by: {commands}", "同じキーを使用: {commands}", "Также используется: {commands}"),
     configure_keybinding(command: &str) => ("Configure keybinding: {command}", "キー割り当てを設定: {command}", "Настроить сочетание клавиш: {command}"),
     remove_recent_command(command: &str) => ("Remove {command} from Recently Used", "「{command}」を最近使用した履歴から削除", "Удалить {command} из недавно использованных"),
+}
+
+#[test]
+fn templates_share_wording_independent_of_placeholder_names() {
+    let mut seen = std::collections::HashMap::new();
+    for &(name, template) in TEMPLATES {
+        let mut literal = String::new();
+        let mut chars = template.chars();
+        while let Some(ch) = chars.next() {
+            if ch == '{' {
+                chars.by_ref().find(|&c| c == '}');
+                literal.push('#');
+            } else if ch.is_alphanumeric() {
+                literal.extend(ch.to_lowercase());
+            }
+        }
+        if literal.chars().any(char::is_alphanumeric)
+            && let Some(previous) = seen.insert(literal, name)
+        {
+            panic!("Check for duplicate templates: {previous} and {name}");
+        }
+    }
 }

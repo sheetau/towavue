@@ -6544,21 +6544,19 @@ where
                                         )
                                     });
                                     tab_ui.ctx().accesskit_node_builder(close.id, |node| {
-                                        node.set_description(format!(
-                                                "{}{}",
-                                                tab.target
-                                                    .current_path()
-                                                    .map(|path| path.display().to_string())
-                                                    .unwrap_or_else(
-                                                        || image_paste::DEFAULT_NAME.into()
-                                                    ),
-                                                if dirty {
-                                                    localization::Text::TabUnsavedSuffix
-                                                        .in_language(language)
-                                                } else {
-                                                    ""
-                                                }
-                                            ));
+                                        let mut description = tab
+                                            .target
+                                            .current_path()
+                                            .map(|path| path.display().to_string())
+                                            .unwrap_or_else(|| image_paste::DEFAULT_NAME.into());
+                                        if dirty {
+                                            description.push_str(" — ");
+                                            description.push_str(
+                                                localization::Text::StatusUnsavedHelp
+                                                    .in_language(language),
+                                            );
+                                        }
+                                        node.set_description(description);
                                     });
                                     if !self.modal_input_blocked()
                                         && !self.palette_open
@@ -9685,7 +9683,7 @@ where
         }
         let Some(window) = self.window.clone() else {
             self.set_status(
-                localization::Text::FileDialogOwnerUnavailable
+                localization::Text::DialogOwnerUnavailable
                     .in_language(language)
                     .into(),
             );
@@ -12161,7 +12159,7 @@ where
             }
             if let Some(error) = &self.image_error {
                 return Some(if self.image_edit_source.is_some() {
-                    towavue_core::localization::formatted::image_resample_notice(language, error)
+                    towavue_core::localization::formatted::image_resample_failed(language, error)
                 } else {
                     towavue_core::localization::formatted::image_load_failed(language, error)
                 });
@@ -12185,11 +12183,7 @@ where
                 return None;
             }
             if self.image_loading {
-                return Some(
-                    localization::Text::LoadingImagesNotice
-                        .in_language(language)
-                        .into(),
-                );
+                return Some(localization::Text::LoadingImages.with_ellipsis(language));
             }
             if self.reading_mode && self.image.is_none() && self.reading_pages.is_empty() {
                 return Some(
@@ -12205,11 +12199,7 @@ where
                 ));
             }
         } else if self.media_kind.is_some() && self.state == PlaybackState::Loading {
-            return Some(
-                localization::Text::LoadingMediaNotice
-                    .in_language(language)
-                    .into(),
-            );
+            return Some(localization::Text::LoadingMedia.with_ellipsis(language));
         }
         self.pending_folder
             .as_ref()
@@ -12219,11 +12209,9 @@ where
                 | FolderIntent::Related(_, _)
                 | FolderIntent::History(_)
                 | FolderIntent::Window(_, _)
-                | FolderIntent::Background(_, _) => Some(
-                    localization::Text::OpeningFolderNotice
-                        .in_language(language)
-                        .into(),
-                ),
+                | FolderIntent::Background(_, _) => {
+                    Some(localization::Text::OpeningFolder.with_ellipsis(language))
+                }
                 FolderIntent::Refresh(_) => None,
             })
     }
@@ -12566,7 +12554,6 @@ where
             });
             self.filmstrip_browser.sync_folder(folder, context);
             self.filmstrip_browser.pins = self.pinned_folders();
-            self.filmstrip_browser.pinned = self.filmstrip_browser.pins.iter().any(|p| p == folder);
             self.filmstrip_browser.current_path = self.path.clone();
             self.filmstrip_browser.notice = self.status_notice();
             projection_changed = self.filmstrip_browser.project(source).1;
@@ -12575,6 +12562,7 @@ where
                 status,
                 self.status_separator_visible(),
                 enabled,
+                self.filmstrip.background.as_ref().map(|menu| &menu.labels),
             ) {
                 match target {
                     filmstrip_browser::Action::Menu(intent) => {
@@ -12594,9 +12582,6 @@ where
                             self.media_generation,
                             action,
                         ));
-                    }
-                    filmstrip_browser::Action::TogglePin => {
-                        actions.push(UiAction::Command(CommandId::ToggleFolderPin));
                     }
                     filmstrip_browser::Action::FocusCurrent => {
                         // A type filter must not hide the target of this explicit reveal.

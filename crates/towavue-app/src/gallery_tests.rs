@@ -1088,7 +1088,7 @@ fn gallery_search_filters_immediately_rejects_hidden_cards_and_respects_modal_in
             let tree = output.platform_output.accesskit_update.expect("tree");
             let opener = crate::video_rotation::tests::node(
                 &tree,
-                localization::Text::FilmstripSearch.in_language(language),
+                localization::Text::MenuSearch.in_language(language),
             );
             frame(
                 &mut app,
@@ -1158,7 +1158,7 @@ fn gallery_search_filters_immediately_rejects_hidden_cards_and_respects_modal_in
             };
             assert!(text(
                 &no_match,
-                localization::Text::GalleryNoMatchingFiles.in_language(language)
+                localization::Text::NoMatchingFiles.in_language(language)
             ));
             assert!(!text(
                 &no_match,
@@ -1177,7 +1177,7 @@ fn gallery_search_filters_immediately_rejects_hidden_cards_and_respects_modal_in
             ));
             assert!(!text(
                 &empty,
-                localization::Text::GalleryNoMatchingFiles.in_language(language)
+                localization::Text::NoMatchingFiles.in_language(language)
             ));
         }
     }

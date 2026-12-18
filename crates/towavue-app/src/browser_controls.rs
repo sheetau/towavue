@@ -226,7 +226,7 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
                 button_rect,
                 crate::fluent::Kind::Search,
                 editing,
-                crate::localization::Text::FilmstripSearch
+                crate::localization::Text::MenuSearch
                     .in_language(crate::localization::language(ui.ctx())),
             )
         })
@@ -336,18 +336,9 @@ pub(super) fn labels(ui: &Ui) -> [(&'static str, Option<MediaKind>); 4] {
     let language = localization::language(ui.ctx());
     [
         (Text::GalleryAll.in_language(language), None),
-        (
-            Text::GalleryImages.in_language(language),
-            Some(MediaKind::Image),
-        ),
-        (
-            Text::GalleryVideos.in_language(language),
-            Some(MediaKind::Video),
-        ),
-        (
-            Text::GalleryAudio.in_language(language),
-            Some(MediaKind::Audio),
-        ),
+        (Text::Image.in_language(language), Some(MediaKind::Image)),
+        (Text::Video.in_language(language), Some(MediaKind::Video)),
+        (Text::Audio.in_language(language), Some(MediaKind::Audio)),
     ]
 }
 
@@ -495,24 +486,12 @@ pub(super) enum GalleryFolderAction {
     Unpin(PathBuf),
 }
 
-pub(super) fn folder_pin(
-    ui: &mut Ui,
-    rect: Rect,
-    path: &std::path::Path,
-    pinned: bool,
-) -> Response {
+pub(super) fn folder_pin(ui: &mut Ui, rect: Rect, path: &std::path::Path) -> Response {
     use crate::{
         chrome, fluent,
         localization::{self, Text},
     };
-    let label = localization::text(
-        ui.ctx(),
-        if pinned {
-            Text::UnpinFolder
-        } else {
-            Text::CommandToggleFolderPin
-        },
-    );
+    let label = localization::text(ui.ctx(), Text::UnpinFolder);
     let response = ui
         .interact(
             rect,
@@ -531,11 +510,7 @@ pub(super) fn folder_pin(
     fluent::paint(
         ui,
         rect,
-        if pinned {
-            fluent::Kind::Pin
-        } else {
-            fluent::Kind::PinOff
-        },
+        fluent::Kind::Pin,
         if response.hovered() || response.has_focus() {
             chrome::FOREGROUND
         } else {
@@ -661,8 +636,7 @@ pub(super) fn gallery_status(
                                             crate::folder_navigation::folder_name(path),
                                         )
                                         .help_path(path);
-                                        let pin =
-                                            folder_pin(ui, rect.with_min_x(split), path, true);
+                                        let pin = folder_pin(ui, rect.with_min_x(split), path);
                                         if pin.clicked() {
                                             choice = Some(GalleryFolderAction::Unpin(path.clone()));
                                         } else if row.middle_clicked() {

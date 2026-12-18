@@ -93,6 +93,13 @@ fn held_direction_opens_immediately_and_tracks_the_original_press() {
         for (delta, section, label) in [
             (egui::vec2(24.0, -12.0), Section::File, "Open file "),
             (egui::vec2(24.0, 24.0), Section::Edit, "Undo "),
+            (egui::vec2(720.0, 720.0), Section::Edit, "Undo "),
+            (
+                egui::vec2(-100.0, 72.0),
+                Section::View,
+                "Toggle fullscreen ",
+            ),
+            (egui::vec2(24.0, -90.0), Section::File, "Open file "),
             (egui::vec2(-12.0, 24.0), Section::View, "Toggle fullscreen "),
             (egui::vec2(24.0, -12.0), Section::File, "Open file "),
         ] {
@@ -136,8 +143,12 @@ fn held_direction_opens_immediately_and_tracks_the_original_press() {
                 "drag label must remain on one line: {name}"
             );
         }
-        let target = origin + egui::vec2(24.0, -12.0);
+        let target = origin + egui::vec2(740.0, -60.0);
+        frame(&mut app, size, vec![egui::Event::PointerGone]);
+        frame(&mut app, size, vec![]);
+        assert!(drag::held(&context));
         frame(&mut app, size, vec![pointer(target, false)]);
+        assert!(!drag::held(&context));
         assert!(
             egui::Popup::is_any_open(&context),
             "release keeps the menu open"
@@ -155,9 +166,10 @@ fn held_direction_opens_immediately_and_tracks_the_original_press() {
                 egui::Event::PointerMoved(origin)
             });
             frame(&mut app, size, events);
-            assert!(
-                !egui::Popup::is_any_open(&context),
-                "no direction means no menu"
+            assert_eq!(
+                egui::Popup::is_any_open(&context),
+                departed,
+                "leaving keeps the direction, returning to the origin clears it"
             );
             frame(&mut app, size, vec![pointer(origin, false)]);
             assert!(
@@ -483,7 +495,7 @@ fn held_leaf_release_never_dispatches_and_pointer_exit_preserves_event_order() {
                 frame(&mut app, size, vec![]);
             }
             assert_eq!(app.edits[&tab].operations().len(), 2);
-            assert_eq!(egui::Popup::is_any_open(&context), !exit_before_release);
+            assert!(egui::Popup::is_any_open(&context));
             assert!(context.dragged_id().is_none());
         }
     }
@@ -592,7 +604,10 @@ fn logo_drag_cancellation_never_replays_a_click_and_plain_uia_click_still_opens_
         let events = match mode {
             0 => vec![key(egui::Key::Escape)],
             1 => vec![egui::Event::WindowFocused(false)],
-            2 => vec![egui::Event::PointerGone],
+            2 => {
+                crate::cursor::cancel_pointer_gestures(app.ui_context.as_ref().expect("context"));
+                vec![egui::Event::PointerGone]
+            }
             3 => {
                 app.media_generation += 1;
                 vec![]

@@ -26,9 +26,7 @@ use windows::{
             SystemServices::MODIFIERKEYS_FLAGS,
         },
         UI::{
-            Input::KeyboardAndMouse::{
-                GetAsyncKeyState, GetCapture, ReleaseCapture, VK_LBUTTON, VK_RBUTTON,
-            },
+            Input::KeyboardAndMouse::{GetCapture, ReleaseCapture},
             Shell::{
                 BHID_DataObject, CLSID_DragDropHelper, DSH_ALLOWDROPDESCRIPTIONTEXT,
                 DefSubclassProc, DragAcceptFiles, DragQueryFileW, HDROP, IDragSourceHelper2,
@@ -138,7 +136,7 @@ impl FileDropTarget {
         path: &Path,
         finished: impl FnOnce(Option<String>) + 'static,
     ) -> Result<()> {
-        if self.policy.blocked.get() || !drag_button_down() {
+        if self.policy.blocked.get() || !crate::input::primary_mouse_down() {
             return Ok(());
         }
         let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
@@ -234,7 +232,7 @@ pub(crate) fn dispatch_drag(hwnd: HWND, message: u32) -> bool {
 }
 
 fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
-    if owner.blocked.get() || !drag_button_down() {
+    if owner.blocked.get() || !crate::input::primary_mouse_down() {
         return Ok(());
     }
     let Some(window) = owner.window.upgrade() else {
@@ -247,25 +245,12 @@ fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
         if GetCapture() == hwnd {
             let _ = ReleaseCapture();
         }
-        if !owner.blocked.get() && drag_button_down() {
+        if !owner.blocked.get() && crate::input::primary_mouse_down() {
             during_local_drag(|| source::drag(path, &data))?;
         }
     }
     drop(window);
     Ok(())
-}
-
-fn drag_button_down() -> bool {
-    // SAFETY: query the physical button mapped to a primary click.
-    unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
-        let key = if GetSystemMetrics(SM_SWAPBUTTON) != 0 {
-            VK_RBUTTON
-        } else {
-            VK_LBUTTON
-        };
-        GetAsyncKeyState(key.0 as i32) < 0
-    }
 }
 
 fn file_item(path: &Path) -> Result<IShellItem> {

@@ -572,6 +572,20 @@ mod tests {
             );
             overlay.set(false);
             frame(vec![]);
+            let held = egui::pos2(2.0, 160.0);
+            frame(vec![egui::Event::PointerMoved(held), button(held, true)]);
+            frame(vec![egui::Event::PointerMoved(egui::pos2(2.0, 120.0))]);
+            frame(vec![egui::Event::PointerGone]);
+            let departed = grid_origin.get();
+            frame(vec![]);
+            assert_eq!(grid_origin.get(), departed);
+            let outside = egui::pos2(2.0, -40.0);
+            frame(vec![egui::Event::PointerMoved(outside)]);
+            assert!(
+                (departed - grid_origin.get() - 160.0).abs() <= 1.0 / density,
+                "Gallery follows captured motion"
+            );
+            frame(vec![button(outside, false)]);
             let start = track.center();
             let end = track.center_bottom() + egui::vec2(0.0, 30.0);
             frame(vec![egui::Event::PointerMoved(start), button(start, true)]);

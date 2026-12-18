@@ -43,6 +43,32 @@ pub fn wheel_scroll_settings() -> WheelScrollSettings {
     }
 }
 
+fn buttons_swapped() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SWAPBUTTON};
+    // SAFETY: this read-only system metric has no pointer arguments.
+    unsafe { GetSystemMetrics(SM_SWAPBUTTON) != 0 }
+}
+
+/// The live physical state can lead queued input. Use it to release a cursor
+/// lock early, never to discard movement already in the queue.
+pub fn primary_mouse_down() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    let key = if buttons_swapped() {
+        VK_RBUTTON
+    } else {
+        VK_LBUTTON
+    };
+    // SAFETY: querying a mouse button only. The high bit is its current state.
+    unsafe { GetAsyncKeyState(i32::from(key.0)) < 0 }
+}
+
+/// winit's Windows raw button indices are physical, starting at zero.
+pub fn primary_mouse_release(event: &winit::event::DeviceEvent) -> bool {
+    matches!(event, winit::event::DeviceEvent::Button {
+        button, state: winit::event::ElementState::Released
+    } if *button == u32::from(buttons_swapped()))
+}
+
 /// Preserves queued button/wheel coordinates before winit emits position-less mouse events.
 pub fn configure_mouse_input<T>(builder: &mut EventLoopBuilder<T>) {
     builder.with_msg_hook(|message| {

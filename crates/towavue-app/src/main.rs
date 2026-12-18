@@ -3714,6 +3714,7 @@ where
     }
 
     fn handle_app_event(&mut self, event: AppEvent) {
+        self.release_idle_reading_cursor();
         // Drawing a held publication is allowed while worker results are deferred.
         // Clear before painting so actions from this frame can request another one.
         if matches!(event, AppEvent::Redraw) {
@@ -4297,6 +4298,16 @@ where
         if !has_surface {
             self.finish_reading_drag(true);
             return;
+        }
+        if self
+            .native_caption
+            .as_ref()
+            .is_some_and(NativeCaption::take_cancelled_press)
+        {
+            self.finish_reading_drag(true);
+            if let Some(context) = &self.ui_context {
+                cursor::cancel_pointer_gestures(context);
+            }
         }
         let (Some(window), Some(context)) = (self.window.as_ref(), self.ui_context.clone()) else {
             return;
@@ -11081,21 +11092,25 @@ where
             return;
         };
         let density = f64::from(context.pixels_per_point());
-        let cursor = match towavue_runtime_windows::PinnedCursor::new(
-            window.clone(),
-            (
-                f64::from(position.x) * density,
-                f64::from(position.y) * density,
-            ),
-        ) {
-            Ok(cursor) => cursor,
-            Err(error) => {
-                self.set_status(towavue_core::localization::formatted::reading_drag_failed(
-                    language,
-                    &error.message(language),
-                ));
-                return;
+        let cursor = if towavue_runtime_windows::primary_mouse_down() {
+            match towavue_runtime_windows::PinnedCursor::new(
+                window.clone(),
+                (
+                    f64::from(position.x) * density,
+                    f64::from(position.y) * density,
+                ),
+            ) {
+                Ok(cursor) => Some(cursor),
+                Err(error) => {
+                    self.set_status(towavue_core::localization::formatted::reading_drag_failed(
+                        language,
+                        &error.message(language),
+                    ));
+                    return;
+                }
             }
+        } else {
+            None
         };
         self.cancel_view_drag();
         self.cancel_shortcut_prefix();
@@ -11105,7 +11120,7 @@ where
         {
             context.memory_mut(|memory| memory.surrender_focus(id));
         }
-        self.reading_cursor = Some(cursor);
+        self.reading_cursor = cursor;
         self.reading_drag = Some(reading_input::ReadingDrag::new(
             self.reading_settings,
             self.reading_mode,
@@ -11115,7 +11130,28 @@ where
         self.request_redraw();
     }
 
+    // Return the physical cursor even when image work runs ahead of the queued
+    // button-up. The gesture still consumes all preceding raw deltas in order.
+    fn release_idle_reading_cursor(&mut self) {
+        if self.reading_cursor.is_some() && !towavue_runtime_windows::primary_mouse_down() {
+            self.reading_cursor = None;
+        }
+    }
+
+    fn reading_device_event(&mut self, focused: bool, event: winit::event::DeviceEvent) {
+        if !focused {
+            self.finish_reading_drag(true);
+        } else if towavue_runtime_windows::primary_mouse_release(&event) {
+            // winit delivers the packet's motion first. Its raw release may
+            // precede the client button-up, which then has nothing left to finish.
+            self.finish_reading_drag(false);
+        } else if let winit::event::DeviceEvent::MouseMotion { delta } = event {
+            self.move_reading_drag(delta);
+        }
+    }
+
     fn move_reading_drag(&mut self, delta: (f64, f64)) {
+        self.release_idle_reading_cursor();
         if let Some(drag) = &mut self.reading_drag {
             drag.motion(delta);
             let settings = drag.settings;
@@ -13855,6 +13891,7 @@ where
         if self.window.as_ref().map(|window| window.id()) != Some(window_id) {
             return;
         }
+        self.release_idle_reading_cursor();
         match &event {
             WindowEvent::Ime(winit::event::Ime::Preedit(text, _)) => {
                 self.native_ime_composing = !text.is_empty();
@@ -14164,7 +14201,33 @@ where
             return;
         }
         let event_response = match (self.window.as_ref(), self.ui_state.as_mut()) {
-            (Some(window), Some(state)) => Some(state.on_window_event(window, &event)),
+            (Some(window), Some(state)) => {
+                // egui-winit forgets the pointer on CursorLeft and drops a button-up
+                // without another move. Recover the actual signed client position.
+                if matches!(
+                    event,
+                    WindowEvent::MouseInput {
+                        state: ElementState::Released,
+                        button: winit::event::MouseButton::Left,
+                        ..
+                    }
+                ) && let Some((x, y)) = self
+                    .native_caption
+                    .as_ref()
+                    .and_then(NativeCaption::take_primary_release)
+                    && !state.is_pointer_in_window()
+                {
+                    let scale = egui_winit::pixels_per_point(state.egui_ctx(), window);
+                    let input = state.egui_input_mut();
+                    input.events.push(egui::Event::PointerButton {
+                        pos: egui::pos2(x as f32 / scale, y as f32 / scale),
+                        button: egui::PointerButton::Primary,
+                        pressed: false,
+                        modifiers: input.modifiers,
+                    });
+                }
+                Some(state.on_window_event(window, &event))
+            }
             _ => None,
         };
         let (consumed, repaint) = event_response
@@ -14258,15 +14321,11 @@ where
             }
         }
         if self.reading_drag.is_some() {
-            if !self
+            let focused = self
                 .window
                 .as_ref()
-                .is_some_and(|window| window.has_focus())
-            {
-                self.finish_reading_drag(true);
-            } else if let winit::event::DeviceEvent::MouseMotion { delta } = event {
-                self.move_reading_drag(delta);
-            }
+                .is_some_and(|window| window.has_focus());
+            self.reading_device_event(focused, event);
         }
     }
 

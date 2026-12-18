@@ -196,7 +196,29 @@ fn preview_commit_cancel_and_layout_changes_keep_the_leading_image_and_source_hi
                     assert_eq!(app.tabs.active_id(), Some(tab));
                     assert_eq!(app.edits, history);
                 }
-                app.finish_reading_drag(cancel);
+                if cancel {
+                    app.finish_reading_drag(true);
+                } else {
+                    use winit::event::{DeviceEvent, ElementState};
+                    let release = |button| DeviceEvent::Button {
+                        button,
+                        state: ElementState::Released,
+                    };
+                    let primary =
+                        u32::from(towavue_runtime_windows::primary_mouse_release(&release(1)));
+                    let generation = app.image_generation;
+                    let requests = app.reading_request_paths();
+                    app.reading_device_event(true, release(1 - primary));
+                    assert!(app.reading_drag.is_some());
+                    app.reading_device_event(true, release(primary));
+                    assert!(app.reading_drag.is_none());
+                    assert!(
+                        !app.finish_reading_drag(false),
+                        "late client release is inert"
+                    );
+                    assert_eq!(app.image_generation, generation);
+                    assert_eq!(app.reading_request_paths(), requests);
+                }
                 if cancel {
                     assert_eq!(app.reading_settings, before);
                 } else {

@@ -5,6 +5,16 @@ const IDLE_DELAY: Duration = Duration::from_secs(2);
 const ZOOM_IN: &str = include_str!("../assets/cursors/zoom_in.rgba");
 const GRABBING: &str = include_str!("../assets/cursors/hand_grabbing.rgba");
 
+pub(super) fn cancel_pointer_gestures(context: &egui::Context) {
+    let frame = context.cumulative_frame_nr();
+    context.data_mut(|data| data.insert_temp(egui::Id::new("lost-client-press"), frame));
+}
+
+pub(super) fn pointer_gestures_cancelled(context: &egui::Context) -> bool {
+    context.data(|data| data.get_temp::<u64>(egui::Id::new("lost-client-press")))
+        == Some(context.cumulative_frame_nr())
+}
+
 pub struct MediaCursors {
     zoom_in: winit::window::CustomCursor,
     grabbing: winit::window::CustomCursor,

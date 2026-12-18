@@ -49,9 +49,42 @@ pub struct CaptionButton {
     pub maximized: bool,
 }
 
+// winit owns capture. Observe the original button-up before winit releases
+// capture, which can synchronously reenter the subclass with WM_CAPTURECHANGED.
+#[derive(Default)]
+struct ClientMouse {
+    held: Cell<bool>,
+    lost: Cell<bool>,
+    release: Cell<Option<(i32, i32)>>,
+}
+
+impl ClientMouse {
+    fn observe(&self, message: u32, lparam: LPARAM) -> bool {
+        match message {
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
+                self.held.set(true);
+                self.release.set(None);
+            }
+            WM_LBUTTONUP if self.held.replace(false) => {
+                self.release.set(Some((
+                    i32::from(lparam.0 as i16),
+                    i32::from((lparam.0 >> 16) as i16),
+                )));
+            }
+            WM_CANCELMODE | WM_CAPTURECHANGED | WM_KILLFOCUS if self.held.replace(false) => {
+                self.lost.set(true);
+                return true;
+            }
+            _ => {}
+        }
+        false
+    }
+}
+
 struct CaptionState {
     window: std::sync::Weak<Window>,
     controls: buttons::State,
+    client_mouse: ClientMouse,
     fullscreen: Cell<bool>,
     sizing: Cell<bool>,
     move_size_timer: Cell<bool>,
@@ -81,6 +114,16 @@ pub struct NativeCaption {
 }
 
 impl NativeCaption {
+    /// Signed client pixels for the latest left release, including outside the window.
+    pub fn take_primary_release(&self) -> Option<(i32, i32)> {
+        self.state.client_mouse.release.take()
+    }
+
+    /// A client press lost capture before Windows delivered its button-up.
+    pub fn take_cancelled_press(&self) -> bool {
+        self.state.client_mouse.lost.take()
+    }
+
     /// Mirror the next visual update while Windows owns the modal move/size loop.
     /// None keeps a static client idle; explicit input/resize redraws remain independent.
     pub fn set_move_redraw_deadline(&self, deadline: Option<std::time::Instant>) {
@@ -221,6 +264,7 @@ impl NativeCaption {
         let state = Rc::new(CaptionState {
             window: Arc::downgrade(&window),
             controls: buttons::State::default(),
+            client_mouse: ClientMouse::default(),
             fullscreen: Cell::new(false),
             sizing: Cell::new(false),
             move_size_timer: Cell::new(false),
@@ -494,6 +538,11 @@ unsafe extern "system" fn caption_proc(
         Rc::from_raw(data as *const CaptionState)
     };
     let state = &*callback_state;
+    if state.client_mouse.observe(message, lparam)
+        && let Some(window) = state.window.upgrade()
+    {
+        window.request_redraw();
+    }
     if let Some(result) = buttons::message(handle, state, message, wparam, lparam) {
         return result;
     }
@@ -1743,6 +1792,22 @@ mod tests {
             .run_app(&mut trial)
             .expect("native event delivery");
         assert!(trial.close_received);
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn client_release_precedes_capture_change_and_preserves_signed_coordinates() {
+    let mouse = ClientMouse::default();
+    for lost in [WM_CAPTURECHANGED, WM_CANCELMODE, WM_KILLFOCUS] {
+        mouse.observe(WM_LBUTTONDOWN, LPARAM(0));
+        assert!(mouse.observe(lost, LPARAM(0)));
+        assert!(mouse.lost.take());
+        assert!(!mouse.observe(WM_CAPTURECHANGED, LPARAM(0)));
+        mouse.observe(WM_LBUTTONDOWN, LPARAM(0));
+        mouse.observe(WM_LBUTTONUP, LPARAM(0xffec_fff6_u32 as isize));
+        assert!(!mouse.observe(WM_CAPTURECHANGED, LPARAM(0)));
+        assert_eq!(mouse.release.take(), Some((-10, -20)));
     }
 }
 

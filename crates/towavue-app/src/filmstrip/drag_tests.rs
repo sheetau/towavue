@@ -3444,22 +3444,26 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
                 for _ in 0..3 {
                     render(&mut strip, vec![]);
                 }
-                assert!(
-                    strip.scroll_offset > departed,
-                    "leaving during a held drag starts a coast"
-                );
+                assert_eq!(strip.scroll_offset, departed, "no coast while still held");
+                let previous = origin - egui::vec2(if final_move { 160.0 } else { 120.0 }, 0.0);
+                let outside = egui::pos2(-20.0, 100.0);
+                render(&mut strip, vec![egui::Event::PointerMoved(outside)]);
+                assert!((strip.scroll_offset - departed - (previous.x - outside.x)).abs() < 1.0);
                 let before = strip.scroll_offset;
+                let end = outside - egui::vec2(30.0, 0.0);
                 render(
                     &mut strip,
-                    vec![
-                        egui::Event::PointerMoved(egui::pos2(20.0, 100.0)),
-                        pointer(egui::pos2(20.0, 100.0), false),
-                    ],
+                    vec![egui::Event::PointerGone, pointer(end, false)],
                 );
                 assert!(
-                    strip.scroll_offset >= before && strip.scroll_offset < before + 67.0,
-                    "reentry release stays within one single-flick frame: before={before}, after={}, first_tail={first}, final_move={final_move}",
-                    strip.scroll_offset
+                    (strip.scroll_offset - before - 30.0).abs() < 1.0,
+                    "outside release applied once"
+                );
+                let released = strip.scroll_offset;
+                render(&mut strip, vec![]);
+                assert!(
+                    strip.scroll_offset > released,
+                    "coast begins only after button-up"
                 );
                 for _ in 0..90 {
                     render(&mut strip, vec![]);

@@ -181,7 +181,10 @@ pub use image_loader::{ImageLoader, LoadedImagePreview, LoadedImages};
 pub use image_paste::{ImagePasteJob, PastedImage};
 #[cfg(feature = "render-verification")]
 pub use input::post_verification_cursor_move;
-pub use input::{WheelScrollSettings, configure_mouse_input, wheel_scroll_settings};
+pub use input::{
+    WheelScrollSettings, configure_mouse_input, primary_mouse_down, primary_mouse_release,
+    wheel_scroll_settings,
+};
 pub use latest_task::LatestTask;
 pub use orientation::VideoOrientation;
 pub use pinned_cursor::PinnedCursor;

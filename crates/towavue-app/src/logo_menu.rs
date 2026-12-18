@@ -91,15 +91,15 @@ pub(super) fn show_with_recent(
         .data(|data| data.get_temp::<State>(state_id()))
         .unwrap_or_default();
     let frame = context.cumulative_frame_nr();
-    let (events, focused, pointer, down) = ui.input(|input| {
+    let (events, focused, down) = ui.input(|input| {
         (
             input.events.clone(),
             input.focused,
-            input.pointer.hover_pos(),
             input.pointer.primary_down(),
         )
     });
-    let interrupted = !allowed
+    let interrupted = crate::cursor::pointer_gestures_cancelled(context)
+        || !allowed
         || !response.enabled()
         || !focused
         || events.iter().any(|event| {
@@ -142,15 +142,6 @@ pub(super) fn show_with_recent(
         }
         for event in &events {
             match event {
-                egui::Event::PointerGone if state.release.is_none() => {
-                    if state.drag.take().is_some() {
-                        state.suppress = true;
-                        state.section = None;
-                        open = None;
-                        egui::Popup::close_id(context, popup);
-                        context.stop_dragging();
-                    }
-                }
                 egui::Event::PointerButton {
                     pos,
                     button: egui::PointerButton::Primary,
@@ -185,8 +176,8 @@ pub(super) fn show_with_recent(
                 } => {
                     let released = matches!(event, egui::Event::PointerButton { .. });
                     if let Some(owned) = &mut state.drag {
-                        let selected = direction(*pos - owned.origin)
-                            .filter(|_| context.content_rect().contains(*pos));
+                        // Crossing the client edge does not change the gesture origin.
+                        let selected = direction(*pos - owned.origin);
                         if selected != state.section {
                             state.section = selected;
                             open = selected;
@@ -212,7 +203,7 @@ pub(super) fn show_with_recent(
     }
     let selected = state.drag.and(state.section);
     if state.drag.is_some() {
-        if !down || pointer.is_none() {
+        if !down {
             state.drag = None;
             state.suppress = true;
             egui::Popup::close_id(context, popup);

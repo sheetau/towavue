@@ -16,13 +16,50 @@ struct Scope {
     density: f32,
 }
 
+#[derive(Clone, Copy)]
+struct Held {
+    point: egui::Pos2,
+    time: f64,
+    edge_velocity: Option<(f64, f32)>,
+}
+
+impl Held {
+    // egui clears velocity history on PointerGone. Bridge that gap for an
+    // owned swipe only, using the same 100 ms history window as the pointer.
+    fn sample(
+        &mut self,
+        point: egui::Pos2,
+        axis: usize,
+        time: f64,
+        measured: f32,
+        departed: bool,
+    ) -> f32 {
+        let delta = point[axis] - self.point[axis];
+        let elapsed = time - self.time;
+        self.point = point;
+        self.time = time;
+        if self.edge_velocity.is_none() && !departed {
+            return measured;
+        }
+        if measured != 0.0 || self.edge_velocity.is_none() {
+            self.edge_velocity = Some((time, measured));
+        }
+        if measured == 0.0 && delta != 0.0 && elapsed > 0.0 && elapsed <= 0.1 {
+            self.edge_velocity = Some((time, delta / elapsed as f32));
+        }
+        self.edge_velocity
+            .filter(|(at, _)| time - at <= 0.1)
+            .map_or(0.0, |(_, speed)| speed)
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct State {
     scope: Option<Scope>,
     last_frame: Option<u64>,
     blocked: bool,
     pub(crate) exclusions: Vec<Rect>,
-    pointer: Option<egui::Pos2>,
+    pointer: Option<Held>,
     coast: Option<(f64, f32, f32)>,
     carry: Option<(f64, f32)>,
 }
@@ -87,17 +124,18 @@ impl State {
         }
         let (pointer, events, time) =
             context.input(|input| (input.pointer.clone(), input.events.clone(), input.time));
-        let interrupted = context.input(|input| {
-            !input.focused
-                || input.events.iter().any(|event| {
-                    matches!(
-                        event,
-                        egui::Event::WindowFocused(false)
-                            | egui::Event::Key { pressed: true, .. }
-                            | egui::Event::MouseWheel { .. }
-                    )
-                })
-        });
+        let interrupted = crate::cursor::pointer_gestures_cancelled(context)
+            || context.input(|input| {
+                !input.focused
+                    || input.events.iter().any(|event| {
+                        matches!(
+                            event,
+                            egui::Event::WindowFocused(false)
+                                | egui::Event::Key { pressed: true, .. }
+                                | egui::Event::MouseWheel { .. }
+                        )
+                    })
+            });
         let changed = self.scope.as_ref() != Some(&scope)
             || self.last_frame.is_some_and(|last| frame > last + 1);
         if changed || !response.enabled() || recenter || interrupted {
@@ -128,9 +166,6 @@ impl State {
                     .then_some((time, remaining))
             });
         }
-        let departed = events
-            .iter()
-            .any(|event| matches!(event, egui::Event::PointerGone));
         // egui may not retain a drag owner when a complete gesture arrives in
         // one frame. Use the last presented hit regions, never borrow a card
         // or scrollbar press just because the release lies over empty space.
@@ -142,15 +177,22 @@ impl State {
             && (response.dragged_by(egui::PointerButton::Primary)
                 || response.drag_stopped_by(egui::PointerButton::Primary)
                 || batched.is_some()
-                || (departed && self.pointer.is_some()));
+                || self.pointer.is_some());
         let starts_here = self.pointer.is_none() && press.is_some();
         if owns_drag && self.pointer.is_none() {
             self.pointer = batched
                 .map(|(origin, _)| origin)
                 .or(press)
-                .or_else(|| pointer.press_origin());
+                .or_else(|| pointer.press_origin())
+                .map(|point| Held {
+                    point,
+                    time,
+                    edge_velocity: None,
+                });
         }
-        if owns_drag && let Some(mut previous) = self.pointer {
+        if owns_drag && let Some(mut held) = self.pointer {
+            let mut previous = held.point;
+            let mut released = false;
             let mut started = !starts_here;
             for event in &events {
                 if let egui::Event::PointerButton {
@@ -175,23 +217,27 @@ impl State {
                         pressed: false,
                         ..
                     } => (*pos, true),
-                    egui::Event::PointerGone => (previous, true),
                     _ => continue,
                 };
                 *offset = (*offset - (point[axis] - previous[axis])).clamp(0.0, maximum);
                 previous = point;
                 if release {
-                    let velocity = self.release_speed(time, pointer.velocity()[axis]);
-                    self.coast = (velocity.abs() >= MIN_SPEED).then_some((time, velocity, *offset));
+                    released = true;
                     break;
                 }
             }
-            self.pointer = (pointer.primary_down() && !departed).then_some(previous);
-            if departed {
-                // The OS may report the release only after reentry. Retire this
-                // drag now; later outside/reentry motion must not move it twice.
-                self.blocked = pointer.primary_down();
+            let speed = held.sample(
+                previous,
+                axis,
+                time,
+                pointer.velocity()[axis],
+                events.contains(&egui::Event::PointerGone),
+            );
+            if released {
+                let velocity = self.release_speed(time, speed);
+                self.coast = (velocity.abs() >= MIN_SPEED).then_some((time, velocity, *offset));
             }
+            self.pointer = (pointer.primary_down() && !released).then_some(held);
             if response.dragged() {
                 context.set_cursor_icon(egui::CursorIcon::Grabbing);
             }

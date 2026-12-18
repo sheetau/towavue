@@ -94,7 +94,11 @@ UI repaint scheduling changes use the full workspace suite and the ignored
 `continuous_native_pointer_input_does_not_starve_coalesced_redraws` control,
 run serially. It keeps native mouse messages queued for a hidden window, checks
 that actual UI frames advance before the input burst drains, and verifies request
-coalescing. It does not establish physical desktop smoothness. Also run the hidden
+coalescing. Run `saturated_playback_yields_to_the_native_queue_between_frames`
+alongside it. That control plays a silent derivative of the m1 video in a hidden
+window and adds a 36 ms delay per render to simulate a saturated display. It
+checks for message-loop progress between renders. These controls do not
+establish physical desktop smoothness. Also run the hidden
 browser/menu GPU controls when changing their hover presentation.
 
 For source-operation presentation changes, run `source_save::tests::`,

@@ -4140,6 +4140,13 @@ where
         match event {
             PlaybackEvent::VideoReady(_) => {
                 self.load_next_frame();
+                // A full refresh interval in Present lets the decoder refill the
+                // slot before the next input message. Reposting a render here
+                // could keep Windows processing posted messages indefinitely.
+                // Let AboutToWait schedule the due frame after dispatch drains.
+                if self.state == PlaybackState::Playing && self.pending_time.is_some() {
+                    return;
+                }
             }
             PlaybackEvent::AudioReady(_) => self.poll_audio(),
             PlaybackEvent::DecodePathSelected(_, _path) => {
@@ -13316,7 +13323,9 @@ where
         }
         self.discard_late_video_frames();
         if self.state == PlaybackState::Playing {
-            if let (Some(window), Some(presentation_time)) = (&self.window, self.pending_time) {
+            if let Some(presentation_time) = self.pending_time
+                && self.window.is_some()
+            {
                 let due_at = if let Some(audio_position) = self.audio_master_position() {
                     let threshold = audio_position.saturating_add(VIDEO_EARLY_TOLERANCE);
                     let wait = presentation_time
@@ -13336,7 +13345,7 @@ where
                     .idle_wakeup(now)
                     .map_or(due_at, |other| due_at.min(other));
                 if due_at <= Instant::now() {
-                    window.request_redraw();
+                    self.request_redraw();
                     return ControlFlow::Wait;
                 }
                 return ControlFlow::WaitUntil(due_at);

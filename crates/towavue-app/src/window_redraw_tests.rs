@@ -149,3 +149,117 @@ fn continuous_input_trial(native_move: bool) {
     event_loop.run_app(&mut trial).expect("native input burst");
     assert!(trial.completed);
 }
+
+#[test]
+#[ignore = "requires a hidden native window, D3D11 and the silent m1 derivative"]
+fn saturated_playback_yields_to_the_native_queue_between_frames() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::redraw_tests::saturated_playback_yields_to_the_native_queue_between_frames",
+    ) else {
+        return;
+    };
+    use winit::platform::windows::EventLoopBuilderExtWindows;
+    let video = root.join("silent.mp4");
+    let ffmpeg =
+        PathBuf::from(std::env::var_os("FFMPEG_DIR").expect("fixed FFmpeg")).join("bin/ffmpeg.exe");
+    assert!(
+        crate::tests::hidden_command(ffmpeg)
+            .args(["-v", "error", "-i"])
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/generated/m1/h264-aac.mp4")
+            )
+            .args(["-an", "-c:v", "copy"])
+            .arg(&video)
+            .status()
+            .expect("silent fixture")
+            .success()
+    );
+
+    struct Trial {
+        host: WindowHost,
+        frames: usize,
+        consecutive: usize,
+        longest: usize,
+        deadline: Instant,
+    }
+    impl Trial {
+        fn frame(&mut self, event_loop: &ActiveEventLoop) {
+            if Instant::now() >= self.deadline {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                event_loop.exit();
+                return;
+            }
+            // Model a fixed display slower than the 30 fps stream. Every
+            // render frees a decoder slot before the next message is pumped.
+            std::thread::sleep(Duration::from_millis(36));
+            self.frames += 1;
+            self.consecutive += 1;
+            self.longest = self.longest.max(self.consecutive);
+            if self.frames >= 32 {
+                event_loop.exit();
+                event_loop.set_control_flow(ControlFlow::Poll);
+            }
+        }
+    }
+    impl ApplicationHandler<Event> for Trial {
+        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+            self.host.start_pending(event_loop, false);
+            let app = self.host.windows.values().next().expect("owner");
+            assert_eq!(
+                app.window.as_ref().expect("hidden window").is_visible(),
+                Some(false)
+            );
+        }
+        fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
+            let posted = matches!(&event, Event::Window(_, AppEvent::Redraw));
+            self.host.user_event(event_loop, event);
+            if posted {
+                self.frame(event_loop);
+            }
+        }
+        fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+            let paint = matches!(event, WindowEvent::RedrawRequested);
+            self.host.window_event(event_loop, id, event);
+            if paint {
+                self.frame(event_loop);
+            }
+        }
+        fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+            self.consecutive = 0;
+            if event_loop.exiting() {
+                return;
+            }
+            if Instant::now() >= self.deadline {
+                event_loop.set_control_flow(ControlFlow::Poll);
+                event_loop.exit();
+                return;
+            }
+            event_loop.set_control_flow(earliest_wait(
+                self.host.prepare_wait(),
+                ControlFlow::WaitUntil(self.deadline),
+            ));
+        }
+    }
+    let mut builder = EventLoop::<Event>::with_user_event();
+    builder.with_any_thread(true);
+    configure_mouse_input(&mut builder);
+    let event_loop = builder.build().expect("native event loop");
+    let mut trial = Trial {
+        host: WindowHost::new(Some(video), Some(event_loop.create_proxy())).expect("host"),
+        frames: 0,
+        consecutive: 0,
+        longest: 0,
+        deadline: Instant::now() + Duration::from_secs(20),
+    };
+    event_loop.run_app(&mut trial).expect("saturated playback");
+    let app = trial.host.windows.values().next().expect("playing window");
+    assert_eq!(app.state, PlaybackState::Playing);
+    eprintln!(
+        "frames={} longest sequence without yielding={}",
+        trial.frames, trial.longest
+    );
+    assert!(
+        trial.frames >= 32 && trial.longest < 16,
+        "posted renders monopolized the pump"
+    );
+}

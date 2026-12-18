@@ -11,6 +11,12 @@ const MASK_MAGIC: &[u8; 8] = b"TOWABR03";
 const RGB_MAGIC: &[u8; 8] = b"TOWABR02";
 const MAGIC: &[u8; 8] = b"TOWABR01";
 
+#[derive(Clone)]
+pub(crate) struct BrowserKeys {
+    browser: String,
+    shared: String,
+}
+
 pub(crate) struct BrowserCache {
     source: PreviewCache,
     root: PathBuf,
@@ -159,7 +165,28 @@ impl BrowserCache {
         Some(preview)
     }
 
-    pub(crate) fn import(
+    pub(crate) fn probe_memory(
+        &self,
+        path: &Path,
+        kind: MediaKind,
+        cancellation: &Cancellation,
+        keys: &mut Option<BrowserKeys>,
+    ) -> Option<MediaPreview> {
+        let identity = source_identity(path).ok()?;
+        let browser = variant_key(path, &identity, "browser-v1");
+        if let Some(hit) = self.memory(&browser) {
+            return Some(hit);
+        }
+        let shared = variant_key(path, &identity, filmstrip_variant(kind));
+        let hit = self.source.memory_preview(path, kind, &identity, &shared);
+        if let Some(hit) = hit {
+            return self.import(path, &browser, hit, cancellation);
+        }
+        *keys = Some(BrowserKeys { browser, shared });
+        None
+    }
+
+    fn import(
         &self,
         path: &Path,
         key: &str,
@@ -174,32 +201,35 @@ impl BrowserCache {
         Some(preview)
     }
 
-    // Import old image entries only after the new exact lookup missed.
-    pub(crate) fn legacy_image(
+    pub(crate) fn probe_disk(
         &self,
         path: &Path,
         kind: MediaKind,
+        keys: &BrowserKeys,
         cancellation: &Cancellation,
     ) -> Option<MediaPreview> {
+        if let Some(hit) = self.disk(path, &keys.browser, cancellation) {
+            return Some(hit);
+        }
+        // Import legacy PNGs only after a browser miss. Both readers recheck
+        // source identity on hits, and generation always starts with fresh keys.
         if kind != MediaKind::Image || cancellation.is_cancelled() {
             return None;
         }
-        let key = self.key(path)?;
         let image = self
             .source
             .cancellable(cancellation.clone())
-            .cached_image(path)
+            .read_cached_image(path, &keys.shared)
             .ok()??;
-        if cancellation.is_cancelled() || self.key(path).as_deref() != Some(&key) {
-            return None;
-        }
-        let preview = MediaPreview {
-            image: image.image,
-            duration: None,
-        };
-        self.remember(key.clone(), &preview);
-        self.persist(path, &key, &preview, cancellation, None);
-        Some(preview)
+        self.import(
+            path,
+            &keys.browser,
+            MediaPreview {
+                image: image.image,
+                duration: None,
+            },
+            cancellation,
+        )
     }
 
     pub(crate) fn generate(
@@ -570,6 +600,48 @@ mod tests {
             }
         }
         fs::remove_dir_all(root).expect("remove owned fixture");
+    }
+
+    #[test]
+    fn browser_probes_share_source_identity_but_recheck_disk_hits() {
+        let root =
+            std::env::temp_dir().join(format!("towavue-browser-probe-{}", std::process::id()));
+        let cache = PreviewCache::new(root.clone()).expect("cache");
+        let path = root.join("probe.png");
+        image::RgbaImage::from_pixel(9, 3, image::Rgba([10, 20, 30, 255]))
+            .save(&path)
+            .expect("image");
+        let expected = cache
+            .filmstrip(&path, MediaKind::Image)
+            .expect("legacy image");
+        let browser = BrowserCache::new(PreviewCache::new(root.clone()).expect("restart"));
+        let cancel = Cancellation::default();
+        let mut keys = None;
+        assert!(
+            browser
+                .probe_memory(&path, MediaKind::Image, &cancel, &mut keys)
+                .is_none()
+        );
+        let keys = keys.expect("disk probe keys");
+        assert_eq!(keys.browser, browser.key(&path).expect("browser key"));
+        assert_eq!(
+            keys.shared,
+            cache_key(&path, IMAGE_PREVIEW_VARIANT).expect("legacy key")
+        );
+        assert_eq!(
+            browser
+                .probe_disk(&path, MediaKind::Image, &keys, &cancel)
+                .expect("legacy hit")
+                .image,
+            expected.image
+        );
+        fs::write(&path, b"replacement").expect("replace source between probes");
+        assert!(
+            browser
+                .probe_disk(&path, MediaKind::Image, &keys, &cancel)
+                .is_none()
+        );
+        fs::remove_dir_all(root).expect("fixture");
     }
 
     #[test]

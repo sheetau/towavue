@@ -4,6 +4,7 @@ use std::thread;
 
 use towavue_core::MediaKind;
 
+use crate::preview::browser::BrowserKeys;
 use crate::{Cancellation, MediaPreview, PreviewCache};
 
 pub const VISIBLE_PREVIEW_LIMIT: usize = 64;
@@ -40,7 +41,7 @@ struct PendingPreview {
     prefetch: bool,
     cache_only: bool,
     stage: PreviewStage,
-    disk_key: Option<String>,
+    disk_key: Option<BrowserKeys>,
 }
 
 struct ActivePreview {
@@ -125,23 +126,9 @@ impl PreviewLoader {
                             };
                         };
                         if stage == PreviewStage::Memory {
-                            let key = browser.key(path)?;
-                            let preview = browser.memory(&key).or_else(|| {
-                                cache
-                                    .cancellable(cancellation.clone())
-                                    .cached_filmstrip(path, kind)
-                                    .ok()
-                                    .flatten()
-                                    .and_then(|preview| {
-                                        browser.import(path, &key, preview, cancellation)
-                                    })
-                            });
-                            *disk_key = Some(key);
-                            preview
+                            browser.probe_memory(path, kind, cancellation, disk_key)
                         } else {
-                            browser
-                                .disk(path, disk_key.as_deref()?, cancellation)
-                                .or_else(|| browser.legacy_image(path, kind, cancellation))
+                            browser.probe_disk(path, kind, disk_key.as_ref()?, cancellation)
                         }
                     },
                     |path, kind, cancellation| {
@@ -314,7 +301,7 @@ fn run_worker(
         MediaKind,
         &Cancellation,
         PreviewStage,
-        &mut Option<String>,
+        &mut Option<BrowserKeys>,
     ) -> Option<MediaPreview>,
     generate: impl Fn(&std::path::Path, MediaKind, &Cancellation) -> Result<MediaPreview, String>,
     warm: impl Fn(&std::path::Path, MediaKind, &Cancellation) -> Result<bool, String>,
@@ -452,7 +439,7 @@ mod tests {
             MediaKind,
             &Cancellation,
             PreviewStage,
-            &mut Option<String>,
+            &mut Option<BrowserKeys>,
         ) -> Option<MediaPreview>,
         generate: impl Fn(&std::path::Path, MediaKind, &Cancellation) -> Result<MediaPreview, String>,
     ) {

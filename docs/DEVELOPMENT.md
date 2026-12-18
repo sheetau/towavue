@@ -56,6 +56,8 @@ The Release app is a GUI executable and does not open a console. Session warning
 
 ## Verification by impact
 
+Preserve startup speed, file opening, navigation and input responsiveness when adding features or fixing bugs. Check the affected paths for added I/O, repeated work and contention, including both cold and warm caches. Consider everyday interactions as well as existing benchmark workloads. A code review can establish that a change adds no work to these paths. Measure when the impact is unclear and report any tradeoffs.
+
 Video-track changes use the `video_tracks_` test filter across the workspace. Generated multi-video sources distinguish color, dimensions, frame rate and noncontiguous stream IDs. Cover explicit native/CLI previews, sheet-cache separation, frame-step cache separation, single-video exports, hidden-window playback and pause/position retention, unsaved-edit guard decisions, stale controls, live tab transfer, and localized bounded menu rows. Run the full workspace suite and GPU reference control after these cross-cutting changes; hidden/offscreen evidence does not replace physical owner review.
 
 

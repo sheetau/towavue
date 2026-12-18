@@ -104,10 +104,12 @@ impl RecentFiles {
     pub fn with_preview_cache(
         path: PathBuf,
         cache: crate::PreviewCache,
+        scan_gallery: bool,
         notify: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
         Self::with_probes(
             path,
+            scan_gallery,
             notify,
             |path| path.try_exists(),
             move |path, cancellation| {
@@ -126,11 +128,12 @@ impl RecentFiles {
         notify: impl Fn() + Send + 'static,
         exists: impl FnMut(&Path) -> std::io::Result<bool> + Send + 'static,
     ) -> std::io::Result<Self> {
-        Self::with_probes(path, notify, exists, |_, _| true)
+        Self::with_probes(path, true, notify, exists, |_, _| true)
     }
 
     fn with_probes(
         path: PathBuf,
+        scan_gallery: bool,
         notify: impl Fn() + Send + 'static,
         mut exists: impl FnMut(&Path) -> std::io::Result<bool> + Send + 'static,
         mut previewable: impl FnMut(&Path, &crate::Cancellation) -> bool + Send + 'static,
@@ -157,7 +160,9 @@ impl RecentFiles {
                 let mut gallery = Pending::default();
                 let mut archive = StoredHistory::default();
                 let mut clear = false;
-                let mut refresh_gallery = true;
+                // A direct media launch needs picker history, but no Gallery
+                // source I/O until that view is actually activated.
+                let mut refresh_gallery = scan_gallery;
                 let mut initial_scan = true;
                 let mut missing_files = Vec::new();
                 loop {
@@ -922,7 +927,7 @@ mod tests {
         fs::write(&unsupported, b"unsupported").expect("unsupported fixture");
         let cache = crate::PreviewCache::new(root.join("cache")).expect("cache");
         let (tx, rx) = std::sync::mpsc::channel();
-        let recent = RecentFiles::with_preview_cache(path.clone(), cache, move || {
+        let recent = RecentFiles::with_preview_cache(path.clone(), cache, true, move || {
             let _ = tx.send(());
         })
         .expect("worker");
@@ -966,6 +971,7 @@ mod tests {
         let (tx, rx) = std::sync::mpsc::channel();
         let recent = RecentFiles::with_probes(
             path.clone(),
+            true,
             move || {
                 let _ = tx.send(());
             },
@@ -1110,6 +1116,61 @@ mod tests {
             fs::remove_file(command_lock).expect("remove owned command lock");
         }
         fs::remove_dir(path.parent().expect("directory")).expect("no temporary files left");
+    }
+
+    #[test]
+    fn direct_launch_loads_history_without_probing_until_gallery_activation() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        let path = fixture("defer-gallery");
+        let absent = path.with_file_name("absent.png");
+        let expected = update(
+            &path,
+            &[RecentEntry {
+                path: absent.clone(),
+                kind: RecentKind::File,
+                opened_at: None,
+            }],
+        )
+        .expect("history");
+        let (tx, rx) = mpsc::channel();
+        let (entered, probes) = mpsc::channel();
+        let recent = RecentFiles::with_probes(
+            path.clone(),
+            false,
+            move || {
+                let _ = tx.send(());
+            },
+            move |p| {
+                entered.send(p.to_owned()).expect("probe receiver");
+                Ok(false)
+            },
+            |_, _| true,
+        )
+        .expect("history worker");
+        let timeout = Duration::from_secs(5);
+        rx.recv_timeout(timeout).expect("initial history");
+        assert_eq!(
+            recent.take_completed().expect("initial snapshot").entries,
+            expected
+        );
+        recent.refresh();
+        rx.recv_timeout(timeout).expect("picker reload");
+        assert!(probes.try_recv().is_err());
+        recent.refresh_gallery();
+        assert_eq!(probes.recv_timeout(timeout).expect("gallery probe"), absent);
+        loop {
+            rx.recv_timeout(timeout).expect("mask update");
+            if recent
+                .take_completed()
+                .is_some_and(|u| u.missing_files == std::slice::from_ref(&absent))
+            {
+                break;
+            }
+        }
+        drop(recent);
+        assert_eq!(read(&path).expect("read history"), expected);
+        clean(&path);
     }
 
     #[test]

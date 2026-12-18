@@ -388,41 +388,37 @@ impl PreviewCache {
         source: &Path,
         kind: MediaKind,
     ) -> Result<Option<MediaPreview>, PreviewError> {
-        self.cached_filmstrip_key(source, kind)
-            .map(|(_, preview)| preview)
-    }
-
-    // Retain the source key for a later disk sweep without repeating its metadata lookup.
-    pub(crate) fn cached_filmstrip_key(
-        &self,
-        source: &Path,
-        kind: MediaKind,
-    ) -> Result<(String, Option<MediaPreview>), PreviewError> {
         self.check_cancelled()?;
+        let identity = source_identity(source)?;
         let variant = filmstrip_variant(kind);
-        let key = cache_key(source, variant)?;
-        let duration_key = (kind != MediaKind::Image)
-            .then(|| cache_key(source, "duration-v1"))
-            .transpose()?;
-        let preview = {
-            let mut memory = self.memory.lock().expect("preview memory");
-            let duration = if let Some(duration_key) = duration_key {
-                let Some(duration) = memory.duration(&duration_key) else {
-                    return Ok((key, None));
-                };
-                Some(duration)
-            } else {
-                None
-            };
-            memory
-                .get(&key)
-                .map(|image| MediaPreview { image, duration })
-        };
+        let key = variant_key(source, &identity, variant);
+        let preview = self.memory_preview(source, kind, &identity, &key);
         self.check_cancelled()?;
         if preview.is_some() && cache_key(source, variant)? != key {
-            return Ok((key, None));
+            return Ok(None);
         }
-        Ok((key, preview))
+        Ok(preview)
+    }
+
+    // The caller validates a hit before publishing. All variants in this probe
+    // must refer to the same canonical path, size and modification time.
+    fn memory_preview(
+        &self,
+        path: &Path,
+        kind: MediaKind,
+        identity: &DefaultHasher,
+        key: &str,
+    ) -> Option<MediaPreview> {
+        let duration_key =
+            (kind != MediaKind::Image).then(|| variant_key(path, identity, "duration-v1"));
+        let mut memory = self.memory.lock().expect("preview memory");
+        let duration = match duration_key {
+            Some(key) => Some(memory.duration(&key)?),
+            None => None,
+        };
+        memory
+            .get(key)
+            .map(|image| MediaPreview { image, duration })
     }
 
     // Publish pixels before optional cache encoding/writes, without the repeated
@@ -1361,6 +1357,10 @@ fn filmstrip_variant(kind: MediaKind) -> &'static str {
 }
 
 fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
+    Ok(variant_key(source, &source_identity(source)?, variant))
+}
+
+fn source_identity(source: &Path) -> Result<DefaultHasher, PreviewError> {
     let metadata = source.metadata()?;
     let modified = metadata
         .modified()?
@@ -1376,6 +1376,11 @@ fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
         .hash(&mut hasher);
     metadata.len().hash(&mut hasher);
     modified.hash(&mut hasher);
+    Ok(hasher)
+}
+
+fn variant_key(source: &Path, identity: &DefaultHasher, variant: &str) -> String {
+    let mut hasher = identity.clone();
     // Old AVIF thumbnails can contain unmerged alpha, untransformed pixels or
     // colors expanded with the wrong range/matrix/chroma siting, or omitted tile alpha.
     // Invalidate only this format, retaining warm caches for other images.
@@ -1390,7 +1395,7 @@ fn cache_key(source: &Path, variant: &str) -> Result<String, PreviewError> {
         variant
     };
     variant.hash(&mut hasher);
-    Ok(format!("{:016x}", hasher.finish()))
+    format!("{:016x}", hasher.finish())
 }
 
 fn static_thumbnail_ready(

@@ -1897,6 +1897,7 @@ where
             towavue_runtime_windows::RecentFiles::with_preview_cache(
                 path.with_file_name("recent-files.txt"),
                 self.preview_cache.clone(),
+                self.initial_path.is_none(),
                 move || notify(AppEvent::RecentFilesReady),
             )
             .map_err(configuration::Error::from)
@@ -1933,6 +1934,7 @@ where
             }
             if self.tabs.is_empty() && self.pending_folder.is_none() {
                 self.tabs.open_gallery();
+                self.refresh_gallery_source();
             }
         } else {
             self.state = PlaybackState::Paused;

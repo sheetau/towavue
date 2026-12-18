@@ -234,17 +234,11 @@ pub(super) fn show_with_recent(
     if response.clicked() && !pointer_event && !suppress {
         state.keyboard_origin = true;
     }
-    let shift = context.animate_value_with_time(
-        response.id.with("shaft-shift"),
-        if selected.is_some() { 1.0 } else { 0.0 },
-        0.08,
-    );
     chrome::logo(
         ui,
         response.rect,
         selected,
-        shift,
-        selected.is_none() && (state.drag.is_some() || response.hovered() || response.has_focus()),
+        state.drag.is_some() || response.hovered() || response.has_focus(),
     );
     let set_open = if open.is_some() {
         Some(egui::SetOpenCommand::Bool(true))

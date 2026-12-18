@@ -857,101 +857,98 @@ fn logo_reopens_different_submenus_after_closed_frames_at_compact_sizes_and_dpi(
 }
 
 #[test]
-fn logo_shaft_animation_settles_while_held_and_returns_to_the_original_after_cancel() {
+fn menu_logo_fades_in_place_and_paints_each_selected_arrow_last() {
     let Some(root) = crate::tests::isolated_test_root(
-        "logo_menu::tests::logo_shaft_animation_settles_while_held_and_returns_to_the_original_after_cancel",
+        "logo_menu::tests::menu_logo_fades_in_place_and_paints_each_selected_arrow_last",
     ) else {
         return;
     };
     let (mut app, origin) = setup(&root);
     let size = egui::vec2(640.0, 480.0);
-    let first_shaft = |output: &egui::FullOutput| {
-        output
+    let rays = |output: &egui::FullOutput| {
+        let lines: Vec<_> = output
             .shapes
             .iter()
-            .find_map(|shape| match &shape.shape {
+            .filter_map(|shape| match &shape.shape {
                 egui::Shape::LineSegment { points, stroke }
-                    if (stroke.width - 1.0).abs() < 0.0001
-                        && points[0].x < 28.0
-                        && points[0].y < 26.0 =>
+                    if points.iter().all(|p| p.distance(origin) < 13.0) =>
                 {
-                    Some(points[0])
+                    Some((*points, stroke.color))
                 }
                 _ => None,
             })
-            .expect("logo shaft")
+            .collect();
+        assert_eq!(lines.len(), 6);
+        lines
     };
-    let initial = frame(&mut app, size, vec![]);
-    let initial = first_shaft(&initial);
-    frame(&mut app, size, vec![pointer(origin, true)]);
-    let target = origin + egui::vec2(24.0, 24.0);
-    frame(&mut app, size, vec![egui::Event::PointerMoved(target)]);
-    for _ in 0..20 {
-        frame(&mut app, size, vec![]);
+    let idle = rays(&frame(&mut app, size, vec![]));
+    assert!(idle.iter().all(|(_, color)| *color == chrome::FOREGROUND));
+    let mut settle = |events| {
+        let mut output = frame(&mut app, size, events);
+        for _ in 0..12 {
+            output = frame(&mut app, size, vec![]);
+        }
+        output
+    };
+    let hover = rays(&settle(vec![egui::Event::PointerMoved(origin)]));
+    assert!(hover.iter().all(|(_, color)| *color == chrome::FAINT));
+    assert_eq!(rays(&settle(vec![pointer(origin, true)])), hover);
+
+    // Identify rays by their fixed endpoint, independent of paint order.
+    let ray = |points| {
+        idle.iter()
+            .position(|(p, _)| *p == points)
+            .expect("fixed geometry")
+    };
+    let mut previous = Vec::new();
+    let mut target = origin;
+    for (delta, expected) in [
+        (egui::vec2(24.0, 0.0), [0, 1, 3]),
+        (egui::vec2(24.0, 24.0), [1, 2, 4]),
+        (egui::vec2(0.0, 24.0), [0, 2, 5]),
+    ] {
+        target = origin + delta;
+        frame(&mut app, size, vec![egui::Event::PointerMoved(target)]);
+        let mut fading = false;
+        for _ in 0..12 {
+            let output = frame(&mut app, size, vec![]);
+            for (i, (points, color)) in rays(&output).into_iter().enumerate() {
+                let id = ray(points);
+                let active = expected.contains(&id);
+                assert_eq!(active, i >= 3);
+                if active && previous.contains(&id) {
+                    assert_eq!(color, chrome::FOREGROUND, "shared ray must stay lit");
+                }
+                fading |= active && color != chrome::FOREGROUND && color != chrome::FAINT;
+            }
+        }
+        assert!(fading);
+        let held = frame(&mut app, size, vec![]);
+        for (points, color) in rays(&held) {
+            assert_eq!(
+                color,
+                if expected.contains(&ray(points)) {
+                    chrome::FOREGROUND
+                } else {
+                    chrome::FAINT
+                }
+            );
+        }
+        assert!(
+            held.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::from_millis(80)
+        );
+        previous = expected.to_vec();
     }
-    let held = frame(&mut app, size, vec![]);
-    assert!((first_shaft(&held) - initial - egui::Vec2::splat(9.89 / 16.0 * 15.0)).length() < 0.01);
-    assert!(
-        held.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::from_millis(80),
-        "settled feedback must not animate forever"
-    );
     frame(&mut app, size, vec![key(egui::Key::Escape)]);
     frame(&mut app, size, vec![pointer(target, false)]);
-    for _ in 0..20 {
+    for _ in 0..12 {
         frame(&mut app, size, vec![]);
     }
     let restored = frame(&mut app, size, vec![]);
-    assert!((first_shaft(&restored) - initial).length() < 0.01);
+    assert_eq!(rays(&restored), idle);
     assert!(
         restored.viewport_output[&egui::ViewportId::ROOT].repaint_delay > Duration::from_millis(80)
     );
-}
-
-#[test]
-fn pointer_press_keeps_hover_lengths_until_a_direction_is_selected() {
-    let Some(root) = crate::tests::isolated_test_root(
-        "logo_menu::tests::pointer_press_keeps_hover_lengths_until_a_direction_is_selected",
-    ) else {
-        return;
-    };
-    let (mut app, origin) = setup(&root);
-    let size = egui::vec2(640.0, 480.0);
-    let shaft = |output: egui::FullOutput| {
-        output
-            .shapes
-            .into_iter()
-            .find_map(|shape| match shape.shape {
-                egui::Shape::LineSegment { points, stroke }
-                    if stroke.color == chrome::FOREGROUND
-                        && points[0].x < 28.0
-                        && points[0].y < 26.0 =>
-                {
-                    Some(points)
-                }
-                _ => None,
-            })
-            .expect("shaft")
-    };
-    frame(&mut app, size, vec![egui::Event::PointerMoved(origin)]);
-    for _ in 0..20 {
-        frame(&mut app, size, vec![]);
-    }
-    let hovered = shaft(frame(&mut app, size, vec![]));
-    frame(&mut app, size, vec![pointer(origin, true)]);
-    for _ in 0..20 {
-        frame(&mut app, size, vec![]);
-    }
-    assert_eq!(shaft(frame(&mut app, size, vec![])), hovered);
-    frame(
-        &mut app,
-        size,
-        vec![egui::Event::PointerMoved(origin + egui::vec2(24.0, 24.0))],
-    );
-    for _ in 0..20 {
-        frame(&mut app, size, vec![]);
-    }
-    let selected = shaft(frame(&mut app, size, vec![]));
-    assert!((selected[1] - selected[0]).length() > (hovered[1] - hovered[0]).length());
 }
 
 pub(crate) fn hardware_round_trip<N: Fn(AppEvent) + Send + Sync + 'static>(

@@ -603,77 +603,42 @@ pub fn tab_drop_gap(tabs: &[Rect], strip: Rect, pointer: Pos2) -> Option<(usize,
     Some((gap, x.clamp(strip.left() + 1.0, strip.right() - 1.0)))
 }
 
-pub fn logo(
-    ui: &Ui,
-    rect: Rect,
-    selected: Option<crate::menu::Section>,
-    shift: f32,
-    highlighted: bool,
-) {
+pub fn logo(ui: &Ui, rect: Rect, selected: Option<crate::menu::Section>, highlighted: bool) {
     use crate::menu::Section;
-    let rect = Rect::from_center_size(rect.center(), egui::vec2(16.0, 16.0));
-    let hover = ui.ctx().animate_value_with_time(
-        ui.id().with("logo-hover"),
-        if highlighted { 1.0 } else { 0.0 },
-        0.08,
-    );
-    let arrows = [Section::Edit, Section::View, Section::File].map(|section| {
-        ui.ctx().animate_value_with_time(
-            ui.id().with(("logo-arrow", section as u8)),
-            if selected == Some(section) { 1.0 } else { 0.0 },
-            0.08,
-        )
-    });
-    paint_menu_logo(ui.painter(), rect, shift, hover, arrows);
-}
-
-fn paint_menu_logo(painter: &egui::Painter, rect: Rect, shift: f32, hover: f32, arrows: [f32; 3]) {
-    let density = painter.ctx().pixels_per_point();
+    let density = ui.ctx().pixels_per_point();
     let snap = |p: Pos2| (p.to_vec2() * density).round().to_pos2() / density;
-    let rect = Rect::from_min_max(snap(rect.min), snap(rect.max));
-    let stroke = Stroke::new(1.0 / density, FOREGROUND);
-    // Axis-aligned arms sit on physical pixel centers at every density.
-    let bounds = rect.shrink(stroke.width * 0.5);
-    let point = |x: f32, y: f32| {
-        bounds.min + egui::vec2((x - 0.5) / 16.0, (y - 0.5) / 16.0) * bounds.size()
-    };
-    let outer = 0.5;
-    let inner = egui::lerp((6.46 * 17.0 / 16.71)..=6.61, shift) - hover * (1.68 * 17.0 / 16.71);
-    let offset = shift * (17.0 - outer - inner);
-    for (index, (a, b)) in [
-        (
-            (outer + offset, outer + offset),
-            (inner + offset, inner + offset),
-        ),
-        ((outer, 17.0 - outer), (inner, 17.0 - inner)),
-        ((17.0 - outer, outer), (17.0 - inner, inner)),
+    let rect = Rect::from_center_size(rect.center(), egui::Vec2::splat(ICON_SIZE));
+    let bounds = Rect::from_min_max(snap(rect.min), snap(rect.max));
+    let point = |x, y| bounds.min + egui::vec2(x, y) * (bounds.size() / 8.01);
+    let joint = point(2.89, 2.89);
+    let right = selected == Some(Section::File);
+    let diagonal = selected == Some(Section::Edit);
+    let down = selected == Some(Section::View);
+    // Each short arm belongs to two arrows. Give it one fade so switching
+    // between them keeps it lit without overpainting its antialiased edges.
+    let mut rays = [
+        (point(0.68, 0.68), right || down),
+        (point(0.09, 3.99), right || diagonal),
+        (point(3.99, 0.09), down || diagonal),
+        (point(0.94, 7.83), right),
+        (point(7.83, 7.83), diagonal),
+        (point(7.83, 0.94), down),
     ]
-    .into_iter()
-    .enumerate()
-    {
-        let mut ends = [point(a.0, a.1), point(b.0, b.1)];
-        // Keep the diagonal cap inside the arrow joint rather than past its corner.
-        let tip = if index == 0 { 1 } else { 0 };
-        let direction = (ends[1 - tip] - ends[tip]).normalized();
-        ends[tip] += direction * (stroke.width * 0.75 * arrows[index]);
-        painter.line_segment(ends, stroke);
+    .map(|(end, active)| (end, active, FAINT));
+    for (index, (_, active, color)) in rays.iter_mut().enumerate() {
+        let lit = *active || (selected.is_none() && !highlighted);
+        let amount = ui.ctx().animate_value_with_time(
+            ui.id().with(("logo-ray", index)),
+            if lit { 1.0 } else { 0.0 },
+            0.08,
+        );
+        *color = FAINT.lerp_to_gamma(FOREGROUND, amount);
     }
-    for (amount, (corner, a, b)) in arrows.into_iter().zip([
-        ((16.5, 16.5), (10.39, 16.5), (16.5, 10.24)),
-        ((0.5, 16.5), (0.5, 10.39), (6.76, 16.5)),
-        ((16.5, 0.5), (16.5, 6.61), (10.24, 0.5)),
-    ]) {
-        if amount > 0.0 {
-            let corner = point(corner.0, corner.1);
-            painter.add(egui::Shape::line(
-                vec![
-                    corner.lerp(point(a.0, a.1), amount),
-                    corner,
-                    corner.lerp(point(b.0, b.1), amount),
-                ],
-                stroke,
-            ));
-        }
+    // Paint the selected arrow last at the joint, even as it starts to fade in.
+    rays.sort_by_key(|(_, active, color)| (*active, color.r()));
+    for (end, _, color) in rays {
+        ui.painter()
+            .line_segment([joint, end], Stroke::new(1.0 / density, color));
     }
 }
 
@@ -1234,61 +1199,37 @@ mod tests {
         }
     }
     #[test]
-    fn menu_artwork_shrinks_inward_endpoints_and_grows_only_selected_arrow_arms() {
+    fn menu_logo_keeps_the_svg_geometry_and_one_physical_pixel_strokes() {
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             let rect = Rect::from_min_size(Pos2::ZERO, egui::Vec2::splat(16.0));
-            let render = |shift, hover, arrows| {
-                context.run_ui(Default::default(), |ui| {
-                    super::paint_menu_logo(ui.painter(), rect, shift, hover, arrows);
-                })
-            };
-            let idle = render(0.0, 0.0, [0.0; 3]);
-            let hover = render(0.0, 1.0, [0.0; 3]);
-            let lines = |output: egui::FullOutput| {
-                output
-                    .shapes
-                    .into_iter()
-                    .filter_map(|shape| {
-                        if let egui::Shape::LineSegment { points, stroke } = shape.shape {
-                            assert_eq!(stroke.color, super::FOREGROUND);
-                            assert!((stroke.width * density - 1.0).abs() < 0.001);
-                            assert!(points.iter().all(|point| rect.contains(*point)));
-                            Some(points)
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            };
-            let idle = lines(idle);
-            let hover = lines(hover);
-            assert_eq!(idle.len(), 3);
-            for (a, b) in idle.iter().zip(&hover) {
-                assert_eq!(a[0], b[0]);
-                assert!((b[1] - b[0]).length() < (a[1] - a[0]).length());
-            }
-            for selected in 0..3 {
-                let mut arrows = [0.0; 3];
-                arrows[selected] = 1.0;
-                let held = render(1.0, 0.0, arrows);
-                assert_eq!(
-                    held.shapes
-                        .iter()
-                        .filter(|s| matches!(s.shape, egui::Shape::Path(_)))
-                        .count(),
-                    1
-                );
-                for shape in &held.shapes {
-                    if let egui::Shape::Path(path) = &shape.shape {
-                        let corner = path.points[1] * density;
-                        assert!(((corner.x - 0.5).fract()).abs() < 0.001);
-                        assert!(((corner.y - 0.5).fract()).abs() < 0.001);
-                    }
+            let output = context.run_ui(Default::default(), |ui| {
+                super::logo(ui, rect, None, false);
+            });
+            let mut ends = Vec::new();
+            for shape in output.shapes {
+                if let egui::Shape::LineSegment { points, stroke } = shape.shape {
+                    assert_eq!(stroke.color, super::FOREGROUND);
+                    assert!((stroke.width * density - 1.0).abs() < 0.001);
+                    let svg = |p: Pos2| (p.to_vec2() * (801.0 / 16.0)).round();
+                    assert_eq!(svg(points[0]), egui::vec2(289.0, 289.0));
+                    let end = svg(points[1]);
+                    ends.push((end.x as i32, end.y as i32));
                 }
-                assert!(lines(held)[0][0].x > rect.center().x);
             }
+            ends.sort_unstable();
+            assert_eq!(
+                ends,
+                [
+                    (9, 399),
+                    (68, 68),
+                    (94, 783),
+                    (399, 9),
+                    (783, 94),
+                    (783, 783)
+                ]
+            );
         }
     }
 }

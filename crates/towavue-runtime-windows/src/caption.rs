@@ -53,27 +53,51 @@ pub struct CaptionButton {
 // capture, which can synchronously reenter the subclass with WM_CAPTURECHANGED.
 #[derive(Default)]
 struct ClientMouse {
+    primary: ClientPress,
+    secondary: ClientPress,
+}
+
+#[derive(Default)]
+struct ClientPress {
     held: Cell<bool>,
     lost: Cell<bool>,
     release: Cell<Option<(i32, i32)>>,
 }
 
+impl ClientPress {
+    fn begin(&self) {
+        self.held.set(true);
+        self.release.set(None);
+    }
+
+    fn finish(&self, lparam: LPARAM) {
+        if self.held.replace(false) {
+            self.release.set(Some((
+                i32::from(lparam.0 as i16),
+                i32::from((lparam.0 >> 16) as i16),
+            )));
+        }
+    }
+
+    fn cancel(&self) -> bool {
+        if !self.held.replace(false) {
+            return false;
+        }
+        self.lost.set(true);
+        true
+    }
+}
+
 impl ClientMouse {
     fn observe(&self, message: u32, lparam: LPARAM) -> bool {
         match message {
-            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => {
-                self.held.set(true);
-                self.release.set(None);
-            }
-            WM_LBUTTONUP if self.held.replace(false) => {
-                self.release.set(Some((
-                    i32::from(lparam.0 as i16),
-                    i32::from((lparam.0 >> 16) as i16),
-                )));
-            }
-            WM_CANCELMODE | WM_CAPTURECHANGED | WM_KILLFOCUS if self.held.replace(false) => {
-                self.lost.set(true);
-                return true;
+            WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => self.primary.begin(),
+            WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => self.secondary.begin(),
+            WM_LBUTTONUP => self.primary.finish(lparam),
+            WM_RBUTTONUP => self.secondary.finish(lparam),
+            WM_CANCELMODE | WM_CAPTURECHANGED | WM_KILLFOCUS => {
+                // Clear both buttons even when the first was held.
+                return self.primary.cancel() | self.secondary.cancel();
             }
             _ => {}
         }
@@ -114,14 +138,31 @@ pub struct NativeCaption {
 }
 
 impl NativeCaption {
-    /// Signed client pixels for the latest left release, including outside the window.
-    pub fn take_primary_release(&self) -> Option<(i32, i32)> {
-        self.state.client_mouse.release.take()
+    /// Signed client pixels for a button release, including outside the window.
+    pub fn take_client_release(
+        &self,
+        button: winit::event::MouseButton,
+    ) -> Option<(egui::PointerButton, (i32, i32))> {
+        let mouse = &self.state.client_mouse;
+        match button {
+            winit::event::MouseButton::Left => {
+                Some((egui::PointerButton::Primary, mouse.primary.release.take()?))
+            }
+            winit::event::MouseButton::Right => Some((
+                egui::PointerButton::Secondary,
+                mouse.secondary.release.take()?,
+            )),
+            _ => None,
+        }
     }
 
     /// A client press lost capture before Windows delivered its button-up.
     pub fn take_cancelled_press(&self) -> bool {
-        self.state.client_mouse.lost.take()
+        self.state.client_mouse.primary.lost.take()
+    }
+
+    pub fn take_cancelled_secondary_press(&self) -> bool {
+        self.state.client_mouse.secondary.lost.take()
     }
 
     /// Mirror the next visual update while Windows owns the modal move/size loop.
@@ -1802,12 +1843,20 @@ fn client_release_precedes_capture_change_and_preserves_signed_coordinates() {
     for lost in [WM_CAPTURECHANGED, WM_CANCELMODE, WM_KILLFOCUS] {
         mouse.observe(WM_LBUTTONDOWN, LPARAM(0));
         assert!(mouse.observe(lost, LPARAM(0)));
-        assert!(mouse.lost.take());
+        assert!(mouse.primary.lost.take());
         assert!(!mouse.observe(WM_CAPTURECHANGED, LPARAM(0)));
         mouse.observe(WM_LBUTTONDOWN, LPARAM(0));
         mouse.observe(WM_LBUTTONUP, LPARAM(0xffec_fff6_u32 as isize));
         assert!(!mouse.observe(WM_CAPTURECHANGED, LPARAM(0)));
-        assert_eq!(mouse.release.take(), Some((-10, -20)));
+        assert_eq!(mouse.primary.release.take(), Some((-10, -20)));
+        mouse.observe(WM_RBUTTONDOWN, LPARAM(0));
+        mouse.observe(WM_RBUTTONUP, LPARAM(0xffec_fff6_u32 as isize));
+        assert!(!mouse.observe(lost, LPARAM(0)));
+        assert_eq!(mouse.secondary.release.take(), Some((-10, -20)));
+        mouse.observe(WM_LBUTTONDOWN, LPARAM(0));
+        mouse.observe(WM_RBUTTONDOWN, LPARAM(0));
+        assert!(mouse.observe(lost, LPARAM(0)));
+        assert!(mouse.primary.lost.take() && mouse.secondary.lost.take());
     }
 }
 

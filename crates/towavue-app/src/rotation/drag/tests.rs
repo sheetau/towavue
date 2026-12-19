@@ -79,10 +79,22 @@ fn held_alt_rotation_previews_without_editing_then_commits_once_and_undo_restore
         assert!(
             !app.image_edit_pending && app.rotation_dialog.is_none() && app.view_drag.is_none()
         );
+        let outside = egui::pos2(-30.0, -10.0);
+        frame(
+            &mut app,
+            egui::Modifiers::ALT,
+            vec![egui::Event::PointerMoved(outside), egui::Event::PointerGone],
+        );
+        frame(&mut app, egui::Modifiers::ALT, vec![]);
+        assert_eq!(app.rotation_drag.as_ref().expect("captured").tenths, -1150);
         let released = frame(
             &mut app,
             egui::Modifiers::ALT,
-            vec![button(false, end, egui::Modifiers::ALT)],
+            vec![button(
+                false,
+                egui::pos2(end.x, -10.0),
+                egui::Modifiers::ALT,
+            )],
         );
         assert!(app.rotation_drag.is_none() && app.image_edit_pending);
         let texture = app.image.as_ref().expect("held source").texture.id();
@@ -182,7 +194,7 @@ fn rotation_drag_cancels_on_modifier_escape_focus_pointer_and_context_interrupti
                 modifiers: egui::Modifiers::NONE,
             }),
             2 => input.push(egui::Event::WindowFocused(false)),
-            3 => input.push(egui::Event::PointerGone),
+            3 => crate::cursor::cancel_pointer_gestures(app.ui_context.as_ref().expect("context")),
             4 => {
                 app.cancel_view_drag();
             }

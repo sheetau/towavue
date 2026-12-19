@@ -168,6 +168,29 @@ fn video_right_drag_moves_selection_on_its_pixel_grid_without_panning() {
                 app.image_view.pan,
                 egui::vec2(50.0, 10.0).clamp(-limit, limit).into()
             );
+            if limit.x > 0.0 {
+                app.image_view.pan = (0.0, 0.0);
+                frame(
+                    &mut app,
+                    vec![egui::Event::PointerMoved(start), button(start, true)],
+                    true,
+                );
+                frame(&mut app, vec![egui::Event::PointerGone], true);
+                frame(&mut app, vec![], true);
+                assert!(matches!(app.view_drag, Some(ViewDrag::Pan { .. })));
+                let end = egui::pos2(-20.0, -30.0);
+                frame(&mut app, vec![egui::Event::PointerMoved(end)], true);
+                assert_eq!(
+                    app.image_view.pan,
+                    (end - start).clamp(-limit, limit).into()
+                );
+                frame(&mut app, vec![button(end, false)], true);
+                assert!(app.view_drag.is_none());
+                assert_eq!(
+                    app.image_view.pan,
+                    (end - start).clamp(-limit, limit).into()
+                );
+            }
             app.timeline_open = true;
         }
     }

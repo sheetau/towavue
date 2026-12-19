@@ -110,7 +110,10 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
         context.set_pixels_per_point(scale);
         preview_cancel(app);
         let start = start_drag(app);
-        let end = start + egui::vec2(-40.0, 30.0);
+        frame_input(app, egui::Modifiers::ALT, vec![egui::Event::PointerGone]);
+        frame_input(app, egui::Modifiers::ALT, vec![]);
+        assert!(app.video_rotation_drag.is_some());
+        let end = egui::pos2(start.x - 40.0, -30.0);
         frame_input(
             app,
             egui::Modifiers::ALT,
@@ -222,7 +225,10 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
                 modifiers: egui::Modifiers::NONE,
             }],
             2 => vec![egui::Event::WindowFocused(false)],
-            3 => vec![egui::Event::PointerGone],
+            3 => {
+                crate::cursor::cancel_pointer_gestures(&context);
+                vec![]
+            }
             4 => {
                 app.cancel_view_drag();
                 vec![]

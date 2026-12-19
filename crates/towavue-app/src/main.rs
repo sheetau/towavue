@@ -4302,6 +4302,17 @@ where
         if self
             .native_caption
             .as_ref()
+            .is_some_and(NativeCaption::take_cancelled_secondary_press)
+            && matches!(
+                self.view_drag,
+                Some(ViewDrag::Pan { .. } | ViewDrag::MoveSelection { .. })
+            )
+        {
+            self.cancel_view_drag();
+        }
+        if self
+            .native_caption
+            .as_ref()
             .is_some_and(NativeCaption::take_cancelled_press)
         {
             self.finish_reading_drag(true);
@@ -5482,8 +5493,17 @@ where
             });
         }
         if let Some(ViewDrag::Pan { origin, before }) = self.view_drag {
-            if (response.dragged_by(egui::PointerButton::Secondary) || release.is_some())
-                && let Some(pointer) = release.or(pointer)
+            // A press can cross the client edge before egui awards a widget
+            // drag. The viewer already owns this pan, including after PointerGone.
+            let captured = response.ctx.input(|input| {
+                input.pointer.secondary_down() && input.pointer.is_decidedly_dragging()
+            });
+            if (captured
+                || response.dragged_by(egui::PointerButton::Secondary)
+                || release.is_some())
+                && let Some(pointer) = release
+                    .or(pointer)
+                    .or_else(|| response.ctx.input(|i| i.pointer.interact_pos()))
             {
                 let delta = pointer - origin;
                 self.image_view.pan = (before.0 + delta.x, before.1 + delta.y);
@@ -13976,8 +13996,7 @@ where
                 && matches!(self.view_drag, Some(ViewDrag::Pan { .. }))))
             && matches!(
                 &event,
-                WindowEvent::CursorLeft { .. }
-                    | WindowEvent::Resized(_)
+                WindowEvent::Resized(_)
                     | WindowEvent::ScaleFactorChanged { .. }
                     | WindowEvent::Focused(false)
                     | WindowEvent::CloseRequested
@@ -14204,24 +14223,22 @@ where
             (Some(window), Some(state)) => {
                 // egui-winit forgets the pointer on CursorLeft and drops a button-up
                 // without another move. Recover the actual signed client position.
-                if matches!(
-                    event,
-                    WindowEvent::MouseInput {
-                        state: ElementState::Released,
-                        button: winit::event::MouseButton::Left,
-                        ..
-                    }
-                ) && let Some((x, y)) = self
-                    .native_caption
-                    .as_ref()
-                    .and_then(NativeCaption::take_primary_release)
+                if let WindowEvent::MouseInput {
+                    state: ElementState::Released,
+                    button,
+                    ..
+                } = &event
+                    && let Some((button, (x, y))) = self
+                        .native_caption
+                        .as_ref()
+                        .and_then(|caption| caption.take_client_release(*button))
                     && !state.is_pointer_in_window()
                 {
                     let scale = egui_winit::pixels_per_point(state.egui_ctx(), window);
                     let input = state.egui_input_mut();
                     input.events.push(egui::Event::PointerButton {
                         pos: egui::pos2(x as f32 / scale, y as f32 / scale),
-                        button: egui::PointerButton::Primary,
+                        button,
                         pressed: false,
                         modifiers: input.modifiers,
                     });

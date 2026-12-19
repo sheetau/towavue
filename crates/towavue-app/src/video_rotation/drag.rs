@@ -65,7 +65,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .expect("video rotation drag");
         if let Some(pointer) = input
             .release
-            .or_else(|| ui.input(|input| input.pointer.hover_pos()))
+            .or_else(|| ui.input(|input| input.pointer.interact_pos()))
         {
             let tenths = ((pointer.x - drag.origin.x) * 5.0)
                 .round()

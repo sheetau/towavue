@@ -28,6 +28,9 @@ pub(crate) struct RotationInput {
 
 pub(crate) fn rotation_input(ui: &egui::Ui, response: &egui::Response) -> RotationInput {
     let (origin, release) = view_drag_button_positions(response, egui::PointerButton::Primary);
+    // Leaving the client does not end Windows capture. A real loss of the
+    // press still invalidates the preview, even without a subsequent release.
+    let cancelled = crate::cursor::pointer_gestures_cancelled(ui.ctx());
     ui.input(|input| RotationInput {
         origin,
         release,
@@ -59,12 +62,12 @@ pub(crate) fn rotation_input(ui: &egui::Ui, response: &egui::Response) -> Rotati
                 _ => None,
             })
             .unwrap_or(false),
-        interrupted: !input.focused
+        interrupted: cancelled
+            || !input.focused
             || input.events.iter().any(|event| {
                 matches!(
                     event,
-                    egui::Event::PointerGone
-                        | egui::Event::WindowFocused(false)
+                    egui::Event::WindowFocused(false)
                         | egui::Event::Key {
                             key: egui::Key::Escape,
                             pressed: true,
@@ -156,7 +159,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let display_language = self.language();
         let drag = self.rotation_drag.as_mut().expect("rotation drag");
-        if let Some(pointer) = release.or_else(|| ui.input(|input| input.pointer.hover_pos())) {
+        if let Some(pointer) = release.or_else(|| ui.input(|input| input.pointer.interact_pos())) {
             drag.tenths = ((pointer.x - drag.origin.x) * 5.0)
                 .round()
                 .clamp(-1800.0, 1800.0) as i16;

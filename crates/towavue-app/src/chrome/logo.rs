@@ -1,4 +1,4 @@
-use super::{FOREGROUND, ICON_SIZE, MUTED};
+use super::{FAINT, FOREGROUND, ICON_SIZE, MUTED};
 use crate::menu::Section;
 use egui::{ColorImage, Pos2, Rect, TextureHandle, TextureOptions, Ui, Vec2};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Transform};
@@ -89,7 +89,9 @@ pub fn logo(ui: &Ui, rect: Rect, selected: Option<Section>, highlighted: bool) {
     let size = (ICON_SIZE * density).round().clamp(1.0, 256.0) as u32;
     let origin = (rect.center() * density - Vec2::splat(size as f32 * 0.5)).round() / density;
     let bounds = Rect::from_min_size(origin, Vec2::splat(size as f32 / density));
-    let base = if selected.is_some() || highlighted {
+    let base = if selected.is_some() {
+        FAINT
+    } else if highlighted {
         MUTED
     } else {
         FOREGROUND

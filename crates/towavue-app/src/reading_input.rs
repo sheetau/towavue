@@ -49,6 +49,23 @@ pub struct ReadingDrag {
 }
 
 impl ReadingDrag {
+    // Keep the marker on the selected side of each midpoint until the
+    // existing full-step gesture changes the value. Never feed paint back into input.
+    pub(super) fn marker_offsets(&self) -> (f32, f32) {
+        let fraction = (self.residual / (2.0 * STEP)) as f32;
+        match self.axis {
+            Some(true) => (-fraction, 0.0),
+            Some(false) => (0.0, fraction),
+            None => (0.0, 0.0),
+        }
+    }
+
+    pub(super) fn entry_marker(&self) -> f32 {
+        // A predominantly vertical gesture stays on the neutral book.
+        let limit = self.start.1.abs().max(START_DISTANCE);
+        (self.start.0 / (2.0 * limit)).clamp(-1.0, 1.0) as f32
+    }
+
     pub fn adjustment_hint(
         &self,
         language: towavue_core::localization::Language,

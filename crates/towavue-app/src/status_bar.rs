@@ -1,5 +1,10 @@
 use crate::*;
 
+mod drag_slider;
+
+// Retain the previous in-button previews and localized hints during evaluation.
+pub(super) const DRAG_SLIDERS: bool = true;
+
 #[cfg(test)]
 mod tests;
 
@@ -256,18 +261,20 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     }
                     if self.media_kind.is_some_and(|kind| kind != MediaKind::Image) {
                         let playing = self.state == PlaybackState::Playing;
+                        let transport = if playing {
+                            chrome::Icon::Pause
+                        } else {
+                            chrome::Icon::Play
+                        };
                         let play = ui
                             .add_enabled_ui(!self.command_context().playback_blocked, |ui| {
                                 chrome::transport_button(
                                     ui,
                                     self.track_drag
                                         .as_ref()
+                                        .filter(|_| !DRAG_SLIDERS)
                                         .and_then(track_drag::Drag::icon)
-                                        .unwrap_or(if playing {
-                                            chrome::Icon::Pause
-                                        } else {
-                                            chrome::Icon::Play
-                                        }),
+                                        .unwrap_or(transport),
                                     &self.command_hint(
                                         CommandId::TogglePause,
                                         if playing {
@@ -287,6 +294,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         .in_language(language)
                                 },
                             );
+                        if DRAG_SLIDERS && let Some(drag) = &self.track_drag {
+                            drag_slider::transport(&play, transport, drag);
+                        }
                         let dragging = self.track_drag.is_some();
                         if !dragging
                             && self.held_speed.is_none()
@@ -468,7 +478,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         let direction = self
                             .reading_drag
                             .as_ref()
-                            .filter(|drag| !drag.was_enabled)
+                            .filter(|drag| !DRAG_SLIDERS && !drag.was_enabled)
                             .and_then(|drag| drag.direction)
                             .or_else(|| {
                                 self.reading_mode.then_some(self.reading_settings.reversed)
@@ -478,11 +488,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         if let Some(drag) = &self.reading_drag {
                             // A pending spread may temporarily disable the button, but
                             // the pinned gesture still owns its cursor until release.
-                            ui.ctx().set_cursor_icon(if drag.was_enabled {
-                                egui::CursorIcon::Move
+                            if DRAG_SLIDERS {
+                                drag_slider::reading(&response, drag);
                             } else {
-                                egui::CursorIcon::ResizeHorizontal
-                            });
+                                ui.ctx().set_cursor_icon(if drag.was_enabled {
+                                    egui::CursorIcon::Move
+                                } else {
+                                    egui::CursorIcon::ResizeHorizontal
+                                });
+                            }
                         }
                         response.widget_info(|| {
                             egui::WidgetInfo::labeled(
@@ -685,7 +699,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     ),
                                 )
                             };
-                            let reading_hint = self.reading_drag.is_some();
+                            let reading_hint = !DRAG_SLIDERS && self.reading_drag.is_some();
                             let label: egui::WidgetText = if let Some(range) = metrics {
                                 let mut job = egui::text::LayoutJob::default();
                                 for (part, tint) in [

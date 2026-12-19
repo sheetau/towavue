@@ -29,6 +29,7 @@ pub use modal::{
 };
 
 mod reading_icon;
+pub(super) use reading_icon::paint as paint_reading_icon;
 mod tab_audio_fade;
 mod tab_fade;
 pub use tab_audio_fade::tab_audio_visibility;
@@ -382,7 +383,7 @@ pub enum Icon {
 }
 
 impl Icon {
-    fn artwork(self) -> crate::fluent::Kind {
+    pub(super) fn artwork(self) -> crate::fluent::Kind {
         use crate::fluent::Kind;
         match self {
             Self::Pause => Kind::Pause,
@@ -489,7 +490,11 @@ fn button_with_sense(
         ui,
         response.rect,
         icon.artwork(),
-        ui.style().interact(&response).fg_stroke.color,
+        if response.enabled() {
+            ui.style().interact(&response).fg_stroke.color
+        } else {
+            DISABLED
+        },
     );
     let role = if matches!(icon, Icon::Pause | Icon::PreviousTrack | Icon::NextTrack) {
         Icon::Play
@@ -522,7 +527,9 @@ pub fn audio_button(ui: &mut Ui, icon: AudioIcon, selected: bool, label: &str) -
         &response,
         ("audio-mode", matches!(icon, AudioIcon::Shuffle)),
     );
-    let color = if selected {
+    let color = if !response.enabled() {
+        DISABLED
+    } else if selected {
         FOREGROUND
     } else {
         ui.style().interact(&response).fg_stroke.color
@@ -562,13 +569,13 @@ pub fn reading_button(
         .inner;
     crate::tab_focus::observe_pointer_control(&response, "reading-mode");
     let color = if !response.enabled() {
-        MUTED
+        DISABLED
     } else if selected || direction.is_some() {
         FOREGROUND
     } else {
         ui.style().interact(&response).fg_stroke.color
     };
-    reading_icon::paint(ui, response.rect, selected, direction, color);
+    reading_icon::paint(ui.painter(), response.rect, selected, direction, color);
     let cursor = if selected {
         egui::CursorIcon::Move
     } else {
@@ -691,7 +698,7 @@ mod tests {
                 Icon::NextTrack,
             ] {
                 let mut previous = None;
-                for _ in 0..3 {
+                for enabled in [true, true, false] {
                     let mut input = egui::RawInput::default();
                     input
                         .viewports
@@ -700,7 +707,10 @@ mod tests {
                         .native_pixels_per_point = Some(density);
                     let mut bounds = Rect::NOTHING;
                     let output = context.run_ui(input, |ui| {
-                        bounds = button(ui, icon, "Transport").rect;
+                        bounds = ui
+                            .add_enabled_ui(enabled, |ui| button(ui, icon, "Transport"))
+                            .inner
+                            .rect;
                         assert_eq!(bounds.size(), egui::vec2(24.0, 24.0));
                     });
                     assert_eq!(output.pixels_per_point, density);
@@ -717,7 +727,15 @@ mod tests {
                         let physical = vertex.pos * density;
                         assert!((physical.x - physical.x.round()).abs() < 0.001);
                         assert!((physical.y - physical.y.round()).abs() < 0.001);
-                        assert_eq!(vertex.color, MUTED);
+                        assert_eq!(
+                            vertex.color,
+                            if enabled {
+                                MUTED
+                            } else {
+                                DISABLED
+                                    .gamma_multiply(context.global_style().visuals.disabled_alpha())
+                            }
+                        );
                     }
                     if let Some(previous) = previous {
                         assert_eq!(image.texture_id, previous);

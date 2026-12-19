@@ -4413,7 +4413,10 @@ where
                 self.image_generation,
             );
         }
-        if self.viewing_cursor.hidden {
+        if self.viewing_cursor.hidden
+            || (status_bar::DRAG_SLIDERS
+                && (self.reading_cursor.is_some() || self.track_drag.is_some()))
+        {
             platform_output.cursor_icon = egui::CursorIcon::None;
             platform_output.cursor_image = None;
         }
@@ -12150,7 +12153,10 @@ where
     }
 
     fn reading_adjustment_hint(&self) -> Option<reading_input::ReadingHint> {
-        self.reading_drag.as_ref()?.adjustment_hint(self.language())
+        self.reading_drag
+            .as_ref()
+            .filter(|_| !status_bar::DRAG_SLIDERS)?
+            .adjustment_hint(self.language())
     }
 
     fn reading_status(&self) -> String {
@@ -12196,10 +12202,10 @@ where
                     .into(),
             );
         }
-        if self.reading_drag.is_some() {
+        if !status_bar::DRAG_SLIDERS && self.reading_drag.is_some() {
             return Some(self.reading_status());
         }
-        if (self.held_speed.is_some() || self.track_drag.is_some())
+        if (self.held_speed.is_some() || (!status_bar::DRAG_SLIDERS && self.track_drag.is_some()))
             && let Some((message, _)) = &self.status_message
         {
             return Some(message.clone());
@@ -20839,7 +20845,7 @@ mod tests {
                     icons[0]
                         .vertices
                         .iter()
-                        .all(|vertex| vertex.color == chrome::MUTED)
+                        .all(|vertex| vertex.color == chrome::DISABLED)
                 );
                 assert!(
                     actions.is_empty(),
@@ -20854,47 +20860,37 @@ mod tests {
         let context = fonts::test_context();
         app.ui_context = Some(context.clone());
         let mut time = 0.0;
-        let mut draw = |app: &mut Application<_>, events| {
-            time += 0.1;
-            let mut actions = Vec::new();
-            let output = context.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(480.0, 300.0),
-                    )),
-                    events,
-                    time: Some(time),
-                    ..Default::default()
-                },
-                |ui| {
-                    app.draw_status_bar(ui, &mut actions, &mut Vec::new());
-                },
-            );
-            if app.reading_mode {
-                assert!(
-                    output.shapes.iter().any(|shape| matches!(&shape.shape,
-                    egui::Shape::Text(text) if text.galley.text().contains("Reading "))),
-                    "counts remain visible before any image can be decoded"
+        let mut draw =
+            |app: &mut Application<_>, events| {
+                time += 0.1;
+                let mut actions = Vec::new();
+                let output = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(480.0, 300.0),
+                        )),
+                        events,
+                        time: Some(time),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        app.draw_status_bar(ui, &mut actions, &mut Vec::new());
+                    },
                 );
                 if app.reading_drag.is_some() {
-                    assert_eq!(output.platform_output.cursor_icon, egui::CursorIcon::Move);
-                    let values: Vec<_> = output
-                        .shapes
-                        .iter()
-                        .filter_map(|shape| match &shape.shape {
-                            egui::Shape::Text(text) if text.galley.text().contains("Reading ") => {
-                                Some(text.pos)
-                            }
-                            _ => None,
-                        })
-                        .collect();
-                    assert_eq!(values.len(), 1);
-                    assert!(values[0].x < 240.0 && values[0].y > 270.0);
+                    assert_eq!(output.platform_output.cursor_icon, egui::CursorIcon::None);
+                    assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(text) if text.galley.text().contains("Reading "))));
+                    assert_eq!(output.shapes.iter().filter(|shape| matches!(&shape.shape,
+                    egui::Shape::Text(text) if text.galley.text() == "3"
+                        && text.galley.job.sections[0].format.color == chrome::FOREGROUND
+                )).count(), 2, "both counts remain visible before a spread is decoded");
+                } else {
+                    assert_ne!(output.platform_output.cursor_icon, egui::CursorIcon::None);
                 }
-            }
-            actions
-        };
+                actions
+            };
         let origin = egui::pos2(20.0, 284.0);
         for _ in 0..2 {
             draw(&mut app, vec![]);
@@ -20935,8 +20931,8 @@ mod tests {
         app.move_reading_drag((0.0, -25.0));
         assert_eq!(app.reading_settings.page_count, 3);
         assert_eq!(
-            app.status_notice().as_deref(),
-            Some("(\u{2195}) Reading 3 · (\u{2194}) first 3")
+            app.reading_status(),
+            "(\u{2195}) Reading 3 · (\u{2194}) first 3"
         );
         draw(&mut app, vec![]);
         assert!(app.finish_reading_drag(true));

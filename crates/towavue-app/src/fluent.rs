@@ -112,15 +112,19 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
 }
 
 pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
+    paint_icon(ui.painter(), rect, kind, color);
+}
+
+pub(crate) fn paint_icon(painter: &egui::Painter, rect: Rect, kind: Kind, color: Color32) {
     let points = match kind {
         Kind::TabDismiss | Kind::Circle => 8.0,
         _ => 16.0,
     };
-    let density = ui.ctx().pixels_per_point();
+    let density = painter.ctx().pixels_per_point();
     let size = (points * density).round().clamp(1.0, 256.0) as u32;
     // Reuse each glyph across controls and tints, replacing its texture on DPI changes.
     let id = egui::Id::new(("fluent-icon", kind));
-    let cached = ui
+    let cached = painter
         .ctx()
         .data(|data| data.get_temp::<(u32, TextureHandle)>(id));
     let texture = if let Some((old_size, texture)) = cached
@@ -131,12 +135,13 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
         let Some(pixels) = render(kind, size, 16.0) else {
             return;
         };
-        let texture = ui.ctx().load_texture(
+        let texture = painter.ctx().load_texture(
             "fluent-icon",
             egui::ColorImage::from_rgba_premultiplied([size as usize; 2], pixels.data()),
             TextureOptions::LINEAR,
         );
-        ui.ctx()
+        painter
+            .ctx()
             .data_mut(|data| data.insert_temp(id, (size, texture.clone())));
         texture
     };
@@ -146,7 +151,7 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
     }
     let origin = (rect.center() * density - egui::Vec2::splat(center)).round() / density;
     let bounds = Rect::from_min_size(origin, egui::Vec2::splat(size as f32 / density));
-    ui.painter().image(
+    painter.image(
         texture.id(),
         bounds,
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),

@@ -1,6 +1,35 @@
 use super::*;
 
 #[test]
+fn markers_follow_substeps_only_on_the_owned_axis() {
+    for density in [1.0, 1.25, 2.0] {
+        let mut drag = ReadingDrag::new(ReadingSettings::default(), true, density);
+        drag.motion((0.0, -12.0 * density));
+        assert_eq!(drag.marker_offsets(), (0.25, 0.0));
+        drag.motion((0.0, -12.0 * density));
+        assert_eq!(drag.settings.page_count, 3);
+        assert_eq!(drag.marker_offsets(), (0.0, 0.0));
+        drag.motion((-48.0 * density, 0.0));
+        assert_eq!(drag.marker_offsets(), (0.0, 0.0));
+        drag.motion((-12.0 * density, 0.0));
+        assert_eq!(drag.marker_offsets(), (0.0, -0.25));
+        assert_eq!(drag.settings.first_page_count, 3);
+
+        for (x, y, marker) in [
+            (3.0, 0.0, 0.25),
+            (-6.0, 0.0, -0.5),
+            (12.0, 24.0, 0.25),
+            (100.0, 0.0, 1.0),
+        ] {
+            let mut entry = ReadingDrag::new(ReadingSettings::default(), false, density);
+            entry.motion((x * density, y * density));
+            assert_eq!(entry.entry_marker(), marker);
+            assert_eq!(entry.direction.is_some(), marker.abs() >= 0.5);
+        }
+    }
+}
+
+#[test]
 fn entering_previews_direction_without_adjusting_counts() {
     for density in [1.0, 1.25, 2.0] {
         let mut drag = ReadingDrag::new(ReadingSettings::default(), false, density);
@@ -162,12 +191,12 @@ fn preview_commit_cancel_and_layout_changes_keep_the_leading_image_and_source_hi
                 assert!(!app.reading_mode, "entry is a preview until release");
                 assert_eq!(app.reading_settings, before);
                 assert_eq!(
-                    app.status_notice().as_deref(),
-                    Some(if reversed {
+                    app.reading_status(),
+                    if reversed {
                         "(\u{2194}) Reading left: release to enable"
                     } else {
                         "(\u{2194}) Reading right: release to enable"
-                    })
+                    }
                 );
                 assert!(app.finish_reading_drag(cancel));
                 assert_eq!(app.reading_mode, !cancel);

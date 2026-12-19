@@ -10,6 +10,81 @@ fn drag(media: u64, density: f64) -> Drag {
 }
 
 #[test]
+fn horizontal_sliders_follow_motion_without_replacing_the_original_button() {
+    let Some(_) = crate::tests::isolated_test_root(
+        "track_drag::tests::horizontal_sliders_follow_motion_without_replacing_the_original_button",
+    ) else {
+        return;
+    };
+    for media in [MediaKind::Audio, MediaKind::Video, MediaKind::Image] {
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let context = fonts::test_context();
+        context.global_style_mut(chrome::style);
+        app.ui_context = Some(context.clone());
+        app.media_kind = Some(media);
+        let mut textures = None;
+        for offset in [-2.0_f64, -0.5, -0.25, 0.0, 0.25, 0.5, 2.0] {
+            if media == MediaKind::Image {
+                let mut entry = reading_input::ReadingDrag::new(app.reading_settings, false, 1.0);
+                entry.motion((12.0 * offset, 0.0));
+                app.reading_drag = Some(entry);
+            } else {
+                let mut track = drag(0, 1.0);
+                track.distance = 48.0 * offset;
+                app.track_drag = Some(track);
+            }
+            let mut actions = vec![];
+            let output = context.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(420.0, 250.0),
+                    )),
+                    ..Default::default()
+                },
+                |ui| {
+                    app.draw_status_bar(ui, &mut actions, &mut vec![]);
+                },
+            );
+            assert!(actions.is_empty());
+            assert_eq!(output.platform_output.cursor_icon, egui::CursorIcon::None);
+            let mut shapes = output.shapes.iter();
+            let marker = shapes
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Circle(c) if c.fill == chrome::TRACK && c.radius == 6.0 => {
+                        Some(c.center)
+                    }
+                    _ => None,
+                })
+                .expect("slider marker");
+            let icons: Vec<_> = shapes
+                .filter_map(|s| match &s.shape {
+                    egui::Shape::Mesh(m) => Some(m),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(icons.len(), 3);
+            let ids = icons.iter().map(|m| m.texture_id).collect::<Vec<_>>();
+            assert_eq!(*textures.get_or_insert_with(|| ids.clone()), ids);
+            let selected = (1.0 + offset.clamp(-1.0, 1.0).round()) as usize;
+            for (i, icon) in icons.iter().enumerate() {
+                assert_eq!(
+                    icon.vertices[0].color,
+                    if i == selected {
+                        chrome::FOREGROUND
+                    } else {
+                        chrome::MUTED
+                    }
+                );
+            }
+            let center = icons[1].calc_bounds().center();
+            assert!((marker.x - center.x - 24.0 * offset.clamp(-1.0, 1.0) as f32).abs() <= 0.5);
+            assert!((marker.y - center.y).abs() <= 0.5);
+        }
+    }
+}
+
+#[test]
 fn track_drag_threshold_reverses_and_release_uses_shared_navigation_guards() {
     let Some(root) = crate::tests::isolated_test_root(
         "track_drag::tests::track_drag_threshold_reverses_and_release_uses_shared_navigation_guards",
@@ -63,7 +138,13 @@ fn track_drag_threshold_reverses_and_release_uses_shared_navigation_guards() {
                         .direction()
                         .expect("next")
                 );
+                assert_eq!(app.track_drag.as_ref().expect("drag").marker(), 1.0);
                 app.move_track_drag(((distance - 80.0) * density, 9999.0));
+                assert_eq!(
+                    app.track_drag.as_ref().expect("drag").marker(),
+                    (distance / 48.0) as f32
+                );
+                assert!(app.export_gesture_hint().is_none());
                 assert!(app.track_window_event(&WindowEvent::MouseInput {
                     device_id: winit::event::DeviceId::dummy(),
                     state: ElementState::Released,

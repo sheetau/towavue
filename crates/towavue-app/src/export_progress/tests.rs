@@ -2,9 +2,9 @@ use super::*;
 use towavue_core::{TimeRange, TimelineEdit};
 
 #[test]
-fn reading_adjustment_colors_follow_the_active_axis_with_and_without_export() {
+fn reading_sliders_show_both_counts_with_and_without_export() {
     let Some(root) = crate::tests::isolated_test_root(
-        "export_progress::tests::reading_adjustment_colors_follow_the_active_axis_with_and_without_export",
+        "export_progress::tests::reading_sliders_show_both_counts_with_and_without_export",
     ) else {
         return;
     };
@@ -35,14 +35,14 @@ fn reading_adjustment_colors_follow_the_active_axis_with_and_without_export() {
                     app.active_export = Some(active(&path, tab, MediaKind::Image, None, false));
                 }
                 let mut time = 0.0;
-                for (delta, vertical) in [
-                    ((0.0, 0.0), None),
-                    ((0.0, -48.0), Some(true)),
-                    ((3.0, 0.0), Some(true)),
-                    ((-48.0, 0.0), Some(false)),
-                    ((-24.0, 0.0), Some(false)),
-                    ((0.0, -96.0), Some(false)),
-                    ((0.0, -96.0), Some(true)),
+                for delta in [
+                    (0.0, 0.0),
+                    (0.0, -48.0),
+                    (3.0, 0.0),
+                    (-48.0, 0.0),
+                    (-24.0, 0.0),
+                    (0.0, -96.0),
+                    (0.0, -96.0),
                 ] {
                     app.move_reading_drag((
                         delta.0 * f64::from(density),
@@ -54,67 +54,47 @@ fn reading_adjustment_colors_follow_the_active_axis_with_and_without_export() {
                     }
                     time += 0.1;
                     let output = paint(&mut app, egui::vec2(1100.0, 400.0), density, time, vec![]);
-                    let text = output
-                        .shapes
-                        .iter()
-                        .find_map(|shape| match &shape.shape {
+                    assert!(app.export_gesture_hint().is_none());
+                    assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
+                        egui::Shape::Text(text) if text.galley.text().starts_with("(\u{2195}) "))));
+                    let mut ticks = Vec::new();
+                    let mut markers = Vec::new();
+                    for shape in &output.shapes {
+                        match &shape.shape {
                             egui::Shape::Text(text)
-                                if text.galley.text().starts_with("(\u{2195}) ") =>
+                                if text
+                                    .galley
+                                    .job
+                                    .sections
+                                    .first()
+                                    .is_some_and(|s| s.format.font_id.size == 10.0) =>
                             {
-                                Some(text)
+                                if let Ok(n) = text.galley.text().parse::<usize>() {
+                                    ticks.push((n, text.galley.job.sections[0].format.color));
+                                }
                             }
-                            _ => None,
-                        })
-                        .expect("painted reading gesture");
-                    assert!(text.override_text_color.is_none());
-                    assert!(!text.galley.elided);
-                    let pages = if language == Language::Japanese {
-                        format!(
-                            "(\u{2195}) \u{8aad}\u{66f8} {}\u{30da}\u{30fc}\u{30b8}",
-                            app.reading_settings.page_count
-                        )
-                    } else {
-                        format!("(\u{2195}) Reading {}", app.reading_settings.page_count)
-                    };
-                    let first = if language == Language::Japanese {
-                        format!(
-                            "(\u{2194}) \u{5148}\u{982d} {}\u{30da}\u{30fc}\u{30b8}",
-                            app.reading_settings.first_page_count
-                        )
-                    } else {
-                        format!("(\u{2194}) first {}", app.reading_settings.first_page_count)
-                    };
-                    let expected = format!("{pages} \u{00b7} {first}");
-                    assert!(text.galley.text().starts_with(&expected));
-                    for section in &text.galley.job.sections {
-                        if section.byte_range.is_empty() {
-                            continue;
+                            egui::Shape::Circle(circle)
+                                if circle.fill == chrome::TRACK && circle.radius == 6.0 =>
+                            {
+                                markers.push(circle.center);
+                            }
+                            _ => {}
                         }
-                        let start = section.byte_range.start.0;
-                        let expected_color = if start < pages.len() {
-                            if vertical == Some(true) {
-                                chrome::FOREGROUND
-                            } else {
-                                chrome::MUTED
-                            }
-                        } else if start < pages.len() + " \u{00b7} ".len() {
-                            chrome::MUTED
-                        } else if start < expected.len() {
-                            if vertical == Some(false) {
-                                chrome::FOREGROUND
-                            } else {
-                                chrome::MUTED
-                            }
-                        } else {
-                            chrome::FOREGROUND
-                        };
-                        assert_eq!(
-                            section.format.color,
-                            expected_color,
-                            "{language:?}, exporting={exporting}, delta={delta:?}, axis={vertical:?}: {:?}",
-                            &text.galley.job.text[start..section.byte_range.end.0]
-                        );
                     }
+                    let pages = app.reading_settings.page_count;
+                    let first = app.reading_settings.first_page_count;
+                    assert_eq!(ticks.len(), 10 + pages);
+                    assert_eq!(markers.len(), 2);
+                    assert_eq!(ticks[0], (1, chrome::DISABLED));
+                    for (scale, selected) in [(&ticks[..10], pages), (&ticks[10..], first)] {
+                        for (i, &(n, tint)) in scale.iter().enumerate() {
+                            assert_eq!(n, i + 1);
+                            assert_eq!(tint == chrome::FOREGROUND, n == selected);
+                        }
+                    }
+                    let book = egui::pos2(markers[0].x, markers[1].y);
+                    assert_eq!(book.y - markers[0].y, 7.0 + 16.0 * pages as f32);
+                    assert_eq!(markers[1].x - book.x, 7.0 + 16.0 * first as f32);
                 }
                 assert!(app.finish_reading_drag(true));
                 assert_eq!(

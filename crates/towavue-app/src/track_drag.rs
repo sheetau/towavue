@@ -1,5 +1,7 @@
 use crate::*;
 
+const TRACK_DISTANCE: f64 = 24.0;
+
 // A press/move/release can arrive before RedrawRequested. Reuse the speed
 // hold's pending press rather than acquiring a cursor lock after release.
 pub(super) fn completed(response: &egui::Response) -> Option<(egui::Pos2, egui::Vec2)> {
@@ -41,7 +43,7 @@ pub(super) fn completed(response: &egui::Response) -> Option<(egui::Pos2, egui::
                 let start = origin?;
                 let delta = *pos - start;
                 return (modifiers.is_none()
-                    && delta.x.abs() >= 24.0
+                    && delta.x.abs() >= TRACK_DISTANCE as f32
                     && delta.x.abs() > delta.y.abs())
                 .then_some((start, delta));
             }
@@ -65,7 +67,11 @@ pub(super) struct Drag {
 
 impl Drag {
     fn direction(&self) -> Option<bool> {
-        (self.distance.abs() >= 24.0).then_some(self.distance > 0.0)
+        (self.distance.abs() >= TRACK_DISTANCE).then_some(self.distance > 0.0)
+    }
+
+    pub(super) fn marker(&self) -> f32 {
+        (self.distance / (2.0 * TRACK_DISTANCE)).clamp(-1.0, 1.0) as f32
     }
 
     pub(super) fn icon(&self) -> Option<chrome::Icon> {
@@ -137,11 +143,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             distance: 0.0,
             cursor,
         });
-        self.set_status(
-            localization::Text::TrackDragHint
-                .in_language(display_language)
-                .into(),
-        );
+        if !status_bar::DRAG_SLIDERS {
+            self.set_status(
+                localization::Text::TrackDragHint
+                    .in_language(display_language)
+                    .into(),
+            );
+        }
         self.move_track_drag((f64::from(delta.x) * density, 0.0));
         if released {
             self.finish_track_drag(false);
@@ -152,7 +160,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let display_language = self.language();
         if let Some(drag) = &mut self.track_drag {
             let previous = drag.direction();
+            let marker = drag.marker();
             drag.distance += delta.0 / drag.density;
+            if status_bar::DRAG_SLIDERS {
+                if drag.marker() != marker || drag.direction() != previous {
+                    self.request_redraw();
+                }
+                return;
+            }
             if drag.direction() == previous {
                 return;
             }
@@ -179,6 +194,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     localization::Text::TrackDragHint,
                     localization::Text::TrackDragNext,
                     localization::Text::TrackDragPrevious,
+                    localization::Text::TrackDragCancelled,
                 ]
                 .iter()
                 .any(|text| message == text.in_language(display_language))

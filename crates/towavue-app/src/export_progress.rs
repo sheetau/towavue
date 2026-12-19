@@ -37,12 +37,14 @@ pub(super) struct LoadingProgress {
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn export_gesture_hint(&self) -> Option<GestureHint> {
-        if self.reading_drag.is_some() {
+        if !status_bar::DRAG_SLIDERS && self.reading_drag.is_some() {
             Some(self.reading_adjustment_hint().map_or_else(
                 || GestureHint::Text(self.reading_status()),
                 GestureHint::Reading,
             ))
-        } else if self.held_speed.is_some() || self.track_drag.is_some() {
+        } else if self.held_speed.is_some()
+            || (!status_bar::DRAG_SLIDERS && self.track_drag.is_some())
+        {
             self.status_notice().map(GestureHint::Text)
         } else if self.view_drag.is_some() {
             self.visual_selection_status().map(GestureHint::Text)

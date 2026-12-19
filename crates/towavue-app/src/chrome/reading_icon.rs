@@ -1,4 +1,4 @@
-use egui::{Color32, Rect, TextureHandle, TextureOptions, Ui};
+use egui::{Color32, Painter, Rect, TextureHandle, TextureOptions};
 use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke, Transform};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -10,7 +10,13 @@ pub(super) enum Kind {
     Left,
 }
 
-pub(super) fn paint(ui: &Ui, rect: Rect, selected: bool, direction: Option<bool>, color: Color32) {
+pub(crate) fn paint(
+    painter: &Painter,
+    rect: Rect,
+    selected: bool,
+    direction: Option<bool>,
+    color: Color32,
+) {
     let kind = match (selected, direction) {
         (true, Some(true)) => Kind::FilledLeft,
         (true, _) => Kind::FilledRight,
@@ -18,35 +24,36 @@ pub(super) fn paint(ui: &Ui, rect: Rect, selected: bool, direction: Option<bool>
         (false, Some(false)) => Kind::Right,
         (false, None) => Kind::Outline,
     };
-    let density = ui.ctx().pixels_per_point();
+    let density = painter.ctx().pixels_per_point();
     let size = (16.0 * density).round().clamp(1.0, 256.0) as u32;
-    // One entry per button/context. DPI and state changes replace the old texture.
-    let id = ui.id().with("reading-icon");
-    let cached = ui
+    // Entry previews show all three variants at once. Retain one density per glyph.
+    let id = egui::Id::new(("reading-icon", kind as u8));
+    let cached = painter
         .ctx()
-        .data(|data| data.get_temp::<(Kind, u32, TextureHandle)>(id));
-    let texture = if let Some((old_kind, old_size, texture)) = cached
-        && (old_kind, old_size) == (kind, size)
+        .data(|data| data.get_temp::<(u32, TextureHandle)>(id));
+    let texture = if let Some((old_size, texture)) = cached
+        && old_size == size
     {
         texture
     } else {
         let Some(pixels) = render(kind, size) else {
             return;
         };
-        let texture = ui.ctx().load_texture(
+        let texture = painter.ctx().load_texture(
             "reading-icon",
             egui::ColorImage::from_rgba_premultiplied([size as usize; 2], pixels.data()),
             TextureOptions::LINEAR,
         );
-        ui.ctx()
-            .data_mut(|data| data.insert_temp(id, (kind, size, texture.clone())));
+        painter
+            .ctx()
+            .data_mut(|data| data.insert_temp(id, (size, texture.clone())));
         texture
     };
     // Place each raster texel on a physical pixel instead of filtering it again
     // at a fractional origin after an otherwise correct DPI-sized rasterization.
     let origin = (rect.center() * density - egui::Vec2::splat(size as f32 * 0.5)).round() / density;
     let bounds = Rect::from_min_size(origin, egui::Vec2::splat(size as f32 / density));
-    ui.painter().image(
+    painter.image(
         texture.id(),
         bounds,
         Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
@@ -80,14 +87,29 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
     }
     let filled = kind == Kind::FilledRight;
     let mut image = Pixmap::new(size, size)?;
+    // Align both edges of straight strokes, not just the texture origin.
+    // Round the optical bounds shared by the outline and filled SVGs. An odd
+    // stroke on an even canvas puts the spine half a pixel off center.
+    let side = size as f32;
+    let unit = side / 24.0;
+    let stroke = (1.5 * unit).round().max(1.0);
+    let inset = if filled { 0.0 } else { stroke * 0.5 };
+    let left = (1.25 * unit).round() + inset;
+    let top = (2.25 * unit).round() + inset;
+    let bottom = (19.75 * unit).round() - inset;
+    let width = (side - 2.0 * left).max(1.0);
+    let height = (bottom - top).max(1.0);
     let mut path = PathBuilder::new();
-    if filled {
+    let transform = if filled {
+        let sx = width / 22.0;
+        let sy = height / 18.0;
+        let gutter = ((left + 10.0 * sx).round() - left) / sx;
         path.move_to(22.0, 3.0);
         path.line_to(22.0, 15.0);
         path.cubic_to(22.0, 16.66, 20.66, 18.0, 19.0, 18.0);
         path.line_to(15.0, 18.0);
-        path.cubic_to(13.85, 18.0, 12.75, 18.5, 12.0, 19.36);
-        path.line_to(12.0, 0.81);
+        path.cubic_to(13.85, 18.0, 12.75, 18.5, 22.0 - gutter, 19.36);
+        path.line_to(22.0 - gutter, 0.81);
         path.cubic_to(12.9, 0.29, 13.94, 0.01, 15.0, 0.01);
         path.line_to(19.0, 0.01);
         path.cubic_to(20.66, 0.0, 22.0, 1.35, 22.0, 3.0);
@@ -98,8 +120,8 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
         path.line_to(0.0, 15.0);
         path.cubic_to(0.0, 16.66, 1.35, 18.0, 3.0, 18.0);
         path.line_to(7.0, 18.0);
-        path.cubic_to(8.15, 18.0, 9.25, 18.5, 10.0, 19.36);
-        path.line_to(10.0, 0.81);
+        path.cubic_to(8.15, 18.0, 9.25, 18.5, gutter, 19.36);
+        path.line_to(gutter, 0.81);
         path.cubic_to(9.1, 0.29, 8.06, 0.0, 7.0, 0.0);
         path.close();
         path.move_to(7.21, 9.71);
@@ -114,22 +136,26 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
         path.line_to(7.2, 8.31);
         path.cubic_to(7.59, 8.7, 7.59, 9.33, 7.2, 9.72);
         path.close();
+        Transform::from_row(sx, 0.0, 0.0, sy, left, top)
     } else {
-        path.move_to(11.0, 3.0);
-        path.line_to(11.0, 19.0);
+        let sx = width / 20.0;
+        let sy = height / 16.0;
+        let spine = 1.0 + (((side - stroke) * 0.5).round() + inset - left) / sx;
+        path.move_to(spine, 3.0);
+        path.line_to(spine, 19.0);
         path.move_to(19.0, 17.0);
         path.cubic_to(20.1, 17.0, 21.0, 16.1, 21.0, 15.0);
         path.line_to(21.0, 3.0);
         path.cubic_to(21.0, 1.9, 20.11, 1.0, 19.0, 1.0);
         path.line_to(15.0, 1.0);
-        path.cubic_to(13.43, 1.0, 11.94, 1.74, 11.0, 3.0);
+        path.cubic_to(13.43, 1.0, 11.94, 1.74, spine, 3.0);
         path.cubic_to(10.06, 1.74, 8.57, 1.0, 7.0, 1.0);
         path.line_to(3.0, 1.0);
         path.cubic_to(1.9, 1.0, 1.0, 1.9, 1.0, 3.0);
         path.line_to(1.0, 15.0);
         path.cubic_to(1.0, 16.1, 1.89, 17.0, 3.0, 17.0);
         path.line_to(7.0, 17.0);
-        path.cubic_to(8.57, 17.0, 10.06, 17.74, 11.0, 19.0);
+        path.cubic_to(8.57, 17.0, 10.06, 17.74, spine, 19.0);
         path.cubic_to(11.94, 17.74, 13.43, 17.0, 15.0, 17.0);
         path.line_to(19.0, 17.0);
         path.close();
@@ -138,40 +164,33 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
             path.line_to(7.5, 9.0);
             path.line_to(4.5, 6.0);
         }
-    }
+        Transform::from_row(sx, 0.0, 0.0, sy, left - sx, top - sy)
+    };
     let mut paint = Paint {
         anti_alias: true,
         ..Default::default()
     };
     paint.set_color_rgba8(255, 255, 255, 255);
-    let density = size as f32 / 24.0;
-    let (scale, x, y) = if filled {
-        (21.5 / 22.0, 1.25, 2.54)
-    } else {
-        (1.0, 1.0, 2.0)
-    };
-    let transform = Transform::from_row(
-        scale * density,
-        0.0,
-        0.0,
-        scale * density,
-        x * density,
-        y * density,
-    );
-    let path = path.finish()?;
+    let path = path.finish()?.transform(transform)?;
     if filled {
-        image.fill_path(&path, &paint, FillRule::Winding, transform, None);
+        image.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
     } else {
         image.stroke_path(
             &path,
             &paint,
             &Stroke {
-                width: 1.5,
+                width: stroke,
                 line_cap: LineCap::Round,
                 line_join: LineJoin::Round,
                 ..Default::default()
             },
-            transform,
+            Transform::identity(),
             None,
         );
     }
@@ -181,6 +200,35 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn book_edges_and_spine_land_on_whole_pixels() {
+        for size in [16, 20, 24, 28, 32] {
+            for kind in [Kind::Outline, Kind::FilledRight, Kind::Right] {
+                let image = render(kind, size).expect("book");
+                let middle = size / 2;
+                let mut edges = 0;
+                for x in 0..size {
+                    // The inset chevron is intentionally antialiased.
+                    if kind != Kind::Outline
+                        && x > (size as f32 * 1.25 / 24.0).round() as u32
+                        && x < middle - 1
+                    {
+                        continue;
+                    }
+                    let alpha = image.pixel(x, middle).expect("pixel").alpha();
+                    assert!(
+                        matches!(alpha, 0 | 255),
+                        "{kind:?} at {size}px x={x}: {alpha}"
+                    );
+                    edges += u32::from(alpha == 255);
+                }
+                if kind == Kind::Outline {
+                    assert_eq!(edges, 3 * ((size as f32 / 16.0).round() as u32));
+                }
+            }
+        }
+    }
 
     #[test]
     fn reference_icons_keep_gutter_round_strokes_and_mirrored_entry_arrows_at_each_density() {
@@ -351,6 +399,13 @@ mod tests {
                     assert_eq!(mesh.calc_bounds().size(), egui::Vec2::splat(16.0));
                     let physical = mesh.calc_bounds().min * density;
                     assert!(physical.distance(physical.round()) < 0.001);
+                    if !enabled {
+                        assert!(
+                            mesh.vertices
+                                .iter()
+                                .all(|v| v.color == crate::chrome::DISABLED)
+                        );
+                    }
                     ids.push(mesh.texture_id);
                 }
                 assert_eq!(ids[0], ids[1]);

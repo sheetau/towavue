@@ -921,7 +921,7 @@ fn menu_logo_switches_tint_and_arrow_immediately() {
             vec![egui::Event::PointerMoved(target)],
         ));
         assert_eq!(held.len(), 2);
-        assert_eq!(held[0], (base, chrome::FAINT));
+        assert_eq!(held[0], (base, chrome::MUTED));
         assert_eq!(held[1].1, chrome::FOREGROUND);
         assert!(!arrows.contains(&held[1].0));
         arrows.push(held[1].0);

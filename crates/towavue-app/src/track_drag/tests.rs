@@ -22,6 +22,10 @@ fn horizontal_sliders_follow_motion_without_replacing_the_original_button() {
         context.global_style_mut(chrome::style);
         app.ui_context = Some(context.clone());
         app.media_kind = Some(media);
+        context.global_style_mut(|style| {
+            style.interaction.tooltip_delay = 0.0;
+            style.interaction.show_tooltips_only_when_still = false;
+        });
         let mut textures = None;
         for offset in [-2.0_f64, -0.5, -0.25, 0.0, 0.25, 0.5, 2.0] {
             if media == MediaKind::Image {
@@ -36,6 +40,7 @@ fn horizontal_sliders_follow_motion_without_replacing_the_original_button() {
             let mut actions = vec![];
             let output = context.run_ui(
                 egui::RawInput {
+                    events: vec![egui::Event::PointerMoved(egui::pos2(15.0, 235.0))],
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
                         egui::vec2(420.0, 250.0),
@@ -48,6 +53,17 @@ fn horizontal_sliders_follow_motion_without_replacing_the_original_button() {
             );
             assert!(actions.is_empty());
             assert_eq!(output.platform_output.cursor_icon, egui::CursorIcon::None);
+            assert!(
+                !output
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+                if [localization::Text::ReadingMode, localization::Text::ReadingUnsavedHelp,
+                    localization::Text::PlaybackUnavailableHelp, localization::Text::PlayReplay,
+                    localization::Text::TimelineEmptyHelp].iter().any(|label|
+                    t.galley.text().starts_with(label.in_language(app.language()))))),
+                "the pinned pointer must not reopen the source tooltip"
+            );
             let mut shapes = output.shapes.iter();
             let marker = shapes
                 .find_map(|s| match &s.shape {

@@ -65,6 +65,11 @@ pub(crate) fn paint(
 // canvas. Outline strokes are one logical pixel in the 16-point glyph box.
 // See assets/reading-icons/README.md for the retained source artwork.
 fn render(kind: Kind, size: u32) -> Option<Pixmap> {
+    // Fit two equal whole-pixel leaves plus the spine in the original slot.
+    // When their parity differs from the slot, keep the spare pixel on the
+    // same side for every state, including mirrored entry and filled glyphs.
+    let stroke_px = (size as f32 / 16.0).round().max(1.0) as u32;
+    let spare = (size - stroke_px) % 2;
     if matches!(kind, Kind::Left | Kind::FilledLeft) {
         // Mirror final texels so left/right are exactly symmetric at every DPI.
         let source = render(
@@ -77,9 +82,9 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
         )?;
         let mut result = Pixmap::new(size, size)?;
         for y in 0..size as usize {
-            for x in 0..size as usize {
+            for x in spare as usize..size as usize {
                 let from = (y * size as usize + x) * 4;
-                let to = (y * size as usize + size as usize - 1 - x) * 4;
+                let to = (y * size as usize + size as usize - 1 - x + spare as usize) * 4;
                 result.data_mut()[to..to + 4].copy_from_slice(&source.data()[from..from + 4]);
             }
         }
@@ -87,23 +92,22 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
     }
     let filled = kind == Kind::FilledRight;
     let mut image = Pixmap::new(size, size)?;
-    // Align both edges of straight strokes, not just the texture origin.
-    // Round the optical bounds shared by the outline and filled SVGs. An odd
-    // stroke on an even canvas puts the spine half a pixel off center.
     let side = size as f32;
     let unit = side / 24.0;
-    let stroke = (1.5 * unit).round().max(1.0);
+    let stroke = stroke_px as f32;
     let inset = if filled { 0.0 } else { stroke * 0.5 };
-    let left = (1.25 * unit).round() + inset;
-    let top = (2.25 * unit).round() + inset;
-    let bottom = (19.75 * unit).round() - inset;
-    let width = (side - 2.0 * left).max(1.0);
+    let margin = unit.floor();
+    let left = margin + spare as f32 + inset;
+    let top_margin = (2.25 * unit).floor();
+    let top = top_margin + inset;
+    let bottom = (20.0 * unit).round() - inset;
+    let width = (side - margin - inset - left).max(1.0);
     let height = (bottom - top).max(1.0);
     let mut path = PathBuilder::new();
     let transform = if filled {
         let sx = width / 22.0;
         let sy = height / 18.0;
-        let gutter = ((left + 10.0 * sx).round() - left) / sx;
+        let gutter = (width - stroke) * 0.5 / sx;
         path.move_to(22.0, 3.0);
         path.line_to(22.0, 15.0);
         path.cubic_to(22.0, 16.66, 20.66, 18.0, 19.0, 18.0);
@@ -140,7 +144,7 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
     } else {
         let sx = width / 20.0;
         let sy = height / 16.0;
-        let spine = 1.0 + (((side - stroke) * 0.5).round() + inset - left) / sx;
+        let spine = 11.0;
         path.move_to(spine, 3.0);
         path.line_to(spine, 19.0);
         path.move_to(19.0, 17.0);
@@ -194,6 +198,15 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
             None,
         );
     }
+    // Rounded joins can leave subpixel coverage just outside the aligned
+    // optical bounds. Keep the top margin and spare column fully transparent.
+    let stride = size as usize * 4;
+    image.data_mut()[..top_margin as usize * stride].fill(0);
+    if spare != 0 {
+        for row in image.data_mut().chunks_exact_mut(stride) {
+            row[..4].fill(0);
+        }
+    }
     Some(image)
 }
 
@@ -203,28 +216,37 @@ mod tests {
 
     #[test]
     fn book_edges_and_spine_land_on_whole_pixels() {
-        for size in [16, 20, 24, 28, 32] {
+        for (size, page_width, stroke) in [
+            (16, 7, 1),
+            (20, 9, 1),
+            (24, 10, 2),
+            (28, 12, 2),
+            (32, 14, 2),
+        ] {
             for kind in [Kind::Outline, Kind::FilledRight, Kind::Right] {
                 let image = render(kind, size).expect("book");
                 let middle = size / 2;
-                let mut edges = 0;
+                let right = size - size / 24;
+                let spine = right - page_width - stroke;
+                let left = spine - page_width;
                 for x in 0..size {
-                    // The inset chevron is intentionally antialiased.
-                    if kind != Kind::Outline
-                        && x > (size as f32 * 1.25 / 24.0).round() as u32
-                        && x < middle - 1
-                    {
+                    // Test the actual book edges, excluding the antialiased chevron.
+                    if kind != Kind::Outline && (left + stroke..spine).contains(&x) {
                         continue;
                     }
-                    let alpha = image.pixel(x, middle).expect("pixel").alpha();
-                    assert!(
-                        matches!(alpha, 0 | 255),
-                        "{kind:?} at {size}px x={x}: {alpha}"
+                    let paper = (left..spine).contains(&x) || (spine + stroke..right).contains(&x);
+                    let ink = if kind == Kind::FilledRight {
+                        paper
+                    } else {
+                        (left..left + stroke).contains(&x)
+                            || (spine..spine + stroke).contains(&x)
+                            || (right - stroke..right).contains(&x)
+                    };
+                    assert_eq!(
+                        image.pixel(x, middle).expect("pixel").alpha(),
+                        if ink { 255 } else { 0 },
+                        "{kind:?} at {size}px x={x}"
                     );
-                    edges += u32::from(alpha == 255);
-                }
-                if kind == Kind::Outline {
-                    assert_eq!(edges, 3 * ((size as f32 / 16.0).round() as u32));
                 }
             }
         }
@@ -277,10 +299,11 @@ mod tests {
                         .expect("icon pixels");
                 }
             }
+            let spare = if size == 32 { 0 } else { 1 };
             for y in 0..size {
-                for x in 0..size {
+                for x in spare..size {
                     let a = ((y * size + x) * 4) as usize;
-                    let b = ((y * size + size - 1 - x) * 4) as usize;
+                    let b = ((y * size + size - 1 - x + spare) * 4) as usize;
                     assert_eq!(&images[2].data()[a..a + 4], &images[3].data()[b..b + 4]);
                     assert_eq!(&images[1].data()[a..a + 4], &images[4].data()[b..b + 4]);
                 }

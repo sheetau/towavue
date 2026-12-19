@@ -768,6 +768,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::PlaybackRateHelp => "Velocidad de reproducción · clic para alternar · rueda para ajustar (no afecta la exportación)",
         Text::PlaybackVolumeHelp => "Volumen de reproducción · rueda para ajustar (no afecta la exportación)",
         Text::ReadingMode => "Modo de lectura",
+        Text::ReadingFirstScale => "primera",
         Text::ReadingDragHelp => "Arrastra arriba/abajo: imágenes por página\nArrastra izquierda/derecha: imágenes en la primera página\nSuelta para confirmar; Escape para cancelar",
         Text::ReadingUnsavedHelp => "Guarda o deshaz las ediciones sin guardar antes de entrar al modo de lectura",
         Text::ShortcutEditHint => "Haz doble clic en un comando para editar su asignación de tecla",

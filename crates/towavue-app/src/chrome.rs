@@ -439,7 +439,7 @@ pub fn tab_audio_button(
 }
 
 pub fn button(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
-    button_with_sense(ui, icon, label, egui::Sense::click(), 24.0)
+    button_with_sense(ui, icon, label, egui::Sense::click(), 24.0).help_text(label)
 }
 
 /// Keep the status control inside the shared row height.
@@ -484,8 +484,7 @@ fn button_with_sense(
                 ui.add_sized([size, size], button)
             }
         })
-        .inner
-        .help_text(label);
+        .inner;
     crate::fluent::paint(
         ui,
         response.rect,

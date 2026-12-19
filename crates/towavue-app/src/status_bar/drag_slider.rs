@@ -76,14 +76,27 @@ pub(super) fn reading(button: &Response, drag: &ReadingDrag) {
     let pages = drag.settings.page_count;
     let first = drag.settings.first_page_count;
     let (up, right) = drag.marker_offsets();
-    // Compress only the tick spacing in short or narrow windows.
+    let label = painter.layout_no_wrap(
+        crate::localization::Text::ReadingFirstScale
+            .in_language(crate::localization::language(&button.ctx))
+            .into(),
+        egui::FontId::proportional(10.0),
+        chrome::MUTED,
+    );
+    // Reserve the label and the same end padding on both arms before fitting ticks.
+    const GAP: f32 = 3.0;
+    const END: f32 = 6.0;
+    const VERTICAL_TICKS: usize = 9;
+    let prefix = label.size().x + GAP * 2.0;
     let bounds = button.ctx.content_rect();
-    let vertical = ((book.top() - bounds.top() - 6.0) / 10.0).clamp(0.0, PITCH);
-    let horizontal = ((bounds.right() - book.right() - 4.0) / pages as f32).clamp(0.0, PITCH);
+    let vertical =
+        ((book.top() - bounds.top() - GAP - END) / VERTICAL_TICKS as f32).clamp(0.0, PITCH);
+    let horizontal =
+        ((bounds.right() - book.right() - prefix - END) / pages as f32).clamp(0.0, PITCH);
     let mut column = book;
-    column.min.y -= 10.0 * vertical + 6.0;
+    column.min.y -= VERTICAL_TICKS as f32 * vertical + GAP + END;
     let mut row = book;
-    row.max.x += pages as f32 * horizontal + 4.0;
+    row.max.x += pages as f32 * horizontal + prefix + END;
     painter.rect_filled(column, chrome::RADIUS_XS, chrome::SURFACE);
     painter.rect_filled(row, chrome::RADIUS_XS, chrome::SURFACE);
     chrome::paint_reading_icon(
@@ -94,24 +107,25 @@ pub(super) fn reading(button: &Response, drag: &ReadingDrag) {
         chrome::FOREGROUND,
     );
 
-    for (axis, pitch, count, min, value, offset) in [
-        (vec2(0.0, -1.0), vertical, 10, 2, pages, up),
-        (vec2(1.0, 0.0), horizontal, pages, 1, first, right),
+    painter.galley(
+        book.right_center() + vec2(GAP, -label.size().y * 0.5),
+        label,
+        chrome::MUTED,
+    );
+    for (axis, start, pitch, count, min, value, offset) in [
+        (vec2(0.0, -1.0), GAP, vertical, 10, 2, pages, up),
+        (vec2(1.0, 0.0), prefix, horizontal, pages, 1, first, right),
     ] {
-        let tick = |n: f32| center + axis * (SIDE * 0.5 + 3.0 + (n - 0.5) * pitch);
+        let tick = |n: f32| center + axis * (SIDE * 0.5 + start + (n - min as f32 + 0.5) * pitch);
         let marker = (value as f32 + offset).clamp(min as f32, count as f32);
         painter.circle_filled(tick(marker), RADIUS.min(pitch * 0.5), chrome::TRACK);
-        for n in 1..=count {
+        for n in min..=count {
             painter.text(
                 tick(n as f32),
                 egui::Align2::CENTER_CENTER,
                 n.to_string(),
                 egui::FontId::proportional(10.0_f32.min(pitch)),
-                if n < min {
-                    chrome::DISABLED
-                } else {
-                    tint(n == value)
-                },
+                tint(n == value),
             );
         }
     }

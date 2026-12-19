@@ -266,6 +266,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         } else {
                             chrome::Icon::Play
                         };
+                        let label = self.command_hint(
+                            CommandId::TogglePause,
+                            if playing {
+                                localization::Text::Pause
+                            } else {
+                                localization::Text::PlayReplay
+                            }
+                            .in_language(language),
+                        );
                         let play = ui
                             .add_enabled_ui(!self.command_context().playback_blocked, |ui| {
                                 chrome::transport_button(
@@ -275,18 +284,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         .filter(|_| !DRAG_SLIDERS)
                                         .and_then(track_drag::Drag::icon)
                                         .unwrap_or(transport),
-                                    &self.command_hint(
-                                        CommandId::TogglePause,
-                                        if playing {
-                                            localization::Text::Pause.in_language(language)
-                                        } else {
-                                            localization::Text::PlayReplay.in_language(language)
-                                        },
-                                    ),
+                                    &label,
                                 )
                             })
-                            .inner
-                            .disabled_help_text(
+                            .inner;
+                        if self.track_drag.is_none() && !play.dragged() {
+                            play.clone().help_text(label).disabled_help_text(
                                 if self.playback_duration() == Some(Duration::ZERO) {
                                     localization::Text::TimelineEmptyHelp.in_language(language)
                                 } else {
@@ -294,6 +297,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         .in_language(language)
                                 },
                             );
+                        }
                         if DRAG_SLIDERS && let Some(drag) = &self.track_drag {
                             drag_slider::transport(&play, transport, drag);
                         }
@@ -521,14 +525,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         if response.clicked() {
                             actions.push(UiAction::Command(CommandId::ToggleReadingMode));
                         }
-                        response
-                            .help_ui(|ui| {
-                                ui.label(label);
-                                ui.label(localization::Text::ReadingDragHelp.in_language(language));
-                            })
-                            .disabled_help_text(
-                                localization::Text::ReadingUnsavedHelp.in_language(language),
-                            );
+                        if self.reading_drag.is_none() && !response.dragged() {
+                            response
+                                .help_ui(|ui| {
+                                    ui.label(label);
+                                    ui.label(
+                                        localization::Text::ReadingDragHelp.in_language(language),
+                                    );
+                                })
+                                .disabled_help_text(
+                                    localization::Text::ReadingUnsavedHelp.in_language(language),
+                                );
+                        }
                         if let Some(position) = &info.image_position
                             && item(ui, RichText::new(position).size(chrome::TEXT_LG), true)
                                 .help_text(info.folder_tooltip())

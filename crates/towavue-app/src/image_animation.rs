@@ -266,6 +266,15 @@ where
             image.frame_index + 1,
             image.decoded.frames.len()
         );
+        let play_label = self.command_hint(
+            CommandId::TogglePause,
+            if playing {
+                localization::Text::Pause
+            } else {
+                localization::Text::PlayReplay
+            }
+            .in_language(language),
+        );
         if chrome::transport_button(
             ui,
             if playing {
@@ -273,16 +282,9 @@ where
             } else {
                 chrome::Icon::Play
             },
-            &self.command_hint(
-                CommandId::TogglePause,
-                if playing {
-                    localization::Text::Pause
-                } else {
-                    localization::Text::PlayReplay
-                }
-                .in_language(language),
-            ),
+            &play_label,
         )
+        .help_text(play_label)
         .clicked()
         {
             actions.push(UiAction::Command(CommandId::TogglePause));

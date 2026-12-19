@@ -83,18 +83,33 @@ fn reading_sliders_show_both_counts_with_and_without_export() {
                     }
                     let pages = app.reading_settings.page_count;
                     let first = app.reading_settings.first_page_count;
-                    assert_eq!(ticks.len(), 10 + pages);
+                    assert_eq!(ticks.len(), 9 + pages);
                     assert_eq!(markers.len(), 2);
-                    assert_eq!(ticks[0], (1, chrome::DISABLED));
-                    for (scale, selected) in [(&ticks[..10], pages), (&ticks[10..], first)] {
+                    for (scale, min, selected) in [(&ticks[..9], 2, pages), (&ticks[9..], 1, first)]
+                    {
                         for (i, &(n, tint)) in scale.iter().enumerate() {
-                            assert_eq!(n, i + 1);
+                            assert_eq!(n, i + min);
                             assert_eq!(tint == chrome::FOREGROUND, n == selected);
                         }
                     }
                     let book = egui::pos2(markers[0].x, markers[1].y);
-                    assert_eq!(book.y - markers[0].y, 7.0 + 16.0 * pages as f32);
-                    assert_eq!(markers[1].x - book.x, 7.0 + 16.0 * first as f32);
+                    let mut labels = output.shapes.iter().filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t)
+                            if t.galley.text() == Text::ReadingFirstScale.in_language(language) =>
+                        {
+                            Some(t)
+                        }
+                        _ => None,
+                    });
+                    let label = labels.next().expect("first-spread label");
+                    assert!(labels.next().is_none());
+                    assert!((label.pos.x - book.x - 15.0).abs() < 1.0);
+                    assert_eq!(book.y - markers[0].y, 23.0 + 16.0 * (pages - 2) as f32);
+                    let last = book.x + 10.0 + label.galley.size().x + 16.0 * pages as f32;
+                    assert!((markers[1].x - (last - 16.0 * (pages - first) as f32)).abs() < 0.01);
+                    assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                        egui::Shape::Rect(r) if r.fill == chrome::SURFACE
+                            && (r.rect.right() - last - 14.0).abs() < 0.01)));
                 }
                 assert!(app.finish_reading_drag(true));
                 assert_eq!(

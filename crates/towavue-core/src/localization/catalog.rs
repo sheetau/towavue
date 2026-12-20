@@ -1304,6 +1304,7 @@ messages! {
     CommandSeekBackwardLarge => ("Long seek backward", "大きく戻す", "Большая перемотка назад"),
     CommandSeekForwardLarge => ("Long seek forward", "大きく進める", "Большая перемотка вперёд"),
     CommandSeekStep => ("Seek interval", "シーク量", "Шаг перемотки"),
+    CommandFullscreenSeekBar => ("Show bar on fullscreen seek", "全画面シーク時にバーを表示", "Панель при перемотке на весь экран"),
     CommandSeekMultiplier => ("Long seek multiplier", "大シーク倍率", "Множитель перемотки"),
     CommandSeekVideo0 => ("Seek to 0%", "0%の位置へ移動", "Перейти к 0%"),
     CommandSeekVideo10 => ("Seek to 10%", "10%の位置へ移動", "Перейти к 10%"),

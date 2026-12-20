@@ -91,7 +91,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             clock.set_paused(true);
         }
         self.state = PlaybackState::Paused;
-        self.seek_to(target);
+        self.seek_from_command(target);
     }
 
     pub(super) fn cancel_frame_steps(&mut self) {
@@ -264,7 +264,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match result {
             Ok(Some(target)) => {
                 let queued = std::mem::take(&mut self.frame_steps.queued);
-                self.seek_to(target);
+                self.seek_from_command(target);
                 if self.state != PlaybackState::Paused || self.generation == request.generation {
                     return;
                 }

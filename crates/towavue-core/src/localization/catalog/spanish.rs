@@ -1276,6 +1276,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::CommandSeekBackwardLarge => "Retroceso largo",
         Text::CommandSeekForwardLarge => "Avance largo",
         Text::CommandSeekStep => "Intervalo de salto",
+        Text::CommandFullscreenSeekBar => "Mostrar barra al buscar en pantalla completa",
         Text::CommandSeekMultiplier => "Multiplicador de salto largo",
         Text::CommandSeekVideo0 => "Ir al 0%",
         Text::CommandSeekVideo10 => "Ir al 10%",

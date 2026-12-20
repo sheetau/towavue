@@ -83,6 +83,7 @@ fn preference_restart_child() {
         );
         use crate::palette::numeric_value::Field;
         assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (5, 2));
+        assert!(!app.shows_fullscreen_seek_bar());
         Field::SeekStep.apply(7, app);
         Field::SeekMultiplier.apply(3, app);
         Field::Size.apply(145, app);
@@ -96,6 +97,7 @@ fn preference_restart_child() {
             CommandId::FolderNavigationStop,
             CommandId::ToggleReuseFolderTab,
             CommandId::ReuseFolderTabSameKind,
+            CommandId::ToggleFullscreenSeekBar,
             CommandId::ToggleTabIcons,
             CommandId::ToggleTransparencyBackground,
             CommandId::FilmstripRow,
@@ -151,6 +153,7 @@ fn preference_restart_child() {
         );
         assert_eq!(app.view_resize_mode, view_resize::Mode::Fit);
         assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+        assert!(app.shows_fullscreen_seek_bar());
         assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
         assert!(app.shows_transparency_background());
         assert!(
@@ -216,6 +219,7 @@ fn preference_restart_child() {
 
 fn verify(app: &WindowApplication) {
     assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+    assert!(app.shows_fullscreen_seek_bar());
     assert_eq!(app.subtitle_settings().appearance.scale_percent, 145);
     assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
     assert!(

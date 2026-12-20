@@ -195,6 +195,7 @@ const AUDIO_EVENT_POLL_INTERVAL: Duration = Duration::from_millis(20);
 const FOLDER_EVENT_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const PREFIX_TIMEOUT: Duration = Duration::from_secs(5);
 const STATUS_MESSAGE_DURATION: Duration = Duration::from_secs(4);
+const FULLSCREEN_SEEK_DURATION: Duration = Duration::from_secs(2);
 const VIDEO_EARLY_TOLERANCE: Duration = Duration::from_millis(5);
 const VIDEO_LATE_TOLERANCE: Duration = Duration::from_millis(40);
 const FULLSCREEN_CONTROL_BAND: f32 = 48.0;
@@ -1160,6 +1161,8 @@ struct Application<N> {
     fullscreen: bool,
     fullscreen_from_maximized: bool,
     fullscreen_controls_visible: bool,
+    fullscreen_seek_bar: bool,
+    fullscreen_seek_until: Option<Instant>,
     viewing_cursor: cursor::ViewingCursor,
     platform_cursor: egui::CursorIcon,
     media_cursors: Option<cursor::MediaCursors>,
@@ -1500,6 +1503,8 @@ where
             fullscreen: false,
             fullscreen_from_maximized: false,
             fullscreen_controls_visible: false,
+            fullscreen_seek_bar: false,
+            fullscreen_seek_until: None,
             viewing_cursor: cursor::ViewingCursor::default(),
             platform_cursor: egui::CursorIcon::Default,
             media_cursors: None,
@@ -2359,6 +2364,7 @@ where
     }
 
     fn take_playback_tab_state(&mut self) -> playback_tab::RetainedPlaybackTab {
+        self.fullscreen_seek_until = None;
         resume::record(self, true);
         let position = self.current_position();
         self.cancel_view_drag();
@@ -2475,6 +2481,7 @@ where
     }
 
     fn next_media_instance(&mut self) {
+        self.fullscreen_seek_until = None;
         self.video_scrub = None;
         self.video_sheets.clear();
         self.media_sequence = self
@@ -6068,6 +6075,7 @@ where
                             folder_loop: self.folder_navigation_loop && !self.reading_mode,
                             reuse_folder_tab: self.folder_tab_reuse_mode(),
                             everything_dialogs: self.uses_everything_dialogs(),
+                            fullscreen_seek_bar: self.shows_fullscreen_seek_bar(),
                             tab_icons: show_tab_icons,
                             folder_pinned,
                             transparency_background: show_transparency_background,
@@ -6940,14 +6948,30 @@ where
                     .unwrap_or(false),
             )
         });
-        // Only hover opens the bar. An existing pointer gesture retains it through
-        // release, but a new press in the content must not inherit that ownership.
+        // A seek reveal never owns a pointer gesture. Hover and a press on the
+        // bar take over normally, while a content press or focus loss cancels it.
+        if let Some(until) = self.fullscreen_seek_until {
+            let remaining = until.saturating_duration_since(Instant::now());
+            if remaining.is_zero()
+                || !eligible
+                || !focused
+                || held
+                || at_edge
+                || !self.shows_fullscreen_seek_bar()
+            {
+                self.fullscreen_seek_until = None;
+            } else {
+                context.request_repaint_after(remaining);
+            }
+        }
         self.fullscreen_controls_visible = (self.fullscreen
             && (self.update_is_held()
                 || self.active_export.is_some() && self.export_error.is_none()))
             || (eligible
                 && focused
-                && ((!held && at_edge) || (was_visible && held && !outside_press)));
+                && (self.fullscreen_seek_until.is_some()
+                    || (!held && at_edge)
+                    || (was_visible && held && !outside_press)));
         if self.fullscreen
             && !self.fullscreen_controls_visible
             && controls_have_focus()
@@ -8555,6 +8579,11 @@ where
             }
             CommandId::ToggleGroupDroppedImages => {
                 self.group_dropped_images = !self.groups_dropped_images();
+            }
+            CommandId::ToggleFullscreenSeekBar => {
+                self.fullscreen_seek_bar = !self.shows_fullscreen_seek_bar();
+                self.fullscreen_seek_until = None;
+                self.request_redraw();
             }
             CommandId::ToggleEverythingDialogs => {
                 self.everything_dialogs = !self.uses_everything_dialogs();
@@ -10889,6 +10918,7 @@ where
     }
 
     fn clear_active_media(&mut self) {
+        self.fullscreen_seek_until = None;
         self.filmstrip_browser
             .switch_tab(None, self.ui_context.as_ref());
         self.keyboard_settings.cancel_capture();
@@ -11393,7 +11423,7 @@ where
             .relative_seek_notice
             .filter(|(shown, _)| shown.elapsed() < STATUS_MESSAGE_DURATION)
             .map_or(0, |(_, delta)| delta);
-        if let Some(target) = self.seek_to_target(target) {
+        if let Some(target) = self.seek_from_command(target) {
             let delta = previous.saturating_add(
                 target
                     .as_nanoseconds()
@@ -11417,7 +11447,24 @@ where
         };
         let end = media_time(duration).as_nanoseconds();
         let target = (i128::from(end) * i128::from(percent) / 100) as i64;
-        self.seek_to(MediaTime::from_nanoseconds(target));
+        self.seek_from_command(MediaTime::from_nanoseconds(target));
+    }
+
+    // Only explicit transport commands reveal the bar. Restores, replay,
+    // track changes and pointer scrubbing also seek through the same session.
+    fn seek_from_command(&mut self, target: MediaTime) -> Option<MediaTime> {
+        self.relative_seek_notice = None;
+        let previous = self.generation;
+        let position = self.seek_to_target(target);
+        if self.generation != previous
+            && self.fullscreen
+            && (!self.fullscreen_controls_visible || self.fullscreen_seek_until.is_some())
+            && self.shows_fullscreen_seek_bar()
+        {
+            self.fullscreen_seek_until = Some(Instant::now() + FULLSCREEN_SEEK_DURATION);
+            self.request_redraw();
+        }
+        position
     }
 
     fn seek_to(&mut self, target: MediaTime) {
@@ -12543,6 +12590,7 @@ where
             selection::release_focus(context);
         }
         self.fullscreen_controls_visible = false;
+        self.fullscreen_seek_until = None;
         self.viewing_cursor.activity();
         if let Some(window) = &self.window {
             let _transitions = self
@@ -13514,7 +13562,8 @@ where
     fn cursor_can_hide(&self, pointer_ready: bool) -> bool {
         pointer_ready
             && self.fullscreen
-            && !self.fullscreen_controls_visible
+            && (!self.fullscreen_controls_visible
+                || (self.viewing_cursor.hidden && self.fullscreen_seek_until.is_some()))
             && matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
             // Keyboard navigation can briefly load a replacement without pointer activity.
             && (self.viewing_cursor.hidden || (!self.image_loading && !self.image_edit_pending))
@@ -27118,6 +27167,62 @@ mod tests {
                 app.toggle_pause();
                 for kind in [MediaKind::Video, MediaKind::Audio] {
                     app.media_kind = Some(kind);
+                    app.fullscreen = true;
+                    app.state = PlaybackState::Paused;
+                    app.dispatch(CommandId::SeekForward);
+                    assert!(app.fullscreen_seek_until.is_none(), "off by default");
+                    app.dispatch(CommandId::ToggleFullscreenSeekBar);
+                    app.seek_to(time(0));
+                    assert!(app.fullscreen_seek_until.is_none(), "internal seek");
+                    app.process_shortcut("Right".parse().expect("relative seek"));
+                    assert!(app.fullscreen_seek_until.is_some());
+                    let context = fonts::test_context();
+                    context.enable_accesskit();
+                    let draw = |app: &mut Application<_>| {
+                        let output = context.run_ui(
+                            egui::RawInput {
+                                focused: true,
+                                screen_rect: Some(egui::Rect::from_min_size(
+                                    egui::Pos2::ZERO,
+                                    egui::vec2(960.0, 576.0),
+                                )),
+                                ..Default::default()
+                            },
+                            |_| {
+                                app.draw_fullscreen_controls(
+                                    &context,
+                                    &mut Vec::new(),
+                                    &mut Vec::new(),
+                                );
+                            },
+                        );
+                        output
+                            .platform_output
+                            .accesskit_update
+                            .expect("controls")
+                            .nodes
+                            .iter()
+                            .any(|(_, node)| node.label() == Some("Playback position (seconds)"))
+                    };
+                    draw(&mut app);
+                    assert!(draw(&mut app), "seek shows compact progress for {kind:?}");
+                    let now = Instant::now();
+                    app.fullscreen_seek_until = Some(now + Duration::from_millis(100));
+                    app.process_shortcut("5".parse().expect("percentage seek"));
+                    let until = app.fullscreen_seek_until.expect("refreshed reveal");
+                    assert!(until >= now + FULLSCREEN_SEEK_DURATION);
+                    assert!(until <= Instant::now() + FULLSCREEN_SEEK_DURATION);
+                    app.fullscreen_seek_until = Some(Instant::now());
+                    assert!(!draw(&mut app));
+                    assert!(!app.fullscreen_controls_visible);
+                    app.fullscreen_controls_visible = true;
+                    app.dispatch(CommandId::SeekBackward);
+                    assert!(app.fullscreen_seek_until.is_none(), "hover keeps ownership");
+                    app.fullscreen_controls_visible = false;
+                    app.fullscreen = false;
+                    app.dispatch(CommandId::SeekBackward);
+                    assert!(app.fullscreen_seek_until.is_none(), "windowed");
+                    app.dispatch(CommandId::ToggleFullscreenSeekBar);
                     for (key, forward) in
                         [("Left", false), ("J", false), ("Right", true), ("L", true)]
                     {

@@ -94,6 +94,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         );
     }
 
+    pub(super) fn shows_fullscreen_seek_bar(&self) -> bool {
+        self.view_preferences
+            .as_ref()
+            .map_or(self.fullscreen_seek_bar, |store| {
+                store.value(Key::FullscreenSeekBar) != 0
+            })
+    }
+
     pub(super) fn uses_everything_dialogs(&self) -> bool {
         self.view_preferences
             .as_ref()
@@ -140,6 +148,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             },
             shuffled: store.value(Key::AudioShuffle) != 0,
         };
+        self.fullscreen_seek_bar = store.value(Key::FullscreenSeekBar) != 0;
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.transparency_background = store.value(Key::TransparencyBackground) != 0;
@@ -376,6 +385,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 (Key::AudioShuffle, u16::from(shuffled))
             }
             ToggleEverythingDialogs => (Key::EverythingDialogs, u16::from(self.everything_dialogs)),
+            ToggleFullscreenSeekBar => {
+                (Key::FullscreenSeekBar, u16::from(self.fullscreen_seek_bar))
+            }
             ToggleTabIcons => (Key::TabIcons, u16::from(self.tab_icons)),
             ToggleTransparencyBackground => (
                 Key::TransparencyBackground,

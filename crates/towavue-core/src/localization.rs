@@ -93,6 +93,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::SeekForwardLarge => Text::CommandSeekForwardLarge,
         CommandId::SeekStep => Text::CommandSeekStep,
         CommandId::SeekMultiplier => Text::CommandSeekMultiplier,
+        CommandId::ToggleFullscreenSeekBar => Text::CommandFullscreenSeekBar,
         CommandId::SeekVideo0 => Text::CommandSeekVideo0,
         CommandId::SeekVideo10 => Text::CommandSeekVideo10,
         CommandId::SeekVideo20 => Text::CommandSeekVideo20,

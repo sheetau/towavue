@@ -54,6 +54,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         SeekBackwardLarge => "large seek backward|long rewind|大きく巻き戻し",
         SeekForwardLarge => "large seek forward|long skip|大きく早送り",
         SeekStep => "seek seconds|skip interval|シーク秒数|移動量",
+        ToggleFullscreenSeekBar => {
+            "seek progress status bar|fullscreen controls|全画面|シーク|ステータスバー"
+        }
         SeekMultiplier => "seek multiplier|long skip|シーク倍率",
         SeekVideo0 => "restart|beginning|jump to start|最初に戻る|先頭",
         SeekVideo10 | SeekVideo20 | SeekVideo30 | SeekVideo40 | SeekVideo50 | SeekVideo60

@@ -18,6 +18,7 @@ pub enum ViewPreference {
     VolumeStep,
     SeekStep,
     SeekMultiplier,
+    FullscreenSeekBar,
     SubtitleScale,
     SubtitleEdge,
     Nearest,
@@ -43,11 +44,12 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::Resize,
         Self::VolumeStep,
         Self::SeekStep,
         Self::SeekMultiplier,
+        Self::FullscreenSeekBar,
         Self::SubtitleScale,
         Self::SubtitleEdge,
         Self::Nearest,
@@ -78,6 +80,7 @@ impl ViewPreference {
             Self::VolumeStep => "volume-step",
             Self::SeekStep => "seek-step",
             Self::SeekMultiplier => "seek-multiplier",
+            Self::FullscreenSeekBar => "fullscreen-seek-bar",
             Self::SubtitleScale => "subtitle-scale",
             Self::SubtitleEdge => "subtitle-edge",
             Self::Nearest => "nearest",

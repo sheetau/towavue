@@ -15,6 +15,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
         for (command, enabled) in [
             (ToggleGroupDroppedImages, self.groups_dropped_images()),
             (ToggleEverythingDialogs, self.uses_everything_dialogs()),
+            (ToggleFullscreenSeekBar, self.shows_fullscreen_seek_bar()),
             (ToggleTabIcons, self.shows_tab_icons()),
             (ToggleFolderPin, self.current_folder_pinned()),
             (

@@ -215,6 +215,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 SeekForwardLarge,
                 SeekStep,
                 SeekMultiplier,
+                ToggleFullscreenSeekBar,
             ],
             &[RateDown, RateUp, ResetRate],
             &[PreviousVideoFrame, NextVideoFrame],
@@ -1654,6 +1655,10 @@ mod tests {
         navigate(egui::Key::ArrowLeft, false, "Transparency background");
         navigate(egui::Key::ArrowDown, false, "Seek interval");
         navigate(egui::Key::ArrowDown, false, "Long seek multiplier");
+        navigate(egui::Key::ArrowDown, false, "Show bar on fullscreen seek");
+        navigate(egui::Key::ArrowRight, false, "Off");
+        navigate(egui::Key::ArrowDown, false, "On");
+        navigate(egui::Key::ArrowLeft, false, "Show bar on fullscreen seek");
         navigate(egui::Key::ArrowDown, false, "Listening volume step");
         navigate(egui::Key::ArrowRight, false, "2%");
         navigate(egui::Key::ArrowDown, false, "5%");
@@ -1916,7 +1921,7 @@ mod tests {
             (
                 "View",
                 2,
-                13,
+                14,
                 "step_audio_",
                 StepAudioForward,
                 towavue_core::MediaKind::Audio,
@@ -2141,6 +2146,7 @@ mod tests {
                             command,
                             ToggleImageInterpolation
                                 | ToggleImageMinification
+                                | ToggleFullscreenSeekBar
                                 | ToggleEverythingDialogs
                                 | ToggleTabIcons
                                 | ToggleTransparencyBackground

@@ -16,6 +16,7 @@ pub(crate) struct Choices {
     pub folder_pinned: bool,
     pub transparency_background: bool,
     pub everything_dialogs: bool,
+    pub fullscreen_seek_bar: bool,
     pub group_dropped_images: bool,
     pub filmstrip_grid: bool,
     pub reuse_folder_tab: u16,
@@ -39,6 +40,7 @@ impl Default for Choices {
             folder_pinned: false,
             transparency_background: false,
             everything_dialogs: true,
+            fullscreen_seek_bar: false,
             group_dropped_images: true,
             filmstrip_grid: true,
             reuse_folder_tab: 0,
@@ -88,6 +90,13 @@ pub(crate) fn options(command: CommandId) -> Option<Options> {
             &[
                 (ToggleGroupDroppedImages, Text::Off),
                 (ToggleGroupDroppedImages, Text::ReuseFolderTabOn),
+            ],
+        ),
+        ToggleFullscreenSeekBar => (
+            Text::CommandFullscreenSeekBar,
+            &[
+                (ToggleFullscreenSeekBar, Text::Off),
+                (ToggleFullscreenSeekBar, Text::ReuseFolderTabOn),
             ],
         ),
         ToggleEverythingDialogs => (
@@ -256,6 +265,7 @@ pub(super) fn submenu(
         },
         ToggleImageInterpolation
         | ToggleImageMinification
+        | ToggleFullscreenSeekBar
         | ToggleEverythingDialogs
         | ToggleTabIcons
         | ToggleTransparencyBackground
@@ -266,6 +276,7 @@ pub(super) fn submenu(
         command,
         ToggleImageInterpolation
             | ToggleImageMinification
+            | ToggleFullscreenSeekBar
             | ToggleEverythingDialogs
             | ToggleTabIcons
             | ToggleTransparencyBackground
@@ -278,6 +289,8 @@ pub(super) fn submenu(
         ToggleImageMinification => Text::MinificationFast,
         ToggleGroupDroppedImages if choices.group_dropped_images => Text::ReuseFolderTabOn,
         ToggleGroupDroppedImages => Text::Off,
+        ToggleFullscreenSeekBar if choices.fullscreen_seek_bar => Text::ReuseFolderTabOn,
+        ToggleFullscreenSeekBar => Text::Off,
         ToggleEverythingDialogs if choices.everything_dialogs => Text::ReuseFolderTabOn,
         ToggleEverythingDialogs => Text::Off,
         ToggleTabIcons if choices.tab_icons => Text::ReuseFolderTabOn,

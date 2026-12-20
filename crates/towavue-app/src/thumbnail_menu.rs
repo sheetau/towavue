@@ -20,6 +20,12 @@ pub(crate) enum Scope {
     Folder,
 }
 
+impl Scope {
+    fn supports_original_file(self) -> bool {
+        matches!(self, Self::Gallery | Self::GalleryFolder | Self::Filmstrip)
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
@@ -96,7 +102,7 @@ pub(crate) fn show_context(
                 }
                 chrome::separator(ui);
             }
-            if scope == Scope::Filmstrip {
+            if scope.supports_original_file() {
                 let row = ui
                     .add_enabled(
                         path.is_absolute(),
@@ -169,7 +175,7 @@ pub(crate) fn show_context(
                     }
                 }
             }
-            if scope == Scope::Filmstrip {
+            if scope.supports_original_file() {
                 chrome::separator(ui);
                 let row = ui.add_enabled(
                     path.is_absolute(),
@@ -304,7 +310,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         match intent.action {
             Action::Original | Action::Properties
-                if intent.scope == Scope::Filmstrip && path.is_absolute() =>
+                if intent.scope.supports_original_file() && path.is_absolute() =>
             {
                 use towavue_runtime_windows::file_clipboard::Action as Shell;
                 self.start_shell(if intent.action == Action::Original {

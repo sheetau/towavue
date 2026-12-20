@@ -206,9 +206,12 @@ fn japanese_thumbnail_context_menus_keep_exact_target() {
 }
 
 fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::localization::Language) {
-    let Some(root) = crate::tests::isolated_test_root(
-        "thumbnail_menu::tests::thumbnail_context_menus_keep_exact_target_and_expose_only_their_scope_actions",
-    ) else {
+    let test = if language == crate::localization::Language::Japanese {
+        "thumbnail_menu::tests::japanese_thumbnail_context_menus_keep_exact_target"
+    } else {
+        "thumbnail_menu::tests::thumbnail_context_menus_keep_exact_target_and_expose_only_their_scope_actions"
+    };
+    let Some(root) = crate::tests::isolated_test_root(test) else {
         return;
     };
     let paths = [root.join("current.png"), root.join("target.png")];
@@ -341,7 +344,10 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 ),
             ]);
         }
-        if scope == Scope::Filmstrip {
+        if matches!(
+            scope,
+            Scope::Gallery | Scope::GalleryFolder | Scope::Filmstrip
+        ) {
             choices.insert(
                 3,
                 (
@@ -398,6 +404,14 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 );
             }
             let (_, tree) = frame(vec![], owner);
+            for label in [Text::CommandCopyFile, Text::Properties] {
+                assert_eq!(
+                    tree.nodes
+                        .iter()
+                        .any(|(_, node)| node.label() == Some(label.in_language(language))),
+                    scope != Scope::Playlist
+                );
+            }
             assert_eq!(
                 tree.nodes
                     .iter()
@@ -544,6 +558,25 @@ fn thumbnail_menu_dispatch_preserves_gallery_and_rejects_stale_or_hidden_targets
     };
     let context = fonts::test_context();
     app.ui_context = Some(context.clone());
+    // With no native window, reaching the Shell worker reports a failure
+    // without touching the system clipboard or opening a property sheet.
+    for action in [Action::Original, Action::Properties] {
+        app.status_message = None;
+        app.gallery_search = "not-a-match".into();
+        app.handle_thumbnail_menu(Intent {
+            action,
+            ..intent.clone()
+        });
+        assert!(app.status_message.is_none());
+        app.gallery_search.clear();
+        app.handle_thumbnail_menu(Intent {
+            action,
+            ..intent.clone()
+        });
+        assert!(app.status_message.take().is_some());
+        assert_eq!(app.tabs.active_id(), Some(gallery));
+        assert!(app.path.is_none());
+    }
     let copied = context.run_ui(Default::default(), |_| {
         app.handle_thumbnail_menu(Intent {
             action: Action::Copy,

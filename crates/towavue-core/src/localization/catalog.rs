@@ -579,6 +579,7 @@ messages! {
     UpdateInstalledOnly => ("Automatic updates are available in an installed production copy.", "自動更新は、インストールされた製品版で利用できます。", "Автоматические обновления доступны в установленной рабочей копии."),
     UpdateDownloading => ("Downloading update", "更新をダウンロード中", "Загрузка обновления"),
     UpdateVerifying => ("Verifying update…", "更新を確認しています…", "Проверка обновления…"),
+    DismissUpdate => ("Dismiss notification", "通知を閉じる", "Закрыть уведомление"),
     UpdateReadyTitle => ("Update ready", "更新の準備ができました", "Обновление готово"),
     UpdateComplete => ("Update complete", "更新が完了しました", "Обновление завершено"),
     UpdateSessionFailure => ("Could not restore the update session. Recovery data was kept.", "更新前の作業を復元できませんでした。復旧用データは保持しています。", "Не удалось восстановить сеанс. Данные для восстановления сохранены."),

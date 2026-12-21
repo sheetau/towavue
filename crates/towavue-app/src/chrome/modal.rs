@@ -141,7 +141,7 @@ pub fn set_modal_bounds(context: &Context, bounds: Rect) {
     context.data_mut(|data| data.insert_temp(Id::new("modal-media-bounds"), (pass, bounds)));
 }
 
-fn bounds(context: &Context) -> Rect {
+pub(crate) fn bounds(context: &Context) -> Rect {
     let rect = context
         .data(|data| data.get_temp::<(u64, Rect)>(Id::new("modal-media-bounds")))
         .filter(|(pass, _)| *pass == context.cumulative_pass_nr())

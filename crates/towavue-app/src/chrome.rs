@@ -23,6 +23,7 @@ mod menu_rows;
 pub(crate) use menu_rows::{MenuRows, check_mark, menu_checkbox, menu_radio};
 mod modal;
 pub use dropdown::Dropdown;
+pub(crate) use modal::bounds as modal_bounds;
 pub use modal::{
     actions_with_emphasis, modal, modal_actions, modal_body, modal_description, modal_group_gap,
     paged_modal_body, set_modal_bounds,

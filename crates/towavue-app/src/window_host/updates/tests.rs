@@ -53,7 +53,7 @@ fn japanese_update_notices_preserve_states_external_details_and_guarded_edits() 
                 }
                 assert_eq!(output.pixels_per_point, density);
                 assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                    egui::Shape::Text(text) if text.galley.text() == expected && !text.galley.elided)), "painted status: {expected}");
+                    egui::Shape::Text(text) if text.galley.text() == expected && text.galley.rows.len()==1)), "painted status: {expected}");
             }
             assert_eq!(host.windows[&second].edits, history);
         };
@@ -781,7 +781,11 @@ fn update_status_in_language(language: crate::localization::Language) {
                         let area = context
                             .memory(|memory| memory.area_rect("update-status"))
                             .expect("update status area");
-                        assert!(area.right() > 570.0 && area.bottom() > 330.0);
+                        assert!(area.right() > 570.0 && area.bottom() > 300.0);
+                        assert!(area.width() <= 277.0);
+                        if !fullscreen {
+                            assert!(area.bottom() < 340.0);
+                        }
                         assert!(area.contains(egui::pos2(bounds.x0 as f32, bounds.y0 as f32)));
                         let label = crate::localization::Text::Cancel.in_language(language);
                         let text = output
@@ -1263,4 +1267,59 @@ fn update_progress_and_expiry_leave_other_status_and_input_available() {
         app.draw_update_panel(ui.ctx(), &mut vec![])
     });
     assert!(app.update_panel.is_none());
+}
+
+#[test]
+fn update_panel_stays_inside_media_and_elides_long_titles_without_resizing() {
+    let (mut host, first, _) = host();
+    let app = host.windows.get_mut(&first).expect("app");
+    let ctx = crate::fonts::test_context();
+    for density in [1.0, 1.25, 2.0] {
+        let media = egui::Rect::from_min_max(egui::pos2(26.0, 80.0), egui::pos2(650.0, 385.0));
+        let mut width = None;
+        for title in [
+            "Short".to_string(),
+            "Very long update information ".repeat(12),
+        ] {
+            app.update_panel = Some(crate::updates::Panel::message(title.clone()));
+            let mut output = egui::FullOutput::default();
+            for _ in 0..3 {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(800.0, 600.0),
+                    )),
+                    ..Default::default()
+                };
+                input
+                    .viewports
+                    .get_mut(&egui::ViewportId::ROOT)
+                    .expect("root")
+                    .native_pixels_per_point = Some(density);
+                output = ctx.run_ui(input, |ui| {
+                    chrome::set_modal_bounds(ui.ctx(), media);
+                    app.draw_update_panel(ui.ctx(), &mut vec![]);
+                });
+            }
+            let area = ctx.memory(|m| m.area_rect("update-status")).expect("area");
+            assert!(
+                media.contains_rect(area)
+                    && (area.right() - 642.).abs() < 1.
+                    && (area.bottom() - 377.).abs() < 1.,
+                "{area:?}"
+            );
+            assert!((area.width() - *width.get_or_insert(area.width())).abs() < 1.);
+            let heading = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) if t.galley.text() == title.trim() => Some(&t.galley),
+                    _ => None,
+                })
+                .expect("painted heading");
+            assert_eq!(heading.rows.len(), 1);
+            assert_eq!(heading.elided, title.len() > 20);
+            assert_eq!(heading.job.sections[0].format.font_id.size, chrome::TEXT_LG);
+        }
+    }
 }

@@ -38,29 +38,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             t(Text::UpdateRestarting).to_string()
         } else if let Some(notice) = self.update_notice {
             ready = true;
-            buttons.extend([
-                t(Text::NativeRestartNow),
-                t(Text::NativeInstallNext),
-                t(Text::NativeRestartLater),
-            ]);
-            format!(
-                "{}{}",
-                t(Text::UpdateReadyTitle),
-                if notice.failed {
-                    t(Text::NativePreviousInstallFailed)
-                } else {
-                    ""
-                }
-            )
+            buttons.extend([t(Text::NativeRestartNow), t(Text::NativeInstallNext)]);
+            if notice.failed {
+                t(Text::NativePreviousInstallFailed).trim().to_string()
+            } else {
+                format!("{}  {}", t(Text::UpdateReadyTitle), notice.version)
+            }
         } else {
             match self.update_panel.as_ref() {
                 None => return,
-                Some(Panel::Downloading(_, percent)) => {
+                Some(Panel::Downloading(version, percent)) => {
                     progress = Some(f32::from(*percent) / 100.0);
                     if *percent == 100 {
                         t(Text::UpdateVerifying).to_string()
                     } else {
-                        format!("{}  {percent}%", t(Text::UpdateDownloading))
+                        format!("{}  {version}  {percent}%", t(Text::UpdateDownloading))
                     }
                 }
                 Some(Panel::Message(text, until)) => {
@@ -75,15 +67,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
         };
-        let version = self
-            .update_notice
-            .map(|n| n.version)
-            .or(match self.update_panel {
-                Some(Panel::Downloading(v, _)) => Some(v),
-                _ => None,
-            });
-        let title = version.map_or_else(|| "towavue".to_string(), |v| format!("towavue {v}"));
-        let screen = ctx.content_rect();
+        let media = chrome::modal_bounds(ctx);
+        if media.width() <= 12.0 || media.height() <= 12.0 {
+            return;
+        }
+        let message = message.trim().replace(['\n', '\r'], " ");
         let pad = chrome::PADDING as f32;
         let enabled = if busy {
             self.update_status_enabled()
@@ -100,15 +88,38 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         egui::Area::new("update-status".into())
             .order(egui::Order::Foreground)
             .movable(false)
-            .anchor(egui::Align2::RIGHT_BOTTOM, egui::vec2(-pad, -pad))
-            .constrain_to(screen)
+            .anchor(egui::Align2::RIGHT_BOTTOM, egui::Vec2::ZERO)
+            .constrain_to(media)
             .enabled(enabled)
             .show(ctx, |ui| {
                 frame.show(ui, |ui| {
-                    ui.set_width((screen.width() - 4.0 * pad - 2.0).clamp(1.0, 380.0));
+                    ui.set_width((media.width() - 2.0 * pad - 2.0).clamp(1.0, 264.0));
                     ui.spacing_mut().item_spacing.y = pad;
-                    ui.heading(title);
-                    chrome::modal_description(ui, message.clone());
+                    let (mut header, _) = ui.allocate_exact_size(
+                        egui::vec2(ui.available_width(), chrome::ROW_HEIGHT),
+                        egui::Sense::hover(),
+                    );
+                    if ready {
+                        let close = header
+                            .with_min_x((header.right() - chrome::ROW_HEIGHT).max(header.left()));
+                        header.max.x = close.left();
+                        if ui
+                            .put(close, egui::Button::new("×").frame(false))
+                            .on_hover_text(t(Text::DismissUpdate))
+                            .clicked()
+                        {
+                            actions.push(UiAction::Update(Action::Dismiss));
+                        }
+                    }
+                    let inset = pad.min(header.width() * 0.5);
+                    let title = egui::RichText::new(&message)
+                        .size(chrome::TEXT_LG)
+                        .color(chrome::FOREGROUND);
+                    ui.put(
+                        header.shrink2(egui::vec2(inset, 0.0)),
+                        egui::Label::new(title).truncate().halign(egui::Align::Min),
+                    )
+                    .on_hover_text(&message);
                     if progress.is_some() || busy {
                         let pixel = 1.0 / ctx.pixels_per_point();
                         let (rect, _) = ui.allocate_exact_size(
@@ -155,7 +166,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(index) = choice {
             if ready {
                 actions.push(UiAction::Update(
-                    [Action::Install, Action::NextLaunch, Action::Dismiss][index],
+                    [Action::Install, Action::NextLaunch][index],
                 ));
             } else if busy {
                 actions.push(UiAction::Update(Action::Cancel));

@@ -87,6 +87,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn begin_file_relocation_at(&mut self, kind: Kind, path: PathBuf) {
+        if self.filmstrip_gallery() {
+            return;
+        }
         let display_language = self.language();
         if self.path.as_ref() == Some(&path) && self.current_source_deleted() {
             return;

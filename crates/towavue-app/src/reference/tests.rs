@@ -108,7 +108,7 @@ fn topmost_hit_follows_z_order_and_rotated_source_pixels() {
     s.history(false);
     assert_eq!(s.hit(Pos2::ZERO), Some(2));
     s.change(RemoveReference);
-    s.layers[0].pose.angle = std::f32::consts::FRAC_PI_4;
+    s.layers[0].pose.rotate(std::f32::consts::FRAC_PI_4);
     let pose = s.layers[0].pose;
     assert_eq!(s.hit(pose.bounds().min), None);
     let p = pos2(80., 32.);
@@ -261,7 +261,7 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     app.dispatch(Undo);
     assert_eq!(app.reference.len(), 2);
     app.dispatch(ToggleFilmstrip);
-    assert!(app.reference_gallery());
+    assert!(app.filmstrip_gallery());
     app.close_filmstrip();
     app.dispatch(CloseTab);
     assert!(app.tabs.reference().is_none());
@@ -269,6 +269,7 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     app.finish_reference_load(
         id,
         Batch {
+            folder: None,
             transform: None,
             images: vec![pixels(10, 10)],
             skipped: false,
@@ -299,4 +300,61 @@ fn image_tab_snapshot_retains_lossless_orientation_without_copying_pixels() {
     assert!((pose.bounds().size() - vec2(100., 50.)).length() < 0.001);
     assert!(Arc::ptr_eq(&scene.layers[0].image, &source));
     assert!(pose.point(Pos2::ZERO).distance(pose.bounds().min) < 0.001);
+}
+
+#[test]
+fn edge_drag_preserves_the_opposite_side_and_rotated_pixel_mapping() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "reference::tests::edge_drag_preserves_the_opposite_side_and_rotated_pixel_mapping",
+    ) else {
+        return;
+    };
+    use egui::CursorIcon::{ResizeHorizontal, ResizeNeSw, ResizeNwSe, ResizeVertical};
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    app.dispatch(OpenReference);
+    app.reference_pixels(pixels(200, 100));
+    app.dispatch(RotateFineClockwise);
+    frame(&mut app, vec![]);
+    let scene = &app.reference.scene;
+    let original = scene.layers[0].pose;
+    let bounds = original.bounds();
+    let screen = |p| scene.camera.screen(app.reference.surface.view, p);
+    let rect = Rect::from_min_max(screen(bounds.min), screen(bounds.max));
+    assert!(view().contains_rect(rect));
+    for (at, expected) in [
+        (rect.left_top(), ResizeNwSe),
+        (rect.right_top(), ResizeNeSw),
+        (rect.right_bottom(), ResizeNwSe),
+        (rect.left_bottom(), ResizeNeSw),
+        (rect.left_center(), ResizeHorizontal),
+        (rect.right_center(), ResizeHorizontal),
+        (rect.center_top(), ResizeVertical),
+        (rect.center_bottom(), ResizeVertical),
+    ] {
+        assert_eq!(
+            frame(&mut app, vec![egui::Event::PointerMoved(at)])
+                .platform_output
+                .cursor_icon,
+            expected
+        );
+    }
+    let start = rect.right_center();
+    let end = start + vec2(20., 24.);
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(start), button(start, true)],
+    );
+    let output = frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+    assert_eq!(output.platform_output.cursor_icon, ResizeHorizontal);
+    frame(&mut app, vec![button(end, false)]);
+    let pose = app.reference.scene.layers[0].pose;
+    assert!(pose.bounds().width() > bounds.width());
+    assert!((pose.bounds().left() - bounds.left()).abs() < 0.001);
+    assert!((pose.bounds().height() - bounds.height()).abs() < 0.001);
+    for p in [pos2(3., 5.), pos2(140., 90.)] {
+        assert!(pose.pixel(pose.point(p)).distance(p) < 0.001);
+    }
+    app.dispatch(Undo);
+    assert!(app.reference.scene.layers[0].pose == original);
 }

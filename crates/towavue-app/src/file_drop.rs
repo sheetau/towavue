@@ -118,7 +118,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .ui_context
                 .as_ref()
                 .is_some_and(egui::Popup::is_any_open)
-            && self.folder_snapshot.as_ref().is_some_and(|snapshot| {
+            && (if self.filmstrip_gallery() || self.reference_active() {
+                self.filmstrip_browser.snapshot()
+            } else {
+                self.folder_snapshot.as_ref()
+            })
+            .is_some_and(|snapshot| {
                 snapshot.generation == generation
                     && snapshot.items.iter().any(|item| item.path == path)
             })
@@ -176,6 +181,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn drop_label(&self, path: &Path) -> Text {
+        if self.reference_active() {
+            return if MediaKind::from_path(path) == Some(MediaKind::Image) {
+                Text::CommandAddToReference
+            } else {
+                Text::ReferenceStillOnly
+            };
+        }
         if subtitles::supported(path) {
             return Text::DropSubtitle;
         }

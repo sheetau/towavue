@@ -72,7 +72,16 @@ impl History {
         }
     }
 
-    fn index(&self, forward: bool) -> Option<usize> {
+    pub(super) fn step_folder(&mut self, forward: bool) -> Option<PathBuf> {
+        let index = self.index(forward)?;
+        let Target::Folder(path) = self.entries.get(index)? else {
+            return None;
+        };
+        self.cursor = index;
+        Some(path.clone())
+    }
+
+    pub(super) fn index(&self, forward: bool) -> Option<usize> {
         if self.entries.is_empty() {
             return None;
         }

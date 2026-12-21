@@ -15,6 +15,7 @@ mod prefetch;
 
 #[derive(Default)]
 pub(super) struct View {
+    gallery: bool,
     folder: PathBuf,
     query: String,
     filter: Option<MediaKind>,
@@ -51,12 +52,15 @@ pub(super) enum Action {
     Folder(PathBuf, bool),
     History(bool),
     FocusCurrent,
+    ToggleGallery,
     Pinned(crate::menu::pins::Action),
     Menu(crate::thumbnail_menu::Intent),
 }
 
 #[derive(Default)]
 pub(super) struct Browser {
+    pub gallery: bool,
+    projected_today: Option<towavue_core::SearchDate>,
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
     pub current_path: Option<PathBuf>,
@@ -110,6 +114,7 @@ impl Browser {
             self.views.insert(
                 old,
                 View {
+                    gallery: self.gallery,
                     folder: std::mem::take(&mut self.folder),
                     query: std::mem::take(&mut self.query),
                     filter: self.filter.take(),
@@ -122,6 +127,7 @@ impl Browser {
         let view = tab
             .and_then(|id| self.views.remove(&id))
             .unwrap_or_default();
+        self.gallery = view.gallery;
         self.folder = view.folder;
         self.query = view.query;
         self.filter = view.filter;
@@ -196,9 +202,29 @@ impl Browser {
 
     /// Derive a UI-only snapshot on source/query changes, never on every paint.
     /// Paths and Shell identities remain intact; no filtered index enters dispatch.
+    #[cfg(test)]
     pub fn project(
         &mut self,
         source: Option<&FolderSnapshot>,
+    ) -> (Option<Arc<FolderSnapshot>>, bool) {
+        self.project_source(source, None)
+    }
+
+    pub fn set_gallery(&mut self, gallery: bool) {
+        if gallery != self.gallery {
+            self.gallery = gallery;
+            self.source = None;
+            self.projected = None;
+        }
+    }
+
+    pub fn project_source(
+        &mut self,
+        source: Option<&FolderSnapshot>,
+        gallery: Option<(
+            bool,
+            &std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>,
+        )>,
     ) -> (Option<Arc<FolderSnapshot>>, bool) {
         let Some(source) = source else {
             self.source = None;
@@ -214,16 +240,25 @@ impl Browser {
         );
         let mut changed =
             self.projected_query != self.query || self.projected_filter != self.filter;
-        if self.source.as_ref() != Some(&key) || changed {
+        let today = gallery.and_then(|_| towavue_runtime_windows::current_local_date());
+        if self.source.as_ref() != Some(&key) || changed || self.projected_today != today {
+            self.projected_today = today;
             self.source = Some(key);
             self.projected_query.clone_from(&self.query);
-            let expression = towavue_core::FileQuery::new(&self.query, None);
+            let expression = towavue_core::FileQuery::new(&self.query, today);
             self.counts.values = [0; 4];
             let mut items: Vec<_> = source
                 .items
                 .iter()
                 .filter(|item| {
-                    if !expression.matches_path(&item.path, false) {
+                    let matches = match gallery {
+                        Some((true, dates)) => {
+                            expression.matches_gallery(&item.path, dates.get(&item.path).copied())
+                        }
+                        Some((false, _)) => expression.matches_path(&item.path, true),
+                        None => expression.matches_path(&item.path, false),
+                    };
+                    if !matches {
                         return false;
                     }
                     self.counts.add(item.kind);
@@ -287,7 +322,10 @@ impl Browser {
                 }
                 // Apply arriving arrow metadata before measuring either column.
                 // A late change inside address_bar would elide ancestors for one frame.
-                if ui.is_enabled() && self.menu_open.is_none() {
+                if ui.is_enabled()
+                    && self.menu_open.is_none()
+                    && !self.folder.as_os_str().is_empty()
+                {
                     let prepare = self.background_ready(ui);
                     self.listing(ui, &self.folder.clone(), prepare);
                 }
@@ -357,10 +395,28 @@ impl Browser {
                         target = Some(Action::History(forward));
                     }
                 }
+                let toggle =
+                    Rect::from_min_size(content.min + egui::vec2(52., 0.), Vec2::splat(24.));
+                let (icon, label) = if self.gallery {
+                    (crate::fluent::Kind::ImageMultipleOff, Text::HideGallery)
+                } else {
+                    (crate::fluent::Kind::ImageMultiple, Text::ShowGallery)
+                };
+                if crate::status_bar::icon_at(
+                    ui,
+                    toggle,
+                    icon,
+                    self.gallery,
+                    localization::text(context, label),
+                )
+                .clicked()
+                {
+                    target = Some(Action::ToggleGallery);
+                }
                 let search = Rect::from_min_max(
-                    content.min + egui::vec2(52.0, 0.0),
+                    content.min + egui::vec2(78.0, 0.0),
                     egui::pos2(
-                        (filters.left() - 2.0).max(content.left() + 52.0),
+                        (filters.left() - 2.0).max(content.left() + 78.0),
                         content.bottom(),
                     ),
                 );
@@ -398,7 +454,11 @@ impl Browser {
                             search.bottom(),
                         ),
                     );
-                    let end = self.address_bar(ui, address, labels, &mut target);
+                    let end = if self.folder.as_os_str().is_empty() {
+                        left
+                    } else {
+                        self.address_bar(ui, address, labels, &mut target)
+                    };
                     if let Some(name) = name {
                         let start = (end + chrome::TAB_PADDING).min(search.right());
                         let slot = Rect::from_min_max(

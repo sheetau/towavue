@@ -6,22 +6,39 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pose {
     pub center: Pos2,
-    pub angle: f32,
-    pub scale: f32,
-    pub flip: Vec2,
+    // World-space basis vectors of one source pixel. Scaling a rotated
+    // selection along a screen axis can produce non-orthogonal axes.
+    pub axes: [Vec2; 2],
     // Source pixels, never transformed screen coordinates.
     pub crop: Rect,
 }
 
 impl Pose {
     pub fn point(self, pixel: Pos2) -> Pos2 {
-        self.center
-            + Rot2::from_angle(self.angle) * ((pixel - self.crop.center()) * self.flip * self.scale)
+        let delta = pixel - self.crop.center();
+        self.center + self.axes[0] * delta.x + self.axes[1] * delta.y
     }
 
     pub fn pixel(self, world: Pos2) -> Pos2 {
-        self.crop.center()
-            + (Rot2::from_angle(-self.angle) * (world - self.center)) * self.flip / self.scale
+        let [x, y] = self.axes;
+        let delta = world - self.center;
+        self.crop.center() + vec2(delta.rot90().dot(y), x.rot90().dot(delta)) / x.rot90().dot(y)
+    }
+
+    pub fn rotate(&mut self, angle: f32) {
+        let r = Rot2::from_angle(angle);
+        self.axes = self.axes.map(|axis| r * axis);
+    }
+
+    pub fn stretch(&mut self, anchor: Pos2, factor: Vec2) {
+        let axes = self.axes.map(|axis| axis * factor);
+        let [x, y] = axes;
+        // Bound the inverse as well as the forward transform for thin layers.
+        let longest = x.length().max(y.length());
+        if longest <= 10000. && x.rot90().dot(y).abs() >= 0.0001 * longest && longest > 0. {
+            self.center = anchor + (self.center - anchor) * factor;
+            self.axes = axes;
+        }
     }
 
     pub fn corners(self) -> [Pos2; 4] {
@@ -36,14 +53,9 @@ impl Pose {
     }
 
     pub fn bounds(self) -> Rect {
-        let (sin, cos) = self.angle.sin_cos();
-        let size = self.crop.size() * self.scale;
         Rect::from_center_size(
             self.center,
-            vec2(
-                cos.abs() * size.x + sin.abs() * size.y,
-                sin.abs() * size.x + cos.abs() * size.y,
-            ),
+            self.axes[0].abs() * self.crop.width() + self.axes[1].abs() * self.crop.height(),
         )
     }
 
@@ -51,7 +63,7 @@ impl Pose {
         if !self.bounds().intersects(rect) {
             return false;
         }
-        if self.angle == 0. {
+        if self.axes[0].y == 0. && self.axes[1].x == 0. {
             return true;
         }
         // Test both sets of axes, including the empty corners of a rotated layer.
@@ -254,8 +266,7 @@ impl Scene {
                             vec2(1., -1.)
                         };
                         pose.center = pivot + (pose.center - pivot) * flip;
-                        pose.flip = pose.flip * flip;
-                        pose.angle = -pose.angle;
+                        pose.axes = pose.axes.map(|axis| axis * flip);
                     } else {
                         let degrees: f32 = match command {
                             RotateClockwise => 90.,
@@ -264,7 +275,7 @@ impl Scene {
                             RotateFineCounterclockwise => -1.,
                             _ => return,
                         };
-                        pose.angle = (pose.angle + degrees.to_radians()) % std::f32::consts::TAU;
+                        pose.rotate(degrees.to_radians());
                         pose.center =
                             pivot + Rot2::from_angle(degrees.to_radians()) * (pose.center - pivot);
                     }
@@ -336,9 +347,7 @@ impl Scene {
             self.selected.insert(self.next_id);
             let mut pose = Pose {
                 center: anchor,
-                angle: 0.,
-                scale: 1.,
-                flip: Vec2::splat(1.),
+                axes: [Vec2::X, Vec2::Y],
                 crop,
             };
             // Existing tabs may display a lossless crop or orientation via UVs.
@@ -349,8 +358,7 @@ impl Scene {
                     .map(|uv| pos2((uv.x * w as f32).round(), (uv.y * h as f32).round()));
                 let x = (pixels[1] - pixels[0]).normalized();
                 let y = (pixels[3] - pixels[0]).normalized();
-                pose.angle = vec2(x.x, y.x).angle();
-                pose.flip.y = x.x * y.y - x.y * y.x;
+                pose.axes = [vec2(x.x, y.x), vec2(x.y, y.y)];
                 pose.crop = Rect::from_points(&pixels);
             }
             self.layers.push(Layer {
@@ -372,7 +380,7 @@ impl Scene {
                 .filter(|l| self.selected.contains(&l.id))
             {
                 l.pose.center = anchor + (l.pose.center - anchor) * scale;
-                l.pose.scale *= scale;
+                l.pose.axes = l.pose.axes.map(|axis| axis * scale);
             }
         }
         // Explicit drops stay under the pointer. Repeated centered inserts

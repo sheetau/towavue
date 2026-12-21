@@ -223,7 +223,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         let path = intent.path;
+        let browsing = self.filmstrip_open && (self.filmstrip_gallery() || self.reference_active());
         match intent.scope {
+            Scope::Gallery | Scope::GalleryFolder if browsing => {
+                let history = self.filmstrip_gallery() && self.gallery_folder.path.is_none();
+                if (intent.scope == Scope::Gallery) != history
+                    || self.filmstrip_target(&path).is_none()
+                {
+                    return;
+                }
+            }
+            Scope::Filmstrip if browsing => return,
             Scope::Gallery | Scope::GalleryFolder => {
                 if (intent.scope == Scope::GalleryFolder) != self.gallery_folder.path.is_some()
                     || self.tabs.gallery() != Some(owner.tab)
@@ -345,11 +355,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             {
                 self.begin_file_relocation_at(kind, path)
             }
-            Action::Open if intent.scope == Scope::Filmstrip => {
+            Action::Open if intent.scope == Scope::Filmstrip || browsing => {
                 self.handle_ui_action(UiAction::OpenFilmstripMedia(path, false))
             }
             Action::Tab => self.handle_ui_action(
-                if matches!(intent.scope, Scope::Gallery | Scope::GalleryFolder) {
+                if !browsing && matches!(intent.scope, Scope::Gallery | Scope::GalleryFolder) {
                     UiAction::OpenGalleryBackground(path)
                 } else {
                     UiAction::OpenFilmstripMedia(path, true)

@@ -242,11 +242,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     chrome::surface_hover(ui);
                     ui.style_mut().override_font_id =
                         Some(egui::FontId::proportional(chrome::TEXT_LG));
-                    if self.filmstrip_open && !self.reference_gallery() {
+                    if self.filmstrip_open {
                         return;
                     }
                     if self.media_kind.is_none()
-                        && (!self.reference_active() || self.reference_gallery())
+                        && !self.reference_active()
                         && !self.keyboard_settings_active()
                         && self.export_notice.is_none()
                         && self.active_export.is_none()

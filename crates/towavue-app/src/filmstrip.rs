@@ -157,6 +157,7 @@ impl RecentGrid {
 pub struct Filmstrip {
     pub(crate) background: Option<crate::original_files::Background>,
     pub(crate) grid_mode: bool,
+    pub(crate) browse_scope: crate::thumbnail_menu::Scope,
     restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
     loader: PreviewLoader,
@@ -229,6 +230,7 @@ impl Filmstrip {
     pub fn new(cache: PreviewCache, notify: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         Ok(Self {
             background: None,
+            browse_scope: crate::thumbnail_menu::Scope::Filmstrip,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
             generation: 0,
@@ -961,7 +963,10 @@ impl Filmstrip {
         }
         .or_else(|| {
             snapshot
-                .filter(|folder| !folder.items.is_empty())
+                .filter(|folder| {
+                    !folder.items.is_empty()
+                        && self.browse_scope == crate::thumbnail_menu::Scope::Filmstrip
+                })
                 .map(|_| 0)
         });
         self.selection =
@@ -1706,7 +1711,7 @@ impl Filmstrip {
                                 ui,
                                 &response,
                                 &item.path,
-                                crate::thumbnail_menu::Scope::Filmstrip,
+                                self.browse_scope,
                                 self.menu_owner,
                                 actions,
                             );
@@ -1789,7 +1794,10 @@ impl Filmstrip {
                     menu.show(ui, response, &self.swipe.exclusions, actions);
                 }
             });
-        if editing && snapshot.is_some() {
+        if (editing
+            || (selected.is_none() && self.browse_scope != crate::thumbnail_menu::Scope::Filmstrip))
+            && snapshot.is_some()
+        {
             // Consume the opening reveal only after laying out the first listing.
             // Text focus stays in the header even if that listing arrives later.
             self.focus_requested = false;

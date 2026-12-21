@@ -28,6 +28,7 @@ pub(super) fn tab(
         active,
         can_close,
         localization::text(ui.ctx(), Text::Gallery),
+        crate::fluent::Kind::ImageMultiple,
     )
 }
 
@@ -37,6 +38,7 @@ pub(super) fn named_tab(
     active: bool,
     can_close: bool,
     title: &str,
+    kind: crate::fluent::Kind,
 ) -> (egui::Response, egui::Response) {
     let language = localization::language(ui.ctx());
     let hovered = chrome::tab_hovered(ui, rect);
@@ -64,13 +66,7 @@ pub(super) fn named_tab(
     } else {
         rect.with_max_x(rect.right() - chrome::TAB_PADDING)
     };
-    let icon = crate::tab_icons::enabled(ui.ctx()).then(|| {
-        if title == localization::text(ui.ctx(), Text::CommandOpenKeyboardSettings) {
-            crate::fluent::Kind::Keyboard
-        } else {
-            crate::fluent::Kind::ImageMultiple
-        }
-    });
+    let icon = crate::tab_icons::enabled(ui.ctx()).then_some(kind);
     if icon.is_some() {
         ui.spacing_mut().button_padding.x = 0.0;
     }

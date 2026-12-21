@@ -163,6 +163,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn start_filmstrip_transfer(&mut self, path: &Path) {
+        if self.filmstrip_gallery() {
+            return;
+        }
         let Some(tab) = self.tabs.active() else {
             return;
         };
@@ -253,7 +256,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Some(Hit::Tab(tab)) => Some(Hover::Tab(*tab)),
             Some(Hit::Menu(id)) => Some(Hover::Menu(*id)),
             None if transfer.sender.is_some()
-                && !self.filmstrip_open
+                && self.filmstrip_open == self.reference_active()
                 && pointer(ctx).is_some_and(|p| p.y > 32.0) =>
             {
                 self.tabs.active_id().map(Hover::Tab)
@@ -268,12 +271,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             Some(Hover::Tab(id))
                 if (self.tabs.active_id() != Some(id)
-                    || (transfer.sender.is_some() && !self.filmstrip_open))
-                    && self
-                        .tabs
-                        .tabs()
-                        .iter()
-                        .any(|t| t.id == id && t.target.current_path().is_some())
+                    || (transfer.sender.is_some()
+                        && self.filmstrip_open == self.reference_active()))
+                    && (self.tabs.reference() == Some(id)
+                        || self
+                            .tabs
+                            .tabs()
+                            .iter()
+                            .any(|t| t.id == id && t.target.current_path().is_some()))
                     && !self.modal_input_blocked() =>
             {
                 egui::Popup::close_all(ctx);
@@ -282,7 +287,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     self.activate_tab(id);
                     if self.tabs.active_id() == Some(id) {
                         transfer.preview = Some((id, self.filmstrip_open));
-                        if !self.filmstrip_open {
+                        if self.reference_active() {
+                            self.close_filmstrip();
+                        } else if !self.filmstrip_open {
                             self.refresh_folder_snapshot();
                             self.filmstrip.focus_current();
                             self.filmstrip_open = true;
@@ -296,6 +303,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(native) = &self.native_file_drop {
             let copy = native.drag_control();
             if let Some(Hit::Folder(folder, bounds)) = hit
+                && !self.reference_active()
+                && !self.filmstrip_gallery()
                 && let Some(tab) = self.tabs.active_id()
                 && transfer.version.get().is_some()
                 && (copy || transfer.source.parent() != Some(&folder))
@@ -335,6 +344,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             if !was_open {
                 self.close_filmstrip();
+            } else if self.reference_active() && transfer.origin == id {
+                self.open_reference_strip();
             }
             self.activate_tab(transfer.origin);
         }
@@ -359,6 +370,32 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    // A canvas drop accepts only a layer. Never fall through to a folder
+    // action or restore the preview tab after a successful placement.
+    fn drop_on_reference(&mut self, path: &Path) {
+        let point = self
+            .file_drop
+            .position
+            .zip(self.ui_context.as_ref())
+            .map(|((x, y), ctx)| pos2(x as f32, y as f32) / ctx.pixels_per_point());
+        let valid = self.file_drop.transfer.as_ref().is_some_and(|transfer| {
+            transfer.source == path
+                && (transfer.sender.is_some() || self.owns_transfer(path).is_some())
+        });
+        if valid
+            && !self.filmstrip_open
+            && !self.modal_input_blocked()
+            && !self.palette_open
+            && MediaKind::from_path(path) == Some(MediaKind::Image)
+            && let Some(at) = point.filter(|p| self.reference.contains(*p))
+        {
+            self.file_drop.transfer = None;
+            self.reference_paths(vec![path.to_owned()], Some(at));
+        } else {
+            self.leave_transfer(true);
+        }
+    }
+
     pub(crate) fn try_transfer(&mut self, path: &Path) -> bool {
         let Some(transfer) = &self.file_drop.transfer else {
             return false;
@@ -370,6 +407,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         else {
             return false;
         };
+        if self.reference_active() {
+            self.drop_on_reference(path);
+            return true;
+        }
         let Some(dest) = &transfer.destination else {
             self.leave_transfer(true);
             return false;
@@ -441,6 +482,76 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_hover_and_drop_imports_at_release_without_moving_the_file() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::transfer::tests::reference_hover_and_drop_imports_at_release_without_moving_the_file",
+        ) else {
+            return;
+        };
+        let source = root.join("still.bmp");
+        crate::tab_transfer::tests::bitmap(&source);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = Application::new(None, move |event| {
+            let _ = tx.send(event);
+        })
+        .expect("app");
+        let ctx = fonts::test_context();
+        app.ui_context = Some(ctx.clone());
+        let board = app.tabs.open_reference();
+        let origin = crate::tab_transfer::tests::install(
+            &mut app,
+            source.clone(),
+            crate::tab_transfer::tests::decoded(false),
+        );
+        app.filmstrip_open = true;
+        let point = pos2(35., 15.);
+        for cancel in [true, false] {
+            app.start_filmstrip_transfer(&source);
+            app.file_drop.hovering = true;
+            app.file_drop.pointer = DragPointer::Local(Some(point));
+            app.begin_transfer_frame(&ctx);
+            assert!(tab(
+                &ctx,
+                egui::Rect::from_center_size(point, egui::Vec2::splat(24.)),
+                board
+            ));
+            app.file_drop.transfer.as_mut().expect("local drag").dwell =
+                Some((Hover::Tab(board), Instant::now() - Duration::from_secs(1)));
+            app.update_transfer(&ctx);
+            assert!(app.reference_active() && !app.filmstrip_open);
+            assert_eq!(app.drop_label(&source), Text::CommandAddToReference);
+            if cancel {
+                app.leave_transfer(true);
+                assert_eq!(app.tabs.active_id(), Some(origin));
+                assert!(app.filmstrip_open);
+            }
+        }
+        app.file_drop.position = Some((231, 144));
+        app.drop_on_reference(&source);
+        assert!(app.file_drop.transfer.is_none());
+        assert!(app.file_operations.ready.is_none() && app.file_operations.pending.is_none());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let event = rx
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("import");
+            if let AppEvent::ReferenceLoaded(id, batch) = event {
+                assert_eq!(id, board);
+                assert_eq!(
+                    batch.anchor,
+                    Some(pos2(231., 144.) / ctx.pixels_per_point() - egui::vec2(480., 270.))
+                );
+                app.finish_reference_load(id, batch);
+                break;
+            }
+        }
+        assert_eq!(app.reference.len(), 1);
+        assert_eq!(app.reference.home.as_ref(), Some(&root));
+        assert_eq!(app.tabs.active_id(), Some(board));
+        assert!(source.is_file());
+    }
 
     #[test]
     fn tab_preview_and_breadcrumb_dwell_do_not_carry_between_targets() {

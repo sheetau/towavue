@@ -139,6 +139,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn paste_folder(&self) -> Option<&Path> {
+        if self.filmstrip_gallery() {
+            return None;
+        }
         let tab = self.tabs.active()?;
         if self.displayed_tab != Some(tab.id) || self.current_document_untitled() {
             return None;

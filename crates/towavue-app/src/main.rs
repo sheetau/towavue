@@ -2152,7 +2152,12 @@ where
 
     fn open_folder_path(&mut self, folder: PathBuf) {
         let generation = self.folder_order.request(Some(folder));
-        self.pending_folder = Some((generation, FolderIntent::Open));
+        let intent = if self.reference_active() {
+            FolderIntent::OpenReplacing(self.tabs.active_id(), self.media_generation, false)
+        } else {
+            FolderIntent::Open
+        };
+        self.pending_folder = Some((generation, intent));
         self.clear_status();
         self.request_redraw();
     }
@@ -3032,9 +3037,16 @@ where
             .take_folder(snapshot.generation)
             .map(|insertion| (insertion, self.tabs.tab_ids().collect::<Vec<_>>()));
         let (_, intent) = self.pending_folder.take().expect("current folder request");
-        if self.reference_active() && matches!(intent, FolderIntent::Open) {
+        if self.reference_active()
+            && matches!(intent, FolderIntent::OpenReplacing(tab, generation, _) if tab == self.tabs.active_id() && generation == self.media_generation)
+        {
+            self.reference
+                .history
+                .record(path_history::Target::Folder(snapshot.folder_path.clone()));
             self.reference.folder = Some(snapshot);
-            self.filmstrip.focus_current();
+            if !self.filmstrip_gallery() {
+                self.filmstrip.focus_current();
+            }
             self.request_redraw();
             return;
         }
@@ -4859,7 +4871,7 @@ where
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(&mut media_ui, |ui| {
-                    if self.reference_active() && !self.reference_gallery() {
+                    if self.reference_active() {
                         if !self.filmstrip_open {
                             self.draw_reference(ui);
                         }
@@ -4950,7 +4962,7 @@ where
         if !show_filmstrip || self.palette_open {
             self.filmstrip_browser.hide(Some(&context));
         }
-        if show_filmstrip && !self.reference_gallery() {
+        if show_filmstrip {
             self.draw_filmstrip(&context, media_panel.response.rect, status_rect, actions);
         } else if !self.filmstrip_open && !self.image_seek_preview_active && self.path.is_some() {
             self.prepare_filmstrip(&context);
@@ -5803,17 +5815,7 @@ where
             && let Some(selection) = self.image_view.selection
         {
             if let Some(edge) = selection_edge(pointer, image_rect, selection) {
-                response.ctx.set_cursor_icon(match edge {
-                    SelectionDrag::Left | SelectionDrag::Right => {
-                        egui::CursorIcon::ResizeHorizontal
-                    }
-                    SelectionDrag::Top | SelectionDrag::Bottom => egui::CursorIcon::ResizeVertical,
-                    SelectionDrag::Corner { left, top } if left == top => {
-                        egui::CursorIcon::ResizeNwSe
-                    }
-                    SelectionDrag::Corner { .. } => egui::CursorIcon::ResizeNeSw,
-                    SelectionDrag::New(_) => egui::CursorIcon::Crosshair,
-                });
+                response.ctx.set_cursor_icon(edge.cursor());
             } else if selection_rect(image_rect, selection).contains(pointer) {
                 response.ctx.set_cursor_icon(egui::CursorIcon::ZoomIn);
             }
@@ -6376,12 +6378,25 @@ where
                                                 language,
                                             )
                                         };
+                                        let kind = if self.tabs.reference() == Some(id) {
+                                            file_drop::transfer::tab(
+                                                ui.ctx(),
+                                                rect.intersect(ui.clip_rect()),
+                                                id,
+                                            );
+                                            fluent::Kind::ImageTable
+                                        } else if self.tabs.keyboard_settings() == Some(id) {
+                                            fluent::Kind::Keyboard
+                                        } else {
+                                            fluent::Kind::ImageMultiple
+                                        };
                                         let (response, close) = welcome::named_tab(
                                             &mut tab_ui,
                                             rect,
                                             active,
                                             self.tabs.can_close(id),
                                             &title,
+                                            kind,
                                         );
                                         if drag_layout.activation_requested(id, &response) {
                                             actions.push(UiAction::ActivateTab(id));
@@ -7909,6 +7924,14 @@ where
         {
             return None;
         }
+        if self.filmstrip_gallery() || self.reference_active() {
+            let snapshot = self.filmstrip_browser.snapshot()?;
+            let item = snapshot.items.get(snapshot.item_index(path)?)?;
+            if self.filmstrip_gallery() && !self.gallery_has_path(path) {
+                return None;
+            }
+            return Some((self.tabs.active_id()?, item.kind));
+        }
         let kind = self
             .navigation_snapshot()?
             .items
@@ -8156,9 +8179,7 @@ where
                     self.drag_file(&path);
                 }
             }
-            UiAction::OpenMedia(path, _)
-            | UiAction::OpenFilmstripMedia(path, _)
-            | UiAction::OpenGalleryBackground(path)
+            UiAction::OpenMedia(path, _) | UiAction::OpenGalleryBackground(path)
                 if self.reference_active() =>
             {
                 if !self.modal_input_blocked() {
@@ -8312,6 +8333,9 @@ where
                     // Register only the path; activation loads it without interrupting this tab.
                     self.tabs.activate(active);
                     self.request_redraw();
+                } else if self.reference_active() {
+                    self.close_filmstrip();
+                    self.reference_paths(vec![path], None);
                 } else {
                     self.close_filmstrip();
                     if self.path.as_ref() != Some(&path) {
@@ -8777,13 +8801,7 @@ where
             CommandId::ToggleFilmstrip => {
                 if !self.filmstrip_open {
                     if self.reference_active() {
-                        self.filmstrip_browser
-                            .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
-                        if let Some(folder) = &self.reference.folder {
-                            self.open_folder_path(folder.folder_path.clone());
-                        } else if let Some(recent) = &self.recent_files {
-                            recent.refresh_gallery();
-                        }
+                        self.open_reference_strip();
                     } else {
                         self.refresh_folder_snapshot();
                     }
@@ -12640,8 +12658,11 @@ where
             can_history_back: self.history_available(false)
                 || (self.reference_active()
                     && self.filmstrip_open
-                    && self.reference.folder.is_some()),
-            can_history_forward: self.history_available(true),
+                    && self.reference.history.index(false).is_some()),
+            can_history_forward: self.history_available(true)
+                || (self.reference_active()
+                    && self.filmstrip_open
+                    && self.reference.history.index(true).is_some()),
             media_kind: self.media_kind,
             palette_open: self.palette_open,
             has_recent_paths: !self.recent_paths.is_empty() || !self.recent_folders.is_empty(),
@@ -12808,6 +12829,20 @@ where
         }
     }
 
+    fn toggle_filmstrip_gallery(&mut self) {
+        let gallery = !self.filmstrip_browser.gallery;
+        self.filmstrip_browser.set_gallery(gallery);
+        if self.reference_active() {
+            self.reference.folder_mode = !gallery;
+        }
+        self.filmstrip.filter_changed();
+        self.filmstrip.focus_current();
+        if gallery {
+            self.refresh_gallery_source();
+        }
+        self.request_redraw();
+    }
+
     fn draw_filmstrip(
         &mut self,
         context: &egui::Context,
@@ -12816,10 +12851,25 @@ where
         actions: &mut Vec<UiAction>,
     ) {
         let enabled = !self.palette_open && !self.modal_input_blocked();
+        let gallery = self.filmstrip_gallery();
+        let reference = self.reference_active();
+        let listing = gallery.then(|| self.gallery_strip());
+        let gallery_data =
+            gallery.then_some((self.gallery_folder.path.is_none(), &self.recent_dates));
+        self.filmstrip.browse_scope = if gallery && self.gallery_folder.path.is_none() {
+            thumbnail_menu::Scope::Gallery
+        } else if gallery || reference {
+            thumbnail_menu::Scope::GalleryFolder
+        } else {
+            thumbnail_menu::Scope::Filmstrip
+        };
         let deleted = self
             .displayed_tab
+            .filter(|_| !gallery)
             .and_then(|id| self.deleted_sources.get(&id));
-        self.filmstrip.background = enabled.then(|| self.background_menu()).flatten();
+        self.filmstrip.background = (enabled && !gallery && !reference)
+            .then(|| self.background_menu())
+            .flatten();
         let held = deleted.map(|deleted| {
             self.filmstrip
                 .deleted_snapshot(deleted, self.folder_snapshot.as_ref())
@@ -12827,7 +12877,7 @@ where
         if deleted.is_none() {
             self.filmstrip.set_held_deleted(None);
         }
-        let source = if self.reference_active() {
+        let folder_source = if reference {
             self.reference.folder.as_ref()
         } else {
             held.as_deref().or(self.folder_snapshot.as_ref())
@@ -12836,7 +12886,11 @@ where
             .path
             .as_deref()
             .and_then(Path::parent)
-            .or_else(|| source.map(|snapshot| snapshot.folder_path.as_path()));
+            .or_else(|| folder_source.map(|snapshot| snapshot.folder_path.as_path()))
+            .or_else(|| {
+                reference.then_some(self.reference.home.as_deref().unwrap_or(Path::new("")))
+            });
+        let source = listing.as_deref().or(folder_source);
         let mut body = rect;
         let mut projection_changed = false;
         let status = status.unwrap_or_else(|| {
@@ -12847,8 +12901,11 @@ where
             status
         });
         if let Some(folder) = folder {
-            self.filmstrip_browser.navigation = if self.reference_active() {
-                [true, false]
+            self.filmstrip_browser.navigation = if reference {
+                [
+                    self.reference.history.index(false).is_some(),
+                    self.reference.history.index(true).is_some(),
+                ]
             } else {
                 [self.history_available(false), self.history_available(true)]
             };
@@ -12860,7 +12917,10 @@ where
             self.filmstrip_browser.pins = self.pinned_folders();
             self.filmstrip_browser.current_path = self.path.clone();
             self.filmstrip_browser.notice = self.status_notice();
-            projection_changed = self.filmstrip_browser.project(source).1;
+            projection_changed = self
+                .filmstrip_browser
+                .project_source(source, gallery_data)
+                .1;
             if let Some(target) = self.filmstrip_browser.show(
                 context,
                 status,
@@ -12887,6 +12947,11 @@ where
                             action,
                         ));
                     }
+                    filmstrip_browser::Action::ToggleGallery => {
+                        self.toggle_filmstrip_gallery();
+                        context.request_discard("Switch Filmstrip source");
+                        return;
+                    }
                     filmstrip_browser::Action::FocusCurrent => {
                         // A type filter must not hide the target of this explicit reveal.
                         if self.filmstrip_browser.filter.is_some()
@@ -12907,11 +12972,13 @@ where
                 }
             }
         }
-        let (projected, changed) = self.filmstrip_browser.project(source);
+        let (projected, changed) = self.filmstrip_browser.project_source(source, gallery_data);
         if changed || projection_changed {
             self.filmstrip.filter_changed();
         }
-        self.transfer_body(context, body);
+        if !gallery && !reference {
+            self.transfer_body(context, body);
+        }
         self.filmstrip.grid_mode = self.filmstrip_is_grid();
         self.filmstrip.show_with_header(
             context,
@@ -12954,6 +13021,7 @@ where
 
     fn close_filmstrip(&mut self) {
         self.filmstrip_open = false;
+        self.filmstrip_browser.set_gallery(false);
         self.filmstrip_browser.hide(self.ui_context.as_ref());
         self.filmstrip.cancel_drag();
         let origin = self
@@ -13067,9 +13135,17 @@ where
         {
             return false;
         }
-        if self.filmstrip_browser.filter.is_some() || !self.filmstrip_browser.query.is_empty() {
+        if self.reference_active() {
+            // Leave traversal to the grid. Only an explicit activation adds a layer.
+            return false;
+        }
+        if self.filmstrip_gallery()
+            || self.filmstrip_browser.filter.is_some()
+            || !self.filmstrip_browser.query.is_empty()
+        {
             if let Some(snapshot) = self.filmstrip_browser.snapshot().filter(|snapshot| {
-                snapshot.is_image_selection()
+                self.filmstrip_gallery()
+                    || snapshot.is_image_selection()
                     || self.path.as_deref().and_then(Path::parent)
                         == Some(snapshot.folder_path.as_path())
             }) {
@@ -13098,6 +13174,10 @@ where
                 {
                     if self.media_kind == Some(MediaKind::Image) {
                         self.image_navigation_forward = !stroke.modifiers.shift;
+                    }
+                    if self.filmstrip_gallery() {
+                        self.handle_ui_action(UiAction::OpenFilmstripMedia(path, false));
+                        return true;
                     }
                     self.request_guarded(GuardedAction::Navigate(path));
                 }
@@ -13594,7 +13674,7 @@ where
         if image_changed {
             self.request_redraw();
         }
-        if self.gallery_active()
+        if (self.gallery_active() || self.filmstrip_gallery())
             && self
                 .gallery_folder
                 .watcher
@@ -13705,7 +13785,8 @@ where
             .filter_map(|image| image.next_frame_at)
             .min();
         let folder_poll = (self.folder_watcher.is_some()
-            || (self.gallery_active() && self.gallery_folder.watcher.is_some()))
+            || ((self.gallery_active() || self.filmstrip_gallery())
+                && self.gallery_folder.watcher.is_some()))
         .then_some(now + FOLDER_EVENT_POLL_INTERVAL);
         let status_expiry = self
             .status_message
@@ -13933,12 +14014,27 @@ fn selection_rect(image_rect: egui::Rect, selection: UnitRect) -> egui::Rect {
     )
 }
 
+impl SelectionDrag {
+    fn cursor(self) -> egui::CursorIcon {
+        match self {
+            SelectionDrag::Left | SelectionDrag::Right => egui::CursorIcon::ResizeHorizontal,
+            SelectionDrag::Top | SelectionDrag::Bottom => egui::CursorIcon::ResizeVertical,
+            SelectionDrag::Corner { left, top } if left == top => egui::CursorIcon::ResizeNwSe,
+            SelectionDrag::Corner { .. } => egui::CursorIcon::ResizeNeSw,
+            SelectionDrag::New(_) => egui::CursorIcon::Crosshair,
+        }
+    }
+}
+
 fn selection_edge(
     pointer: egui::Pos2,
     image_rect: egui::Rect,
     selection: UnitRect,
 ) -> Option<SelectionDrag> {
-    let rect = selection_rect(image_rect, selection);
+    selection_handle(pointer, selection_rect(image_rect, selection))
+}
+
+fn selection_handle(pointer: egui::Pos2, rect: egui::Rect) -> Option<SelectionDrag> {
     let tolerance = 8.0;
     if let Some((_, left, top)) = [
         (rect.left_top(), true, true),
@@ -14144,6 +14240,11 @@ where
                 self.file_drop.position = at;
                 for event in events {
                     self.window_event(event_loop, id, event);
+                }
+                // Keep the native release coordinate until every path in the
+                // batch has been mapped to the canvas, even without egui hover.
+                if self.reference_active() {
+                    self.seal_dropped_paths();
                 }
                 self.file_drop.position = None;
             }

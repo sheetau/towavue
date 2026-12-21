@@ -22,7 +22,7 @@ enum Gesture {
     Pan(scene::Camera),
     Marquee(BTreeSet<u64>),
     Move,
-    Scale(Pos2),
+    Scale(Pos2, SelectionDrag),
     Rotate(Pos2),
     Crop,
 }
@@ -60,13 +60,29 @@ impl Surface {
         ]
         .map(|p| scene.camera.screen(self.view, p))
     }
-    fn handle(&self, scene: &Scene, point: Pos2) -> Option<Pos2> {
+    fn handle(&self, scene: &Scene, point: Pos2) -> Option<(Pos2, SelectionDrag)> {
         if scene.selected.is_empty() {
             return None;
         }
         let corners = self.corners(scene);
-        let i = corners.iter().position(|p| p.distance(point) <= 7.)?;
-        Some(scene.camera.world(self.view, corners[(i + 2) % 4]))
+        let rect = Rect::from_min_max(corners[0], corners[2]);
+        let edge = selection_handle(point, rect)?;
+        let anchor = match edge {
+            SelectionDrag::Left => rect.right_center(),
+            SelectionDrag::Right => rect.left_center(),
+            SelectionDrag::Top => rect.center_bottom(),
+            SelectionDrag::Bottom => rect.center_top(),
+            SelectionDrag::Corner { left, top } => {
+                corners[match (left, top) {
+                    (true, true) => 2,
+                    (false, true) => 3,
+                    (true, false) => 1,
+                    (false, false) => 0,
+                }]
+            }
+            SelectionDrag::New(_) => return None,
+        };
+        Some((scene.camera.world(self.view, anchor), edge))
     }
     fn start(&mut self, scene: &mut Scene, p: Pos2, pan: bool, mods: egui::Modifiers) {
         let world = scene.camera.world(self.view, p);
@@ -74,11 +90,11 @@ impl Surface {
             Gesture::Pan(scene.camera)
         } else if self.cropping {
             Gesture::Crop
-        } else if let Some(anchor) = self.handle(scene, p) {
+        } else if let Some((anchor, edge)) = self.handle(scene, p) {
             if mods.alt {
                 Gesture::Rotate(scene.bounds(true).center())
             } else {
-                Gesture::Scale(anchor)
+                Gesture::Scale(anchor, edge)
             }
         } else if let Some(id) = scene.hit(world) {
             if mods.shift {
@@ -166,12 +182,26 @@ impl Surface {
                     }
                     match drag.gesture {
                         Gesture::Move => pose.center += delta,
-                        Gesture::Scale(anchor) => {
-                            let factor = (end.distance(anchor)
-                                / start.distance(anchor).max(0.0001))
-                            .clamp(0.001, 1000.);
-                            pose.center = anchor + (pose.center - anchor) * factor;
-                            pose.scale = (pose.scale * factor).clamp(0.0001, 10000.);
+                        Gesture::Scale(anchor, edge) => {
+                            let ratio = |a: f32, b: f32| {
+                                if a.abs() < 0.0001 {
+                                    1.
+                                } else {
+                                    (b / a).clamp(0.001, 1000.)
+                                }
+                            };
+                            let a = start - anchor;
+                            let b = end - anchor;
+                            let factor = match edge {
+                                SelectionDrag::Left | SelectionDrag::Right => {
+                                    vec2(ratio(a.x, b.x), 1.)
+                                }
+                                SelectionDrag::Top | SelectionDrag::Bottom => {
+                                    vec2(1., ratio(a.y, b.y))
+                                }
+                                _ => Vec2::splat(ratio(a.length(), b.length())),
+                            };
+                            pose.stretch(anchor, factor);
                         }
                         Gesture::Rotate(center) => {
                             let mut angle = (end - center).angle() - (start - center).angle();
@@ -181,7 +211,7 @@ impl Surface {
                             }
                             pose.center = center
                                 + egui::emath::Rot2::from_angle(angle) * (pose.center - center);
-                            pose.angle += angle;
+                            pose.rotate(angle);
                         }
                         _ => {}
                     }
@@ -223,8 +253,8 @@ impl Surface {
         if response.contains_pointer() && self.drag.is_none() {
             if self.cropping {
                 ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
-            } else if self.handle(scene, p).is_some() {
-                ui.ctx().set_cursor_icon(CursorIcon::ResizeNwSe);
+            } else if let Some((_, edge)) = self.handle(scene, p) {
+                ui.ctx().set_cursor_icon(edge.cursor());
             } else if scene.hit(scene.camera.world(self.view, p)).is_some() {
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
             }
@@ -252,10 +282,13 @@ impl Surface {
                 self.cancel(scene);
                 return;
             }
+            let cursor = match drag.gesture {
+                Gesture::Scale(_, edge) => edge.cursor(),
+                Gesture::Crop | Gesture::Marquee(_) => CursorIcon::Crosshair,
+                _ => CursorIcon::Grabbing,
+            };
             self.update(scene, p, mods.shift, released);
-            if !released {
-                ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-            }
+            ui.ctx().set_cursor_icon(cursor);
         }
         if response.double_clicked() && self.drag.is_none() {
             scene.fit(self.view, !scene.selected.is_empty());
@@ -363,7 +396,8 @@ impl Surface {
                 mesh
             };
             painter.add(mesh);
-            if scene.selected.contains(&layer.id) && (scene.selected.len() > 1 || pose.angle != 0.)
+            if scene.selected.contains(&layer.id)
+                && (scene.selected.len() > 1 || pose.axes[0].y != 0. || pose.axes[1].x != 0.)
             {
                 painter.add(egui::Shape::closed_line(
                     corners.to_vec(),

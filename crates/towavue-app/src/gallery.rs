@@ -24,6 +24,7 @@ type LocalDate = (u16, u16, u16);
 pub(super) struct Listing {
     revision: u64,
     source_valid: bool,
+    strip: Option<std::sync::Arc<towavue_core::FolderSnapshot>>,
     filter_valid: bool,
     available: Vec<PathBuf>,
     counts: crate::browser_controls::Counts,
@@ -87,6 +88,7 @@ impl Listing {
 
     pub fn invalidate(&mut self) {
         self.source_valid = false;
+        self.strip = None;
         self.visible_dates = None;
         self.hovered = None;
     }
@@ -166,14 +168,15 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         // A first focus event already has the startup request. Recheck only
         // after leaving a visible Gallery, e.g. to delete files in Explorer.
         if !focused {
-            self.gallery_folder.refresh_on_focus = self.gallery_active();
+            self.gallery_folder.refresh_on_focus =
+                self.gallery_active() || self.filmstrip_gallery();
         } else if std::mem::take(&mut self.gallery_folder.refresh_on_focus) {
             self.refresh_gallery_source();
         }
     }
 
     pub(super) fn refresh_gallery_source(&mut self) {
-        if !self.gallery_active() {
+        if !self.gallery_active() && !self.filmstrip_gallery() {
             return;
         }
         if self.gallery_folder.path.is_some() {
@@ -239,9 +242,6 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
     pub(super) fn gallery_active(&self) -> bool {
-        if self.reference_gallery() {
-            return true;
-        }
         self.media_kind.is_none()
             && self.tabs.gallery().is_some()
             && self.tabs.active_id() == self.tabs.gallery()
@@ -302,6 +302,42 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
 
+    pub(super) fn filmstrip_gallery(&self) -> bool {
+        self.filmstrip_open && self.filmstrip_browser.gallery
+    }
+
+    /// A display-only projection of the same ordered source as Gallery.
+    /// Never install it as the document's Shell navigation or file target.
+    pub(super) fn gallery_strip(&mut self) -> std::sync::Arc<towavue_core::FolderSnapshot> {
+        use towavue_core::{FolderMediaItem, FolderSnapshot, FolderSnapshotSource, ShellIdentity};
+        self.prepare_gallery_listing();
+        let listing = &mut self.gallery_listing;
+        listing
+            .strip
+            .get_or_insert_with(|| {
+                std::sync::Arc::new(FolderSnapshot {
+                    folder_identity: ShellIdentity::new(Vec::new()),
+                    folder_path: PathBuf::new(),
+                    items: listing
+                        .available
+                        .iter()
+                        .filter_map(|path| {
+                            Some(FolderMediaItem {
+                                kind: MediaKind::from_path(path)?,
+                                path: path.clone(),
+                                identity: ShellIdentity::new(Vec::new()),
+                            })
+                        })
+                        .collect(),
+                    sort_columns: Vec::new(),
+                    source: FolderSnapshotSource::NaturalNameFallback,
+                    generation: listing.revision,
+                    captured_at: std::time::SystemTime::now(),
+                })
+            })
+            .clone()
+    }
+
     fn prepare_gallery_listing(&mut self) {
         let listing = &mut self.gallery_listing;
         if !listing.source_valid {
@@ -359,12 +395,6 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         use crate::browser_controls::GalleryFolderAction;
         match selection {
             Some(GalleryFolderAction::Select(folder)) if folder != self.gallery_folder.path => {
-                if self.reference_gallery() {
-                    if let Some(folder) = folder {
-                        self.open_folder_path(folder);
-                    }
-                    return;
-                }
                 if let Some(store) = &self.view_preferences {
                     store.remember_gallery_folder(folder.clone());
                 }

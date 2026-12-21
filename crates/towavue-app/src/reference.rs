@@ -11,10 +11,11 @@ use scene::Scene;
 const LIMIT: usize = 512 * 1024 * 1024;
 
 pub(super) struct Batch {
+    pub(super) folder: Option<PathBuf>,
     transform: Option<ImageTransform>,
     images: Vec<Arc<DecodedImage>>,
     skipped: bool,
-    anchor: Option<Pos2>,
+    pub(super) anchor: Option<Pos2>,
 }
 
 struct Request {
@@ -30,9 +31,17 @@ pub(super) struct Board {
     queue: VecDeque<Request>,
     busy: bool,
     pub folder: Option<FolderSnapshot>,
+    // A browsing location only. Layers never depend on this directory.
+    pub home: Option<PathBuf>,
+    pub folder_mode: bool,
+    pending_fit: bool,
+    pub history: path_history::History,
 }
 
 impl Board {
+    pub fn contains(&self, point: Pos2) -> bool {
+        self.surface.view.contains(point)
+    }
     pub fn len(&self) -> usize {
         self.scene.layers.len()
     }
@@ -51,8 +60,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn reference_active(&self) -> bool {
         self.tabs.reference().is_some() && self.tabs.reference() == self.tabs.active_id()
     }
-    pub(super) fn reference_gallery(&self) -> bool {
-        self.reference_active() && self.filmstrip_open && self.reference.folder.is_none()
+    pub(super) fn open_reference_strip(&mut self) {
+        self.filmstrip_browser
+            .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
+        self.filmstrip_browser
+            .set_gallery(!self.reference.folder_mode);
+        self.filmstrip_open = true;
+        if let Some(path) = self
+            .reference
+            .folder
+            .as_ref()
+            .map(|f| &f.folder_path)
+            .or(self.reference.home.as_ref())
+        {
+            self.open_folder_path(path.clone());
+        }
+        self.refresh_gallery_source();
     }
     pub(super) fn open_reference(&mut self) {
         if let Some(id) = self.tabs.reference() {
@@ -91,8 +114,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     self.edits.get(&id).map_or(&[][..], EditHistory::operations),
                 )
             });
+            let folder = self
+                .tabs
+                .tabs()
+                .iter()
+                .find(|tab| tab.id == id)
+                .and_then(|t| t.target.current_path())
+                .and_then(Path::parent)
+                .map(Path::to_owned);
             self.open_reference();
-            self.reference_snapshot(pixels, transform);
+            self.reference_snapshot(pixels, transform, folder);
         } else if let Some(path) = self
             .tabs
             .tabs()
@@ -106,9 +137,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
     pub(super) fn reference_pixels(&mut self, image: Arc<DecodedImage>) {
-        self.reference_snapshot(image, None);
+        self.reference_snapshot(image, None, None);
     }
-    fn reference_snapshot(&mut self, image: Arc<DecodedImage>, transform: Option<ImageTransform>) {
+    fn reference_snapshot(
+        &mut self,
+        image: Arc<DecodedImage>,
+        transform: Option<ImageTransform>,
+        folder: Option<PathBuf>,
+    ) {
         let limit = self
             .ui_context
             .as_ref()
@@ -119,6 +155,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         self.insert_reference(Batch {
+            folder,
             transform,
             images: vec![image],
             skipped: false,
@@ -164,6 +201,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         board.busy = true;
         worker.submit(move |cancel| {
             let mut batch = Batch {
+                folder: None,
                 images: Vec::new(),
                 skipped: false,
                 anchor: request.anchor,
@@ -214,6 +252,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 {
                     remaining = remaining.saturating_sub(image.retained_bytes());
                     let image = Arc::new(image);
+                    if batch.folder.is_none() {
+                        batch.folder = path.parent().map(Path::to_owned);
+                    }
                     decoded.insert(path, image.clone());
                     batch.images.push(image);
                 } else {
@@ -262,6 +303,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.clear_status();
         }
         let board = &mut self.reference;
+        if !batch.images.is_empty() && board.home.is_none() {
+            board.home = batch.folder;
+        }
+        if !batch.images.is_empty() && board.scene.layers.is_empty() {
+            board.pending_fit = batch.anchor.is_none();
+        }
         board.scene.add(
             batch.images,
             batch.anchor,
@@ -290,12 +337,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let scene = &mut board.scene;
         let view = board.surface.view;
         match command {
-            HistoryBack if self.filmstrip_open && board.folder.is_some() => {
-                board.folder = None;
-                self.pending_folder = None;
-                self.folder_order.request(None);
-                if let Some(recent) = &self.recent_files {
-                    recent.refresh_gallery();
+            HistoryBack | HistoryForward if self.filmstrip_open => {
+                if let Some(path) = board.history.step_folder(command == HistoryForward) {
+                    self.open_folder_path(path);
                 }
             }
             Undo | Redo => scene.history(command == Redo),
@@ -337,6 +381,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let enabled = self.view_input_allowed(ui.ctx());
         let sampling = self.image_sampling();
         let board = &mut self.reference;
+        // An image tab can add a layer before the canvas has ever been laid out.
+        // Explicit drops already have a world-space anchor and must not recenter.
+        if std::mem::take(&mut board.pending_fit) && ui.max_rect() != board.surface.view {
+            board.scene.fit(ui.max_rect(), false);
+        }
         board.surface.show(
             ui,
             &mut board.scene,

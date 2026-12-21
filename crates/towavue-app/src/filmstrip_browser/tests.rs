@@ -811,7 +811,9 @@ fn browser_middle_clicks_crumbs_and_cascade_rows_and_history_buttons_have_a_gap(
         egui::CursorIcon::PointingHand
     );
     let first = node(&output, "C:");
-    assert!((first.left() - forward.right() - 35.0).abs() < 0.01);
+    let toggle = node(&output, "Show Gallery");
+    assert!((toggle.left() - forward.right() - 2.0).abs() < 0.01);
+    assert!((first.left() - toggle.right() - 35.0).abs() < 0.01);
     let activate = |browser: &mut Browser, pos, button| {
         let mut action = None;
         for pressed in [true, false] {
@@ -1103,7 +1105,11 @@ fn frame(
         output,
         action.and_then(|action| match action {
             Action::Folder(path, _) => Some(path),
-            Action::History(_) | Action::Menu(_) | Action::FocusCurrent | Action::Pinned(_) => None,
+            Action::ToggleGallery
+            | Action::History(_)
+            | Action::Menu(_)
+            | Action::FocusCurrent
+            | Action::Pinned(_) => None,
         }),
     )
 }
@@ -2620,4 +2626,106 @@ fn filmstrip_notice_replaces_filename_without_owning_a_path_menu() {
             assert!(egui::Popup::is_any_open(&context));
         }
     }
+}
+
+#[test]
+fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
+    use crate::{Application, UiAction, tab_transfer, thumbnail_menu::Scope};
+    let Some(root) = crate::tests::isolated_test_root(
+        "filmstrip_browser::tests::gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let ctx = context(1.);
+    app.ui_context = Some(ctx.clone());
+    let a = root.join("z10.bmp");
+    let b = root.join("elsewhere/z2.bmp");
+    std::fs::create_dir(root.join("elsewhere")).expect("second folder");
+    for path in [&a, &b] {
+        tab_transfer::tests::bitmap(path);
+    }
+    let tab =
+        tab_transfer::tests::install(&mut app, a.clone(), tab_transfer::tests::decoded(false));
+    let mut source = snapshot(&root);
+    source.items[0].path = a.clone();
+    app.folder_snapshot = Some(source.clone());
+    app.gallery_paths = vec![b.clone(), a.clone(), root.join("movie.mp4")];
+    app.gallery_listing.invalidate();
+    app.filmstrip_open = true;
+    let draw = |app: &mut Application<_>, events| {
+        ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960., 480.),
+                )),
+                events,
+                ..Default::default()
+            },
+            |ui| app.draw_filmstrip(ui.ctx(), ui.ctx().content_rect(), None, &mut vec![]),
+        )
+    };
+    draw(&mut app, vec![]);
+    let output = draw(&mut app, vec![]);
+    let toggle = node(&output, "Show Gallery");
+    assert!(toggle.right() <= node(&output, "Search").left());
+    let pos = toggle.center();
+    for pressed in [true, false] {
+        draw(
+            &mut app,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    assert!(app.filmstrip_gallery());
+    let output = draw(&mut app, vec![]);
+    node(&output, "Hide Gallery");
+    assert_eq!(app.filmstrip_browser.folder, root);
+    assert_eq!(app.filmstrip_browser.current_path.as_ref(), Some(&a));
+    assert_eq!(app.filmstrip.browse_scope, Scope::Gallery);
+    assert!(app.filmstrip.background.is_none());
+    assert!(app.filmstrip_target(&b).is_some());
+    app.start_filmstrip_transfer(&b);
+    assert!(app.file_drop.transfer.is_none());
+    app.filmstrip_browser.query = "z".into();
+    app.filmstrip_browser.filter = Some(MediaKind::Image);
+    draw(&mut app, vec![]);
+    let projected = app.filmstrip_browser.snapshot().expect("Gallery listing");
+    assert_eq!(projected.items.len(), 2);
+    assert_eq!(projected.items[0].path, b);
+    assert_eq!(
+        app.folder_snapshot.as_ref().expect("source folder").items,
+        source.items
+    );
+    app.toggle_filmstrip_gallery();
+    draw(&mut app, vec![]);
+    assert_eq!(app.filmstrip_browser.query, "z");
+    assert_eq!(app.filmstrip_browser.filter, Some(MediaKind::Image));
+    assert!(app.filmstrip_target(&b).is_none());
+    app.toggle_filmstrip_gallery();
+    draw(&mut app, vec![]);
+    app.handle_ui_action(UiAction::OpenFilmstripMedia(a, false));
+    assert!(!app.filmstrip_open && !app.filmstrip_browser.gallery);
+    assert_eq!(app.tabs.active_id(), Some(tab));
+    app.open_reference();
+    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
+    assert!(app.filmstrip_gallery());
+    draw(&mut app, vec![]);
+    assert!(app.filmstrip.selected_path().is_none());
+    app.toggle_filmstrip_gallery();
+    app.close_filmstrip();
+    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
+    assert!(!app.filmstrip_gallery());
+    app.toggle_filmstrip_gallery();
+    app.close_filmstrip();
+    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
+    assert!(app.filmstrip_gallery());
 }

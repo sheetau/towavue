@@ -249,7 +249,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         ))
     }
 
+    #[cfg(test)]
     pub(super) fn draw_reading_pages(&mut self, ui: &mut egui::Ui) {
+        self.draw_reading_surface(ui, &mut Vec::new());
+    }
+
+    pub(super) fn draw_reading_surface(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let viewport = ui.max_rect();
         self.apply_view_resize(viewport.size(), ui.ctx().pixels_per_point());
         self.image_viewport = viewport.size();
@@ -318,6 +323,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.cancel_view_drag();
         }
         image_scroll::clamp(&mut self.image_view, displayed, viewport.size());
+        self.media_fullscreen_click(&response, true, actions);
         let painter = ui.painter_at(viewport);
         let shapes: Vec<_> = pages
             .iter()

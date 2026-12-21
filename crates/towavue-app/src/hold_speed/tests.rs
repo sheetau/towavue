@@ -414,6 +414,11 @@ fn run_session_trial(audio: bool, test: &str) {
                 assert_eq!(app.playback_rate(), 1.25);
             }
             if !self.audio {
+                app.renderer
+                    .as_mut()
+                    .expect("renderer")
+                    .resize_surface(480, 300)
+                    .expect("size the fullscreen transition surface");
                 for (timeline, fullscreen) in [(false, false), (true, false), (true, true)] {
                     app.timeline_open = timeline;
                     app.fullscreen = fullscreen;
@@ -504,6 +509,12 @@ fn run_session_trial(audio: bool, test: &str) {
                             PlaybackState::Paused,
                             "one toggle per batched click"
                         );
+                        assert_ne!(
+                            app.fullscreen, fullscreen,
+                            "double-click toggles fullscreen at {point:?}, timeline={timeline}"
+                        );
+                        app.dispatch(CommandId::ToggleFullscreen);
+                        assert_eq!(app.fullscreen, fullscreen);
                         assert_eq!(app.edits[&tab], history);
                     }
                 }

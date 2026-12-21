@@ -271,6 +271,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if response.clicked() && clicked && !held && self.view_input_allowed(&response.ctx) {
             actions.push(UiAction::Command(CommandId::TogglePause));
         }
+        self.media_fullscreen_click(response, clicked && !held, actions);
         if self.view_input_allowed(&response.ctx)
             && !matches!(self.view_drag, Some(ViewDrag::Pan { .. }))
             && self.session.is_some()

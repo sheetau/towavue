@@ -60,6 +60,7 @@ mod keyboard_settings;
 mod list_navigation;
 mod localization;
 mod logo_menu;
+mod media_click;
 mod media_preview;
 mod menu;
 mod metadata_export;
@@ -4860,7 +4861,7 @@ where
                     } else if self.media_kind == Some(MediaKind::Audio) {
                         self.draw_audio_playlist(ui, actions);
                     } else if self.media_kind == Some(MediaKind::Image) {
-                        self.draw_image(ui);
+                        self.draw_image_surface(ui, actions);
                     } else if self.media_kind == Some(MediaKind::Video) {
                         self.draw_video_edit_overlay(ui, &mut volume_targets, actions);
                         self.draw_subtitles(ui);
@@ -4983,7 +4984,12 @@ where
         }
     }
 
+    #[cfg(test)]
     fn draw_image(&mut self, ui: &mut egui::Ui) {
+        self.draw_image_surface(ui, &mut Vec::new());
+    }
+
+    fn draw_image_surface(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         if let Some(held) = &self.image_handoff {
             held.draw(ui, !self.fullscreen);
             return;
@@ -5004,7 +5010,7 @@ where
             return;
         }
         if self.reading_mode {
-            self.draw_reading_pages(ui);
+            self.draw_reading_surface(ui, actions);
             return;
         }
         if self.image_error.is_some() {
@@ -5168,6 +5174,7 @@ where
         }
         let enabled = self.view_wheel_allowed(ui.ctx()) && self.view_drag.is_none();
         image_scroll::clamp(&mut self.image_view, displayed, viewport.size());
+        self.media_fullscreen_click(&response, true, actions);
         self.update_selection(
             &response,
             egui::Rect::from_center_size(
@@ -5317,6 +5324,9 @@ where
         let (shift, pointer) = ui.input(|input| (input.modifiers.shift, input.pointer.hover_pos()));
         volume_targets.push(response.clone());
         let before_selection = self.image_view;
+        if self.visual_selection_enabled() {
+            self.media_fullscreen_click(&response, true, actions);
+        }
         self.update_selection(&response, full, size, shift, pointer);
         if self.image_view != before_selection {
             full = video_view::rect(

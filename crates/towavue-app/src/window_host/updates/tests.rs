@@ -399,6 +399,48 @@ fn focus_checks_are_silent_and_manual_checks_reach_the_active_owner() {
 }
 
 #[test]
+fn download_needs_a_matching_choice_and_reminders_ignore_focus() {
+    let (mut host, first, second) = host();
+    let version = ReleaseVersion(1, 1, 2);
+    host.check_updates(false);
+    host.update_event(UpdateEvent::Available(version));
+    assert_eq!(
+        host.windows[&first].update_notice,
+        Some(Notice::Available(version))
+    );
+    assert!(host.windows.values().all(|app| app.update_panel.is_none()));
+    choose(&mut host, first, Action::Install);
+    choose(&mut host, first, Action::NextLaunch);
+    choose(&mut host, first, Action::Download(ReleaseVersion(1, 1, 3)));
+    assert!(!host.updates.deferring && host.updates.attempt.is_none() && !host.updates.downloading);
+    choose(&mut host, first, Action::RemindLater);
+    let next = host.updates.next_check.expect("reminder");
+    assert!(next > Instant::now());
+    host.check_updates_on_focus();
+    host.advance_update();
+    assert!(!host.updates.checking && host.updates.notice.is_none());
+    assert_eq!(host.updates.next_check, Some(next));
+    host.last_active_window = Some(second);
+    choose(&mut host, second, Action::Check);
+    assert!(host.updates.manual && host.updates.checking);
+    host.update_event(UpdateEvent::Available(version));
+    assert_eq!(
+        host.windows[&second].update_notice,
+        Some(Notice::Available(version))
+    );
+    choose(&mut host, second, Action::Download(version));
+    assert!(host.updates.downloading && host.updates.notice.is_none());
+    choose(&mut host, second, Action::Check);
+    assert!(!host.updates.manual_pending);
+    assert!(host.windows.values().all(|app| matches!(app.update_panel, Some(crate::updates::Panel::Downloading(v, 0)) if v == version)));
+    ready(&mut host, UpdatePhase::Ready, false);
+    assert!(!host.updates.downloading);
+    assert!(host.windows.values().all(|app| app.update_panel.is_none()));
+    choose(&mut host, second, Action::NextLaunch);
+    assert!(host.updates.deferring);
+}
+
+#[test]
 fn downloaded_notice_waits_for_a_native_owner_window() {
     let Some(_root) = crate::tests::isolated_test_root(
         "window_host::updates::tests::downloaded_notice_waits_for_a_native_owner_window",
@@ -603,7 +645,7 @@ fn update_next_launch_runs_only_before_primary_startup_and_failures_require_a_ch
     host.updates.startup = true;
     ready(&mut host, UpdatePhase::Failed, true);
     assert!(!host.updates.startup && host.updates.attempt.is_none());
-    assert!(host.updates.notice.expect("explicit retry notice").failed);
+    assert_eq!(host.updates.notice, Some(Notice::Ready { failed: true }));
     for app in host.windows.values_mut() {
         app.update_notice = None;
         app.native_prompt = None;
@@ -693,9 +735,12 @@ fn japanese_update_status_keeps_cancel_visible_and_obeys_modal_and_commit_guards
 }
 
 fn update_status_in_language(language: crate::localization::Language) {
-    let Some(_root) = crate::tests::isolated_test_root(
-        "window_host::updates::tests::update_prepare_status_has_no_modal_and_keeps_escape_at_supported_densities",
-    ) else {
+    let name = if language == crate::localization::Language::Japanese {
+        "window_host::updates::tests::japanese_update_status_keeps_cancel_visible_and_obeys_modal_and_commit_guards"
+    } else {
+        "window_host::updates::tests::update_prepare_status_has_no_modal_and_keeps_escape_at_supported_densities"
+    };
+    let Some(_root) = crate::tests::isolated_test_root(name) else {
         return;
     };
     let mut app = Application::new(None, |_| {}).expect("app");
@@ -1240,7 +1285,7 @@ fn update_session_round_trip_keeps_order_uncommitted_edits_and_paste_until_all_w
 }
 
 #[test]
-fn update_progress_and_expiry_leave_other_status_and_input_available() {
+fn update_progress_and_manual_dismissal_leave_other_status_and_input_available() {
     let (mut host, first, _) = host();
     host.update_event(UpdateEvent::Downloading {
         version: ReleaseVersion(1, 1, 1),
@@ -1263,25 +1308,103 @@ fn update_progress_and_expiry_leave_other_status_and_input_available() {
         app.update_panel,
         Some(crate::updates::Panel::RestartResult(..))
     ));
-    app.update_panel = Some(crate::updates::Panel::RestartResult(
-        "complete".into(),
-        Instant::now(),
-    ));
     let ctx = crate::fonts::test_context();
-    let _ = ctx.run_ui(Default::default(), |ui| {
-        app.draw_update_panel(ui.ctx(), &mut vec![])
-    });
+    let mut draw = |events| {
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| app.draw_update_panel(ui.ctx(), &mut vec![]),
+        );
+    };
+    draw(vec![]);
+    draw(vec![]);
+    let area = ctx
+        .memory(|m| m.area_rect("update-status"))
+        .expect("result");
+    let pos = area.right_center() - egui::vec2(18., 0.);
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    draw(vec![egui::Event::PointerMoved(pos), button(true)]);
+    draw(vec![button(false)]);
     assert!(app.update_panel.is_none());
 }
 
 #[test]
-fn update_panel_stays_inside_media_and_elides_long_titles_without_resizing() {
+fn offer_and_ready_share_one_row_and_route_each_button_to_its_own_action() {
+    let (mut host, first, _) = host();
+    let app = host.windows.get_mut(&first).expect("app");
+    let version = ReleaseVersion(1, 1, 2);
+    for density in [1.0, 1.25, 2.0] {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(chrome::style);
+        context.set_pixels_per_point(density);
+        for (notice, primary, dismiss) in [
+            (
+                Notice::Available(version),
+                Action::Download(version),
+                Action::RemindLater,
+            ),
+            (
+                Notice::Ready { failed: false },
+                Action::Install,
+                Action::NextLaunch,
+            ),
+        ] {
+            app.update_notice = Some(notice);
+            let mut draw = |events| {
+                let mut actions = Vec::new();
+                let _ = context.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(720., 400.),
+                        )),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| app.draw_update_panel(ui.ctx(), &mut actions),
+                );
+                actions
+            };
+            for _ in 0..3 {
+                assert!(draw(vec![]).is_empty());
+            }
+            let area = context
+                .memory(|m| m.area_rect("update-status"))
+                .expect("notice");
+            assert!((area.height() - 36.).abs() < 1., "{area:?}");
+            for (offset, action) in [(60., primary), (18., dismiss)] {
+                let pos = area.right_center() - egui::vec2(offset, 0.);
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                assert!(draw(vec![egui::Event::PointerMoved(pos), button(true)]).is_empty());
+                assert!(
+                    draw(vec![button(false)]) == [UiAction::Update(action)],
+                    "expected {action:?} at {pos:?} in {area:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn update_panel_fits_the_title_and_elides_only_when_constrained() {
     let (mut host, first, _) = host();
     let app = host.windows.get_mut(&first).expect("app");
     let ctx = crate::fonts::test_context();
     for density in [1.0, 1.25, 2.0] {
         let media = egui::Rect::from_min_max(egui::pos2(26.0, 80.0), egui::pos2(650.0, 385.0));
-        let mut width = None;
+        let mut short_width = 0.0;
         for title in [
             "Short".to_string(),
             "Very long update information ".repeat(12),
@@ -1313,7 +1436,12 @@ fn update_panel_stays_inside_media_and_elides_long_titles_without_resizing() {
                     && (area.bottom() - 377.).abs() < 1.,
                 "{area:?}"
             );
-            assert!((area.width() - *width.get_or_insert(area.width())).abs() < 1.);
+            if title == "Short" {
+                short_width = area.width();
+                assert!(short_width < 150.);
+            } else {
+                assert!(area.width() > short_width && area.width() <= media.width());
+            }
             let heading = output
                 .shapes
                 .iter()

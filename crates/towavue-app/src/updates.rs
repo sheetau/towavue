@@ -7,15 +7,17 @@ pub(super) use panel::Panel;
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action {
     Check,
+    Download(ReleaseVersion),
+    RemindLater,
     Install,
     NextLaunch,
     Cancel,
 }
 
-#[derive(Clone, Copy)]
-pub(super) struct Notice {
-    pub version: ReleaseVersion,
-    pub failed: bool,
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Notice {
+    Available(ReleaseVersion),
+    Ready { failed: bool },
 }
 
 // Updates and language restarts share the all-window save/hold protocol, but
@@ -88,9 +90,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             // Invalidate approval synchronously, before a queued helper-ready
             // event can be routed. The host cancels the other windows as a unit.
             self.update_close = None;
-        } else if matches!(action, Action::Install | Action::NextLaunch)
-            && self.update_notice.is_none()
-        {
+        } else if action != Action::Check && self.update_notice.is_none() {
             return;
         }
         (self.notify)(AppEvent::Update(action));

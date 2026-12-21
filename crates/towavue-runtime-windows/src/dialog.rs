@@ -1140,7 +1140,7 @@ mod tests {
     #[test]
     fn restart_prompt_retains_native_action_ids_and_localized_labels() {
         for (language, expected) in [
-            (Language::English, ["Restart now", "Later"]),
+            (Language::English, ["Relaunch Now", "Later"]),
             (Language::Japanese, ["今すぐ再起動", "後で"]),
         ] {
             let labels = restart_prompt_buttons(language);

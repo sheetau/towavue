@@ -93,16 +93,7 @@ pub fn actions_with_emphasis(
             }
             let emphasized = primary.is_some_and(|(slot, _)| slot == index);
             if emphasized {
-                let widgets = &mut child.visuals_mut().widgets;
-                for (state, fill) in [
-                    (&mut widgets.inactive, super::FOREGROUND),
-                    (&mut widgets.hovered, super::MUTED),
-                    (&mut widgets.active, super::MUTED),
-                ] {
-                    state.weak_bg_fill = fill;
-                    state.bg_fill = fill;
-                    state.fg_stroke.color = super::SURFACE;
-                }
+                emphasize_button(&mut child);
             }
             let response = child.add(
                 egui::Button::new(actions[index].0)
@@ -117,6 +108,19 @@ pub fn actions_with_emphasis(
         }
     }
     responses
+}
+
+pub(crate) fn emphasize_button(ui: &mut Ui) {
+    let widgets = &mut ui.visuals_mut().widgets;
+    for (state, fill) in [
+        (&mut widgets.inactive, super::FOREGROUND),
+        (&mut widgets.hovered, super::MUTED),
+        (&mut widgets.active, super::MUTED),
+    ] {
+        state.weak_bg_fill = fill;
+        state.bg_fill = fill;
+        state.fg_stroke.color = super::SURFACE;
+    }
 }
 
 /// Adjacent groups each keep five points of padding plus their five-point gap.

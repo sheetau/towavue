@@ -26,6 +26,7 @@ pub enum UpdateEvent {
     Unavailable(UpdateError),
     StartupComplete,
     InstallationInProgress,
+    Available(ReleaseVersion),
     Downloading {
         version: ReleaseVersion,
         percent: u8,
@@ -49,6 +50,7 @@ pub enum UpdateEvent {
 
 enum Request {
     Check(bool),
+    Download(ReleaseVersion),
     Defer,
     Prepare(u64, Cancellation, Option<String>),
     Commit(u64),
@@ -98,6 +100,7 @@ impl UpdateService {
                     initial_path,
                     receiver,
                     worker_cancel,
+                    super::check_for_update,
                     &notify,
                 );
             })?;
@@ -111,6 +114,9 @@ impl UpdateService {
 
     pub fn check(&self, manual: bool) {
         let _ = self.sender.send(Request::Check(manual));
+    }
+    pub fn download(&self, version: ReleaseVersion) {
+        let _ = self.sender.send(Request::Download(version));
     }
     pub fn defer(&self) {
         let _ = self.sender.send(Request::Defer);
@@ -258,6 +264,7 @@ fn run(
     initial_path: Option<PathBuf>,
     requests: mpsc::Receiver<Request>,
     cancel: Cancellation,
+    check: impl Fn(ReleaseVersion, &Cancellation) -> io::Result<Option<super::SignedUpdate>>,
     notify: &impl Fn(UpdateEvent),
 ) {
     let mut cached = match context.store.startup(installed) {
@@ -286,6 +293,9 @@ fn run(
             None
         }
     };
+    // Keep the authenticated metadata on the worker. A click can only fetch
+    // the advertised version, even if the latest release has changed since.
+    let mut offered = None;
     let mut handoff: Option<(u64, PendingHandoff)> = None;
     while let Ok(request) = requests.recv() {
         if matches!(request, Request::Stop) {
@@ -313,36 +323,42 @@ fn run(
                             notify(UpdateEvent::Current);
                         }
                     } else if handoff.is_none() {
-                        if let Some(update) = super::check_for_update(installed, &cancel)? {
-                            let version = update.manifest().version;
-                            let bytes = update.manifest().bytes;
-                            let mut last = 0;
-                            notify(UpdateEvent::Downloading {
-                                version,
-                                percent: 0,
-                            });
-                            let update =
-                                context
-                                    .store
-                                    .download_reporting(update, &cancel, |received| {
-                                        let percent = (received.saturating_mul(100) / bytes.max(1))
-                                            .min(100)
-                                            as u8;
-                                        if percent > last {
-                                            last = percent;
-                                            notify(UpdateEvent::Downloading { version, percent });
-                                        }
-                                    })?;
-                            notify(UpdateEvent::Ready {
-                                version: update.version(),
-                                phase: update.phase(),
-                                startup: false,
-                            });
-                            cached = Some(update);
+                        offered = None;
+                        offered = check(installed, &cancel)?;
+                        if let Some(update) = &offered {
+                            notify(UpdateEvent::Available(update.manifest().version));
                         } else {
                             notify(UpdateEvent::Current);
                         }
                     }
+                }
+                Request::Download(version) => {
+                    let update = offered
+                        .take()
+                        .filter(|update| update.manifest().version == version)
+                        .ok_or_else(|| super::errors::text(Text::UpdateCheckAgain))?;
+                    let bytes = update.manifest().bytes;
+                    let mut last = 0;
+                    notify(UpdateEvent::Downloading {
+                        version,
+                        percent: 0,
+                    });
+                    let update = context
+                        .store
+                        .download_reporting(update, &cancel, |received| {
+                            let percent =
+                                (received.saturating_mul(100) / bytes.max(1)).min(100) as u8;
+                            if percent > last {
+                                last = percent;
+                                notify(UpdateEvent::Downloading { version, percent });
+                            }
+                        })?;
+                    notify(UpdateEvent::Ready {
+                        version: update.version(),
+                        phase: update.phase(),
+                        startup: false,
+                    });
+                    cached = Some(update);
                 }
                 Request::Defer => {
                     let cached = cached
@@ -494,6 +510,44 @@ mod tests {
     }
 
     #[test]
+    fn checking_only_offers_metadata_and_stale_downloads_cannot_fetch_setup() {
+        let fixture = super::super::storage::tests::Fixture::new();
+        let context = Installation {
+            directory: fixture.store.root().join("never-installed"),
+            store: fixture.store.clone(),
+        };
+        let (send, requests) = mpsc::channel();
+        let (events, receive) = mpsc::channel();
+        send.send(Request::Check(false)).expect("test request");
+        send.send(Request::Check(true)).expect("test request");
+        send.send(Request::Download(ReleaseVersion(1, 0, 2)))
+            .expect("test request");
+        send.send(Request::Stop).expect("test request");
+        run(
+            context,
+            ReleaseVersion(1, 0, 0),
+            None,
+            requests,
+            Cancellation::default(),
+            |_, _| Ok(Some(fixture.signed(1, b"payload"))),
+            &|event| events.send(event).expect("test event"),
+        );
+        assert!(matches!(
+            receive.try_iter().collect::<Vec<_>>().as_slice(),
+            [
+                UpdateEvent::StartupComplete,
+                UpdateEvent::Available(ReleaseVersion(1, 0, 1)),
+                UpdateEvent::Available(ReleaseVersion(1, 0, 1)),
+                UpdateEvent::Error {
+                    operation: None,
+                    ..
+                },
+            ]
+        ));
+        assert!(fixture.store.load().expect("read cache").is_none());
+    }
+
+    #[test]
     fn worker_shutdown_persists_an_accepted_next_launch_choice_without_checking_or_installing() {
         let fixture = super::super::storage::tests::Fixture::new();
         drop(fixture.stage(1));
@@ -512,6 +566,7 @@ mod tests {
                 None,
                 requests,
                 worker_cancel,
+                |_, _| panic!("cached checks stay offline"),
                 &|event| {
                     events.send(event).expect("test receiver");
                 },
@@ -568,6 +623,7 @@ mod tests {
                 None,
                 requests,
                 worker_cancel,
+                |_, _| panic!("cached checks stay offline"),
                 &|event| {
                     events.send(event).expect("test receiver");
                 },

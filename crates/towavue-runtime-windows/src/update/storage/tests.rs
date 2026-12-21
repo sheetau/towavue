@@ -23,7 +23,7 @@ impl Fixture {
         Self { store, signer }
     }
 
-    fn signed(&self, version: u32, payload: &[u8]) -> SignedUpdate {
+    pub(in crate::update) fn signed(&self, version: u32, payload: &[u8]) -> SignedUpdate {
         let hash = sha256(payload)
             .expect("owned fixture")
             .iter()

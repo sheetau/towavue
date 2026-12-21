@@ -91,7 +91,7 @@ templates! {
     helper_setup_exit(code: i32) => ("Setup exited with code {code}.", "セットアップが終了コード{code}で終了しました。", "Программа установки завершилась с кодом {code}."),
     update_helper_exited(status: &str, detail: &str) => ("Update helper exited before readiness ({status}): {detail}", "更新用の補助プロセスが準備完了前に終了しました（{status}）: {detail}", "Вспомогательный процесс обновления завершился до готовности ({status}): {detail}"),
     update_unavailable(error: &str) => ("Update unavailable: {error}", "更新を利用できません: {error}", "Обновление недоступно: {error}"),
-    language_restart_failed(error: &str) => ("towavue could not restart: {error}\nStart towavue manually to apply the saved language.", "towavueを再起動できませんでした: {error}\n手動でtowavueを起動すると、保存した表示言語が適用されます。", "Не удалось перезапустить towavue: {error}\nЗапустите towavue вручную, чтобы применить сохранённый язык."),
+    language_restart_failed(error: &str) => ("towavue could not relaunch: {error}\nStart towavue manually to apply the saved language.", "towavueを再起動できませんでした: {error}\n手動でtowavueを起動すると、保存した表示言語が適用されます。", "Не удалось перезапустить towavue: {error}\nЗапустите towavue вручную, чтобы применить сохранённый язык."),
     image_open_failed(error: &str) => ("could not open image: {error}", "画像を開けません: {error}", "Не удалось открыть изображение: {error}"),
     image_decode_failed(error: &str) => ("could not decode image: {error}", "画像を読み込めません: {error}", "Не удалось декодировать изображение: {error}"),
     gif_decode_failed(error: &str) => ("could not decode GIF: {error}", "GIFを読み込めません: {error}", "Не удалось декодировать GIF: {error}"),

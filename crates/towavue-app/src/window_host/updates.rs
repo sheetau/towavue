@@ -36,6 +36,8 @@ pub(super) struct Updates {
     manual: bool,
     manual_pending: bool,
     focus_check: bool,
+    reminder: Option<Instant>,
+    downloading: bool,
     next_check: Option<Instant>,
     notice: Option<Notice>,
     attempt: Option<Attempt>,
@@ -88,14 +90,11 @@ impl WindowHost {
             .map(|s| s.token.clone())
     }
 
-    fn preview_download(&self) {
+    fn preview_download(&self, version: ReleaseVersion) {
         let Some(proxy) = self.proxy.clone() else {
             return;
         };
         let epoch = self.updates.worker_epoch;
-        let mut version: ReleaseVersion =
-            env!("CARGO_PKG_VERSION").parse().expect("package version");
-        version.2 += 1;
         std::thread::spawn(move || {
             for percent in 0..=100 {
                 if proxy
@@ -147,6 +146,8 @@ impl WindowHost {
         self.updates.enabled = false;
         self.updates.unavailable = None;
         self.updates.checking = false;
+        self.updates.downloading = false;
+        self.updates.reminder = None;
         self.updates.manual = false;
         self.updates.manual_pending = false;
         self.updates.focus_check = false;
@@ -171,9 +172,13 @@ impl WindowHost {
     fn update_status_text(&mut self, text: Text) {
         let message = text.in_language(self.language.settings.display);
         match text {
-            Text::UpdateComplete
-            | Text::NativePreviousInstallFailed
-            | Text::UpdateSessionFailure => {
+            Text::UpdateComplete => {
+                self.show_update_panel(crate::updates::Panel::restart_result(format!(
+                    "{message} {}",
+                    env!("CARGO_PKG_VERSION")
+                )));
+            }
+            Text::NativePreviousInstallFailed | Text::UpdateSessionFailure => {
                 self.show_update_panel(crate::updates::Panel::restart_result(message.to_owned()));
             }
             _ => self.update_status(message),
@@ -186,6 +191,10 @@ impl WindowHost {
             || self.updates.shutdown_requested
             || self.updates.checking
             || self.updates.notice.is_some()
+            || self
+                .updates
+                .reminder
+                .is_some_and(|until| Instant::now() < until)
         {
             return;
         }
@@ -198,6 +207,9 @@ impl WindowHost {
     }
 
     fn check_updates(&mut self, manual: bool) {
+        if self.updates.downloading || self.updates.notice.is_some() {
+            return;
+        }
         // An automatic request may already have resolved "latest" or skipped a
         // deferred cache. Run one explicit check if it returns without a notice.
         if manual && (self.updates.startup || self.updates.checking) {
@@ -224,15 +236,19 @@ impl WindowHost {
         }
         self.updates.focus_check = false;
         self.updates.checking = true;
+        self.updates.reminder = None;
         self.updates.manual = manual;
         self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
+        if manual {
+            self.update_status_text(Text::UpdateChecking);
+        }
         if let Some(service) = &self.updates.service {
             service.check(manual);
         } else if self.updates.preview {
-            self.preview_download();
-        }
-        if manual {
-            self.update_status_text(Text::UpdateChecking);
+            let mut version: ReleaseVersion =
+                env!("CARGO_PKG_VERSION").parse().expect("package version");
+            version.2 += 1;
+            self.update_event(UpdateEvent::Available(version));
         }
     }
 
@@ -243,16 +259,48 @@ impl WindowHost {
         match action {
             Action::Check => self.check_updates(true),
             Action::Cancel => self.cancel_update(Text::UpdateCancelled),
-            Action::Install | Action::NextLaunch => {
-                if self.updates.notice.is_none()
+            Action::Download(_) | Action::RemindLater | Action::Install | Action::NextLaunch => {
+                let Some(notice) = self.updates.notice else {
+                    return;
+                };
+                if self.windows[&origin].update_notice != Some(notice)
                     || self.updates.attempt.is_some()
                     || self.updates.cancelling.is_some()
                     || self.updates.deferring
                 {
                     return;
                 }
+                match (notice, action) {
+                    (Notice::Available(version), Action::Download(requested))
+                        if version == requested =>
+                    {
+                        self.updates.notice = None;
+                        self.updates.downloading = true;
+                        self.updates.checking = true;
+                        self.windows.get_mut(&origin).expect("owner").update_notice = None;
+                        self.update_event(UpdateEvent::Downloading {
+                            version,
+                            percent: 0,
+                        });
+                        if let Some(service) = &self.updates.service {
+                            service.download(version);
+                        } else if self.updates.preview {
+                            self.preview_download(version);
+                        }
+                        return;
+                    }
+                    (Notice::Available(_), Action::RemindLater) => {
+                        self.updates.notice = None;
+                        let until = Instant::now() + CHECK_INTERVAL;
+                        self.updates.next_check = Some(until);
+                        self.updates.reminder = Some(until);
+                    }
+                    (Notice::Ready { .. }, Action::Install | Action::NextLaunch) => {}
+                    _ => return,
+                }
                 for app in self.windows.values_mut() {
                     app.update_notice = None;
+                    app.request_redraw();
                 }
                 if action == Action::NextLaunch {
                     self.updates.deferring = true;
@@ -261,7 +309,7 @@ impl WindowHost {
                     } else if self.updates.preview {
                         self.update_event(UpdateEvent::Deferred);
                     }
-                } else {
+                } else if action == Action::Install {
                     self.begin_update(false);
                 }
             }
@@ -466,13 +514,24 @@ impl WindowHost {
         });
     }
 
+    fn finish_update_check(&mut self) {
+        for app in self.windows.values_mut() {
+            app.update_panel = None;
+            app.request_redraw();
+        }
+        self.updates.enabled = true;
+        self.updates.focus_check = false;
+        self.updates.manual_pending = false;
+        self.updates.checking = false;
+        self.updates.manual = false;
+        self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
+        self.updates.downloading = false;
+    }
+
     pub(super) fn update_event(&mut self, event: UpdateEvent) {
         match event {
             UpdateEvent::Downloading { version, percent } => {
-                for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
-                    app.update_panel = Some(crate::updates::Panel::Downloading(version, percent));
-                    app.request_redraw();
-                }
+                self.show_update_panel(crate::updates::Panel::Downloading(version, percent));
             }
             UpdateEvent::Disabled => {
                 self.updates.startup = false;
@@ -513,27 +572,18 @@ impl WindowHost {
                     app.exit_requested = true;
                 }
             }
-            UpdateEvent::Ready {
-                version,
-                phase,
-                startup,
-            } => {
-                for app in self.windows.values_mut() {
-                    app.update_panel = None;
-                    app.request_redraw();
-                }
-                self.updates.enabled = true;
-                self.updates.focus_check = false;
-                self.updates.manual_pending = false;
-                self.updates.checking = false;
-                self.updates.manual = false;
-                self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
+            UpdateEvent::Available(version) => {
+                self.finish_update_check();
+                self.updates.startup = false;
+                self.updates.notice = Some(Notice::Available(version));
+            }
+            UpdateEvent::Ready { phase, startup, .. } => {
+                self.finish_update_check();
                 if startup && self.updates.startup && phase == UpdatePhase::NextLaunch {
                     self.begin_update(true);
                 } else {
                     self.updates.startup = false;
-                    self.updates.notice = Some(Notice {
-                        version,
+                    self.updates.notice = Some(Notice::Ready {
                         failed: phase == UpdatePhase::Failed,
                     });
                 }
@@ -631,6 +681,7 @@ impl WindowHost {
                     }
                 } else {
                     self.updates.checking = false;
+                    self.updates.downloading = false;
                     self.updates.deferring = false;
                 }
                 if startup {
@@ -748,6 +799,7 @@ impl WindowHost {
                 app.update_notice = Some(notice);
                 app.request_redraw();
             }
+            return;
         }
         if self
             .updates
@@ -790,6 +842,7 @@ impl WindowHost {
             }
         }
         if !self.updates.enabled
+            || self.updates.notice.is_some()
             || self.updates.checking
             || self.updates.attempt.is_some()
             || self.updates.cancelling.is_some()

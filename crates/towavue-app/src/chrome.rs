@@ -27,7 +27,7 @@ pub use modal::{
     actions_with_emphasis, modal, modal_actions, modal_body, modal_description, modal_group_gap,
     paged_modal_body, set_modal_bounds,
 };
-pub(crate) use modal::{bounds as modal_bounds, modal_frame, modal_heading};
+pub(crate) use modal::{bounds as modal_bounds, emphasize_button, modal_frame, modal_heading};
 
 mod reading_icon;
 pub(super) use reading_icon::paint as paint_reading_icon;

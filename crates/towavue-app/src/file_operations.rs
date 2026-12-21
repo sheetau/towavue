@@ -291,6 +291,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.seed_tab_preferences(new);
             self.edits.entry(new).or_default();
             if !active {
+                self.filmstrip_browser.reopen_on_load(new);
                 if let Some(previous) = previous {
                     self.tabs.activate(previous);
                 }
@@ -307,6 +308,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.duration_workers.remove(&saved.instance);
             }
             self.replace_tab_document(id, &next, kind);
+            self.filmstrip_browser.reopen_on_load(id);
             self.tab_preview.clear();
             return;
         }

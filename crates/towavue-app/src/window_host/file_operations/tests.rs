@@ -701,6 +701,8 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
         ("last", 1, 0, false, false),
         ("edited", 3, 1, true, false),
         ("peer", 3, 0, false, true),
+        ("hovered-tab", 3, 1, false, false),
+        ("hovered-edited", 3, 1, true, false),
     ] {
         let folder = root.join(case);
         let destination = folder.join("destination");
@@ -761,6 +763,22 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
                 next,
                 sender: other_window.then_some(sender),
             });
+        let destination_tab = if case.starts_with("hovered-") {
+            app.filmstrip_browser
+                .switch_tab(Some(tab), app.ui_context.as_ref());
+            let peer = destination.join("peer.bmp");
+            crate::tab_transfer::tests::bitmap(&peer);
+            let target = app.tabs.open_new(peer, MediaKind::Image);
+            app.tabs.activate(tab);
+            app.activate_tab(target);
+            app.filmstrip_open = true;
+            // The native drop is accepted only once the hover preview is ready.
+            app.image_loading = false;
+            app.state = PlaybackState::Paused;
+            Some(target)
+        } else {
+            None
+        };
         let app = host.windows.get_mut(&owner).expect("owner");
         if other_window {
             let peer = destination.join("other.bmp");
@@ -800,8 +818,29 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
         } else {
             &paths[index + 1]
         };
+        if let Some(target) = destination_tab {
+            assert_eq!(app.tabs.active_id(), Some(target));
+            assert!(app.filmstrip_open, "destination remains open");
+            let neighbour = app
+                .tabs
+                .tabs()
+                .iter()
+                .find(|t| t.target.current_path() == Some(expected))
+                .expect("neighbour tab")
+                .id;
+            let app = host.windows.get_mut(&sender).expect("sender");
+            app.activate_tab(neighbour);
+            assert!(app.filmstrip_open, "sender restored: {case}");
+            app.close_filmstrip();
+            app.activate_tab(target);
+            assert!(app.filmstrip_open, "sender did not affect destination");
+            app.activate_tab(neighbour);
+            assert!(!app.filmstrip_open, "explicit close wins on later visits");
+        } else {
+            assert!(app.filmstrip_open, "{case}");
+        }
+        let app = &host.windows[&sender];
         assert_eq!(app.path.as_ref(), Some(expected), "{case}");
-        assert!(app.filmstrip_open);
         if dirty {
             assert!(app.edits[&tab].is_dirty());
             assert_ne!(app.tabs.active_id(), Some(tab));

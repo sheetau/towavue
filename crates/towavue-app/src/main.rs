@@ -2541,7 +2541,8 @@ where
         transferred: bool,
         handoff: Option<image_handoff::ImageHandoff>,
     ) {
-        self.filmstrip_browser
+        let reopen_filmstrip = self
+            .filmstrip_browser
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
         if let Some(id) = self.tabs.active_id() {
             if Some(id) != self.displayed_tab {
@@ -2585,9 +2586,9 @@ where
             {
                 self.folder_snapshot = None;
             }
-            // The departing tab has retained its overlay. A fresh destination
-            // starts closed; an existing destination restores its own state below.
-            self.filmstrip_open = false;
+            // A fresh destination starts closed except when a Filmstrip move
+            // replaced the sender's document while another tab was active.
+            self.filmstrip_open = reopen_filmstrip;
             self.filmstrip_return_focus = None;
             self.reading_mode = false;
         }
@@ -2715,12 +2716,14 @@ where
         {
             self.restore_update_view(view);
         }
-        if let Some(saved) = saved_playback {
+        if let Some(mut saved) = saved_playback {
+            saved.filmstrip_open |= reopen_filmstrip;
             self.restore_playback_tab(saved, transferred);
             return;
         }
         if kind == MediaKind::Image {
-            if let Some(saved) = saved {
+            if let Some(mut saved) = saved {
+                saved.filmstrip_open |= reopen_filmstrip;
                 self.restore_image_tab(saved);
                 return;
             }

@@ -19,6 +19,7 @@ pub(super) struct View {
     query: String,
     filter: Option<MediaKind>,
     search_focused: bool,
+    reopen_on_load: bool,
 }
 
 pub(super) const HEADER_HEIGHT: f32 = chrome::STATUS_HEIGHT;
@@ -90,9 +91,19 @@ impl Browser {
         self.menu_open = Some(id);
     }
 
-    pub fn switch_tab(&mut self, tab: Option<towavue_core::TabId>, context: Option<&Context>) {
+    // The old media cache is discarded when a drag replaces a background
+    // document. Keep its open state with the tab, including across transfers.
+    pub fn reopen_on_load(&mut self, tab: towavue_core::TabId) {
+        self.views.entry(tab).or_default().reopen_on_load = true;
+    }
+
+    pub fn switch_tab(
+        &mut self,
+        tab: Option<towavue_core::TabId>,
+        context: Option<&Context>,
+    ) -> bool {
         if self.tab == tab {
-            return;
+            return false;
         }
         self.hide(context);
         if let Some(old) = self.tab {
@@ -103,6 +114,7 @@ impl Browser {
                     query: std::mem::take(&mut self.query),
                     filter: self.filter.take(),
                     search_focused: self.search_focused,
+                    reopen_on_load: false,
                 },
             );
         }
@@ -119,6 +131,7 @@ impl Browser {
         self.projected = None;
         self.projected_query.clone_from(&self.query);
         self.projected_filter = self.filter;
+        view.reopen_on_load
     }
 
     pub fn remove_tab(

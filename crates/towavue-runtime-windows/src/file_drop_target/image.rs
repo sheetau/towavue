@@ -85,10 +85,12 @@ impl Feedback {
             {
                 text = value;
             }
-        } else if external {
+        } else {
             // A rejected destination can supply a reason and an insertion
             // string. Never replay a previous folder's copy label on rejection.
-            text.r#type = DROPIMAGE_NONE;
+            if external {
+                text.r#type = DROPIMAGE_NONE;
+            }
             if let Some(value) = description::read_description(transfer)
                 && { value.r#type } == DROPIMAGE_NONE
             {
@@ -103,7 +105,7 @@ impl Feedback {
             state.pending = Some(Frame { point, copy, text });
         }
         self.0.wake.signal();
-        copy || external
+        copy || external || { text.szMessage }[0] != 0
     }
 }
 
@@ -265,6 +267,7 @@ mod tests {
         reason.szInsert = description::payload(Some("Quick access")).szMessage;
         assert!(description::write_description(&transfer, reason));
         assert!(feedback.update(&transfer, false, true, POINT::default()));
+        assert!(feedback.update(&transfer, false, false, POINT::default()));
         let rejected = shared
             .state
             .lock()

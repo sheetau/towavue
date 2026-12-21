@@ -1105,7 +1105,8 @@ fn frame(
         output,
         action.and_then(|action| match action {
             Action::Folder(path, _) => Some(path),
-            Action::ToggleGallery
+            Action::OpenGallery
+            | Action::ToggleGallery
             | Action::History(_)
             | Action::Menu(_)
             | Action::FocusCurrent
@@ -2649,7 +2650,14 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
         tab_transfer::tests::install(&mut app, a.clone(), tab_transfer::tests::decoded(false));
     let mut source = snapshot(&root);
     source.items[0].path = a.clone();
+    for index in 0..64 {
+        let mut item = source.items[2].clone();
+        item.path = root.join(format!("z-extra-{index}.jpg"));
+        item.identity = ShellIdentity::new(vec![index + 4]);
+        source.items.push(item);
+    }
     app.folder_snapshot = Some(source.clone());
+    app.gallery_folder.path = Some(root.join("pinned"));
     app.gallery_paths = vec![b.clone(), a.clone(), root.join("movie.mp4")];
     app.gallery_listing.invalidate();
     app.filmstrip_open = true;
@@ -2669,6 +2677,10 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     draw(&mut app, vec![]);
     let output = draw(&mut app, vec![]);
     let toggle = node(&output, "Show Gallery");
+    app.filmstrip.surrender_card_focus(Some(&ctx));
+    let mut view = app.filmstrip.take_view();
+    view.set_position(source.items[2].path.clone(), 43.);
+    app.filmstrip.restore_view(view);
     assert!(toggle.right() <= node(&output, "Search").left());
     let pos = toggle.center();
     for pressed in [true, false] {
@@ -2706,8 +2718,22 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
         source.items
     );
     app.toggle_filmstrip_gallery();
+    assert_eq!(
+        app.filmstrip.selected_path(),
+        Some(source.items[2].path.as_path())
+    );
+    let view = app.filmstrip.take_view();
+    assert_eq!(view.offset(), 43.);
+    app.filmstrip.restore_view(view);
     draw(&mut app, vec![]);
     assert_eq!(app.filmstrip_browser.query, "z");
+    assert_eq!(
+        app.filmstrip.selected_path(),
+        Some(source.items[2].path.as_path())
+    );
+    let view = app.filmstrip.take_view();
+    assert_eq!(view.offset(), 43.);
+    app.filmstrip.restore_view(view);
     assert_eq!(app.filmstrip_browser.filter, Some(MediaKind::Image));
     assert!(app.filmstrip_target(&b).is_none());
     app.toggle_filmstrip_gallery();
@@ -2719,7 +2745,7 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
     assert!(app.filmstrip_gallery());
     draw(&mut app, vec![]);
-    assert!(app.filmstrip.selected_path().is_none());
+    assert!(app.filmstrip.selected_path().is_some());
     app.toggle_filmstrip_gallery();
     app.close_filmstrip();
     app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
@@ -2728,4 +2754,41 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     app.close_filmstrip();
     app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
     assert!(app.filmstrip_gallery());
+    let board = app.tabs.reference().expect("Reference");
+    draw(&mut app, vec![]);
+    let mut view = app.filmstrip.take_view();
+    view.set_position(b.clone(), 72.);
+    app.filmstrip.restore_view(view);
+    app.activate_tab(tab);
+    app.activate_tab(board);
+    assert!(app.filmstrip_open && app.filmstrip_gallery());
+    assert_eq!(app.filmstrip.selected_path(), Some(b.as_path()));
+    let view = app.filmstrip.take_view();
+    assert_eq!(view.offset(), 72.);
+    app.filmstrip.restore_view(view);
+    app.close_filmstrip();
+    app.open_reference_strip();
+    assert_eq!(app.filmstrip.selected_path(), Some(b.as_path()));
+    assert_eq!(app.filmstrip.take_view().offset(), 72.);
+
+    let size = egui::vec2(960., 480.);
+    let browser = &mut app.filmstrip_browser;
+    let pos = node(&action_frame(&ctx, browser, size, vec![]).0, "Hide Gallery").center();
+    action_frame(&ctx, browser, size, vec![egui::Event::PointerMoved(pos)]);
+    for pressed in [true, false] {
+        let (_, action) = action_frame(
+            &ctx,
+            browser,
+            size,
+            vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Middle,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        if !pressed {
+            assert!(matches!(action, Some(Action::OpenGallery)));
+        }
+    }
 }

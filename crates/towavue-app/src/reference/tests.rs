@@ -269,7 +269,7 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     app.finish_reference_load(
         id,
         Batch {
-            folder: None,
+            origin: None,
             transform: None,
             images: vec![pixels(10, 10)],
             skipped: false,
@@ -351,7 +351,9 @@ fn edge_drag_preserves_the_opposite_side_and_rotated_pixel_mapping() {
     let pose = app.reference.scene.layers[0].pose;
     assert!(pose.bounds().width() > bounds.width());
     assert!((pose.bounds().left() - bounds.left()).abs() < 0.001);
-    assert!((pose.bounds().height() - bounds.height()).abs() < 0.001);
+    assert!(pose.bounds().height() > bounds.height());
+    assert!((pose.bounds().aspect_ratio() - bounds.aspect_ratio()).abs() < 0.001);
+    assert!((pose.bounds().center().y - bounds.center().y).abs() < 0.001);
     for p in [pos2(3., 5.), pos2(140., 90.)] {
         assert!(pose.pixel(pose.point(p)).distance(p) < 0.001);
     }

@@ -179,7 +179,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         if !self.gallery_active() && !self.filmstrip_gallery() {
             return;
         }
-        if self.gallery_folder.path.is_some() {
+        if self.gallery_active() && self.gallery_folder.path.is_some() {
             self.refresh_gallery_folder();
         } else if let Some(recent) = &self.recent_files {
             recent.refresh_gallery();
@@ -306,11 +306,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         self.filmstrip_open && self.filmstrip_browser.gallery
     }
 
-    /// A display-only projection of the same ordered source as Gallery.
+    /// Filmstrip always peeks at history, independent of Gallery's pinned folder.
     /// Never install it as the document's Shell navigation or file target.
     pub(super) fn gallery_strip(&mut self) -> std::sync::Arc<towavue_core::FolderSnapshot> {
         use towavue_core::{FolderMediaItem, FolderSnapshot, FolderSnapshotSource, ShellIdentity};
-        self.prepare_gallery_listing();
         let listing = &mut self.gallery_listing;
         listing
             .strip
@@ -318,17 +317,20 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                 std::sync::Arc::new(FolderSnapshot {
                     folder_identity: ShellIdentity::new(Vec::new()),
                     folder_path: PathBuf::new(),
-                    items: listing
-                        .available
-                        .iter()
-                        .filter_map(|path| {
-                            Some(FolderMediaItem {
-                                kind: MediaKind::from_path(path)?,
-                                path: path.clone(),
-                                identity: ShellIdentity::new(Vec::new()),
+                    items: {
+                        let missing: HashSet<_> = self.gallery_missing_files.iter().collect();
+                        self.gallery_paths
+                            .iter()
+                            .filter(|path| !missing.contains(path))
+                            .filter_map(|path| {
+                                Some(FolderMediaItem {
+                                    kind: MediaKind::from_path(path)?,
+                                    path: path.clone(),
+                                    identity: ShellIdentity::new(Vec::new()),
+                                })
                             })
-                        })
-                        .collect(),
+                            .collect()
+                    },
                     sort_columns: Vec::new(),
                     source: FolderSnapshotSource::NaturalNameFallback,
                     generation: listing.revision,

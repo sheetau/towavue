@@ -92,6 +92,12 @@ pub(crate) fn arrow(response: &egui::Response) -> bool {
 }
 
 impl Transfer {
+    pub(super) fn over_folder(&self, point: egui::Pos2) -> bool {
+        self.destination
+            .as_ref()
+            .is_some_and(|dest| dest.bounds.contains(point))
+    }
+
     pub(crate) fn receiver(&self, sender: crate::window_host::WindowKey, origin: TabId) -> Self {
         Self {
             sender: Some(sender),
@@ -163,6 +169,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn start_filmstrip_transfer(&mut self, path: &Path) {
+        if self.reference_active() {
+            self.file_drop.reference_source = self.tabs.active_id();
+            self.close_filmstrip();
+            return;
+        }
         if self.filmstrip_gallery() {
             return;
         }
@@ -250,7 +261,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(mut transfer) = self.file_drop.transfer.take() else {
             return;
         };
-        transfer.destination = None;
+        let over_folder = transfer.destination.take().is_some();
         let hit = ctx.data(|data| data.get_temp::<Hit>(key()));
         let hover = match &hit {
             Some(Hit::Tab(tab)) => Some(Hover::Tab(*tab)),
@@ -334,7 +345,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 );
             }
         }
+        if over_folder != transfer.destination.is_some() {
+            self.request_redraw();
+        }
         self.file_drop.transfer = Some(transfer);
+        self.sync_file_drop_policy();
     }
 
     fn restore_preview(&mut self, transfer: &mut Transfer) {
@@ -344,7 +359,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             if !was_open {
                 self.close_filmstrip();
-            } else if self.reference_active() && transfer.origin == id {
+            } else if self.reference_active() && !self.filmstrip_open {
                 self.open_reference_strip();
             }
             self.activate_tab(transfer.origin);
@@ -407,9 +422,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         else {
             return false;
         };
-        if self.reference_active() {
+        if self.reference_canvas_drop() {
             self.drop_on_reference(path);
             return true;
+        }
+        if self.reference_active() {
+            self.file_drop.transfer = None;
+            return false;
         }
         let Some(dest) = &transfer.destination else {
             self.leave_transfer(true);
@@ -548,9 +567,36 @@ mod tests {
             }
         }
         assert_eq!(app.reference.len(), 1);
-        assert_eq!(app.reference.home.as_ref(), Some(&root));
+        assert_eq!(app.reference.origin.as_ref(), Some(&source));
         assert_eq!(app.tabs.active_id(), Some(board));
         assert!(source.is_file());
+        app.open_reference_strip();
+        app.start_filmstrip_transfer(&source);
+        assert!(!app.filmstrip_open);
+        app.finish_file_drag();
+        assert!(app.filmstrip_open);
+        app.start_filmstrip_transfer(&source);
+        app.file_drop.pointer = DragPointer::Local(Some(pos2(231., 144.)));
+        assert!(app.file_insertion_pointer(&ctx).is_none());
+        app.enqueue_dropped_path(source.clone());
+        app.seal_dropped_paths();
+        assert!(app.filmstrip_open && app.reference_active());
+        assert_eq!(
+            app.drop_label(&source.with_extension("mp4")),
+            Text::CommandAddToReference
+        );
+        app.start_filmstrip_transfer(&source);
+        app.file_drop.pointer = DragPointer::Local(Some(point));
+        assert_eq!(app.file_insertion_pointer(&ctx), Some(point));
+        app.file_drop.position = Some((35, 15));
+        let new_file = root.join("toolbar.bmp");
+        crate::tab_transfer::tests::bitmap(&new_file);
+        app.enqueue_dropped_path(new_file.clone());
+        app.seal_dropped_paths();
+        app.process_dropped_paths();
+        assert_eq!(app.path.as_ref(), Some(&new_file));
+        app.activate_tab(board);
+        assert!(app.filmstrip_open);
     }
 
     #[test]

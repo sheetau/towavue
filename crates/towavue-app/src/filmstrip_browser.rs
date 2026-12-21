@@ -16,6 +16,7 @@ mod prefetch;
 #[derive(Default)]
 pub(super) struct View {
     gallery: bool,
+    alternate: Option<Box<crate::filmstrip::View>>,
     folder: PathBuf,
     query: String,
     filter: Option<MediaKind>,
@@ -53,6 +54,7 @@ pub(super) enum Action {
     History(bool),
     FocusCurrent,
     ToggleGallery,
+    OpenGallery,
     Pinned(crate::menu::pins::Action),
     Menu(crate::thumbnail_menu::Intent),
 }
@@ -60,13 +62,14 @@ pub(super) enum Action {
 #[derive(Default)]
 pub(super) struct Browser {
     pub gallery: bool,
+    pub alternate: Option<Box<crate::filmstrip::View>>,
     projected_today: Option<towavue_core::SearchDate>,
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
     pub current_path: Option<PathBuf>,
     pub pins: Arc<Vec<PathBuf>>,
     pub notice: Option<String>,
-    tab: Option<towavue_core::TabId>,
+    pub tab: Option<towavue_core::TabId>,
     views: std::collections::BTreeMap<towavue_core::TabId, View>,
     search_focused: bool,
     search_id: Option<egui::Id>,
@@ -115,6 +118,7 @@ impl Browser {
                 old,
                 View {
                     gallery: self.gallery,
+                    alternate: self.alternate.take(),
                     folder: std::mem::take(&mut self.folder),
                     query: std::mem::take(&mut self.query),
                     filter: self.filter.take(),
@@ -128,6 +132,7 @@ impl Browser {
             .and_then(|id| self.views.remove(&id))
             .unwrap_or_default();
         self.gallery = view.gallery;
+        self.alternate = view.alternate;
         self.folder = view.folder;
         self.query = view.query;
         self.filter = view.filter;
@@ -221,10 +226,7 @@ impl Browser {
     pub fn project_source(
         &mut self,
         source: Option<&FolderSnapshot>,
-        gallery: Option<(
-            bool,
-            &std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>,
-        )>,
+        gallery: Option<&std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>>,
     ) -> (Option<Arc<FolderSnapshot>>, bool) {
         let Some(source) = source else {
             self.source = None;
@@ -252,10 +254,9 @@ impl Browser {
                 .iter()
                 .filter(|item| {
                     let matches = match gallery {
-                        Some((true, dates)) => {
+                        Some(dates) => {
                             expression.matches_gallery(&item.path, dates.get(&item.path).copied())
                         }
-                        Some((false, _)) => expression.matches_path(&item.path, true),
                         None => expression.matches_path(&item.path, false),
                     };
                     if !matches {
@@ -398,19 +399,20 @@ impl Browser {
                 let toggle =
                     Rect::from_min_size(content.min + egui::vec2(52., 0.), Vec2::splat(24.));
                 let (icon, label) = if self.gallery {
-                    (crate::fluent::Kind::ImageMultipleOff, Text::HideGallery)
+                    (crate::fluent::Kind::ImageMultiple, Text::HideGallery)
                 } else {
-                    (crate::fluent::Kind::ImageMultiple, Text::ShowGallery)
+                    (crate::fluent::Kind::ImageMultipleOff, Text::ShowGallery)
                 };
-                if crate::status_bar::icon_at(
+                let toggle = crate::status_bar::icon_at(
                     ui,
                     toggle,
                     icon,
                     self.gallery,
                     localization::text(context, label),
-                )
-                .clicked()
-                {
+                );
+                if toggle.middle_clicked() {
+                    target = Some(Action::OpenGallery);
+                } else if toggle.clicked() {
                     target = Some(Action::ToggleGallery);
                 }
                 let search = Rect::from_min_max(

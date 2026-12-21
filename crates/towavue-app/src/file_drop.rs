@@ -6,6 +6,7 @@ use egui::{Context, pos2};
 #[derive(Default)]
 pub(super) struct State {
     pub(crate) transfer: Option<transfer::Transfer>,
+    reference_source: Option<TabId>,
     pub hovering: bool,
     pub pointer: DragPointer,
     pub position: Option<(i32, i32)>,
@@ -155,11 +156,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let notify = Arc::clone(&self.notify);
-        if let Err(error) =
-            target.drag_file(path, move |error| notify(AppEvent::FileDragFinished(error)))
-        {
-            self.leave_transfer(true);
-            self.set_status(error.to_string());
+        match target.drag_file(path, move |error| notify(AppEvent::FileDragFinished(error))) {
+            Ok(true) => {}
+            result => {
+                self.finish_file_drag();
+                if let Err(error) = result {
+                    self.set_status(error.to_string());
+                }
+            }
         }
         // OLE will consume the button-up (also on Escape). Release the egui button
         // off the widgets so cancellation cannot activate a card or leave a grab.
@@ -182,11 +186,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn drop_label(&self, path: &Path) -> Text {
         if self.reference_active() {
-            return if MediaKind::from_path(path) == Some(MediaKind::Image) {
-                Text::CommandAddToReference
-            } else {
-                Text::ReferenceStillOnly
-            };
+            return Text::CommandAddToReference;
         }
         if subtitles::supported(path) {
             return Text::DropSubtitle;
@@ -218,8 +218,62 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    fn reference_top(&self) -> Option<i32> {
+        self.reference_active().then(|| {
+            if self.fullscreen {
+                return 0;
+            }
+            self.ui_context
+                .as_ref()
+                .map_or(chrome::TITLE_HEIGHT as i32, |ctx| {
+                    ((ctx.content_rect().top() + chrome::TITLE_HEIGHT) * ctx.pixels_per_point())
+                        .ceil() as i32
+                })
+        })
+    }
+
+    fn reference_canvas_drop(&self) -> bool {
+        self.reference_top()
+            .is_some_and(|top| self.file_drop.position.is_none_or(|(_, y)| y >= top))
+    }
+
+    pub(super) fn file_insertion_pointer(&self, ctx: &Context) -> Option<egui::Pos2> {
+        let point = self
+            .file_drop
+            .pointer
+            .insertion_pointer(ctx, self.modal_input_blocked() || self.fullscreen)?;
+        if self
+            .reference_top()
+            .is_some_and(|top| (point.y * ctx.pixels_per_point()).round() >= top as f32)
+            || self
+                .file_drop
+                .transfer
+                .as_ref()
+                .is_some_and(|t| t.over_folder(point))
+        {
+            return None;
+        }
+        Some(point)
+    }
+
+    fn restore_reference_source(&mut self) {
+        if let Some(source) = self.file_drop.reference_source.take()
+            && self.reference_active()
+            && self.tabs.active_id() == Some(source)
+            && !self.filmstrip_open
+        {
+            self.open_reference_strip();
+        }
+    }
+
+    pub(super) fn finish_file_drag(&mut self) {
+        self.leave_transfer(true);
+        self.restore_reference_source();
+    }
+
     pub(super) fn sync_file_drop_policy(&self) {
         if let Some(target) = &self.native_file_drop {
+            target.set_reference_top(self.reference_top());
             target.set_policy(
                 self.modal_input_blocked(),
                 self.media_kind == Some(MediaKind::Video),
@@ -259,12 +313,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         });
         self.file_drop.batch = Some(insertion.clone());
-        if self.reference_active() {
-            self.file_drop.incoming.push(path);
-            self.request_redraw();
-            return;
+        let canvas = self.reference_canvas_drop();
+        if !canvas {
+            // Restore before opening a new tab so the source retains its strip.
+            self.restore_reference_source();
         }
-        if self.groups_dropped_images() {
+        if canvas || self.groups_dropped_images() {
             self.file_drop.incoming.push(path);
         } else {
             self.file_drop
@@ -282,7 +336,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let paths = std::mem::take(&mut self.file_drop.incoming);
-        if self.reference_active() && !paths.is_empty() {
+        if self.reference_canvas_drop() && !paths.is_empty() {
             let point = self.ui_context.as_ref().and_then(|ctx| {
                 self.file_drop
                     .position
@@ -292,6 +346,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.prepare_file_drop();
             self.close_filmstrip();
             self.reference_paths(paths, point);
+            self.restore_reference_source();
             return;
         }
         let mut images = Vec::new();

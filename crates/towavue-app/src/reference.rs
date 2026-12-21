@@ -11,7 +11,7 @@ use scene::Scene;
 const LIMIT: usize = 512 * 1024 * 1024;
 
 pub(super) struct Batch {
-    pub(super) folder: Option<PathBuf>,
+    origin: Option<PathBuf>,
     transform: Option<ImageTransform>,
     images: Vec<Arc<DecodedImage>>,
     skipped: bool,
@@ -32,7 +32,9 @@ pub(super) struct Board {
     busy: bool,
     pub folder: Option<FolderSnapshot>,
     // A browsing location only. Layers never depend on this directory.
-    pub home: Option<PathBuf>,
+    pub origin: Option<PathBuf>,
+    pub saved_strip: Option<Box<filmstrip::View>>,
+    pub reopen_strip: bool,
     pub folder_mode: bool,
     pending_fit: bool,
     pub history: path_history::History,
@@ -60,20 +62,39 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn reference_active(&self) -> bool {
         self.tabs.reference().is_some() && self.tabs.reference() == self.tabs.active_id()
     }
+    // Reference has no retained media document. Park its live viewport before
+    // the shared browser changes tab owners, including a switch to Gallery.
+    pub(super) fn park_reference_strip(&mut self, reopen: bool) {
+        if self.filmstrip_open
+            && self.tabs.reference().is_some()
+            && self.filmstrip_browser.tab == self.tabs.reference()
+        {
+            self.reference.saved_strip = Some(Box::new(self.filmstrip.take_view()));
+            self.reference.reopen_strip = reopen;
+        }
+    }
+
     pub(super) fn open_reference_strip(&mut self) {
         self.filmstrip_browser
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
         self.filmstrip_browser
             .set_gallery(!self.reference.folder_mode);
         self.filmstrip_open = true;
+        self.reference.reopen_strip = false;
+        self.filmstrip.filter_changed();
+        if let Some(view) = self.reference.saved_strip.take() {
+            self.filmstrip.restore_view(*view);
+        } else {
+            self.filmstrip.focus_current();
+        }
         if let Some(path) = self
             .reference
             .folder
             .as_ref()
-            .map(|f| &f.folder_path)
-            .or(self.reference.home.as_ref())
+            .map(|f| f.folder_path.as_path())
+            .or_else(|| self.reference.origin.as_deref().and_then(Path::parent))
         {
-            self.open_folder_path(path.clone());
+            self.open_folder_path(path.to_owned());
         }
         self.refresh_gallery_source();
     }
@@ -87,7 +108,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.retain_playback_tab();
             self.clear_active_media();
         }
-        self.close_filmstrip();
         self.request_redraw();
     }
     pub(super) fn add_reference_tab(&mut self, id: TabId) {
@@ -114,16 +134,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     self.edits.get(&id).map_or(&[][..], EditHistory::operations),
                 )
             });
-            let folder = self
+            let origin = self
                 .tabs
                 .tabs()
                 .iter()
                 .find(|tab| tab.id == id)
                 .and_then(|t| t.target.current_path())
-                .and_then(Path::parent)
                 .map(Path::to_owned);
             self.open_reference();
-            self.reference_snapshot(pixels, transform, folder);
+            self.reference_snapshot(pixels, transform, origin);
         } else if let Some(path) = self
             .tabs
             .tabs()
@@ -143,7 +162,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         &mut self,
         image: Arc<DecodedImage>,
         transform: Option<ImageTransform>,
-        folder: Option<PathBuf>,
+        origin: Option<PathBuf>,
     ) {
         let limit = self
             .ui_context
@@ -155,7 +174,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         self.insert_reference(Batch {
-            folder,
+            origin,
             transform,
             images: vec![image],
             skipped: false,
@@ -201,7 +220,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         board.busy = true;
         worker.submit(move |cancel| {
             let mut batch = Batch {
-                folder: None,
+                origin: None,
                 images: Vec::new(),
                 skipped: false,
                 anchor: request.anchor,
@@ -252,8 +271,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 {
                     remaining = remaining.saturating_sub(image.retained_bytes());
                     let image = Arc::new(image);
-                    if batch.folder.is_none() {
-                        batch.folder = path.parent().map(Path::to_owned);
+                    if batch.origin.is_none() {
+                        batch.origin = Some(path.clone());
                     }
                     decoded.insert(path, image.clone());
                     batch.images.push(image);
@@ -303,8 +322,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.clear_status();
         }
         let board = &mut self.reference;
-        if !batch.images.is_empty() && board.home.is_none() {
-            board.home = batch.folder;
+        if !batch.images.is_empty() && board.origin.is_none() {
+            board.origin = batch.origin;
         }
         if !batch.images.is_empty() && board.scene.layers.is_empty() {
             board.pending_fit = batch.anchor.is_none();

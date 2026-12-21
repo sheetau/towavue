@@ -1234,7 +1234,6 @@ messages! {
     Reference => ("Reference", "リファレンス", "Референсы"),
     ReferenceEmpty => ("Drop or paste still images here. This board is temporary.", "静止画をドロップまたは貼り付けます。配置は保存されません。", "Перетащите или вставьте изображения. Доска временная."),
     ReferenceCrop => ("Drag to crop · Esc to cancel", "ドラッグで切り抜き · Escでキャンセル", "Выделите область · Esc для отмены"),
-    ReferenceStillOnly => ("Still images only", "静止画のみ追加できます", "Только статичные изображения"),
     ReferenceSkipped => ("Some images could not be added. Use still images within the memory limit.", "追加できない画像があります。メモリ上限内の静止画を使用してください。", "Не все изображения добавлены. Используйте статичные изображения в пределах лимита памяти."),
     ReferenceTemporary => ("Close Reference before restarting. This board is temporary.", "再起動する前にリファレンスを閉じてください。配置は保存されません。", "Закройте референсы перед перезапуском. Доска временная."),
     ShowGallery => ("Show Gallery", "ギャラリーを表示", "Показать галерею"),

@@ -6,7 +6,9 @@ use windows::Win32::{
         DataExchange::RegisterClipboardFormatW,
         Memory::{GHND, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock},
     },
-    UI::Shell::{CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID},
+    UI::Shell::{
+        CFSTR_DROPDESCRIPTION, DROPDESCRIPTION, DROPIMAGE_COPY, DROPIMAGE_INVALID, DROPIMAGE_NONE,
+    },
 };
 
 /// Resolve the media summary once per DragEnter, never during DragOver.
@@ -56,7 +58,7 @@ struct Hover {
     single: Option<PathBuf>,
     label: Rc<str>,
     folder: Option<(String, bool, Language)>,
-    shown: Option<(Rc<str>, bool)>,
+    shown: Option<(Rc<str>, bool, bool)>,
     refresh_once: bool,
 }
 
@@ -106,13 +108,23 @@ impl Description {
     }
 
     pub fn update(&self, effect: DROPEFFECT) {
+        self.routed(effect, None, false);
+    }
+
+    pub fn routed(&self, effect: DROPEFFECT, label: Option<&'static str>, rejected: bool) {
         let (data, value) = {
             let mut current = self.0.borrow_mut();
             let Some(hover) = current.as_mut() else {
                 return;
             };
+            if let Some(label) = label
+                && (hover.folder.take().is_some() || &*hover.label != label)
+            {
+                hover.label = label.into();
+            }
             let moving = hover.folder.as_ref().is_some_and(|(_, copy, _)| !copy);
-            let label = (effect == DROPEFFECT_COPY).then(|| (Rc::clone(&hover.label), moving));
+            let label = (rejected || effect == DROPEFFECT_COPY)
+                .then(|| (Rc::clone(&hover.label), moving, rejected));
             // The source and the Shell share this object. They can reset the
             // description between DragEnter and the first DragOver, especially
             // on re-entry. Repeat that first accepted label once, then coalesce.
@@ -121,8 +133,10 @@ impl Description {
                 return;
             }
             hover.shown.clone_from(&label);
-            let mut value = payload(label.as_ref().map(|(text, _)| &**text));
-            if label.is_some()
+            let mut value = payload(label.as_ref().map(|(text, _, _)| &**text));
+            if rejected {
+                value.r#type = DROPIMAGE_NONE;
+            } else if label.is_some()
                 && let Some((folder, _, _)) = &hover.folder
             {
                 value.szInsert = payload(Some(folder)).szMessage;
@@ -465,6 +479,18 @@ mod tests {
         description.update(DROPEFFECT_COPY);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("新規タブで開く")).szMessage
+        });
+        description.routed(DROPEFFECT_COPY, Some("Add to Reference"), false);
+        assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
+        description.routed(DROPEFFECT_NONE, Some("Add to Reference"), true);
+        assert_eq!({ read()?.r#type }, DROPIMAGE_NONE);
+        assert_eq!({ read()?.szMessage }, {
+            payload(Some("Add to Reference")).szMessage
+        });
+        description.routed(DROPEFFECT_COPY, Some("Open in new tab"), false);
+        assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
+        assert_eq!({ read()?.szMessage }, {
+            payload(Some("Open in new tab")).szMessage
         });
         description.update(DROPEFFECT_NONE);
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);

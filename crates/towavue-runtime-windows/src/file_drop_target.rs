@@ -73,6 +73,8 @@ struct Policy {
     video: Cell<bool>,
     language: Cell<Language>,
     group_images: Cell<bool>,
+    reference_top: Cell<Option<i32>>,
+    reference_supported: Cell<bool>,
     description: description::Description,
     hwnd: Option<HWND>,
     helper: RefCell<Option<IDropTargetHelper>>,
@@ -130,6 +132,11 @@ impl FileDropTarget {
             policy,
         })
     }
+    /// Physical client y below the toolbar. None outside the Reference tab.
+    pub fn set_reference_top(&self, top: Option<i32>) {
+        self.policy.reference_top.set(top);
+    }
+
     /// Queue a copy-only drag on the window STA. Starting OLE inside winit's
     /// redraw callback would keep its application handler borrowed throughout
     /// the nested message loop, buffering our own drop feedback until release.
@@ -137,9 +144,9 @@ impl FileDropTarget {
         &self,
         path: &Path,
         finished: impl FnOnce(Option<String>) + 'static,
-    ) -> Result<()> {
+    ) -> Result<bool> {
         if self.policy.blocked.get() || !crate::input::primary_mouse_down() {
-            return Ok(());
+            return Ok(false);
         }
         let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
         let pending = Pending {
@@ -149,7 +156,7 @@ impl FileDropTarget {
         };
         PENDING.with(|slot| {
             if slot.borrow().is_some() {
-                return Ok(());
+                return Ok(false);
             }
             // SAFETY: the message is only a wakeup. No pointers or paths cross
             // the queue and the hook validates the owning HWND before taking it.
@@ -157,7 +164,7 @@ impl FileDropTarget {
                 PostMessageW(Some(hwnd), START_DRAG, WPARAM(0), LPARAM(0))?;
             }
             *slot.borrow_mut() = Some(pending);
-            Ok(())
+            Ok(true)
         })
     }
 
@@ -394,15 +401,73 @@ struct Handler {
     only_subtitles: Cell<bool>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Route {
+    Standard,
+    Tab,
+    Canvas,
+    Rejected,
+}
+
 impl Handler {
     fn classify(&self, paths: &[PathBuf]) {
         self.has_files.set(!paths.is_empty());
+        self.policy
+            .reference_supported
+            .set(paths.iter().any(|path| {
+                towavue_core::MediaKind::from_path(path) == Some(towavue_core::MediaKind::Image)
+                    || (!FileDropTarget::local_drag_active()
+                        && self.policy.reference_top.get().is_some()
+                        && path.is_dir())
+            }));
         self.only_subtitles
             .set(paths.iter().all(|p| (self.subtitle)(p) && !p.is_dir()));
     }
 
-    fn effect(&self, allowed: DROPEFFECT) -> DROPEFFECT {
-        if self.has_files.get()
+    fn client(&self, at: &POINTL) -> Option<(i32, i32)> {
+        // SAFETY: the window outlives the registration and position is local.
+        let mut position = point(at);
+        self.policy.hwnd.and_then(|hwnd| unsafe {
+            ScreenToClient(hwnd, &mut position)
+                .as_bool()
+                .then_some((position.x, position.y))
+        })
+    }
+
+    fn route(&self, client: Option<(i32, i32)>) -> Route {
+        let Some(top) = self
+            .policy
+            .reference_top
+            .get()
+            .filter(|_| !self.policy.blocked.get())
+        else {
+            return Route::Standard;
+        };
+        if client.is_some_and(|(_, y)| y < top) {
+            Route::Tab
+        } else if self.policy.reference_supported.get() {
+            Route::Canvas
+        } else {
+            Route::Rejected
+        }
+    }
+
+    fn describe(&self, route: Route, effect: DROPEFFECT) {
+        let label = match route {
+            Route::Standard => return self.policy.description.update(effect),
+            Route::Tab => Text::OpenNewTab,
+            Route::Canvas | Route::Rejected => Text::CommandAddToReference,
+        };
+        self.policy.description.routed(
+            effect,
+            Some(label.in_language(self.policy.language.get())),
+            route == Route::Rejected,
+        );
+    }
+
+    fn effect(&self, allowed: DROPEFFECT, route: Route) -> DROPEFFECT {
+        if route != Route::Rejected
+            && self.has_files.get()
             && !self.policy.blocked.get()
             && (!self.only_subtitles.get() || self.policy.video.get())
         {
@@ -426,9 +491,10 @@ impl IDropTarget_Impl for Handler_Impl {
         self.policy.local_drop.set(None);
         let paths = files(&data);
         self.classify(&paths);
+        let route = self.route(self.client(at));
         // SAFETY: OLE supplies a live in/out effect for the duration of each callback.
         unsafe {
-            *effect = self.effect(*effect);
+            *effect = self.effect(*effect, route);
         }
         if !paths.is_empty()
             && let Some(data) = data.as_ref()
@@ -472,7 +538,7 @@ impl IDropTarget_Impl for Handler_Impl {
             }
         }
         // Publish after the helper has attached the drag image for this entry.
-        self.policy.description.update(unsafe { *effect });
+        self.describe(route, unsafe { *effect });
         if !paths.is_empty() {
             (self.notify)(
                 paths.into_iter().map(WindowEvent::HoveredFile).collect(),
@@ -488,9 +554,10 @@ impl IDropTarget_Impl for Handler_Impl {
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         self.policy.control.set(keys.0 & 8 != 0);
+        let route = self.route(self.client(at));
         unsafe {
-            *effect = self.effect(*effect);
-            self.policy.description.update(*effect);
+            *effect = self.effect(*effect, route);
+            self.describe(route, *effect);
             let helper = self.policy.helper.borrow().clone();
             if let Some(helper) = helper {
                 let _ = helper.DragOver(&point(at), *effect);
@@ -526,21 +593,16 @@ impl IDropTarget_Impl for Handler_Impl {
     ) -> Result<()> {
         let paths = files(&data);
         self.classify(&paths);
-        let result = unsafe { self.effect(*effect) };
+        // Freeze the release point before posting to winit. The nested
+        // drag loop can delay delivery even within the same window.
+        let client = self.client(at);
+        let result = unsafe { self.effect(*effect, self.route(client)) };
         self.policy
             .local_drop
             .set((LOCAL_DRAG.get() && result != DROPEFFECT_NONE).then_some(keys.0 & 8 != 0));
         unsafe {
             *effect = result;
         }
-        // Freeze the client position before posting to winit. In particular a
-        // same-window drop can remain queued until the nested drag loop returns.
-        let mut position = point(at);
-        let client = self.policy.hwnd.and_then(|hwnd| unsafe {
-            ScreenToClient(hwnd, &mut position)
-                .as_bool()
-                .then_some((position.x, position.y))
-        });
         if let (Some(helper), Some(data)) = (self.policy.helper.take(), data.as_ref()) {
             unsafe {
                 let _ = helper.Drop(data, &point(at), result);
@@ -714,7 +776,19 @@ mod tests {
         // One OLE effect covers the full batch. Keep ordinary files and folders
         // on the app's per-path dispatch even when a subtitle accompanies them.
         handler.classify(&[path.clone(), path.with_extension("png")]);
-        assert_eq!(handler.effect(DROPEFFECT_COPY), DROPEFFECT_COPY);
+        assert_eq!(
+            handler.effect(DROPEFFECT_COPY, Route::Standard),
+            DROPEFFECT_COPY
+        );
+        policy.reference_top.set(Some(48));
+        assert!(handler.route(Some((0, 48))) == Route::Canvas);
+        handler.classify(&[path.with_extension("mp4")]);
+        let body = handler.route(Some((0, 48)));
+        let toolbar = handler.route(Some((0, 47)));
+        assert!(body == Route::Rejected && toolbar == Route::Tab);
+        assert_eq!(handler.effect(DROPEFFECT_COPY, body), DROPEFFECT_NONE);
+        assert_eq!(handler.effect(DROPEFFECT_COPY, toolbar), DROPEFFECT_COPY);
+        policy.reference_top.set(None);
         let target: IDropTarget = handler.into();
         let point = POINTL::default();
         let keys = MODIFIERKEYS_FLAGS::default();

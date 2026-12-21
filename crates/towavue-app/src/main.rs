@@ -2135,7 +2135,7 @@ where
             return;
         }
         if path.is_dir() {
-            self.open_folder_path(path);
+            self.request_folder_open(path, FolderIntent::Open);
         } else {
             self.open_external(path, false);
         }
@@ -2151,12 +2151,16 @@ where
     }
 
     fn open_folder_path(&mut self, folder: PathBuf) {
-        let generation = self.folder_order.request(Some(folder));
         let intent = if self.reference_active() {
             FolderIntent::OpenReplacing(self.tabs.active_id(), self.media_generation, false)
         } else {
             FolderIntent::Open
         };
+        self.request_folder_open(folder, intent);
+    }
+
+    fn request_folder_open(&mut self, folder: PathBuf, intent: FolderIntent) {
+        let generation = self.folder_order.request(Some(folder));
         self.pending_folder = Some((generation, intent));
         self.clear_status();
         self.request_redraw();
@@ -2560,6 +2564,7 @@ where
         transferred: bool,
         handoff: Option<image_handoff::ImageHandoff>,
     ) {
+        self.park_reference_strip(true);
         let reopen_filmstrip = self
             .filmstrip_browser
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
@@ -3043,8 +3048,13 @@ where
             self.reference
                 .history
                 .record(path_history::Target::Folder(snapshot.folder_path.clone()));
+            let changed = self
+                .reference
+                .folder
+                .as_ref()
+                .is_none_or(|f| f.folder_path != snapshot.folder_path);
             self.reference.folder = Some(snapshot);
-            if !self.filmstrip_gallery() {
+            if changed && !self.filmstrip_gallery() {
                 self.filmstrip.focus_current();
             }
             self.request_redraw();
@@ -3829,7 +3839,7 @@ where
             }
             AppEvent::ShellFiles(phase, result) => self.shell_finished(phase, result),
             AppEvent::FileDragFinished(error) => {
-                self.leave_transfer(true);
+                self.finish_file_drag();
                 if let Some(message) = error {
                     self.set_status(message);
                 }
@@ -4872,9 +4882,7 @@ where
                 .frame(egui::Frame::NONE)
                 .show(&mut media_ui, |ui| {
                     if self.reference_active() {
-                        if !self.filmstrip_open {
-                            self.draw_reference(ui);
-                        }
+                        self.draw_reference(ui);
                     } else if self.keyboard_settings_active() {
                         if let Some(change) = self.keyboard_settings.show(
                             ui,
@@ -6058,11 +6066,7 @@ where
         let incoming_pointer = self
             .incoming_tab_pointer
             .filter(|_| self.accepts_tab_drop())
-            .or_else(|| {
-                self.file_drop
-                    .pointer
-                    .insertion_pointer(root.ctx(), self.modal_input_blocked() || self.fullscreen)
-            });
+            .or_else(|| self.file_insertion_pointer(root.ctx()));
         let mut preview_target = None;
         let mut image_preparation_target = None;
         let mut playback_preparation_target = None;
@@ -6384,7 +6388,7 @@ where
                                                 rect.intersect(ui.clip_rect()),
                                                 id,
                                             );
-                                            fluent::Kind::ImageTable
+                                            fluent::Kind::Frame
                                         } else if self.tabs.keyboard_settings() == Some(id) {
                                             fluent::Kind::Keyboard
                                         } else {
@@ -7927,7 +7931,10 @@ where
         if self.filmstrip_gallery() || self.reference_active() {
             let snapshot = self.filmstrip_browser.snapshot()?;
             let item = snapshot.items.get(snapshot.item_index(path)?)?;
-            if self.filmstrip_gallery() && !self.gallery_has_path(path) {
+            if self.filmstrip_gallery()
+                && (!self.gallery_paths.iter().any(|p| p == path)
+                    || self.gallery_missing_files.iter().any(|p| p == path))
+            {
                 return None;
             }
             return Some((self.tabs.active_id()?, item.kind));
@@ -8804,10 +8811,9 @@ where
                         self.open_reference_strip();
                     } else {
                         self.refresh_folder_snapshot();
+                        self.filmstrip.focus_current();
+                        self.filmstrip_open = true;
                     }
-                    self.filmstrip.focus_current();
-
-                    self.filmstrip_open = true;
                 } else {
                     self.close_filmstrip();
                 }
@@ -11122,6 +11128,7 @@ where
     }
 
     fn clear_active_media(&mut self) {
+        self.park_reference_strip(true);
         self.fullscreen_seek_until = None;
         self.filmstrip_browser
             .switch_tab(None, self.ui_context.as_ref());
@@ -11186,6 +11193,9 @@ where
         self.drift_samples.clear();
         self.status_message = None;
         self.state = PlaybackState::Paused;
+        if self.reference_active() && self.reference.reopen_strip {
+            self.open_reference_strip();
+        }
         self.refresh_title();
         self.request_redraw();
     }
@@ -12831,12 +12841,23 @@ where
 
     fn toggle_filmstrip_gallery(&mut self) {
         let gallery = !self.filmstrip_browser.gallery;
+        let reference = self.reference_active();
+        self.filmstrip
+            .surrender_card_focus(self.ui_context.as_ref());
+        let restore = self.filmstrip_browser.alternate.take();
+        if gallery || reference {
+            self.filmstrip_browser.alternate = Some(Box::new(self.filmstrip.take_view()));
+        }
         self.filmstrip_browser.set_gallery(gallery);
-        if self.reference_active() {
+        if reference {
             self.reference.folder_mode = !gallery;
         }
         self.filmstrip.filter_changed();
-        self.filmstrip.focus_current();
+        if let Some(view) = restore {
+            self.filmstrip.restore_view(*view);
+        } else {
+            self.filmstrip.focus_current();
+        }
         if gallery {
             self.refresh_gallery_source();
         }
@@ -12854,11 +12875,10 @@ where
         let gallery = self.filmstrip_gallery();
         let reference = self.reference_active();
         let listing = gallery.then(|| self.gallery_strip());
-        let gallery_data =
-            gallery.then_some((self.gallery_folder.path.is_none(), &self.recent_dates));
-        self.filmstrip.browse_scope = if gallery && self.gallery_folder.path.is_none() {
+        let gallery_data = gallery.then_some(&self.recent_dates);
+        self.filmstrip.browse_scope = if gallery {
             thumbnail_menu::Scope::Gallery
-        } else if gallery || reference {
+        } else if reference {
             thumbnail_menu::Scope::GalleryFolder
         } else {
             thumbnail_menu::Scope::Filmstrip
@@ -12888,7 +12908,13 @@ where
             .and_then(Path::parent)
             .or_else(|| folder_source.map(|snapshot| snapshot.folder_path.as_path()))
             .or_else(|| {
-                reference.then_some(self.reference.home.as_deref().unwrap_or(Path::new("")))
+                reference.then_some(
+                    self.reference
+                        .origin
+                        .as_deref()
+                        .and_then(Path::parent)
+                        .unwrap_or(Path::new("")),
+                )
             });
         let source = listing.as_deref().or(folder_source);
         let mut body = rect;
@@ -12947,6 +12973,9 @@ where
                             action,
                         ));
                     }
+                    filmstrip_browser::Action::OpenGallery => {
+                        actions.push(UiAction::Command(CommandId::OpenGallery));
+                    }
                     filmstrip_browser::Action::ToggleGallery => {
                         self.toggle_filmstrip_gallery();
                         context.request_discard("Switch Filmstrip source");
@@ -12980,11 +13009,16 @@ where
             self.transfer_body(context, body);
         }
         self.filmstrip.grid_mode = self.filmstrip_is_grid();
+        self.filmstrip.reference = reference;
         self.filmstrip.show_with_header(
             context,
             body,
             projected.as_deref(),
-            self.path.as_deref(),
+            if reference {
+                self.reference.origin.as_deref()
+            } else {
+                self.path.as_deref()
+            },
             enabled,
             actions,
             body.top() - rect.top(),
@@ -13020,6 +13054,10 @@ where
     }
 
     fn close_filmstrip(&mut self) {
+        self.park_reference_strip(false);
+        if !self.reference_active() {
+            self.filmstrip_browser.alternate = None;
+        }
         self.filmstrip_open = false;
         self.filmstrip_browser.set_gallery(false);
         self.filmstrip_browser.hide(self.ui_context.as_ref());
@@ -13674,7 +13712,7 @@ where
         if image_changed {
             self.request_redraw();
         }
-        if (self.gallery_active() || self.filmstrip_gallery())
+        if self.gallery_active()
             && self
                 .gallery_folder
                 .watcher
@@ -13785,8 +13823,7 @@ where
             .filter_map(|image| image.next_frame_at)
             .min();
         let folder_poll = (self.folder_watcher.is_some()
-            || ((self.gallery_active() || self.filmstrip_gallery())
-                && self.gallery_folder.watcher.is_some()))
+            || (self.gallery_active() && self.gallery_folder.watcher.is_some()))
         .then_some(now + FOLDER_EVENT_POLL_INTERVAL);
         let status_expiry = self
             .status_message

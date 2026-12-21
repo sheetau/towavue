@@ -130,6 +130,17 @@ pub struct View {
 }
 
 impl View {
+    #[cfg(test)]
+    pub(crate) fn set_position(&mut self, selection: PathBuf, offset: f32) {
+        self.selection = Some(selection);
+        self.offset = offset;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn offset(&self) -> f32 {
+        self.offset
+    }
+
     pub fn relocate(&mut self, source: &Path, target: &Path) {
         if self.selection.as_deref() == Some(source) {
             self.selection = Some(target.to_owned());
@@ -157,6 +168,7 @@ impl RecentGrid {
 pub struct Filmstrip {
     pub(crate) background: Option<crate::original_files::Background>,
     pub(crate) grid_mode: bool,
+    pub(crate) reference: bool,
     pub(crate) browse_scope: crate::thumbnail_menu::Scope,
     restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
@@ -199,7 +211,6 @@ pub struct Filmstrip {
     scroll_target: Option<usize>,
     scroll_time: Option<f64>,
     wheel_reset_frame: Option<u64>,
-    restore_scroll: bool,
     layout: layout::Layout,
     drag: drag::State,
     recent_drag: drag::State,
@@ -230,6 +241,7 @@ impl Filmstrip {
     pub fn new(cache: PreviewCache, notify: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         Ok(Self {
             background: None,
+            reference: false,
             browse_scope: crate::thumbnail_menu::Scope::Filmstrip,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
@@ -268,7 +280,6 @@ impl Filmstrip {
             scroll_target: None,
             scroll_time: None,
             wheel_reset_frame: None,
-            restore_scroll: false,
             layout: layout::Layout::default(),
             grid_mode: true,
             restored_grid: None,
@@ -287,7 +298,7 @@ impl Filmstrip {
     /// Retire view/input ownership and pending work without discarding bounded
     /// ready pixels. Revalidate them asynchronously when another view uses them.
     pub fn suspend_view(&mut self) {
-        self.restore_scroll = false;
+        self.restored_grid = None;
         self.held_deleted = None;
         self.held_snapshot = None;
         self.preserve_refresh_view = false;
@@ -297,6 +308,21 @@ impl Filmstrip {
         self.preparation = None;
         self.pause_preparation();
         self.refreshing = self.previews.keys().cloned().collect();
+    }
+
+    // A path may appear in both sources. Its egui id must not override
+    // the saved selection when switching between folder and recent files.
+    pub fn surrender_card_focus(&self, context: Option<&Context>) {
+        if let Some(context) = context {
+            context.memory_mut(|memory| {
+                if let Some(id) = memory.focused()
+                    && (self.focused_card == Some(id)
+                        || self.card_paths.iter().any(|(card, _, _)| *card == id))
+                {
+                    memory.surrender_focus(id);
+                }
+            });
+        }
     }
 
     /// Native mutations keep the viewport, even if the operated card changes
@@ -318,16 +344,7 @@ impl Filmstrip {
         {
             self.focus = Some(target.to_owned());
         }
-        if let Some(context) = context {
-            context.memory_mut(|memory| {
-                if let Some(id) = memory.focused()
-                    && (self.focused_card == Some(id)
-                        || self.card_paths.iter().any(|(card, _, _)| *card == id))
-                {
-                    memory.surrender_focus(id);
-                }
-            });
-        }
+        self.surrender_card_focus(context);
         self.focus_requested = false;
         self.focused_card = None;
         self.card_paths.clear();
@@ -489,7 +506,9 @@ impl Filmstrip {
             self.layout.center_offset(target)
         });
         let view = View {
-            grid: self.layout.grid.is_some(),
+            // Another switch can park this view before its first layout pass.
+            // The saved offset still belongs to the original layout then.
+            grid: self.restored_grid.unwrap_or(self.layout.grid.is_some()),
             focus: self.focus.take(),
             selection: self.selection.take(),
             offset,
@@ -507,7 +526,6 @@ impl Filmstrip {
         self.indicator.resume();
         self.card_paths.clear();
         self.scroll_offset = view.offset;
-        self.restore_scroll = true;
         self.restored_grid = Some(view.grid);
     }
 
@@ -526,7 +544,7 @@ impl Filmstrip {
             self.indicator = Default::default();
         }
         self.page_target = None;
-        self.restore_scroll = false;
+        self.restored_grid = None;
         self.scroll_target = None;
         if !animate {
             self.scroll_time = None;
@@ -965,13 +983,14 @@ impl Filmstrip {
             snapshot
                 .filter(|folder| {
                     !folder.items.is_empty()
-                        && self.browse_scope == crate::thumbnail_menu::Scope::Filmstrip
+                        && (self.reference
+                            || self.browse_scope == crate::thumbnail_menu::Scope::Filmstrip)
                 })
                 .map(|_| 0)
         });
         self.selection =
             selection.and_then(|index| snapshot.map(|folder| folder.items[index].path.clone()));
-        if self.restore_scroll && self.restored_grid.is_some_and(|saved| saved != grid) {
+        if self.restored_grid.is_some_and(|saved| saved != grid) {
             self.scroll_offset = self.layout.center_offset(selection.unwrap_or(0));
             self.indicator = Default::default();
         }
@@ -1163,7 +1182,7 @@ impl Filmstrip {
         // A new Shell order can relocate focus without owning the viewport.
         // Only explicit navigation/reopening may recenter it.
         let snap = recenter || (self.focus_requested && !self.animate_focus);
-        let restore = self.restore_scroll && snapshot.is_some();
+        let restore = self.restored_grid.is_some() && snapshot.is_some();
         let reflow = reflow_anchor.filter(|_| !snap && !restore);
         if let Some(anchor) = reflow {
             // DPI startup and resizing can change columns after a sizing pass.
@@ -1575,7 +1594,7 @@ impl Filmstrip {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         self.card_paths
                             .push((response.id, item.path.clone(), index));
-                        let active = selected == Some(index);
+                        let active = !self.reference && selected == Some(index);
                         if !deleted {
                             let mut drag_response = response.clone();
                             drag_response.rect = presented_rect;
@@ -1632,7 +1651,7 @@ impl Filmstrip {
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
                         let preview = self.previews.get(&item.path);
-                        if selected == Some(index) {
+                        if !self.reference && selected == Some(index) {
                             let density = ui.ctx().pixels_per_point();
                             let bounds = if item.kind != MediaKind::Audio
                                 && matches!(preview, Some(Ok(_)))
@@ -1764,7 +1783,7 @@ impl Filmstrip {
                     &mut output,
                     rail,
                     snapshot.items.len(),
-                    selected,
+                    selected.filter(|_| !self.reference),
                     selection,
                     snap || restore || reflow.is_some() || tab_traversal,
                     axis,
@@ -1774,7 +1793,6 @@ impl Filmstrip {
                 } else {
                     output.state.offset.x
                 };
-                self.restore_scroll = false;
                 self.restored_grid = None;
                 self.swipe.exclusions.clear();
                 self.swipe

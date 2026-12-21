@@ -6,8 +6,7 @@ use std::collections::BTreeSet;
 #[derive(Clone, Copy, PartialEq)]
 pub(super) struct Pose {
     pub center: Pos2,
-    // World-space basis vectors of one source pixel. Scaling a rotated
-    // selection along a screen axis can produce non-orthogonal axes.
+    // Orthogonal world-space basis vectors of one source pixel.
     pub axes: [Vec2; 2],
     // Source pixels, never transformed screen coordinates.
     pub crop: Rect,
@@ -30,15 +29,9 @@ impl Pose {
         self.axes = self.axes.map(|axis| r * axis);
     }
 
-    pub fn stretch(&mut self, anchor: Pos2, factor: Vec2) {
-        let axes = self.axes.map(|axis| axis * factor);
-        let [x, y] = axes;
-        // Bound the inverse as well as the forward transform for thin layers.
-        let longest = x.length().max(y.length());
-        if longest <= 10000. && x.rot90().dot(y).abs() >= 0.0001 * longest && longest > 0. {
-            self.center = anchor + (self.center - anchor) * factor;
-            self.axes = axes;
-        }
+    pub fn rescale(&mut self, center: Pos2, new_center: Pos2, factor: f32) {
+        self.center = new_center + (self.center - center) * factor;
+        self.axes = self.axes.map(|axis| axis * factor);
     }
 
     pub fn corners(self) -> [Pos2; 4] {

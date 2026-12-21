@@ -18,11 +18,77 @@ impl Default for Surface {
         }
     }
 }
+struct Scale {
+    edge: SelectionDrag,
+    original: Pos2,
+    opposite: Vec2,
+    centered: bool,
+    start: Pos2,
+    base_center: Pos2,
+    base_factor: f32,
+    center: Pos2,
+    factor: f32,
+    limits: (f32, f32),
+}
+
+impl Scale {
+    fn new(
+        scene: &Scene,
+        edge: SelectionDrag,
+        opposite: Pos2,
+        start: Pos2,
+        centered: bool,
+    ) -> Self {
+        let center = scene.bounds(true).center();
+        let mut limits = (0.001_f32, 1000_f32);
+        for layer in &scene.layers {
+            if scene.selected.contains(&layer.id) {
+                let scale = layer.pose.axes[0].length();
+                limits.0 = limits.0.max((0.0001 / scale).min(1.));
+                limits.1 = limits.1.min((10000. / scale).max(1.));
+            }
+        }
+        Self {
+            edge,
+            original: center,
+            opposite: opposite - center,
+            centered,
+            start,
+            base_center: center,
+            base_factor: 1.,
+            center,
+            factor: 1.,
+            limits,
+        }
+    }
+
+    fn update(&mut self, last: Pos2, point: Pos2, shift: bool) {
+        // Rebase at the live pose when Shift changes. Keep a single undo
+        // boundary and never apply incremental transforms to source pixels.
+        if shift != self.centered {
+            self.centered = shift;
+            self.start = last;
+            self.base_center = self.center;
+            self.base_factor = self.factor;
+        }
+        let offset = self.opposite * self.base_factor;
+        let arm = if shift { -offset } else { -offset * 2. };
+        let delta = point - self.start;
+        let ratio = 1. + delta.dot(arm) / arm.length_sq().max(1e-12);
+        self.factor = (self.base_factor * ratio).clamp(self.limits.0, self.limits.1);
+        self.center = if shift {
+            self.base_center
+        } else {
+            self.base_center + self.opposite * (self.base_factor - self.factor)
+        };
+    }
+}
+
 enum Gesture {
     Pan(scene::Camera),
     Marquee(BTreeSet<u64>),
     Move,
-    Scale(Pos2, SelectionDrag),
+    Scale(Scale),
     Rotate(Pos2),
     Crop,
 }
@@ -94,7 +160,7 @@ impl Surface {
             if mods.alt {
                 Gesture::Rotate(scene.bounds(true).center())
             } else {
-                Gesture::Scale(anchor, edge)
+                Gesture::Scale(Scale::new(scene, edge, anchor, world, mods.shift))
             }
         } else if let Some(id) = scene.hit(world) {
             if mods.shift {
@@ -132,12 +198,21 @@ impl Surface {
     }
     fn update(&mut self, scene: &mut Scene, p: Pos2, shift: bool, release: bool) {
         let Some(drag) = &mut self.drag else { return };
+        let last = drag.current;
         drag.current = p;
         let delta = (p - drag.start) / scene.camera.zoom;
         let start = scene.camera.world(self.view, drag.start);
         let end = start + delta;
         let moved = p.distance(drag.start) > 1.;
-        match &drag.gesture {
+        match &mut drag.gesture {
+            Gesture::Scale(scale) => {
+                scale.update(scene.camera.world(self.view, last), end, shift);
+                for (index, item) in &drag.before {
+                    let pose = &mut scene.layers[*index].pose;
+                    *pose = item.pose;
+                    pose.rescale(scale.original, scale.center, scale.factor);
+                }
+            }
             Gesture::Pan(camera) => {
                 scene.previous = None;
                 scene.camera.center = camera.center - delta;
@@ -182,27 +257,6 @@ impl Surface {
                     }
                     match drag.gesture {
                         Gesture::Move => pose.center += delta,
-                        Gesture::Scale(anchor, edge) => {
-                            let ratio = |a: f32, b: f32| {
-                                if a.abs() < 0.0001 {
-                                    1.
-                                } else {
-                                    (b / a).clamp(0.001, 1000.)
-                                }
-                            };
-                            let a = start - anchor;
-                            let b = end - anchor;
-                            let factor = match edge {
-                                SelectionDrag::Left | SelectionDrag::Right => {
-                                    vec2(ratio(a.x, b.x), 1.)
-                                }
-                                SelectionDrag::Top | SelectionDrag::Bottom => {
-                                    vec2(1., ratio(a.y, b.y))
-                                }
-                                _ => Vec2::splat(ratio(a.length(), b.length())),
-                            };
-                            pose.stretch(anchor, factor);
-                        }
                         Gesture::Rotate(center) => {
                             let mut angle = (end - center).angle() - (start - center).angle();
                             if shift {
@@ -283,7 +337,7 @@ impl Surface {
                 return;
             }
             let cursor = match drag.gesture {
-                Gesture::Scale(_, edge) => edge.cursor(),
+                Gesture::Scale(ref scale) => scale.edge.cursor(),
                 Gesture::Crop | Gesture::Marquee(_) => CursorIcon::Crosshair,
                 _ => CursorIcon::Grabbing,
             };
@@ -429,6 +483,43 @@ impl Surface {
                 &painter,
                 Rect::from_two_pos(*start, *current),
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shift_rebases_edge_and_corner_resize_at_the_live_center() {
+        for opposite in [vec2(-100., 0.), vec2(-100., -50.)] {
+            let start = Pos2::ZERO - opposite;
+            let mut scale = Scale {
+                edge: SelectionDrag::Right,
+                original: Pos2::ZERO,
+                opposite,
+                centered: false,
+                start,
+                base_center: Pos2::ZERO,
+                base_factor: 1.,
+                center: Pos2::ZERO,
+                factor: 1.,
+                limits: (0.01, 100.),
+            };
+            let first = start - opposite;
+            scale.update(start, first, false);
+            assert_eq!(scale.center, Pos2::ZERO - opposite * 0.5);
+            assert_eq!(scale.factor, 1.5);
+            let second = first - opposite * 0.5;
+            scale.update(first, second, true);
+            assert_eq!(scale.center, Pos2::ZERO - opposite * 0.5);
+            assert_eq!(scale.factor, 2.);
+            scale.update(second, second, false);
+            let anchor = scale.center + opposite * scale.factor;
+            scale.update(second, second + opposite, false);
+            assert_eq!(scale.center + opposite * scale.factor, anchor);
+            assert_eq!(scale.factor, 1.5);
         }
     }
 }

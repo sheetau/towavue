@@ -226,7 +226,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let browsing = self.filmstrip_open && (self.filmstrip_gallery() || self.reference_active());
         match intent.scope {
             Scope::Gallery | Scope::GalleryFolder if browsing => {
-                let history = self.filmstrip_gallery() && self.gallery_folder.path.is_none();
+                let history = self.filmstrip_gallery();
                 if (intent.scope == Scope::Gallery) != history
                     || self.filmstrip_target(&path).is_none()
                 {

@@ -239,6 +239,9 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
     pub(super) fn gallery_active(&self) -> bool {
+        if self.reference_gallery() {
+            return true;
+        }
         self.media_kind.is_none()
             && self.tabs.gallery().is_some()
             && self.tabs.active_id() == self.tabs.gallery()
@@ -356,6 +359,12 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         use crate::browser_controls::GalleryFolderAction;
         match selection {
             Some(GalleryFolderAction::Select(folder)) if folder != self.gallery_folder.path => {
+                if self.reference_gallery() {
+                    if let Some(folder) = folder {
+                        self.open_folder_path(folder);
+                    }
+                    return;
+                }
                 if let Some(store) = &self.view_preferences {
                     store.remember_gallery_folder(folder.clone());
                 }

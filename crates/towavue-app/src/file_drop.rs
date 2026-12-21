@@ -247,6 +247,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
         });
         self.file_drop.batch = Some(insertion.clone());
+        if self.reference_active() {
+            self.file_drop.incoming.push(path);
+            self.request_redraw();
+            return;
+        }
         if self.groups_dropped_images() {
             self.file_drop.incoming.push(path);
         } else {
@@ -265,6 +270,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let paths = std::mem::take(&mut self.file_drop.incoming);
+        if self.reference_active() && !paths.is_empty() {
+            let point = self.ui_context.as_ref().and_then(|ctx| {
+                self.file_drop
+                    .position
+                    .map(|(x, y)| pos2(x as f32, y as f32) / ctx.pixels_per_point())
+                    .or_else(|| ctx.input(|i| i.pointer.hover_pos()))
+            });
+            self.prepare_file_drop();
+            self.close_filmstrip();
+            self.reference_paths(paths, point);
+            return;
+        }
         let mut images = Vec::new();
         let mut others = Vec::new();
         let mut first_image = 0;

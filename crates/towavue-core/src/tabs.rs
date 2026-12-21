@@ -58,6 +58,7 @@ enum ActiveTab {
     #[default]
     Empty,
     Gallery(TabId),
+    Reference(TabId),
     KeyboardSettings(TabId),
     Media(TabId),
 }
@@ -66,6 +67,7 @@ enum ActiveTab {
 pub struct TabSet {
     tabs: Vec<Tab>,
     gallery: Option<TabId>,
+    reference: Option<TabId>,
     keyboard_settings: Option<TabId>,
     order: Vec<TabId>,
     active: ActiveTab,
@@ -77,6 +79,7 @@ impl Default for TabSet {
         Self {
             tabs: Vec::new(),
             gallery: Some(TabId(0)),
+            reference: None,
             keyboard_settings: None,
             order: vec![TabId(0)],
             active: ActiveTab::Gallery(TabId(0)),
@@ -106,9 +109,10 @@ impl TabSet {
     pub fn active_id(&self) -> Option<TabId> {
         match self.active {
             ActiveTab::Empty => None,
-            ActiveTab::Gallery(id) | ActiveTab::KeyboardSettings(id) | ActiveTab::Media(id) => {
-                Some(id)
-            }
+            ActiveTab::Gallery(id)
+            | ActiveTab::Reference(id)
+            | ActiveTab::KeyboardSettings(id)
+            | ActiveTab::Media(id) => Some(id),
         }
     }
 
@@ -231,6 +235,10 @@ impl TabSet {
             self.active = ActiveTab::Gallery(id);
             return true;
         }
+        if self.reference == Some(id) {
+            self.active = ActiveTab::Reference(id);
+            return true;
+        }
         if self.keyboard_settings == Some(id) {
             self.active = ActiveTab::KeyboardSettings(id);
             return true;
@@ -278,12 +286,37 @@ impl TabSet {
         true
     }
 
+    pub fn reference(&self) -> Option<TabId> {
+        self.reference
+    }
+
+    pub fn open_reference(&mut self) -> TabId {
+        let id = self.reference.unwrap_or_else(|| {
+            let id = TabId(self.next_id);
+            self.next_id = self.next_id.wrapping_add(1);
+            self.reference = Some(id);
+            self.order.push(id);
+            id
+        });
+        self.active = ActiveTab::Reference(id);
+        id
+    }
+
+    pub fn take_reference(&mut self, id: TabId) -> bool {
+        if self.reference != Some(id) {
+            return false;
+        }
+        self.reference = None;
+        self.remove_order(id);
+        true
+    }
+
     pub fn keyboard_settings(&self) -> Option<TabId> {
         self.keyboard_settings
     }
 
     pub fn is_utility(&self, id: TabId) -> bool {
-        self.gallery == Some(id) || self.keyboard_settings == Some(id)
+        self.gallery == Some(id) || self.reference == Some(id) || self.keyboard_settings == Some(id)
     }
 
     pub fn open_keyboard_settings(&mut self) -> TabId {

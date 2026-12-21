@@ -9,6 +9,12 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         OpenFile => "load|import|読み込み|ファイルを開く",
         OpenFolder => "directory|browse folder|フォルダーを開く|ディレクトリ",
         PinnedFolders => "favorite folders|pins|ピン留め|お気に入り|フォルダ",
+        OpenReference => "reference board|canvas|資料|キャンバス",
+        AddToReference => "reference board|資料に追加",
+        ArrangeReference => "align|pack|整列",
+        ReferenceFront => "layer order|重なり順",
+        ReferenceBack => "layer order|重なり順",
+        RemoveReference => "delete layer|画像を削除",
         OpenGallery => {
             "recent files|library|history grid|最近使ったファイル|履歴一覧|ギャラリー|недавние файлы|история файлов|archivos recientes|historial de archivos"
         }

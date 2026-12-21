@@ -1,0 +1,429 @@
+use super::*;
+use egui::emath::Rot2;
+use egui::{Pos2, Rect, Vec2, pos2, vec2};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) struct Pose {
+    pub center: Pos2,
+    pub angle: f32,
+    pub scale: f32,
+    pub flip: Vec2,
+    // Source pixels, never transformed screen coordinates.
+    pub crop: Rect,
+}
+
+impl Pose {
+    pub fn point(self, pixel: Pos2) -> Pos2 {
+        self.center
+            + Rot2::from_angle(self.angle) * ((pixel - self.crop.center()) * self.flip * self.scale)
+    }
+
+    pub fn pixel(self, world: Pos2) -> Pos2 {
+        self.crop.center()
+            + (Rot2::from_angle(-self.angle) * (world - self.center)) * self.flip / self.scale
+    }
+
+    pub fn corners(self) -> [Pos2; 4] {
+        let r = self.crop;
+        [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+        ]
+        .map(|p| self.point(p))
+    }
+
+    pub fn bounds(self) -> Rect {
+        let (sin, cos) = self.angle.sin_cos();
+        let size = self.crop.size() * self.scale;
+        Rect::from_center_size(
+            self.center,
+            vec2(
+                cos.abs() * size.x + sin.abs() * size.y,
+                sin.abs() * size.x + cos.abs() * size.y,
+            ),
+        )
+    }
+
+    pub fn intersects(self, rect: Rect) -> bool {
+        if !self.bounds().intersects(rect) {
+            return false;
+        }
+        if self.angle == 0. {
+            return true;
+        }
+        // Test both sets of axes, including the empty corners of a rotated layer.
+        let local = [
+            rect.left_top(),
+            rect.right_top(),
+            rect.right_bottom(),
+            rect.left_bottom(),
+        ]
+        .map(|p| self.pixel(p));
+        Rect::from_points(&local).intersects(self.crop)
+    }
+}
+
+#[derive(Clone)]
+pub(super) struct Layer {
+    pub id: u64,
+    pub image: Arc<DecodedImage>,
+    pub pose: Pose,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Camera {
+    pub center: Pos2,
+    pub zoom: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            center: Pos2::ZERO,
+            zoom: 1.,
+        }
+    }
+}
+
+impl Camera {
+    pub fn world(self, view: Rect, p: Pos2) -> Pos2 {
+        self.center + (p - view.center()) / self.zoom
+    }
+    pub fn screen(self, view: Rect, p: Pos2) -> Pos2 {
+        view.center() + (p - self.center) * self.zoom
+    }
+    pub fn zoom_at(&mut self, view: Rect, p: Pos2, factor: f32) {
+        let anchor = self.world(view, p);
+        self.zoom = (self.zoom * factor).clamp(0.0001, 512.);
+        self.center += anchor - self.world(view, p);
+    }
+}
+
+// A history entry owns only the touched slots. Arc clones retain the immutable
+// pixels across deletion and undo, with no texture or source file dependency.
+pub(super) type Slots = Vec<(usize, Layer)>;
+struct Change {
+    before: Slots,
+    after: Slots,
+}
+
+#[derive(Default)]
+pub(super) struct Scene {
+    pub layers: Vec<Layer>,
+    pub selected: BTreeSet<u64>,
+    pub camera: Camera,
+    pub previous: Option<Camera>,
+    next_id: u64,
+    undo: VecDeque<Change>,
+    redo: Vec<Change>,
+}
+
+impl Scene {
+    pub fn hit(&self, p: Pos2) -> Option<u64> {
+        self.layers
+            .iter()
+            .rev()
+            .find(|l| l.pose.crop.contains(l.pose.pixel(p)))
+            .map(|l| l.id)
+    }
+    pub fn slots(&self) -> Slots {
+        self.layers
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| self.selected.contains(&l.id))
+            .map(|(i, l)| (i, l.clone()))
+            .collect()
+    }
+    pub fn bounds(&self, selection: bool) -> Rect {
+        self.layers
+            .iter()
+            .filter(|l| !selection || self.selected.contains(&l.id))
+            .fold(Rect::NOTHING, |r, l| r.union(l.pose.bounds()))
+    }
+    pub fn fit(&mut self, view: Rect, selection: bool) {
+        if selection && let Some(previous) = self.previous.take() {
+            self.camera = previous;
+            return;
+        }
+        let bounds = self.bounds(selection);
+        if !bounds.is_positive() {
+            return;
+        }
+        self.previous = selection.then_some(self.camera);
+        let ratio = view.size() / bounds.size();
+        self.camera = Camera {
+            center: bounds.center(),
+            zoom: (ratio.x.min(ratio.y) * 0.92).clamp(0.0001, 512.),
+        };
+    }
+    pub fn record(&mut self, before: Slots) {
+        let after = self.slots();
+        if before.len() == after.len()
+            && before
+                .iter()
+                .zip(&after)
+                .all(|((i, a), (j, b))| i == j && a.id == b.id && a.pose == b.pose)
+        {
+            return;
+        }
+        self.previous = None;
+        self.redo.clear();
+        self.undo.push_back(Change { before, after });
+        if self.undo.len() > 100 {
+            self.undo.pop_front();
+        }
+    }
+    pub fn history(&mut self, redo: bool) {
+        let change = if redo {
+            self.redo.pop()
+        } else {
+            self.undo.pop_back()
+        };
+        let Some(change) = change else { return };
+        let (remove, restore) = if redo {
+            (&change.before, &change.after)
+        } else {
+            (&change.after, &change.before)
+        };
+        self.selected.clear();
+        self.previous = None;
+        self.selected
+            .extend(restore.iter().map(|(_, item)| item.id));
+        if remove.len() == restore.len() && remove.iter().zip(restore).all(|(a, b)| a.0 == b.0) {
+            for (index, item) in restore {
+                self.layers[*index] = item.clone();
+            }
+        } else {
+            // Merge the two sorted slot lists in one pass for large selections.
+            let count = self.layers.len() - remove.len() + restore.len();
+            let mut removed = remove.iter().peekable();
+            let mut restored = restore.iter().peekable();
+            let mut kept = self
+                .layers
+                .drain(..)
+                .enumerate()
+                .filter_map(|(index, layer)| {
+                    if removed.next_if(|(slot, _)| *slot == index).is_some() {
+                        None
+                    } else {
+                        Some(layer)
+                    }
+                });
+            let layers = (0..count)
+                .map(|index| {
+                    restored
+                        .next_if(|(slot, _)| *slot == index)
+                        .map_or_else(|| kept.next().expect("untouched layer"), |(_, l)| l.clone())
+                })
+                .collect();
+            drop(kept);
+            self.layers = layers;
+        }
+        if redo {
+            self.undo.push_back(change)
+        } else {
+            self.redo.push(change)
+        }
+    }
+    pub fn change(&mut self, command: CommandId) {
+        use CommandId::*;
+        let before = self.slots();
+        let pivot = self.bounds(true).center();
+        match command {
+            RemoveReference => {
+                self.layers.retain(|l| !self.selected.contains(&l.id));
+                self.selected.clear();
+            }
+            ReferenceFront | ReferenceBack => self
+                .layers
+                .sort_by_key(|l| self.selected.contains(&l.id) == (command == ReferenceFront)),
+            ArrangeReference => self.arrange(pivot, 1.5),
+            _ => {
+                for layer in &mut self.layers {
+                    if !self.selected.contains(&layer.id) {
+                        continue;
+                    }
+                    let pose = &mut layer.pose;
+                    if matches!(command, FlipVertical | FlipHorizontal) {
+                        let flip = if command == FlipHorizontal {
+                            vec2(-1., 1.)
+                        } else {
+                            vec2(1., -1.)
+                        };
+                        pose.center = pivot + (pose.center - pivot) * flip;
+                        pose.flip = pose.flip * flip;
+                        pose.angle = -pose.angle;
+                    } else {
+                        let degrees: f32 = match command {
+                            RotateClockwise => 90.,
+                            RotateCounterclockwise => -90.,
+                            RotateFineClockwise => 1.,
+                            RotateFineCounterclockwise => -1.,
+                            _ => return,
+                        };
+                        pose.angle = (pose.angle + degrees.to_radians()) % std::f32::consts::TAU;
+                        pose.center =
+                            pivot + Rot2::from_angle(degrees.to_radians()) * (pose.center - pivot);
+                    }
+                }
+            }
+        }
+        self.record(before);
+    }
+
+    // Lay out rows using the actual rotated extents. Never reflow other layers.
+    fn arrange(&mut self, center: Pos2, aspect: f32) {
+        let sizes: Vec<_> = self
+            .layers
+            .iter()
+            .filter(|l| self.selected.contains(&l.id))
+            .map(|l| l.pose.bounds().size())
+            .collect();
+        if sizes.is_empty() {
+            return;
+        }
+        let area = sizes.iter().map(|s| s.x * s.y).sum::<f32>();
+        let gap = (area / sizes.len() as f32).sqrt() * 0.035;
+        let width = (area * aspect).sqrt();
+        let mut cursor = Vec2::ZERO;
+        let mut height = 0_f32;
+        let mut bounds = Rect::NOTHING;
+        for (layer, size) in self
+            .layers
+            .iter_mut()
+            .filter(|l| self.selected.contains(&l.id))
+            .zip(sizes)
+        {
+            if cursor.x > 0. && cursor.x + size.x > width {
+                cursor = vec2(0., cursor.y + height + gap);
+                height = 0.;
+            }
+            layer.pose.center = (cursor + size * 0.5).to_pos2();
+            bounds = bounds.union(layer.pose.bounds());
+            height = height.max(size.y);
+            cursor.x += size.x + gap;
+        }
+        for layer in self
+            .layers
+            .iter_mut()
+            .filter(|l| self.selected.contains(&l.id))
+        {
+            layer.pose.center += center - bounds.center();
+        }
+    }
+
+    pub fn add(
+        &mut self,
+        images: Vec<Arc<DecodedImage>>,
+        placement: Option<Pos2>,
+        view: Rect,
+        transform: Option<ImageTransform>,
+    ) {
+        if images.is_empty() {
+            return;
+        }
+        let anchor = placement.unwrap_or(self.camera.center);
+        let first = self.layers.is_empty();
+        let previous = self.bounds(false);
+        self.selected.clear();
+        for image in images {
+            let (w, h) = image.dimensions();
+            let crop = Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32));
+            self.next_id += 1;
+            self.selected.insert(self.next_id);
+            let mut pose = Pose {
+                center: anchor,
+                angle: 0.,
+                scale: 1.,
+                flip: Vec2::splat(1.),
+                crop,
+            };
+            // Existing tabs may display a lossless crop or orientation via UVs.
+            // Preserve that exact mapping while sharing their immutable pixels.
+            if let Some(transform) = transform {
+                let pixels = transform
+                    .uv
+                    .map(|uv| pos2((uv.x * w as f32).round(), (uv.y * h as f32).round()));
+                let x = (pixels[1] - pixels[0]).normalized();
+                let y = (pixels[3] - pixels[0]).normalized();
+                pose.angle = vec2(x.x, y.x).angle();
+                pose.flip.y = x.x * y.y - x.y * y.x;
+                pose.crop = Rect::from_points(&pixels);
+            }
+            self.layers.push(Layer {
+                id: self.next_id,
+                image,
+                pose,
+            });
+        }
+        self.arrange(anchor, view.aspect_ratio().clamp(0.5, 3.));
+        let size = self.bounds(true).size();
+        let ratio = view.size() / (size * self.camera.zoom);
+        let scale = (ratio.x.min(ratio.y) * 0.8).min(1.);
+        if first && placement.is_none() {
+            self.fit(view, false);
+        } else if scale < 1. {
+            for l in self
+                .layers
+                .iter_mut()
+                .filter(|l| self.selected.contains(&l.id))
+            {
+                l.pose.center = anchor + (l.pose.center - anchor) * scale;
+                l.pose.scale *= scale;
+            }
+        }
+        // Explicit drops stay under the pointer. Repeated centered inserts
+        // should not cover an earlier layer or change its coordinates.
+        if !first && placement.is_none() {
+            let added = self.bounds(true);
+            if self
+                .layers
+                .iter()
+                .any(|l| !self.selected.contains(&l.id) && l.pose.intersects(added))
+            {
+                let gap = 12. / self.camera.zoom;
+                let delta = if previous.aspect_ratio() < view.aspect_ratio() {
+                    vec2(
+                        previous.right() + gap - added.left(),
+                        previous.center().y - added.center().y,
+                    )
+                } else {
+                    vec2(
+                        previous.center().x - added.center().x,
+                        previous.bottom() + gap - added.top(),
+                    )
+                };
+                for layer in self
+                    .layers
+                    .iter_mut()
+                    .filter(|l| self.selected.contains(&l.id))
+                {
+                    layer.pose.center += delta;
+                }
+                let visible =
+                    Rect::from_center_size(self.camera.center, view.size() / self.camera.zoom);
+                if !visible.contains_rect(added.translate(delta)) {
+                    self.fit(view, false);
+                }
+            }
+        }
+        self.record(Vec::new());
+    }
+    pub fn retained_bytes(&self) -> usize {
+        let mut seen = BTreeSet::new();
+        self.layers
+            .iter()
+            .chain(
+                self.undo
+                    .iter()
+                    .chain(&self.redo)
+                    .flat_map(|c| c.before.iter().chain(&c.after).map(|(_, l)| l)),
+            )
+            .filter(|l| seen.insert(Arc::as_ptr(&l.image)))
+            .map(|l| l.image.retained_bytes())
+            .sum()
+    }
+}

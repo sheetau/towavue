@@ -45,6 +45,14 @@ pub(super) fn items(
     };
     let mut width = 0.0_f32;
     for id in groups.iter().flat_map(|group| group.iter()) {
+        if (*id == AddToReference && context.media_kind != Some(towavue_core::MediaKind::Image))
+            || (matches!(
+                id,
+                ArrangeReference | ReferenceFront | ReferenceBack | RemoveReference
+            ) && !context.reference)
+        {
+            continue;
+        }
         if matches!(id, LoadSubtitles | CycleAudioTrack | ExportQualityHigh)
             && context.media_kind != Some(towavue_core::MediaKind::Video)
         {

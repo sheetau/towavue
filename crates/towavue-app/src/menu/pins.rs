@@ -20,6 +20,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match action {
             Action::Unpin(path) => self.set_folder_pin(path, false),
             Action::Open(path, background) => {
+                if self.reference_active() {
+                    self.filmstrip_open = true;
+                    self.open_folder_path(path);
+                    return;
+                }
                 let tab = self.tabs.active_id();
                 if !background
                     && self.path.as_deref().and_then(std::path::Path::parent) == Some(&path)

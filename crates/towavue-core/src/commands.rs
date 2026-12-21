@@ -8,6 +8,12 @@ use crate::MediaKind;
 pub enum CommandId {
     OpenFile,
     OpenFolder,
+    OpenReference,
+    AddToReference,
+    ArrangeReference,
+    ReferenceFront,
+    ReferenceBack,
+    RemoveReference,
     OpenGallery,
     PinnedFolders,
     ToggleReuseFolderTab,
@@ -234,6 +240,12 @@ impl CommandId {
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::OpenFile => "open_file",
+            Self::OpenReference => "open_reference",
+            Self::AddToReference => "add_to_reference",
+            Self::ArrangeReference => "arrange_reference",
+            Self::ReferenceFront => "reference_front",
+            Self::ReferenceBack => "reference_back",
+            Self::RemoveReference => "remove_reference",
             Self::OpenGallery => "open_gallery",
             Self::PinnedFolders => "pinned_folders",
             Self::ToggleGroupDroppedImages => "toggle_group_dropped_images",
@@ -630,6 +642,9 @@ impl FromStr for KeyStroke {
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct CommandContext {
+    pub reference: bool,
+    pub reference_selection: usize,
+    pub reference_images: bool,
     pub has_video_frame: bool,
     pub has_audio_tracks: bool,
     pub image_transition: bool,
@@ -670,6 +685,46 @@ impl CommandDefinition {
     }
 
     pub fn is_enabled(self, context: CommandContext) -> bool {
+        use CommandId::*;
+        match self.id {
+            AddToReference => {
+                return context.media_kind == Some(MediaKind::Image)
+                    && !context.animated_image
+                    && !context.image_transition;
+            }
+            ArrangeReference => return context.reference && context.reference_selection > 1,
+            RemoveReference if context.filmstrip_open => return false,
+            ReferenceFront | ReferenceBack | RemoveReference => {
+                return context.reference && context.reference_selection > 0;
+            }
+            _ => {}
+        }
+        if context.reference {
+            match self.id {
+                ToggleFilmstrip
+                | ZoomIn
+                | ZoomOut
+                | ActualSize
+                | FitToWindow
+                | ToggleImageInterpolation
+                | ToggleImageMinification
+                | Undo
+                | Redo => return true,
+                HistoryBack => return context.can_history_back,
+                SelectAll => return context.reference_images,
+                ApplyCrop => return context.reference_selection == 1,
+                RotateClockwise
+                | RotateCounterclockwise
+                | RotateFineClockwise
+                | RotateFineCounterclockwise
+                | FlipHorizontal
+                | FlipVertical
+                | ClearSelection
+                | ZoomSelection => return context.reference_selection > 0,
+                DeleteFile | RenameFile | MoveFile | PasteFiles => return false,
+                _ => {}
+            }
+        }
         // The palette also edits preferences when no matching source is open.
         // Menus and key bindings keep their ordinary media-specific scope.
         if context.palette_open
@@ -1008,6 +1063,12 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::PasteImage, &[]),
     command(CommandId::ToggleFullscreen, &[]),
     command(CommandId::OpenFolder, &[]),
+    command(CommandId::OpenReference, &[]),
+    command(CommandId::AddToReference, &[]),
+    command(CommandId::ArrangeReference, &[]),
+    command(CommandId::ReferenceFront, &[]),
+    command(CommandId::ReferenceBack, &[]),
+    command(CommandId::RemoveReference, &[]),
     command(CommandId::OpenGallery, &[]),
     command(CommandId::PinnedFolders, &[]),
     command(CommandId::ToggleReuseFolderTab, &[]),
@@ -1302,8 +1363,21 @@ impl ShortcutBindings {
         self.0.get(&command).map(Vec::as_slice).unwrap_or_default()
     }
 
+    fn in_context(&self, command: CommandId, context: CommandContext) -> &[KeySequence] {
+        // Reuse the configured deletion gesture without enabling filesystem
+        // commands on a temporary board. An explicit board binding wins.
+        if command == CommandId::RemoveReference
+            && context.reference
+            && self.all(command).is_empty()
+        {
+            self.all(CommandId::DeleteFile)
+        } else {
+            self.all(command)
+        }
+    }
+
     pub fn label(&self, command: CommandId, context: CommandContext) -> String {
-        self.all(command)
+        self.in_context(command, context)
             .iter()
             .enumerate()
             .filter(|(index, sequence)| {
@@ -1330,7 +1404,7 @@ impl ShortcutBindings {
                 .iter()
                 .filter(|definition| definition.is_enabled(context))
             {
-                for (index, bound) in self.all(definition.id).iter().enumerate() {
+                for (index, bound) in self.in_context(definition.id, context).iter().enumerate() {
                     if (index > 0) != alternatives {
                         continue;
                     }

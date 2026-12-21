@@ -6,6 +6,7 @@ pub(super) const DEFAULT_NAME: &str = "image.png";
 #[derive(Default)]
 pub(super) struct State {
     pub serial: u64,
+    reference: Option<TabId>,
     pub pending: Option<ImagePasteJob>,
 }
 
@@ -27,6 +28,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match ImagePasteJob::start(move |result| notify(AppEvent::ImagePasted(serial, result))) {
             Ok(job) => {
                 self.image_paste.pending = Some(job);
+                self.image_paste.reference =
+                    self.tabs.reference().filter(|_| self.reference_active());
                 self.set_status(
                     localization::Text::PastingImage
                         .in_language(display_language)
@@ -53,13 +56,23 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         self.image_paste.pending = None;
+        let reference = self.image_paste.reference.take();
+        if reference.is_some() && reference != self.tabs.reference() {
+            return;
+        }
         if self.exit_requested {
             return;
         }
         match result
             .map_err(|error| error.message(display_language))
-            .and_then(|pasted| self.open_pasted_image(pasted))
-        {
+            .and_then(|pasted| {
+                if reference.is_some() {
+                    self.reference_pixels(pasted.image().clone());
+                    Ok(())
+                } else {
+                    self.open_pasted_image(pasted)
+                }
+            }) {
             Ok(()) => {}
             Err(error) => {
                 self.set_status(towavue_core::localization::formatted::image_paste_failed(

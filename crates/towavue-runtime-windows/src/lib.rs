@@ -167,7 +167,8 @@ pub use fonts::{
     UiFontFallback, UiFontPreparation, UiFonts, japanese_ui_font, ui_font_fallbacks, ui_symbol_font,
 };
 pub use image::{
-    DecodedImage, DecodedImageFrame, ImageDecodeError, decode_image, supports_color_edit,
+    DecodedImage, DecodedImageFrame, ImageDecodeError, decode_image, decode_still,
+    supports_color_edit,
 };
 pub use image_clipboard::{ImageCopyJob, ImageCopyRequest};
 pub use image_color::{premultiplied_color_image, premultiplied_rgba_image};

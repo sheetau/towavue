@@ -118,6 +118,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn capture_tab_transfer(&self, id: TabId) -> Result<DetachRequest, String> {
+        if self.tabs.reference() == Some(id) {
+            return Err(localization::Text::ReferenceEmpty
+                .in_language(self.language())
+                .into());
+        }
         if self.tabs.is_utility(id) {
             return Ok(DetachRequest {
                 tab: id,

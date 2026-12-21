@@ -196,6 +196,21 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageDecodeError> {
 
 pub(crate) const IMAGE_BYTE_LIMIT: usize = 512 * 1024 * 1024;
 
+/// Decode an immutable board layer within the caller's remaining pixel budget.
+pub fn decode_still(
+    path: &Path,
+    remaining: usize,
+    cancel: &crate::Cancellation,
+) -> Result<DecodedImage, ImageDecodeError> {
+    let image = decode_image_cancellable(path, remaining.min(IMAGE_BYTE_LIMIT), &|| {
+        !cancel.is_cancelled()
+    })?;
+    if image.frames.len() != 1 || image.retained_bytes() > remaining {
+        return Err(ImageDecodeError::TooLarge);
+    }
+    Ok(image)
+}
+
 pub(crate) fn first_animation_frame(
     path: &Path,
     byte_limit: usize,

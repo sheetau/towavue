@@ -351,6 +351,13 @@ impl WindowHost {
     }
 
     fn begin_exit(&mut self, startup: bool, purpose: ClosePurpose) {
+        if !startup && self.windows.values().any(|app| app.reference.pending()) {
+            if purpose == ClosePurpose::Update {
+                self.updates.notice = None;
+            }
+            self.update_status_text(Text::ReferenceTemporary);
+            return;
+        }
         if self.updates.attempt.is_some() || self.updates.cancelling.is_some() {
             return;
         }

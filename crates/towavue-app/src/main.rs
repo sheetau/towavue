@@ -86,6 +86,7 @@ mod reading_view;
 #[cfg(test)]
 mod recent_tests;
 mod recent_views;
+mod reference;
 mod resize;
 mod restart;
 mod resume;
@@ -442,6 +443,7 @@ enum UiAction {
 }
 
 enum AppEvent {
+    ReferenceLoaded(TabId, reference::Batch),
     FilePastePrompt(bool),
     ShellFiles(
         original_files::Phase,
@@ -1412,6 +1414,7 @@ struct Application<N> {
     drift_samples: Vec<Duration>,
     shortcuts: ShortcutBindings,
     shortcut_path: PathBuf,
+    reference: reference::Board,
     keyboard_settings: keyboard_settings::KeyboardSettings,
     entered_shortcut: Vec<KeyStroke>,
     prefix_started: Option<Instant>,
@@ -1762,6 +1765,7 @@ where
             drift_samples: Vec::new(),
             shortcuts,
             shortcut_path,
+            reference: reference::Board::default(),
             keyboard_settings: keyboard_settings::KeyboardSettings::default(),
             entered_shortcut: Vec::new(),
             prefix_started: None,
@@ -2193,6 +2197,15 @@ where
             menu::RecentAction::Remove(path, kind) => self.remove_picker_entry(path, kind),
             menu::RecentAction::Clear => self.open_native_prompt(FallbackPrompt::ClearRecent),
             menu::RecentAction::Open(path, kind, target) => {
+                if self.reference_active() && target != menu::OpenTarget::Window {
+                    if self.filmstrip_open && kind == towavue_runtime_windows::RecentKind::Folder {
+                        self.open_folder_path(path);
+                    } else {
+                        self.close_filmstrip();
+                        self.reference_paths(vec![path], None);
+                    }
+                    return;
+                }
                 if target == menu::OpenTarget::Tab
                     && kind == towavue_runtime_windows::RecentKind::File
                     && let Some(id) = self
@@ -3019,6 +3032,12 @@ where
             .take_folder(snapshot.generation)
             .map(|insertion| (insertion, self.tabs.tab_ids().collect::<Vec<_>>()));
         let (_, intent) = self.pending_folder.take().expect("current folder request");
+        if self.reference_active() && matches!(intent, FolderIntent::Open) {
+            self.reference.folder = Some(snapshot);
+            self.filmstrip.focus_current();
+            self.request_redraw();
+            return;
+        }
         match intent {
             FolderIntent::Open | FolderIntent::OpenReplacing(_, _, _) => {
                 if let FolderIntent::OpenReplacing(tab, generation, _) = &intent
@@ -4011,6 +4030,7 @@ where
             AppEvent::Export(event) => self.handle_export_event(event),
             AppEvent::SourceSave(serial, event) => self.handle_source_save(serial, event),
             AppEvent::SaveAs(serial, event) => self.handle_save_as(serial, event),
+            AppEvent::ReferenceLoaded(id, batch) => self.finish_reference_load(id, batch),
             AppEvent::ImagePasted(serial, result) => self.finish_image_paste(serial, result),
             AppEvent::SourceSavePublished(..) | AppEvent::SaveAsPublished(..) => {} // Host owns publication.
             AppEvent::Playback(generation, event) => {
@@ -4839,7 +4859,11 @@ where
             egui::CentralPanel::default()
                 .frame(egui::Frame::NONE)
                 .show(&mut media_ui, |ui| {
-                    if self.keyboard_settings_active() {
+                    if self.reference_active() && !self.reference_gallery() {
+                        if !self.filmstrip_open {
+                            self.draw_reference(ui);
+                        }
+                    } else if self.keyboard_settings_active() {
                         if let Some(change) = self.keyboard_settings.show(
                             ui,
                             &self.shortcuts,
@@ -4926,7 +4950,7 @@ where
         if !show_filmstrip || self.palette_open {
             self.filmstrip_browser.hide(Some(&context));
         }
-        if show_filmstrip {
+        if show_filmstrip && !self.reference_gallery() {
             self.draw_filmstrip(&context, media_panel.response.rect, status_rect, actions);
         } else if !self.filmstrip_open && !self.image_seek_preview_active && self.path.is_some() {
             self.prepare_filmstrip(&context);
@@ -5495,6 +5519,7 @@ where
 
     fn cancel_view_drag(&mut self) -> bool {
         let mut canceled_press = self.cancel_hold_speed();
+        canceled_press |= self.reference.cancel();
         canceled_press |= self.finish_track_drag(true);
         canceled_press |= self.cancel_video_scrub();
         canceled_press |= self.rotation_drag.take().is_some();
@@ -6337,7 +6362,11 @@ where
                                                 .id(ui.id().with(("gallery-tab", id)))
                                                 .max_rect(rect),
                                         );
-                                        let title = if self.tabs.keyboard_settings() == Some(id) {
+                                        let title = if self.tabs.reference() == Some(id) {
+                                            localization::Text::Reference
+                                                .in_language(language)
+                                                .to_owned()
+                                        } else if self.tabs.keyboard_settings() == Some(id) {
                                             localization::Text::CommandOpenKeyboardSettings
                                                 .in_language(language)
                                                 .to_owned()
@@ -8127,6 +8156,16 @@ where
                     self.drag_file(&path);
                 }
             }
+            UiAction::OpenMedia(path, _)
+            | UiAction::OpenFilmstripMedia(path, _)
+            | UiAction::OpenGalleryBackground(path)
+                if self.reference_active() =>
+            {
+                if !self.modal_input_blocked() {
+                    self.close_filmstrip();
+                    self.reference_paths(vec![path], None);
+                }
+            }
             UiAction::OpenMedia(path, force_new) => {
                 if force_new {
                     self.open_viewed(path, true);
@@ -8230,6 +8269,15 @@ where
                 }
             }
             UiAction::FilmstripFolder(tab, generation, folder, background) => {
+                if self.reference_active()
+                    && tab == self.tabs.active_id()
+                    && generation == self.media_generation
+                    && self.filmstrip_open
+                    && !self.modal_input_blocked()
+                {
+                    self.open_folder_path(folder);
+                    return;
+                }
                 if self.filmstrip_open
                     && !self.modal_input_blocked()
                     && tab == self.tabs.active_id()
@@ -8483,10 +8531,16 @@ where
         self.palette_open = false;
         self.palette.clear_preview();
         self.file_search.update(None);
-        if self.animation_command(command) {
+        if self.reference_command(command) || self.animation_command(command) {
             return;
         }
         match command {
+            CommandId::OpenReference
+            | CommandId::AddToReference
+            | CommandId::ReferenceFront
+            | CommandId::ReferenceBack
+            | CommandId::ArrangeReference
+            | CommandId::RemoveReference => {}
             CommandId::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             CommandId::ResizeViewFit
             | CommandId::ResizeViewKeepArea
@@ -8722,7 +8776,17 @@ where
             CommandId::LastImage => self.navigate_image_boundary(true),
             CommandId::ToggleFilmstrip => {
                 if !self.filmstrip_open {
-                    self.refresh_folder_snapshot();
+                    if self.reference_active() {
+                        self.filmstrip_browser
+                            .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
+                        if let Some(folder) = &self.reference.folder {
+                            self.open_folder_path(folder.folder_path.clone());
+                        } else if let Some(recent) = &self.recent_files {
+                            recent.refresh_gallery();
+                        }
+                    } else {
+                        self.refresh_folder_snapshot();
+                    }
                     self.filmstrip.focus_current();
 
                     self.filmstrip_open = true;
@@ -9926,6 +9990,19 @@ where
             DialogIntent::OpenSubtitle(owner) => self.finish_subtitle_picker(owner, result),
             DialogIntent::RelocateFile => self.finish_file_destination(result),
             DialogIntent::ExportFrame(intent) => intent.finish(self, result),
+            DialogIntent::OpenFile | DialogIntent::OpenFolder if self.reference_active() => {
+                match result {
+                    Ok(Some(path)) if self.filmstrip_open && path.is_dir() => {
+                        self.open_folder_path(path)
+                    }
+                    Ok(Some(path)) => {
+                        self.close_filmstrip();
+                        self.reference_paths(vec![path], None);
+                    }
+                    Ok(None) => {}
+                    Err(error) => self.set_status(error.message(self.language())),
+                }
+            }
             DialogIntent::OpenFile => match result {
                 Ok(Some(path)) => self.open_external(path, false),
                 Ok(None) => {}
@@ -10371,6 +10448,7 @@ where
             self.graphics_epoch,
         );
         self.finish_path_gesture(None);
+        self.reference.cancel();
         self.keyboard_settings.cancel_capture();
         if !self.tabs.activate(id) {
             return;
@@ -10409,6 +10487,10 @@ where
         }
         self.cancel_shortcut_prefix();
         self.cancel_view_drag();
+        if command == CommandId::AddToReference {
+            self.add_reference_tab(id);
+            return;
+        }
         if self.tabs.is_utility(id) {
             match command {
                 CommandId::ReopenClosedTab => self.reopen_closed_tab(),
@@ -10845,6 +10927,30 @@ where
             .unwrap_or(self.tabs.len());
         self.image_tab_preparation.cancel_for(id);
         resume::record(self, true);
+        if self.tabs.reference() == Some(id) {
+            let active = self.reference_active();
+            self.tabs.take_reference(id);
+            self.reference = reference::Board::default();
+            self.filmstrip_browser
+                .remove_tab(id, self.ui_context.as_ref());
+            if self.tabs.is_empty() {
+                self.tabs.open_gallery();
+            }
+            if active {
+                if let Some(tab) = self.tabs.active() {
+                    self.load_document(
+                        tab.target.current_path().map(Path::to_owned),
+                        tab.target.media_kind(),
+                        false,
+                    );
+                } else {
+                    self.clear_active_media();
+                }
+            }
+            self.refresh_title();
+            self.request_redraw();
+            return;
+        }
         if self.tabs.keyboard_settings() == Some(id) {
             let was_active = self.tabs.active_id() == Some(id);
             if self.tabs.take_keyboard_settings(id) {
@@ -12457,6 +12563,8 @@ where
                 .is_some_and(|tab| tab.target.current_path().is_none())
             {
                 image_paste::DEFAULT_NAME
+            } else if self.reference_active() {
+                Text::Reference.in_language(language)
             } else if self.keyboard_settings_active() {
                 Text::CommandOpenKeyboardSettings.in_language(language)
             } else {
@@ -12504,6 +12612,9 @@ where
 
     fn command_context(&self) -> CommandContext {
         CommandContext {
+            reference: self.reference_active(),
+            reference_selection: self.reference.selected(),
+            reference_images: self.reference.len() > 0,
             has_audio_tracks: self
                 .session
                 .as_ref()
@@ -12526,7 +12637,10 @@ where
             has_visual_selection: self.image_view.selection.is_some()
                 && (self.media_kind != Some(MediaKind::Image)
                     || self.image_error.is_none() && !self.image_edit_pending),
-            can_history_back: self.history_available(false),
+            can_history_back: self.history_available(false)
+                || (self.reference_active()
+                    && self.filmstrip_open
+                    && self.reference.folder.is_some()),
             can_history_forward: self.history_available(true),
             media_kind: self.media_kind,
             palette_open: self.palette_open,
@@ -12713,7 +12827,11 @@ where
         if deleted.is_none() {
             self.filmstrip.set_held_deleted(None);
         }
-        let source = held.as_deref().or(self.folder_snapshot.as_ref());
+        let source = if self.reference_active() {
+            self.reference.folder.as_ref()
+        } else {
+            held.as_deref().or(self.folder_snapshot.as_ref())
+        };
         let folder = self
             .path
             .as_deref()
@@ -12729,8 +12847,11 @@ where
             status
         });
         if let Some(folder) = folder {
-            self.filmstrip_browser.navigation =
-                [self.history_available(false), self.history_available(true)];
+            self.filmstrip_browser.navigation = if self.reference_active() {
+                [true, false]
+            } else {
+                [self.history_available(false), self.history_available(true)]
+            };
             self.filmstrip_browser.owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
                 tab,
                 instance: self.media_generation,

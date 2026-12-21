@@ -1544,10 +1544,12 @@ mod tests {
                     .nodes
                     .iter()
                     .find(|(_, node)| {
-                        matches!(
-                            node.label(),
-                            Some("Search commands" | "Search files and folders")
-                        )
+                        // A matching command row can carry the same accessible name.
+                        node.role() == egui::accesskit::Role::TextInput
+                            && matches!(
+                                node.label(),
+                                Some("Search commands" | "Search files and folders")
+                            )
                     })
                     .expect("search field")
                     .1

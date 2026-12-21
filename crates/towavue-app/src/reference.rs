@@ -1,0 +1,370 @@
+//! A window-local, temporary board. Its layers own immutable pixels, never file targets.
+use super::*;
+use egui::{Pos2, Rect, Vec2};
+use localization::Text;
+mod scene;
+mod surface;
+#[cfg(test)]
+mod tests;
+use scene::Scene;
+
+const LIMIT: usize = 512 * 1024 * 1024;
+
+pub(super) struct Batch {
+    transform: Option<ImageTransform>,
+    images: Vec<Arc<DecodedImage>>,
+    skipped: bool,
+    anchor: Option<Pos2>,
+}
+
+struct Request {
+    paths: Vec<PathBuf>,
+    anchor: Option<Pos2>,
+}
+
+#[derive(Default)]
+pub(super) struct Board {
+    scene: Scene,
+    surface: surface::Surface,
+    loader: Option<LatestTask>,
+    queue: VecDeque<Request>,
+    busy: bool,
+    pub folder: Option<FolderSnapshot>,
+}
+
+impl Board {
+    pub fn len(&self) -> usize {
+        self.scene.layers.len()
+    }
+    pub fn selected(&self) -> usize {
+        self.scene.selected.len()
+    }
+    pub fn cancel(&mut self) -> bool {
+        self.surface.cancel(&mut self.scene)
+    }
+    pub fn pending(&self) -> bool {
+        self.busy || self.len() != 0
+    }
+}
+
+impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn reference_active(&self) -> bool {
+        self.tabs.reference().is_some() && self.tabs.reference() == self.tabs.active_id()
+    }
+    pub(super) fn reference_gallery(&self) -> bool {
+        self.reference_active() && self.filmstrip_open && self.reference.folder.is_none()
+    }
+    pub(super) fn open_reference(&mut self) {
+        if let Some(id) = self.tabs.reference() {
+            self.activate_tab(id);
+        } else {
+            self.tabs.open_reference();
+            self.cancel_hold_speed();
+            self.retain_image_tab();
+            self.retain_playback_tab();
+            self.clear_active_media();
+        }
+        self.close_filmstrip();
+        self.request_redraw();
+    }
+    pub(super) fn add_reference_tab(&mut self, id: TabId) {
+        let image = if self.displayed_tab == Some(id) {
+            if self.image_loading || self.image_edit_pending || self.image_handoff.is_some() {
+                return;
+            }
+            self.image.as_ref()
+        } else {
+            self.retained_images.get(&id).and_then(|t| t.image.as_ref())
+        };
+        if let Some(image) = image {
+            let pixels = image.decoded.clone();
+            let materialized = if self.displayed_tab == Some(id) {
+                self.image_materialized
+            } else {
+                self.retained_images
+                    .get(&id)
+                    .is_some_and(|t| t.materialized)
+            };
+            let transform = (!materialized).then(|| {
+                ImageTransform::new(
+                    pixels.dimensions(),
+                    self.edits.get(&id).map_or(&[][..], EditHistory::operations),
+                )
+            });
+            self.open_reference();
+            self.reference_snapshot(pixels, transform);
+        } else if let Some(path) = self
+            .tabs
+            .tabs()
+            .iter()
+            .find(|t| t.id == id && t.target.media_kind() == MediaKind::Image)
+            .and_then(|t| t.target.current_path())
+            .map(Path::to_owned)
+        {
+            self.open_reference();
+            self.reference_paths(vec![path], None);
+        }
+    }
+    pub(super) fn reference_pixels(&mut self, image: Arc<DecodedImage>) {
+        self.reference_snapshot(image, None);
+    }
+    fn reference_snapshot(&mut self, image: Arc<DecodedImage>, transform: Option<ImageTransform>) {
+        let limit = self
+            .ui_context
+            .as_ref()
+            .map_or(16384, |ctx| ctx.input(|i| i.max_texture_side));
+        let (w, h) = image.dimensions();
+        if image.frames.len() != 1 || w as usize > limit || h as usize > limit {
+            self.set_status(Text::ReferenceSkipped.in_language(self.language()).into());
+            return;
+        }
+        self.insert_reference(Batch {
+            transform,
+            images: vec![image],
+            skipped: false,
+            anchor: None,
+        });
+    }
+    pub(super) fn reference_paths(&mut self, paths: Vec<PathBuf>, at: Option<Pos2>) {
+        if !self.reference_active() || paths.is_empty() || self.modal_input_blocked() {
+            return;
+        }
+        let board = &mut self.reference;
+        let anchor = at
+            .filter(|p| board.surface.view.contains(*p))
+            .map(|p| board.scene.camera.world(board.surface.view, p));
+        board.queue.push_back(Request { paths, anchor });
+        self.start_reference_load();
+    }
+    fn start_reference_load(&mut self) {
+        let Some(id) = self.tabs.reference() else {
+            return;
+        };
+        let board = &mut self.reference;
+        if board.busy {
+            return;
+        }
+        let Some(request) = board.queue.pop_front() else {
+            return;
+        };
+        if board.loader.is_none() {
+            board.loader = LatestTask::new("reference-import").ok();
+        }
+        let Some(worker) = &board.loader else {
+            self.set_status(Text::ReferenceSkipped.in_language(self.language()).into());
+            return;
+        };
+        let notify = self.notify.clone();
+        let order = self.folder_order.media_order();
+        let mut remaining = LIMIT.saturating_sub(board.scene.retained_bytes());
+        let side = self
+            .ui_context
+            .as_ref()
+            .map_or(16384, |ctx| ctx.input(|i| i.max_texture_side));
+        board.busy = true;
+        worker.submit(move |cancel| {
+            let mut batch = Batch {
+                images: Vec::new(),
+                skipped: false,
+                anchor: request.anchor,
+                transform: None,
+            };
+            let mut paths = VecDeque::from(request.paths);
+            let mut provider = None;
+            let mut decoded = BTreeMap::<PathBuf, Arc<DecodedImage>>::new();
+            while let Some(path) = paths.pop_front() {
+                if cancel.is_cancelled() {
+                    return;
+                }
+                if remaining == 0 || batch.images.len() >= 4096 {
+                    batch.skipped = true;
+                    break;
+                }
+                if path.is_dir() {
+                    if provider.is_none() {
+                        provider = FolderOrderProvider::new().ok();
+                        if let Some(shell) = &provider {
+                            shell.set_orders(order, order);
+                        }
+                    }
+                    if let Some(listing) = provider
+                        .as_mut()
+                        .and_then(|shell| shell.snapshot(&path).ok())
+                    {
+                        for item in listing
+                            .items
+                            .into_iter()
+                            .rev()
+                            .filter(|it| it.kind == MediaKind::Image)
+                        {
+                            paths.push_front(item.path);
+                        }
+                    } else {
+                        batch.skipped = true;
+                    }
+                    continue;
+                }
+                if let Some(image) = decoded.get(&path) {
+                    batch.images.push(image.clone());
+                } else if MediaKind::from_path(&path) == Some(MediaKind::Image)
+                    && let Ok(image) =
+                        towavue_runtime_windows::decode_still(&path, remaining, &cancel)
+                    && image.dimensions().0 as usize <= side
+                    && image.dimensions().1 as usize <= side
+                {
+                    remaining = remaining.saturating_sub(image.retained_bytes());
+                    let image = Arc::new(image);
+                    decoded.insert(path, image.clone());
+                    batch.images.push(image);
+                } else {
+                    batch.skipped = true;
+                }
+            }
+            if !cancel.is_cancelled() {
+                notify(AppEvent::ReferenceLoaded(id, batch));
+            }
+        });
+        self.request_redraw();
+    }
+    pub(super) fn finish_reference_load(&mut self, id: TabId, batch: Batch) {
+        if self.tabs.reference() != Some(id) {
+            return;
+        }
+        self.reference.busy = false;
+        self.insert_reference(batch);
+        self.start_reference_load();
+    }
+    fn insert_reference(&mut self, mut batch: Batch) {
+        let board = &mut self.reference;
+        board.cancel();
+        let mut remaining = LIMIT.saturating_sub(board.scene.retained_bytes());
+        let mut seen: BTreeSet<_> = board
+            .scene
+            .layers
+            .iter()
+            .map(|l| Arc::as_ptr(&l.image))
+            .collect();
+        batch.images.retain(|image| {
+            if !seen.insert(Arc::as_ptr(image)) {
+                return true;
+            }
+            if image.retained_bytes() > remaining {
+                batch.skipped = true;
+                seen.remove(&Arc::as_ptr(image));
+                return false;
+            }
+            remaining -= image.retained_bytes();
+            true
+        });
+        if batch.skipped || batch.images.is_empty() {
+            self.set_status(Text::ReferenceSkipped.in_language(self.language()).into());
+        } else {
+            self.clear_status();
+        }
+        let board = &mut self.reference;
+        board.scene.add(
+            batch.images,
+            batch.anchor,
+            board.surface.view,
+            batch.transform,
+        );
+        self.request_redraw();
+    }
+
+    pub(super) fn reference_command(&mut self, command: CommandId) -> bool {
+        use CommandId::*;
+        if command == OpenReference {
+            self.open_reference();
+            return true;
+        }
+        if command == AddToReference {
+            if let Some(id) = self.tabs.active_id() {
+                self.add_reference_tab(id);
+            }
+            return true;
+        }
+        if !self.reference_active() {
+            return false;
+        }
+        let board = &mut self.reference;
+        let scene = &mut board.scene;
+        let view = board.surface.view;
+        match command {
+            HistoryBack if self.filmstrip_open && board.folder.is_some() => {
+                board.folder = None;
+                self.pending_folder = None;
+                self.folder_order.request(None);
+                if let Some(recent) = &self.recent_files {
+                    recent.refresh_gallery();
+                }
+            }
+            Undo | Redo => scene.history(command == Redo),
+            SelectAll => scene.selected = scene.layers.iter().map(|l| l.id).collect(),
+            ClearSelection => scene.selected.clear(),
+            ApplyCrop => board.surface.cropping = true,
+            RotateClockwise
+            | RotateCounterclockwise
+            | RotateFineClockwise
+            | RotateFineCounterclockwise
+            | FlipHorizontal
+            | FlipVertical
+            | ReferenceFront
+            | ReferenceBack
+            | ArrangeReference
+            | RemoveReference => scene.change(command),
+            ZoomSelection | FitToWindow => scene.fit(view, command == ZoomSelection),
+            ZoomIn | ZoomOut | ActualSize => {
+                scene.previous = None;
+                let factor = match command {
+                    ZoomIn => 1.25,
+                    ZoomOut => 0.8,
+                    _ => {
+                        1. / (scene.camera.zoom
+                            * self
+                                .ui_context
+                                .as_ref()
+                                .map_or(1., egui::Context::pixels_per_point))
+                    }
+                };
+                scene.camera.zoom_at(view, view.center(), factor);
+            }
+            _ => return false,
+        }
+        self.request_redraw();
+        true
+    }
+    pub(super) fn draw_reference(&mut self, ui: &mut egui::Ui) {
+        let enabled = self.view_input_allowed(ui.ctx());
+        let sampling = self.image_sampling();
+        let board = &mut self.reference;
+        board.surface.show(
+            ui,
+            &mut board.scene,
+            &mut self.image_texture_cache,
+            sampling,
+            enabled,
+            board.busy,
+        );
+    }
+    pub(super) fn reference_status(&self) -> String {
+        let b = &self.reference;
+        if b.busy {
+            return Text::LoadingImages.in_language(self.language()).into();
+        }
+        if b.surface.cropping {
+            return Text::ReferenceCrop.in_language(self.language()).into();
+        }
+        format!(
+            "{} · {} / {} · {:.0}%",
+            Text::Reference.in_language(self.language()),
+            b.selected(),
+            b.len(),
+            b.scene.camera.zoom
+                * 100.
+                * self
+                    .ui_context
+                    .as_ref()
+                    .map_or(1., egui::Context::pixels_per_point)
+        )
+    }
+}

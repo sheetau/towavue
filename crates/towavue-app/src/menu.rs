@@ -112,7 +112,13 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
     (
         Text::File,
         &[
-            &[OpenFile, OpenFolder, OpenGallery, PinnedFolders],
+            &[
+                OpenFile,
+                OpenFolder,
+                OpenGallery,
+                PinnedFolders,
+                OpenReference,
+            ],
             &[
                 GoToFile,
                 OpenRecentFolder,
@@ -163,6 +169,13 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
         &[
             &[Undo, Redo],
             &[CopyImage, PasteImage],
+            &[
+                AddToReference,
+                ArrangeReference,
+                ReferenceFront,
+                ReferenceBack,
+                RemoveReference,
+            ],
             &[ResizeImage, ResizeVideo],
             &[FreeRotateImage, FreeRotateVideo],
             &[
@@ -476,10 +489,21 @@ fn show_items(
     let mut items = Vec::new();
     crate::logo_menu::drag::scroll(ui, egui::Id::new(title), height, |ui| {
         for (index, group) in groups.iter().enumerate() {
+            if group.first() == Some(&AddToReference)
+                && !context.reference
+                && context.media_kind != Some(towavue_core::MediaKind::Image)
+            {
+                continue;
+            }
             if index > 0 {
                 crate::chrome::separator(ui);
             }
             for id in *group {
+                if group.first() == Some(&AddToReference)
+                    && (*id == AddToReference) == context.reference
+                {
+                    continue;
+                }
                 if *id == PinnedFolders {
                     for response in [
                         recent_submenu(ui, requested, ancestor, recent),
@@ -1621,6 +1645,7 @@ mod tests {
         navigate(egui::Key::ArrowRight, false, "Open file");
         navigate(egui::Key::ArrowDown, false, "Open folder");
         navigate(egui::Key::ArrowDown, false, "Open Gallery");
+        navigate(egui::Key::ArrowDown, false, "Open Reference");
         // Empty Open Recent is skipped by keyboard navigation.
         navigate(egui::Key::ArrowDown, false, "Search files and folders");
         navigate(egui::Key::ArrowDown, false, "Search folders");
@@ -1717,6 +1742,7 @@ mod tests {
         let mut shortcuts = ShortcutBindings::default();
         shortcuts.set(OpenFile, "Ctrl+K Ctrl+O".parse().expect("custom shortcut"));
         shortcuts.set(ExportAs, "Ctrl+Alt+E".parse().expect("disabled shortcut"));
+        let height = 350.0 + crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP;
         let mut time = 0.0;
         let mut frame = |events| {
             let mut chosen = Vec::new();
@@ -1724,7 +1750,7 @@ mod tests {
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
-                        egui::vec2(480.0, 350.0),
+                        egui::vec2(480.0, height),
                     )),
                     time: Some(time),
                     events,
@@ -1756,6 +1782,7 @@ mod tests {
         let open = text_position(&output, "Open file").expect("Open command is visible");
         let shortcut = text_position(&output, "Ctrl+K Ctrl+O").expect("custom shortcut is visible");
         assert!(shortcut.x > open.x);
+        assert!(text_position(&output, "Open Reference").is_some());
         let export = text_position(&output, "Save as").expect("disabled export stays discoverable");
         let color = |output: &egui::FullOutput, label: &str| {
             let shape = output.shapes.iter().find(|shape| matches!(&shape.shape, egui::Shape::Text(text) if text.galley.text() == label)).expect("menu text");
@@ -1822,7 +1849,7 @@ mod tests {
         let (output, _) = frame(Vec::new());
         let last = text_position(&output, "Show command palette")
             .expect("scroll exposes last View command");
-        assert!(last.y < 300.0);
+        assert!(last.y < height - 50.0);
         assert_eq!(click(&mut frame, last), [ToggleCommandPalette]);
         frame(vec![]);
         click(&mut frame, egui::pos2(20.0, 15.0));
@@ -2072,8 +2099,11 @@ mod tests {
                 }
                 frame(vec![key(egui::Key::ArrowRight)]);
             }
-            for _ in
-                0..leading + usize::from(category == "Edit") + 5 * usize::from(category == "File")
+            let reference_row = category == "Edit" && kind == towavue_core::MediaKind::Image;
+            for _ in 0..leading
+                + usize::from(category == "Edit")
+                + usize::from(reference_row)
+                + 6 * usize::from(category == "File")
             {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }

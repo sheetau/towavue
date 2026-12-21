@@ -66,14 +66,21 @@ impl Snapshot {
             if !app.deleted_sources.is_empty() {
                 return Err(invalid());
             }
-            let selected = app
+            let active = app.tabs.active_id().ok_or_else(invalid)?;
+            let ids = app
                 .tabs
                 .tab_ids()
-                .position(|id| Some(id) == app.tabs.active_id())
-                .ok_or_else(invalid)?;
+                .filter(|id| Some(*id) != app.tabs.reference() || app.tabs.len() == 1);
+            let mut selected = 0;
             let mut tabs = Vec::new();
-            for id in app.tabs.tab_ids() {
-                let document = if Some(id) == app.tabs.gallery() {
+            for id in ids {
+                if id == active {
+                    selected = tabs.len();
+                }
+                // A nonempty temporary board prevents restart at preflight.
+                // A blank one has no journal data and can reopen as Gallery.
+                let document = if Some(id) == app.tabs.gallery() || Some(id) == app.tabs.reference()
+                {
                     Document::Gallery
                 } else if Some(id) == app.tabs.keyboard_settings() {
                     Document::Settings

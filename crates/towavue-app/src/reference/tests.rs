@@ -1,0 +1,302 @@
+use super::*;
+use CommandId::*;
+use egui::{pos2, vec2};
+
+fn pixels(w: u32, h: u32) -> Arc<DecodedImage> {
+    Arc::new(DecodedImage {
+        format: "bmp",
+        animation_plays: 1,
+        frames: vec![towavue_runtime_windows::DecodedImageFrame {
+            width: w,
+            height: h,
+            delay: Duration::ZERO,
+            rgba: vec![200; (w * h * 4) as usize],
+        }],
+    })
+}
+
+fn view() -> Rect {
+    Rect::from_min_size(Pos2::ZERO, vec2(800., 600.))
+}
+
+#[test]
+fn batches_share_pixels_and_history_is_independent_of_the_camera() {
+    let mut scene = Scene::default();
+    let p = pixels(80, 120);
+    scene.add(
+        vec![p.clone(), p.clone(), pixels(140, 80)],
+        Some(Pos2::ZERO),
+        view(),
+        None,
+    );
+    assert_eq!(scene.retained_bytes(), (80 * 120 + 140 * 80) * 4);
+    let first = scene.layers[0].pose;
+    for (idx, l) in scene.layers.iter().enumerate() {
+        assert!(
+            !scene
+                .layers
+                .iter()
+                .skip(idx + 1)
+                .any(|other| other.pose.bounds().intersects(l.pose.bounds()))
+        );
+    }
+    scene.selected.remove(&1);
+    scene.change(FlipHorizontal);
+    scene.change(RotateFineClockwise);
+    scene.change(ArrangeReference);
+    assert!(scene.layers[0].pose == first);
+    let anchor = pos2(108., 245.);
+    let world = scene.camera.world(view(), anchor);
+    scene.camera.zoom_at(view(), anchor, 1.6);
+    assert!(scene.camera.world(view(), anchor).distance(world) < 0.001);
+    let zoom = scene.camera.zoom;
+    scene.fit(view(), true);
+    scene.fit(view(), true);
+    assert_eq!(scene.camera.zoom, zoom);
+    scene.change(RemoveReference);
+    assert_eq!(scene.layers.len(), 1);
+    scene.history(false);
+    assert_eq!(scene.layers.len(), 3);
+    assert_eq!(scene.selected.len(), 2);
+    assert_eq!(scene.camera.zoom, zoom);
+    assert!(Arc::ptr_eq(&p, &scene.layers[1].image));
+    scene.history(true);
+    assert_eq!(scene.layers.len(), 1);
+    scene.history(false);
+    for _ in 0..4 {
+        scene.history(false);
+    }
+    assert!(scene.layers.is_empty());
+    scene.history(true);
+    assert_eq!(scene.selected.len(), 3);
+}
+
+#[test]
+fn center_insert_preserves_old_layers_and_explicit_drops_keep_the_pointer_anchor() {
+    let mut s = Scene::default();
+    s.add(vec![pixels(400, 200)], None, view(), None);
+    let first = s.layers[0].pose;
+    s.add(vec![pixels(300, 200)], None, view(), None);
+    assert!(first == s.layers[0].pose);
+    assert!(!first.bounds().intersects(s.layers[1].pose.bounds()));
+    let p = pos2(61., 24.);
+    s.add(vec![pixels(120, 140)], Some(p), view(), None);
+    assert!(s.layers[2].pose.center.distance(p) < 0.001);
+    s.selected = [1, 3].into_iter().collect();
+    s.change(ReferenceFront);
+    let order = |s: &Scene| s.layers.iter().map(|l| l.id).collect::<Vec<_>>();
+    assert_eq!(order(&s), [2, 1, 3]);
+    s.history(false);
+    assert_eq!(order(&s), [1, 2, 3]);
+    s.history(true);
+    assert_eq!(order(&s), [2, 1, 3]);
+    s.change(RemoveReference);
+    assert_eq!(order(&s), [2]);
+    s.history(false);
+    assert_eq!(order(&s), [2, 1, 3]);
+}
+
+#[test]
+fn topmost_hit_follows_z_order_and_rotated_source_pixels() {
+    let mut s = Scene::default();
+    for _ in 0..2 {
+        s.add(vec![pixels(240, 160)], Some(Pos2::ZERO), view(), None);
+    }
+    assert_eq!(s.hit(Pos2::ZERO), Some(2));
+    s.change(ReferenceBack);
+    assert_eq!(s.hit(Pos2::ZERO), Some(1));
+    s.history(false);
+    assert_eq!(s.hit(Pos2::ZERO), Some(2));
+    s.change(RemoveReference);
+    s.layers[0].pose.angle = std::f32::consts::FRAC_PI_4;
+    let pose = s.layers[0].pose;
+    assert_eq!(s.hit(pose.bounds().min), None);
+    let p = pos2(80., 32.);
+    assert!(pose.pixel(pose.point(p)).distance(p) < 0.001);
+    assert!(!pose.intersects(Rect::from_center_size(pose.bounds().min, Vec2::splat(3.))));
+}
+
+fn frame<N: Fn(AppEvent) + Send + Sync + 'static>(
+    app: &mut Application<N>,
+    events: Vec<egui::Event>,
+) -> egui::FullOutput {
+    let context = app.ui_context.clone().expect("context");
+    context.run_ui(
+        egui::RawInput {
+            screen_rect: Some(view()),
+            events,
+            ..Default::default()
+        },
+        |ui| {
+            app.draw_reference(ui);
+        },
+    )
+}
+fn button(p: Pos2, pressed: bool) -> egui::Event {
+    egui::Event::PointerButton {
+        pos: p,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+#[test]
+fn reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "reference::tests::reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    app.dispatch(OpenReference);
+    app.reference_pixels(pixels(200, 100));
+    let pos = view().center();
+    frame(&mut app, vec![egui::Event::PointerMoved(pos)]);
+    let dest = pos + vec2(50., 30.);
+    frame(&mut app, vec![button(pos, true)]);
+    frame(&mut app, vec![egui::Event::PointerMoved(dest)]);
+    assert_ne!(app.reference.scene.layers[0].pose.center, Pos2::ZERO);
+    assert!(app.dismiss_overlay_or_fullscreen());
+    assert_eq!(app.reference.scene.layers[0].pose.center, Pos2::ZERO);
+    frame(&mut app, vec![button(dest, false)]);
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(pos), button(pos, true)],
+    );
+    frame(&mut app, vec![egui::Event::PointerMoved(dest)]);
+    frame(&mut app, vec![button(dest, false)]);
+    assert_ne!(app.reference.scene.layers[0].pose.center, Pos2::ZERO);
+    app.dispatch(Undo);
+    assert_eq!(app.reference.scene.layers[0].pose.center, Pos2::ZERO);
+    app.dispatch(RotateClockwise);
+    app.dispatch(ApplyCrop);
+    let a = pos - vec2(35., 50.);
+    let b = pos + vec2(35., 50.);
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(a), button(a, true)],
+    );
+    frame(
+        &mut app,
+        vec![egui::Event::PointerMoved(b), button(b, false)],
+    );
+    let crop = app.reference.scene.layers[0].pose.crop;
+    assert!(crop.width() < 200. && crop.height() < 100. && crop.is_positive());
+    app.dispatch(Undo);
+    assert_eq!(
+        app.reference.scene.layers[0].pose.crop.size(),
+        vec2(200., 100.)
+    );
+}
+
+#[test]
+fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "reference::tests::reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches",
+    ) else {
+        return;
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = Application::new(None, move |event| {
+        let _ = tx.send(event);
+    })
+    .expect("app");
+    let ctx = crate::fonts::test_context();
+    app.ui_context = Some(ctx.clone());
+    app.shortcuts = shortcuts::defaults();
+    app.dispatch(OpenReference);
+    let id = app.tabs.reference().expect("board");
+    app.dispatch(OpenReference);
+    assert_eq!(app.tabs.len(), 2);
+    assert!(app.tabs.active().is_none() && app.reference_active());
+    let path = root.join("ref.bmp");
+    crate::tab_transfer::tests::bitmap(&path);
+    app.enqueue_dropped_path(path.clone());
+    app.enqueue_dropped_path(path.clone());
+    app.seal_dropped_paths();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.reference.busy {
+        let event = rx
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .expect("import");
+        if matches!(event, AppEvent::ReferenceLoaded(..)) {
+            app.handle_app_event(event);
+        }
+    }
+    assert_eq!(app.reference.len(), 2);
+    assert!(Arc::ptr_eq(
+        &app.reference.scene.layers[0].image,
+        &app.reference.scene.layers[1].image
+    ));
+    std::fs::remove_file(path).expect("no open file lease");
+    app.dispatch(OpenGallery);
+    app.activate_tab(id);
+    assert_eq!(app.reference.len(), 2);
+    let output = frame(&mut app, Vec::new());
+    assert_eq!(
+        output
+            .shapes
+            .iter()
+            .filter(|s| matches!(s.shape, egui::Shape::Mesh(_)))
+            .count(),
+        2
+    );
+    assert!(
+        !command_definitions()
+            .iter()
+            .find(|d| d.id == DeleteFile)
+            .expect("delete")
+            .is_enabled(app.command_context())
+    );
+    app.process_shortcut(
+        "Delete"
+            .parse::<towavue_core::KeySequence>()
+            .expect("key")
+            .strokes()[0]
+            .clone(),
+    );
+    assert_eq!(app.reference.len(), 0);
+    app.dispatch(Undo);
+    assert_eq!(app.reference.len(), 2);
+    app.dispatch(ToggleFilmstrip);
+    assert!(app.reference_gallery());
+    app.close_filmstrip();
+    app.dispatch(CloseTab);
+    assert!(app.tabs.reference().is_none());
+    app.dispatch(OpenReference);
+    app.finish_reference_load(
+        id,
+        Batch {
+            transform: None,
+            images: vec![pixels(10, 10)],
+            skipped: false,
+            anchor: None,
+        },
+    );
+    assert_eq!(app.reference.len(), 0);
+}
+
+#[test]
+fn image_tab_snapshot_retains_lossless_orientation_without_copying_pixels() {
+    let source = pixels(50, 100);
+    let mut scene = Scene::default();
+    let transform = ImageTransform::new(
+        (50, 100),
+        &[
+            EditOperation::RotateClockwise,
+            EditOperation::FlipHorizontal,
+        ],
+    );
+    scene.add(
+        vec![source.clone()],
+        Some(Pos2::ZERO),
+        view(),
+        Some(transform),
+    );
+    let pose = scene.layers[0].pose;
+    assert!((pose.bounds().size() - vec2(100., 50.)).length() < 0.001);
+    assert!(Arc::ptr_eq(&scene.layers[0].image, &source));
+    assert!(pose.point(Pos2::ZERO).distance(pose.bounds().min) < 0.001);
+}

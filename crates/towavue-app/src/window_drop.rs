@@ -27,7 +27,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn request_tab_drop(&mut self, id: TabId, point: egui::Pos2, anchor: egui::Vec2) {
-        if self.tabs.gallery() == Some(id) {
+        if self.tabs.gallery() == Some(id) || self.tabs.reference() == Some(id) {
             return;
         }
         let display_language = self.language();

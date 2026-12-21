@@ -242,10 +242,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     chrome::surface_hover(ui);
                     ui.style_mut().override_font_id =
                         Some(egui::FontId::proportional(chrome::TEXT_LG));
-                    if self.filmstrip_open {
+                    if self.filmstrip_open && !self.reference_gallery() {
                         return;
                     }
                     if self.media_kind.is_none()
+                        && (!self.reference_active() || self.reference_gallery())
                         && !self.keyboard_settings_active()
                         && self.export_notice.is_none()
                         && self.active_export.is_none()
@@ -673,6 +674,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     format!("{prefix}{}", display_name_with_parent(path)),
                                     format!("{prefix}{}", path.display()),
                                     self.folder_order_notice(),
+                                )
+                            } else if self.reference_active() {
+                                (
+                                    self.reference_status(),
+                                    chrome::MUTED,
+                                    localization::Text::ReferenceEmpty
+                                        .in_language(language)
+                                        .into(),
                                 )
                             } else if self.media_kind.is_none()
                                 && !self.keyboard_settings_active()

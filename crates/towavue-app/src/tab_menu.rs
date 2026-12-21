@@ -171,7 +171,7 @@ pub fn show(
             CloseTabsLeft,
             CloseTabsRight,
         ][..],
-        &[DuplicateTab, ReopenClosedTab],
+        &[DuplicateTab, ReopenClosedTab, AddToReference],
         &[ToggleMute],
         &[CopyFilePath, RevealFile],
     ] {
@@ -179,11 +179,19 @@ pub fn show(
             crate::chrome::separator(ui);
         }
         for command in group {
+            if *command == AddToReference
+                && !tabs.tabs().iter().any(|t| {
+                    t.id == target && t.target.media_kind() == towavue_core::MediaKind::Image
+                })
+            {
+                continue;
+            }
             let definition = command_definitions()
                 .iter()
                 .find(|entry| entry.id == *command)
                 .expect("registered tab command");
             let enabled = match command {
+                AddToReference => true,
                 ReopenClosedTab => can_reopen,
                 DuplicateTab if deleted => false,
                 ToggleMute => muted.is_some(),
@@ -539,8 +547,8 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         };
-        // The first arrow enters keyboard navigation after pointer opening.
-        for _ in 0..7 {
+        // Enter keyboard navigation and pass Add to Reference on the image tab.
+        for _ in 0..8 {
             frame(vec![key(egui::Key::ArrowDown)]);
         }
         frame(vec![]);

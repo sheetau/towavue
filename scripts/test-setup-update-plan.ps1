@@ -89,6 +89,7 @@ Assert-True ($plan.actions.Count -eq 5 -and $plan.old_metadata.Count -eq 2 -and 
 Assert-True (-not @($plan.actions | Where-Object { $_.name -eq 'user-media.txt' }).Count) 'User file was claimed by updater.'
 Assert-True ((Get-Snapshot $pair) -ceq $before) 'Successful plan modified files.'
 $repeat = & $planner @pair
+Assert-True ((& $planner @pair -AsObject | ConvertTo-Json -Depth 8) -ceq $repeat) 'Internal and exported update plans differ.'
 $stream = @(& $planner @pair -Verbose 4>&1)
 $progress = @($stream | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] } | ForEach-Object { $_.Message })
 Assert-True ($progress -contains 'Verified installed files: 3 of 3.' -and $progress -contains 'Verified incoming files: 3 of 3.') 'Missing inventory progress.'
@@ -125,6 +126,7 @@ Write-Trial (Join-Path $pair.InstallDirectory 'added.dll') 'not owned by the ins
 Expect-Failure $pair 'unowned path'
 $pair = New-Pair 'extra-incoming'
 Write-Trial (Join-Path $pair.IncomingPayloadDirectory 'unlisted.exe') 'not part of this candidate'
+[IO.File]::SetAttributes((Join-Path $pair.IncomingPayloadDirectory 'unlisted.exe'),[IO.FileAttributes]::Hidden)
 Expect-Failure $pair 'unlisted file'
 $pair = New-Pair 'marker'
 Set-Marker $pair.InstallDirectory ('towavue-local-' + ('b' * 64))

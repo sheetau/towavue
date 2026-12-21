@@ -16,16 +16,6 @@ function Test-UpdateRecord($Actual,$Expected) {
     if (-not $Actual -or -not $Expected) { return (-not $Actual -and -not $Expected) }
     return $Actual.bytes -eq $Expected.bytes -and $Actual.sha256 -ceq $Expected.sha256
 }
-function Copy-UpdateFile([string]$Source,[string]$Destination,$Expected) {
-    Assert-LocalPath $Source
-    Assert-LocalPath $Destination
-    [TowavueUpdateFiles]::Copy($Source,$Destination)
-    $stream = [IO.File]::Open($Destination,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
-    try {
-        if (-not (Test-UpdateRecord (Get-UpdateStreamRecord $stream) $Expected)) { throw 'Update copy differs from expected bytes.' }
-        $stream.Flush($true)
-    } finally { $stream.Dispose() }
-}
 function New-TowavueUpdateTransaction {
     [CmdletBinding()]
     param(
@@ -36,7 +26,7 @@ function New-TowavueUpdateTransaction {
         [hashtable]$Registration
     )
     Write-Verbose 'Verifying installed and incoming file inventories. Large payloads can take several minutes.'
-    $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId | ConvertFrom-Json
+    $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -AsObject
     $registrationRecord = if ($null -ne $Registration) { New-TowavueUpdateRegistrationRecord $plan $Registration } else { $null }
     if ($plan.schema_version -eq 2 -and -not $registrationRecord) { throw 'Production updates require a registered version transition.' }
     $NewUninstaller = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NewUninstaller)
@@ -60,28 +50,38 @@ function New-TowavueUpdateTransaction {
     # Preserve stable entry indices; publication order is selected by the reader.
     $entries = @($entries | Where-Object { $_.name -ine 'towavue.exe' }) + @($entries | Where-Object { $_.name -ieq 'towavue.exe' })
     Write-Verbose 'Preparing independent recovery copies. Installed files have not been changed.'
+    $sources = [Collections.Generic.List[string]]::new()
+    $destinations = [Collections.Generic.List[string]]::new()
+    $records = [Collections.Generic.List[object]]::new()
     for ($index = 0; $index -lt $entries.Count; $index++) {
         $entry = $entries[$index]
         if ($entry.action -eq 'keep' -and $entry.name -ine 'towavue.exe') { continue }
+        $relative = $entry.name.Replace('/','\')
         if ($entry.before) {
-            Copy-UpdateFile (Join-Path $plan.install_directory $entry.name) (Join-Path $directory "$index.old") $entry.before
+            $sources.Add([IO.Path]::Combine($plan.install_directory,$relative))
+            $destinations.Add([IO.Path]::Combine($directory,"$index.old"))
+            $records.Add($entry.before)
         }
         if ($entry.after) {
             $source = switch ($entry.name) {
                 'towavue-install.ini' { $markerPath }
                 'Uninstall.exe' { $NewUninstaller }
-                default { Join-Path $plan.incoming_directory $entry.name }
+                default { [IO.Path]::Combine($plan.incoming_directory,$relative) }
             }
-            Copy-UpdateFile $source (Join-Path $directory "$index.new") $entry.after
+            $sources.Add($source)
+            $destinations.Add([IO.Path]::Combine($directory,"$index.new"))
+            $records.Add($entry.after)
         }
     }
+    $copy = [Delegate]::CreateDelegate([Action[string,string]],[TowavueUpdateFiles].GetMethod('Copy'))
+    [TowavueUpdatePaths]::Stage($sources,$destinations,$records.bytes,$records.sha256,$copy)
     # Immutable journal, published only after every backup and staged file. The
     # independently retained digest detects corruption, not a hostile same user.
     # Older readers must not resume the two-guard retirement/publication protocol.
     $schema = if ($plan.schema_version -eq 2) { 4 } else { 3 }
     $journal = [ordered]@{schema_version=$schema;directory=$directory;plan=$plan;entries=$entries;registration=$registrationRecord}
     $journalPath = Join-Path $directory 'journal.json'
-    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($journal | ConvertTo-Json -Depth 12))
+    $bytes = [Text.UTF8Encoding]::new($false).GetBytes(($journal | ConvertTo-Json -Depth 12 -Compress))
     $stream = [IO.File]::Open($journalPath,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
     try { $stream.Write($bytes,0,$bytes.Length); $stream.Flush($true) } finally { $stream.Dispose() }
     return [pscustomobject]@{TransactionDirectory=$directory;JournalSha256=(Get-FileHash -LiteralPath $journalPath).Hash.ToLowerInvariant()}
@@ -134,7 +134,7 @@ function Invoke-TowavueUpdateTransaction {
             $journal.registration.ShortcutPath -ine $ExpectedRegistration.ShortcutPath)) { throw 'Pending update belongs to another registration.' }
         if ($Mode -eq 'Apply') {
             Write-Verbose 'Rechecking installed and incoming files before changing the installation.'
-            $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $install -IncomingPayloadDirectory $journal.plan.incoming_directory -IncomingOwnershipId $journal.plan.incoming_ownership_id | ConvertFrom-Json
+            $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $install -IncomingPayloadDirectory $journal.plan.incoming_directory -IncomingOwnershipId $journal.plan.incoming_ownership_id -AsObject
             if (($plan | ConvertTo-Json -Depth 10 -Compress) -cne ($journal.plan | ConvertTo-Json -Depth 10 -Compress)) { throw 'Installed or incoming update snapshot changed.' }
         }
         $current = @{}
@@ -157,7 +157,7 @@ function Invoke-TowavueUpdateTransaction {
                 if ($entry.action -eq 'keep' -and $entry.name -ine 'towavue.exe') { break }
                 $expected = if ($side -eq 'old') { $entry.before } else { $entry.after }
                 if (-not $expected) { continue }
-                $path = Join-Path $directory "$index.$side"
+                $path = [IO.Path]::Combine($directory,"$index.$side")
                 Assert-LocalPath $path
                 $stream = [IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
                 $held.Add($stream)
@@ -207,7 +207,7 @@ function Invoke-TowavueUpdateTransaction {
                 ($Mode -eq 'Rollback' -and -not $actual -and $entry.before -and -not $retired)) { throw "Update target has an unknown state; preserve it: $($entry.name)" }
             if ($Mode -eq 'Rollback' -and -not $old -and $actual -and (Test-Path -LiteralPath (Join-Path $directory "$index.rollback-retired"))) { throw 'Rollback retirement is already occupied; preserve the target.' }
             if ($Mode -eq 'Rollback' -and -not $old -and $entry.before -and
-                (-not $restorePaths[$index] -or -not (Test-Path -LiteralPath (Split-Path -Parent $path) -PathType Container))) { throw 'Original retired file or its parent is unavailable; preserve the installation.' }
+                (-not $restorePaths[$index] -or -not (Test-Path -LiteralPath ([IO.Path]::GetDirectoryName($path)) -PathType Container))) { throw 'Original retired file or its parent is unavailable; preserve the installation.' }
             $current[$index] = $actual
         }
         if ($unchanged.Count) {
@@ -258,9 +258,9 @@ function Invoke-TowavueUpdateTransaction {
             $entry = $journal.entries[$index]
             $expected = if ($Mode -eq 'Apply') { $entry.after } else { $entry.before }
             if (Test-UpdateRecord $current[$index] $expected) { continue }
-            $path = Join-Path $install $entry.name
+            $path = [IO.Path]::Combine($install,$entry.name.Replace('/','\'))
             Assert-LocalPath $path
-            $work = Join-Path $directory ('work-' + [guid]::NewGuid().ToString('N'))
+            $work = [IO.Path]::Combine($directory,'work-' + [guid]::NewGuid().ToString('N'))
             Write-Verbose "$Mode update file: $($entry.name)"
             if ($expected -and $Mode -eq 'Rollback') {
                 # Restore the original object, including its hard links and
@@ -270,7 +270,7 @@ function Invoke-TowavueUpdateTransaction {
                 # Preserve the old file's copied security/streams on replacement;
                 # truncate only a private independent copy, never the target.
                 $copySide = if ($entry.before) { 'old' } else { 'new' }
-                [TowavueUpdateFiles]::Copy((Join-Path $directory "$index.$copySide"),$work)
+                [TowavueUpdateFiles]::Copy(([IO.Path]::Combine($directory,"$index.$copySide")),$work)
                 $stream = [IO.File]::Open($work,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
                 try {
                     if ($copySide -eq 'old') {
@@ -281,7 +281,7 @@ function Invoke-TowavueUpdateTransaction {
                     if (-not (Test-UpdateRecord (Get-UpdateStreamRecord $stream) $expected)) { throw 'Update work file differs.' }
                     $stream.Flush($true)
                 } finally { $stream.Dispose() }
-                $parent = Split-Path -Parent $path
+                $parent = [IO.Path]::GetDirectoryName($path)
                 Assert-LocalPath $parent
                 [IO.Directory]::CreateDirectory($parent) | Out-Null
             }
@@ -289,7 +289,7 @@ function Invoke-TowavueUpdateTransaction {
             # name first while retaining its handle. Recovery accepts the gap
             # only when this exact retired file still has recorded bytes.
             if ($current[$index]) {
-                $retirement = Join-Path $directory ("$index." + $Mode.ToLowerInvariant() + '-retired')
+                $retirement = [IO.Path]::Combine($directory,"$index." + $Mode.ToLowerInvariant() + '-retired')
                 Assert-LocalPath $retirement
                 [TowavueUpdateFiles]::Move($path,$retirement)
             }
@@ -297,14 +297,14 @@ function Invoke-TowavueUpdateTransaction {
                 if ($index -eq $appIndex -and $journal.registration) { Invoke-TowavueUpdateRegistration $journal.registration $Mode }
                 [TowavueUpdateFiles]::Move($work,$path)
                 if ($Mode -eq 'Apply') {
-                    $receiptWork = Join-Path $directory ('receipt-' + [guid]::NewGuid().ToString('N'))
+                    $receiptWork = [IO.Path]::Combine($directory,'receipt-' + [guid]::NewGuid().ToString('N'))
                     $stream = [IO.File]::Open($receiptWork,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
                     try {
                         $bytes = [Text.Encoding]::ASCII.GetBytes($expected.sha256)
                         $stream.Write($bytes,0,$bytes.Length)
                         $stream.Flush($true)
                     } finally { $stream.Dispose() }
-                    [IO.File]::Move($receiptWork,(Join-Path $directory "$index.published"))
+                    [IO.File]::Move($receiptWork,([IO.Path]::Combine($directory,"$index.published")))
                 }
             }
         }

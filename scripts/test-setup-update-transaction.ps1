@@ -120,6 +120,18 @@ Expect-Failure { [TowavueUpdateFiles]::Move($nativeLong,$nativeSource) } 'exists
 [TowavueUpdateFiles]::Move($nativeLong,$nativeMoved)
 Assert-True ([IO.File]::ReadAllText($nativeCopy) -ceq 'native long-path fixture' -and [IO.File]::ReadAllText($nativeMoved) -ceq 'native long-path fixture' -and [IO.File]::ReadAllText($nativeSource) -ceq 'native long-path fixture') 'Long native names changed bytes or overwrote a destination.'
 
+# A failed copy must be reported in input order, after closing all workers'
+# file handles. Neither staging nor its failure can replace a preexisting file.
+$stageCopy = [Delegate]::CreateDelegate([Action[string,string]],[TowavueUpdateFiles].GetMethod('Copy'))
+$badCopy = Join-Path $nativeDirectory 'wrong-hash.txt'
+$length = [IO.FileInfo]::new($nativeSource).Length
+Expect-Failure {
+    [TowavueUpdatePaths]::Stage(@($nativeSource,$nativeSource),@($badCopy,$nativeMoved),
+        @($length,$length),@(('0' * 64),('0' * 64)),$stageCopy)
+} 'Update copy differs'
+[IO.File]::Open($badCopy,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None).Dispose()
+Assert-True ([IO.File]::ReadAllText($nativeMoved) -ceq 'native long-path fixture') 'Staging replaced an occupied destination.'
+
 $pair = New-Pair 'baseline'
 $before = Get-Snapshot $pair
 $token = Get-Token (New-TowavueUpdateTransaction @pair)

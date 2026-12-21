@@ -21,38 +21,32 @@ public static class TowavueUpdatePaths {
             }
         }
     }
-    // Get-Record requires an existing file. Check every component on each pass,
-    // without a provider lookup per ancestor or any cached trust across files.
-    public static void CheckInventoryFile(string path, string name) {
-        for (string current = path; current != null; current = Path.GetDirectoryName(current)) {
-            FileAttributes attributes;
-            try { attributes = File.GetAttributes(current); }
-            catch (FileNotFoundException) { throw new FileNotFoundException("Missing update file: " + name); }
-            catch (DirectoryNotFoundException) { throw new DirectoryNotFoundException("Missing update file: " + name); }
-            if ((attributes & FileAttributes.ReparsePoint) != 0)
-                throw new IOException("Update paths must not traverse reparse points.");
-            bool directory = (attributes & FileAttributes.Directory) != 0;
-            if (current == path && directory) throw new IOException("Missing update file: " + name);
-            if (current != path && !directory) throw new IOException("Update path ancestor is not a directory.");
-        }
-    }
     // Test the leaf and each ancestor on every call, including absent leaves.
     // Missing paths are allowed for prospective targets. All other lookup
     // errors fail closed. No verification is reused across mutation boundaries.
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     private static extern uint GetFileAttributesW(string path);
-    public static bool Inspect(string path) {
+    public static bool Inspect(string path) { return Inspect(path, null); }
+    public static void CheckInventoryFile(string path, string name) { Inspect(path, name); }
+    private static bool Inspect(string path, string requiredFile) {
         bool found = false;
         for (string current = path; current != null; current = Path.GetDirectoryName(current)) {
             uint flags = GetFileAttributesW(current);
             if (flags == UInt32.MaxValue) {
                 int code = Marshal.GetLastWin32Error();
-                if (code == 2 || code == 3) continue;
+                if (code == 2 || code == 3) {
+                    if (requiredFile != null) throw new FileNotFoundException("Missing update file: " + requiredFile);
+                    continue;
+                }
                 throw new Win32Exception(code);
             }
             if ((flags & (uint)FileAttributes.ReparsePoint) != 0)
                 throw new IOException("Update paths must not traverse reparse points.");
-            if (current == path) found = true;
+            if (current == path) {
+                if (requiredFile != null && (flags & (uint)FileAttributes.Directory) != 0)
+                    throw new IOException("Missing update file: " + requiredFile);
+                found = true;
+            }
             else if ((flags & (uint)FileAttributes.Directory) == 0)
                 throw new IOException("Update path ancestor is not a directory.");
         }
@@ -77,23 +71,45 @@ public static class TowavueUpdatePaths {
     // PowerShell validates inventory names, duplicates and lengths before
     // handing this method immutable batches. Limit concurrent reads on HDDs
     // and report the first failure in input order, independently of scheduling.
-    private static void RunBatch(int count, Action<int> verify) {
+    private static void RunBatch(int count, int limit, Action<int> verify) {
         var errors = new Exception[count];
-        var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 };
-        System.Threading.Tasks.Parallel.For(0, count, options, i => {
-            try { verify(i); } catch (Exception error) { errors[i] = error; }
+        var options = new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = Math.Min(limit, Environment.ProcessorCount) };
+        System.Threading.Tasks.Parallel.For(0, count, options, (i, loop) => {
+            try { verify(i); }
+            catch (Exception error) {
+                errors[i] = error;
+                // Finish lower indices but avoid starting further copies after
+                // failures such as an exhausted destination volume.
+                loop.Break();
+            }
         });
         foreach (var error in errors) if (error != null) throw error;
     }
 
     public static void VerifyBatch(string root, string[] names, long[] sizes, string[] hashes, bool installed) {
-        RunBatch(names.Length, i => {
+        RunBatch(names.Length, 16, i => {
             string path = InventoryPath(root, names[i]);
             // The planning pass never writes. Test exclusive access and hash
             // the very same installed object, avoiding another open per file.
             using (var file = installed ? OpenTarget(path, FileShare.None) : File.OpenRead(path)) {
                 if (!Matches(file, sizes[i], hashes[i]))
                     throw new IOException("Update file differs from its recorded bytes; preserve the replacement: " + names[i]);
+            }
+        });
+    }
+
+    // Each pair has its own private, create-only destination. No worker
+    // publishes a file or invokes PowerShell. Join before writing the journal.
+    public static void Stage(string[] sources, string[] destinations, long[] sizes,
+        string[] hashes, Action<string,string> copy) {
+        RunBatch(sources.Length, 4, i => {
+            Inspect(sources[i]);
+            Inspect(destinations[i]);
+            copy(sources[i], destinations[i]);
+            using (var file = File.Open(destinations[i], FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+                if (!Matches(file, sizes[i], hashes[i]))
+                    throw new IOException("Update copy differs from expected bytes.");
+                file.Flush(true);
             }
         });
     }
@@ -105,7 +121,7 @@ public static class TowavueUpdatePaths {
         long[] sizes, string[] hashes, System.Collections.Generic.List<IDisposable> held) {
         var opened = new FileStream[names.Length];
         try {
-            RunBatch(names.Length, i => {
+            RunBatch(names.Length, 16, i => {
                 string prefix = Path.Combine(journal, indices[i].ToString(System.Globalization.CultureInfo.InvariantCulture));
                 if (Inspect(prefix + ".published") || Inspect(prefix + ".apply-retired") || Inspect(prefix + ".rollback-retired"))
                     throw new IOException("Update transaction was already used; prepare a new one.");

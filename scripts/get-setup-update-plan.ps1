@@ -2,7 +2,8 @@
 param(
     [Parameter(Mandatory)][string]$InstallDirectory,
     [Parameter(Mandatory)][string]$IncomingPayloadDirectory,
-    [Parameter(Mandatory)][ValidatePattern('^towavue-(local|release)-[0-9a-f]{64}$')][string]$IncomingOwnershipId
+    [Parameter(Mandatory)][ValidatePattern('^towavue-(local|release)-[0-9a-f]{64}$')][string]$IncomingOwnershipId,
+    [switch]$AsObject
 )
 
 $ErrorActionPreference = 'Stop'
@@ -95,9 +96,9 @@ $pending = [Collections.Generic.Queue[string]]::new()
 $pending.Enqueue($IncomingPayloadDirectory)
 $seen = @{}
 while ($pending.Count) {
-    foreach ($item in Get-ChildItem -LiteralPath $pending.Dequeue() -Force) {
+    foreach ($item in [IO.DirectoryInfo]::new($pending.Dequeue()).EnumerateFileSystemInfos()) {
         if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Incoming payload contains a reparse point.' }
-        if ($item.PSIsContainer) { $pending.Enqueue($item.FullName); continue }
+        if ($item -is [IO.DirectoryInfo]) { $pending.Enqueue($item.FullName); continue }
         $name = $item.FullName.Substring($IncomingPayloadDirectory.Length + 1).Replace('\','/')
         if (-not $newFiles.ContainsKey($name)) { throw "Incoming payload contains an unlisted file: $name" }
         $seen.Add($name,$true)
@@ -114,9 +115,8 @@ foreach ($name in $names) {
     $old = $oldFiles[$name]
     $next = $newFiles[$name]
     if (-not $old) {
-        $destination = Join-Path $InstallDirectory $name
-        Assert-LocalPath $destination
-        if (Test-Path -LiteralPath $destination) { throw "New payload would overwrite an unowned path: $name" }
+        $destination = [IO.Path]::Combine($InstallDirectory,$name.Replace('/','\'))
+        if ([TowavueUpdatePaths]::Inspect($destination)) { throw "New payload would overwrite an unowned path: $name" }
     }
     $action = if (-not $old) { 'add' } elseif (-not $next) { 'remove' } elseif ($old.sha256 -ceq $next.sha256 -and $old.bytes -eq $next.bytes) { 'keep' } else { 'replace' }
     $actions.Add([pscustomobject]@{name=$name;action=$action;before=$old;after=$next})
@@ -146,4 +146,5 @@ if ($newInventory.version) {
     $plan.installed_version = $oldInventory.version
     $plan.incoming_version = $newInventory.version
 }
+if ($AsObject) { return [pscustomobject]$plan }
 [pscustomobject]$plan | ConvertTo-Json -Depth 8

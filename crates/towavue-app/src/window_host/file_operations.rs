@@ -6,6 +6,7 @@ use towavue_runtime_windows::{
 
 pub(super) struct Transaction {
     owner: WindowKey,
+    place: Option<crate::file_operations::DragPlace>,
     serial: u64,
     source: PathBuf,
     action: Option<(FileOperationSource, FileOperationAction)>,
@@ -63,7 +64,13 @@ impl WindowHost {
                     && app.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)
             })
         });
+        let place = self
+            .windows
+            .get_mut(&owner)
+            .and_then(|app| app.file_operations.pending.as_mut())
+            .and_then(|request| request.place.take());
         self.file_operation = Some(Transaction {
+            place,
             owner,
             serial,
             source: path.clone(),
@@ -357,6 +364,15 @@ impl WindowHost {
             } else {
                 app.finish_file_relocation(&pending.source, result.as_ref().ok());
             }
+        }
+        if let Some(place) = pending.place
+            && let Ok(Completed {
+                outcome: FileOperationOutcome::Moved(moved),
+                ..
+            }) = &result
+            && let Some(sender) = self.windows.get_mut(&place.sender.unwrap_or(owner))
+        {
+            sender.return_to_drag_place(place.tab, moved, place.next);
         }
         if let Some(app) = self.windows.get_mut(&owner) {
             app.file_operations.pending = None;

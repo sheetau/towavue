@@ -11373,9 +11373,15 @@ where
             return;
         }
         let handoff = self.take_navigation_handoff(kind);
-        if let Some(tab) = self.tabs.active_mut() {
-            let id = tab.id;
-            tab.target.set_current_path(path.clone(), kind);
+        if let Some(id) = self.tabs.active_id() {
+            self.replace_tab_document(id, &path, kind);
+        }
+        self.load_path_inner(path, kind, false, handoff);
+    }
+
+    fn replace_tab_document(&mut self, id: TabId, path: &Path, kind: MediaKind) {
+        if let Some(tab) = self.tabs.get_mut(id) {
+            tab.target.set_current_path(path.to_owned(), kind);
             self.edits.insert(id, EditHistory::default());
             self.restart_views.remove(&id);
             self.restart_positions.remove(&id);
@@ -11391,7 +11397,6 @@ where
             self.audio_export_tracks.remove(&id);
             self.metadata_export_settings.remove(&id);
         }
-        self.load_path_inner(path, kind, false, handoff);
     }
 
     fn toggle_pause(&mut self) {

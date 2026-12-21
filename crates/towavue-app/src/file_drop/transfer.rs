@@ -1,7 +1,7 @@
 //! Internal routing for a single locally owned Filmstrip drag. OLE still
 //! advertises COPY only. External targets never authorize a source mutation.
 use super::*;
-use crate::file_operations::{Kind, Pending};
+use crate::file_operations::{DragPlace, Kind, Pending};
 use std::sync::OnceLock;
 use towavue_runtime_windows::{FileOperationAction, FileOperationSource};
 
@@ -10,6 +10,7 @@ pub(crate) struct Transfer {
     // from the sending window's tab namespace and shares only this drag's lease.
     pub(crate) sender: Option<crate::window_host::WindowKey>,
     source: PathBuf,
+    place: Option<DragPlace>,
     origin: TabId,
     original: PathBuf,
     version: Arc<OnceLock<FileOperationSource>>,
@@ -94,6 +95,10 @@ impl Transfer {
     pub(crate) fn receiver(&self, sender: crate::window_host::WindowKey, origin: TabId) -> Self {
         Self {
             sender: Some(sender),
+            place: self.place.clone().map(|mut place| {
+                place.sender = Some(sender);
+                place
+            }),
             origin,
             original: self.original.clone(),
             source: self.source.clone(),
@@ -139,6 +144,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         })
     }
 
+    // Capture the visible order before hover navigation replaces the browser
+    // projection. A hidden neighbour is still preferable to leaving the folder
+    // when a filter shows just the dragged item.
+    pub(crate) fn drag_neighbour(&self, path: &Path) -> Option<PathBuf> {
+        let adjacent = |snapshot: &FolderSnapshot| {
+            let index = snapshot.item_index(path)?;
+            snapshot
+                .items
+                .get(index + 1)
+                .or_else(|| index.checked_sub(1).and_then(|i| snapshot.items.get(i)))
+                .map(|item| item.path.clone())
+        };
+        self.filmstrip_browser
+            .snapshot()
+            .and_then(adjacent)
+            .or_else(|| self.folder_snapshot.as_ref().and_then(adjacent))
+    }
+
     pub(crate) fn start_filmstrip_transfer(&mut self, path: &Path) {
         let Some(tab) = self.tabs.active() else {
             return;
@@ -161,6 +184,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.file_drop.transfer = Some(Transfer {
             sender: None,
             origin: tab.id,
+            place: if original == path {
+                self.drag_neighbour(path).map(|next| DragPlace {
+                    sender: None,
+                    tab: tab.id,
+                    next,
+                })
+            } else {
+                None
+            },
             original: original.to_owned(),
             source: path.to_owned(),
             version,
@@ -371,6 +403,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.leave_transfer(true);
             return true;
         };
+        let place = (!copy).then(|| transfer.place.clone()).flatten();
         let folder = dest.folder.clone();
         let tab = dest.tab;
         let Some(origin_path) = self.path.clone() else {
@@ -383,6 +416,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         self.file_operations.pending = Some(Pending {
+            place,
             serial: self.file_operations.serial,
             tab,
             origin_path,
@@ -420,6 +454,7 @@ mod tests {
         let other = app.tabs.open_new(root.join("b.jpg"), MediaKind::Image);
         let mut t = Transfer {
             source: root.join("a.jpg"),
+            place: None,
             original: root.join("a.jpg"),
             sender: None,
             origin: tab,

@@ -13,7 +13,15 @@ pub(super) enum Kind {
     Move,
 }
 
+#[derive(Clone)]
+pub(super) struct DragPlace {
+    pub sender: Option<window_host::WindowKey>,
+    pub tab: TabId,
+    pub next: PathBuf,
+}
+
 pub(super) struct Pending {
+    pub place: Option<DragPlace>,
     pub serial: u64,
     pub tab: TabId,
     pub path: PathBuf,
@@ -105,6 +113,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         let serial = self.file_operations.serial;
         self.file_operations.pending = Some(Pending {
+            place: None,
             serial,
             tab: tab.id,
             path: path.clone(),
@@ -256,6 +265,53 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.set_status(error.message(self.language()));
             }
         }
+        self.request_redraw();
+    }
+
+    /// Only the sender replaces its document. Other open references still
+    /// follow the relocated file with their own edit histories and versions.
+    pub(super) fn return_to_drag_place(&mut self, id: TabId, moved: &Path, next: PathBuf) {
+        if !self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|t| t.id == id && t.target.current_path() == Some(moved))
+        {
+            return;
+        }
+        let Some(kind) = MediaKind::from_path(&next) else {
+            return;
+        };
+        let active = self.tabs.active_id() == Some(id);
+        if self.edits.get(&id).is_some_and(EditHistory::is_dirty) {
+            // Never replace a dirty document without consent. Preserve it in
+            // the moved tab and select the neighbour separately.
+            let previous = self.tabs.active_id();
+            let new = self.tabs.open_new(next.clone(), kind);
+            self.seed_tab_preferences(new);
+            self.edits.entry(new).or_default();
+            if !active {
+                if let Some(previous) = previous {
+                    self.tabs.activate(previous);
+                }
+                return;
+            }
+            let open = self.filmstrip_open;
+            self.load_document(Some(next.clone()), kind, false);
+            self.filmstrip_open = open;
+        } else if active {
+            self.navigate_to_unchecked(next.clone());
+        } else {
+            self.retained_images.remove(&id);
+            if let Some(saved) = self.retained_playback.remove(&id) {
+                self.duration_workers.remove(&saved.instance);
+            }
+            self.replace_tab_document(id, &next, kind);
+            self.tab_preview.clear();
+            return;
+        }
+        self.filmstrip
+            .preserve_after_file_operation(self.ui_context.as_ref(), moved, Some(&next));
         self.request_redraw();
     }
 

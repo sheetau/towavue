@@ -57,6 +57,7 @@ fn pending_confirmation(host: &mut WindowHost, owner: WindowKey) -> u64 {
     let (source, action) = app.file_operations.ready.take().expect("prepared delete");
     let path = source.path().to_owned();
     host.file_operation = Some(Transaction {
+        place: None,
         owner,
         serial,
         source: path,

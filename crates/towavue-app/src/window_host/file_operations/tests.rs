@@ -62,6 +62,7 @@ fn japanese_file_operation_notices_preserve_rename_and_cancelled_delete_ownershi
     assert_eq!(std::fs::read(&target).expect("source retained"), bytes);
     let expected = FileOperationSource::capture(&target).expect("renamed version");
     host.file_operation = Some(Transaction {
+        place: None,
         owner,
         serial: 500,
         source: target.clone(),
@@ -120,6 +121,7 @@ fn choose_at(host: &mut WindowHost, owner: WindowKey, kind: Kind, path: PathBuf,
         .expect("source identity");
     app.file_operations.serial += 1;
     app.file_operations.pending = Some(Pending {
+        place: None,
         serial: app.file_operations.serial,
         tab: app.tabs.active_id().expect("source tab"),
         origin_path: app.path.clone().expect("displayed origin"),
@@ -305,6 +307,7 @@ fn cancelled_or_stale_destination_never_submits_a_mutation() {
     app.displayed_tab = Some(tab);
     for stale in [false, true] {
         app.file_operations.pending = Some(Pending {
+            place: None,
             serial: 1,
             tab,
             path: source.clone(),
@@ -683,4 +686,127 @@ fn cross_window_drag_binds_the_sender_and_rejects_a_stale_transfer() {
         .start_filmstrip_transfer(&path);
     assert!(!host.route_filmstrip_transfer(peer, &release, false));
     assert!(host.windows[&peer].file_drop.transfer.is_none());
+}
+
+#[test]
+fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::file_operations::tests::filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents",
+    ) else {
+        return;
+    };
+    for (case, count, index, dirty, other_window) in [
+        ("middle", 3, 1, false, false),
+        ("tail", 3, 2, false, false),
+        ("last", 1, 0, false, false),
+        ("edited", 3, 1, true, false),
+        ("peer", 3, 0, false, true),
+    ] {
+        let folder = root.join(case);
+        let destination = folder.join("destination");
+        std::fs::create_dir_all(&destination).expect("folder");
+        let paths: Vec<_> = ["z.bmp", "a.bmp", "b.bmp"]
+            .into_iter()
+            .take(count)
+            .map(|s| folder.join(s))
+            .collect();
+        for path in &paths {
+            crate::tab_transfer::tests::bitmap(path);
+        }
+        let path = paths[index].clone();
+        let moved = destination.join(path.file_name().expect("name"));
+        let mut host = WindowHost::new(None, None).expect("host");
+        *host.captured_events.lock().expect("events") = Some(VecDeque::new());
+        let sender = *host.windows.keys().next().expect("sender");
+        let owner = if other_window {
+            host.add_application(None).expect("peer")
+        } else {
+            sender
+        };
+        let app = host.windows.get_mut(&sender).expect("app");
+        let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+        app.path = Some(path.clone());
+        app.displayed_tab = Some(tab);
+        app.media_kind = Some(MediaKind::Image);
+        app.state = PlaybackState::Paused;
+        app.ui_context = Some(crate::fonts::test_context());
+        app.filmstrip_open = true;
+        if dirty {
+            app.edits
+                .entry(tab)
+                .or_default()
+                .push(EditOperation::FlipHorizontal, MediaKind::Image);
+        }
+        app.folder_snapshot = Some(FolderSnapshot {
+            folder_identity: towavue_core::ShellIdentity::new(vec![]),
+            folder_path: folder.clone(),
+            items: paths
+                .iter()
+                .enumerate()
+                .map(|(i, path)| towavue_core::FolderMediaItem {
+                    path: path.clone(),
+                    kind: MediaKind::Image,
+                    identity: towavue_core::ShellIdentity::new(vec![i as u8]),
+                })
+                .collect(),
+            sort_columns: vec![],
+            source: FolderSnapshotSource::NaturalNameFallback,
+            generation: 1,
+            captured_at: std::time::SystemTime::now(),
+        });
+        let place = app
+            .drag_neighbour(&path)
+            .map(|next| crate::file_operations::DragPlace {
+                tab,
+                next,
+                sender: other_window.then_some(sender),
+            });
+        let app = host.windows.get_mut(&owner).expect("owner");
+        if other_window {
+            let peer = destination.join("other.bmp");
+            crate::tab_transfer::tests::bitmap(&peer);
+            app.displayed_tab = Some(app.tabs.open_new(peer.clone(), MediaKind::Image));
+            app.path = Some(peer);
+            app.media_kind = Some(MediaKind::Image);
+            app.state = PlaybackState::Paused;
+        }
+        app.file_operations.pending = Some(Pending {
+            place,
+            serial: 1,
+            tab: app.displayed_tab.expect("tab"),
+            origin_path: app.path.clone().expect("path"),
+            path: path.clone(),
+            instance: app.media_generation,
+            kind: Kind::Move,
+            source: None,
+        });
+        app.file_operations.ready = Some((
+            FileOperationSource::capture(&path).expect("version"),
+            FileOperationAction::MoveToFolder(destination),
+        ));
+        host.start_pending_file_operation();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while host.file_operation.is_some() {
+            super::super::tests::drain_captured(&mut host);
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(!path.exists() && moved.exists(), "{case}");
+        let app = &host.windows[&sender];
+        let expected = if count == 1 {
+            &moved
+        } else if index + 1 == count {
+            &paths[index - 1]
+        } else {
+            &paths[index + 1]
+        };
+        assert_eq!(app.path.as_ref(), Some(expected), "{case}");
+        assert!(app.filmstrip_open);
+        if dirty {
+            assert!(app.edits[&tab].is_dirty());
+            assert_ne!(app.tabs.active_id(), Some(tab));
+        } else {
+            assert_eq!(app.tabs.active_id(), Some(tab));
+        }
+    }
 }

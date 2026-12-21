@@ -31,16 +31,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let mut primary = None;
         let mut dismiss = None;
         let mut progress = None;
-        let busy = self.update_close.is_some();
-        let message = if let Some(close) = &self.update_close {
-            if close.purpose != ClosePurpose::Update {
-                return;
-            }
-            if !close.committing {
-                primary = Some((t(Text::Cancel), Action::Cancel));
-            }
-            t(Text::UpdateRestarting).to_owned()
-        } else if let Some(notice) = self.update_notice {
+        if self.update_close.is_some() {
+            return;
+        }
+        let message = if let Some(notice) = self.update_notice {
             match notice {
                 Notice::Available(version) => {
                     primary = Some((t(Text::UpdateDownload), Action::Download(version)));
@@ -62,12 +56,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             match self.update_panel.as_ref() {
                 None => return,
                 Some(Panel::Downloading(version, percent)) => {
-                    progress = Some((*version, f32::from(*percent) / 100.0));
-                    if *percent == 100 {
-                        t(Text::UpdateVerifying).to_string()
-                    } else {
-                        format!("{}: {percent}%", t(Text::UpdateDownloading))
-                    }
+                    // The transfer can finish before verification. Only Ready
+                    // completes this single progress notification.
+                    let percent = (*percent).min(99);
+                    progress = Some((*version, f32::from(percent) / 100.0));
+                    format!("{}: {percent}%", t(Text::UpdateDownloading))
                 }
                 Some(panel @ (Panel::Message(text, _) | Panel::RestartResult(text))) => {
                     if let Panel::Message(_, until) = panel {
@@ -91,11 +84,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if available < height || media.height() < height + 2.0 * (pad + 1.0) {
             return;
         }
-        let enabled = if busy {
-            self.update_status_enabled()
-        } else {
-            !self.modal_input_blocked() && !self.palette_open
-        };
+        let enabled = !self.modal_input_blocked() && !self.palette_open;
         // A nonblocking row uses the same frame, title and primary button as
         // dialogs. Reserve the controls before truncating the heading.
         let mut close_panel = false;
@@ -196,39 +185,30 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     })
                     .response
                     .rect;
-                if !media.expand(1.0).contains_rect(rect) {
-                    ctx.request_discard("update notice grew beyond its anchor");
+                // Area anchors use the preceding pass's size, including when
+                // changing from the wider offer to a shorter progress label.
+                if (rect.right() - media.right()).abs() > 1.0
+                    || (rect.bottom() - media.bottom()).abs() > 1.0
+                {
+                    ctx.request_discard("update notice changed size");
                 }
-                if progress.is_some() || busy {
+                if let Some((version, fraction)) = progress {
                     let density = ctx.pixels_per_point();
                     let bottom = (rect.bottom() * density).round() / density;
                     let track = rect
                         .shrink2(egui::vec2(f32::from(chrome::RADIUS_SM), 0.0))
                         .with_max_y(bottom)
                         .with_min_y(bottom - 1.0 / density);
-                    let description = progress.map_or_else(
-                        || message.clone(),
-                        |(version, _)| format!("{message} ({version})"),
-                    );
+                    let description = format!("{message} ({version})");
                     crate::export_progress::accessibility(
                         ui,
                         track,
                         "panel-update-progress",
                         t(Text::NativeUpdateTitle),
                         &description,
-                        progress.map(|(_, fraction)| fraction),
+                        Some(fraction),
                     );
-                    let fill = if let Some((_, fraction)) = progress {
-                        track.with_max_x(track.left() + track.width() * fraction)
-                    } else {
-                        ctx.request_repaint_after(Duration::from_millis(33));
-                        let phase = ctx.input(|i| (i.time * 0.7).fract() as f32);
-                        let start = track.left() + track.width() * (phase * 1.3 - 0.3);
-                        track
-                            .with_min_x(start)
-                            .with_max_x(start + track.width() * 0.3)
-                            .intersect(track)
-                    };
+                    let fill = track.with_max_x(track.left() + track.width() * fraction);
                     if fill.is_positive() {
                         ui.painter().rect_filled(fill, 0.0, chrome::FOREGROUND);
                     }

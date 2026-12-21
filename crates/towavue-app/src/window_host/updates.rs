@@ -15,7 +15,10 @@ enum Step {
     Exiting,
 }
 
+mod visibility;
+
 struct Attempt {
+    hidden: visibility::HiddenWindows,
     token: u64,
     step: Step,
     purpose: ClosePurpose,
@@ -108,7 +111,6 @@ impl WindowHost {
                 }
                 std::thread::sleep(Duration::from_millis(60));
             }
-            std::thread::sleep(Duration::from_millis(850));
             let _ = proxy.send_event(Event::Update(
                 epoch,
                 UpdateEvent::Ready {
@@ -385,6 +387,11 @@ impl WindowHost {
             .expect("update identity exhausted");
         let token = self.updates.next_token;
         self.updates.attempt = Some(Attempt {
+            hidden: if snapshot.is_some() {
+                visibility::HiddenWindows::hide(self)
+            } else {
+                Default::default()
+            },
             token,
             step: if snapshot.is_some() {
                 Step::SavingSession
@@ -507,6 +514,7 @@ impl WindowHost {
                 // token and cannot close or approve a later update attempt.
             }
         }
+        attempt.hidden.restore(self);
         self.update_status_text(if attempt.purpose == ClosePurpose::LanguageRestart {
             Text::LanguageRestartCancelled
         } else {
@@ -643,6 +651,11 @@ impl WindowHost {
                     && attempt.step == Step::Committing
                 {
                     attempt.step = Step::Exiting;
+                    if let (Some(store), Some(placement)) =
+                        (&mut self.window_placement, attempt.hidden.placement)
+                    {
+                        store.remember(placement);
+                    }
                     if let Some(session) = &mut self.updates.session {
                         session.keep = true;
                         self.updates.restart_ready = self.updates.preview;
@@ -760,15 +773,8 @@ impl WindowHost {
                         token,
                         self.updates.session.as_ref().map(|s| s.token.clone()),
                     );
-                } else if self.updates.preview
-                    && let Some(proxy) = self.proxy.clone()
-                {
-                    let epoch = self.updates.worker_epoch;
-                    std::thread::spawn(move || {
-                        std::thread::sleep(Duration::from_millis(700));
-                        let _ = proxy
-                            .send_event(Event::Update(epoch, UpdateEvent::HandoffReady(token)));
-                    });
+                } else if self.updates.preview {
+                    self.update_event(UpdateEvent::HandoffReady(token));
                 }
             }
             return;

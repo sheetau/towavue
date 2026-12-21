@@ -730,13 +730,13 @@ fn update_prepare_status_has_no_modal_and_keeps_escape_at_supported_densities() 
 }
 
 #[test]
-fn japanese_update_status_keeps_cancel_visible_and_obeys_modal_and_commit_guards() {
+fn japanese_relaunch_has_no_panel_and_obeys_modal_and_commit_guards() {
     update_status_in_language(crate::localization::Language::Japanese);
 }
 
 fn update_status_in_language(language: crate::localization::Language) {
     let name = if language == crate::localization::Language::Japanese {
-        "window_host::updates::tests::japanese_update_status_keeps_cancel_visible_and_obeys_modal_and_commit_guards"
+        "window_host::updates::tests::japanese_relaunch_has_no_panel_and_obeys_modal_and_commit_guards"
     } else {
         "window_host::updates::tests::update_prepare_status_has_no_modal_and_keeps_escape_at_supported_densities"
     };
@@ -768,8 +768,7 @@ fn update_status_in_language(language: crate::localization::Language) {
                 committing,
             });
             assert!(app.modal_input_blocked());
-            let mut cancel_position = None;
-            for pass in 0..5 {
+            for pass in 0..3 {
                 let mut actions = Vec::new();
                 let events = if pass == 2 {
                     vec![egui::Event::Key {
@@ -779,18 +778,6 @@ fn update_status_in_language(language: crate::localization::Language) {
                         repeat: false,
                         modifiers: egui::Modifiers::NONE,
                     }]
-                } else if pass >= 3 {
-                    cancel_position.map_or_else(Vec::new, |pos| {
-                        vec![
-                            egui::Event::PointerMoved(pos),
-                            egui::Event::PointerButton {
-                                pos,
-                                button: egui::PointerButton::Primary,
-                                pressed: pass == 3,
-                                modifiers: egui::Modifiers::NONE,
-                            },
-                        ]
-                    })
                 } else {
                     Vec::new()
                 };
@@ -812,52 +799,17 @@ fn update_status_in_language(language: crate::localization::Language) {
                         .platform_output
                         .accesskit_update
                         .expect("accessibility");
-                    let cancel = tree.nodes.iter().find(|(_, node)| {
-                        node.label()
-                            == Some(crate::localization::Text::Cancel.in_language(language))
-                    });
-                    if committing {
-                        assert!(cancel.is_none());
-                    } else {
-                        let (_, node) = cancel.expect("status cancel");
-                        assert_eq!(node.is_disabled(), native);
-                        let bounds = node.bounds().expect("bounds");
-                        let area = context
-                            .memory(|memory| memory.area_rect("update-status"))
-                            .expect("update status area");
-                        assert!(area.right() > 570.0 && area.bottom() > 300.0);
-                        assert!(area.width() <= 277.0);
-                        if !fullscreen {
-                            assert!(area.bottom() < 340.0);
-                        }
-                        assert!(area.contains(egui::pos2(bounds.x0 as f32, bounds.y0 as f32)));
-                        let label = crate::localization::Text::Cancel.in_language(language);
-                        let text = output
-                            .shapes
-                            .iter()
-                            .find_map(|shape| match &shape.shape {
-                                egui::Shape::Text(text) if text.galley.text() == label => {
-                                    Some(text)
-                                }
-                                _ => None,
-                            })
-                            .expect("painted cancel");
-                        assert!(!text.galley.elided);
-                        assert!(f64::from(text.pos.x) >= bounds.x0);
-                        assert!(f64::from(text.pos.x + text.galley.size().x) <= bounds.x1);
-                        assert!(bounds.y0 >= f64::from(area.top()));
-                        assert!(bounds.y1 <= 360.0);
-                        cancel_position = Some(egui::pos2(
-                            ((bounds.x0 + bounds.x1) * 0.5) as f32,
-                            ((bounds.y0 + bounds.y1) * 0.5) as f32,
-                        ));
-                    }
+                    assert!(context.memory(|m| m.area_rect("update-status").is_none()));
+                    assert!(!tree.nodes.iter().any(|(_, node)| {
+                        node.label() == Some(Text::Cancel.in_language(language))
+                            || node.label() == Some(Text::NativeUpdateTitle.in_language(language))
+                    }));
                 }
                 assert_eq!(
                     actions
                         .iter()
                         .any(|a| matches!(a, UiAction::Update(Action::Cancel))),
-                    !committing && !native && matches!(pass, 2 | 4),
+                    !committing && !native && pass == 2,
                     "density {density}, fullscreen {fullscreen}, committing {committing}, native {native}, pass {pass}"
                 );
             }
@@ -1395,6 +1347,53 @@ fn offer_and_ready_share_one_row_and_route_each_button_to_its_own_action() {
             }
         }
     }
+}
+
+#[test]
+fn verification_keeps_the_download_row_anchored_until_ready() {
+    let (mut host, first, _) = host();
+    let version = ReleaseVersion(1, 1, 1);
+    let media = egui::Rect::from_min_max(egui::pos2(26., 80.), egui::pos2(650., 385.));
+    for density in [1.0, 1.25, 2.0] {
+        let ctx = crate::fonts::test_context();
+        ctx.set_pixels_per_point(density);
+        let mut last = None;
+        for percent in [0, 0, 9, 10, 99, 100] {
+            host.update_event(UpdateEvent::Downloading { version, percent });
+            let app = host.windows.get_mut(&first).expect("app");
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                chrome::set_modal_bounds(ui.ctx(), media);
+                app.draw_update_panel(ui.ctx(), &mut vec![]);
+            });
+            let area = ctx.memory(|m| m.area_rect("update-status")).expect("area");
+            let title = format!(
+                "{}: {}%",
+                Text::UpdateDownloading.in_language(app.language()),
+                percent.min(99)
+            );
+            if last.is_some() {
+                assert!(
+                    output.shapes.iter().any(|shape| {
+                        matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == title)
+                    }),
+                    "{title}"
+                );
+                assert!(
+                    (area.right() - 642.).abs() < 1. && (area.bottom() - 377.).abs() < 1.,
+                    "{area:?}"
+                );
+            }
+            if percent == 100 {
+                assert_eq!(last, Some(area));
+            }
+            last = Some(area);
+        }
+    }
+    ready(&mut host, UpdatePhase::Ready, false);
+    assert!(matches!(
+        host.windows[&first].update_notice,
+        Some(Notice::Ready { .. })
+    ));
 }
 
 #[test]

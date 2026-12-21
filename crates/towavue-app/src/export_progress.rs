@@ -171,7 +171,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .map(|close| {
                 (
                     LoadingOwner::Restart(close.token),
-                    close.status_text().in_language(language),
+                    Text::LanguageRestartPreparing.in_language(language),
                 )
             })
             .or_else(|| pending.filter(|_| self.active_export.is_none()));

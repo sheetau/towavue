@@ -30,18 +30,18 @@ impl WindowHost {
             .and_then(|store| store.initial());
     }
 
-    pub(super) fn remember_closed_placement(&mut self) {
-        let Some(store) = &mut self.window_placement else {
-            return;
-        };
+    pub(super) fn visible_placement(
+        &self,
+        include: impl Fn(&WindowApplication) -> bool,
+    ) -> Option<towavue_runtime_windows::SavedWindowPlacement> {
+        self.window_placement.as_ref()?;
         // For one all-window close, prefer the last focused accepted window.
         // For ordinary separate closes, each accepted visible owner supersedes
         // the preceding one. Hidden transfer/startup failures never become saved.
-        let placement = self
-            .windows
+        self.windows
             .iter()
             .filter(|(_, app)| {
-                app.exit_requested
+                include(app)
                     && app
                         .window
                         .as_ref()
@@ -49,8 +49,13 @@ impl WindowHost {
             })
             .filter_map(|(key, app)| Some((*key, app.native_caption.as_ref()?.saved_placement()?)))
             .max_by_key(|(key, _)| (Some(*key) == self.last_active_window, *key))
-            .map(|(_, placement)| placement);
-        if let Some(placement) = placement {
+            .map(|(_, placement)| placement)
+    }
+
+    pub(super) fn remember_closed_placement(&mut self) {
+        if let Some(placement) = self.visible_placement(|app| app.exit_requested)
+            && let Some(store) = &mut self.window_placement
+        {
             store.remember(placement);
         }
     }

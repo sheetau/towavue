@@ -542,23 +542,19 @@ fn toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashe
         assert!(loading_indicator(&committing).is_none());
         app.fullscreen = true;
         let fullscreen = paint(&mut app, size, density, 3.72, vec![]);
-        let bounds = fullscreen
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .expect("tree")
-            .nodes
-            .iter()
-            .find_map(|(_, node)| {
-                (node.value() == Some(Text::UpdateRestarting.in_language(app.language()))
-                    && node.role() == egui::accesskit::Role::ProgressIndicator)
-                    .then(|| node.bounds())
-                    .flatten()
-            })
-            .expect("panel activity");
-        assert!(bounds.y0 > 0.0);
         assert!(
-            (bounds.y1 * f64::from(density) - bounds.y0 * f64::from(density) - 1.0).abs() < 0.001
+            !fullscreen
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .expect("tree")
+                .nodes
+                .iter()
+                .any(
+                    |(_, node)| node.role() == egui::accesskit::Role::ProgressIndicator
+                        && node.label()
+                            == Some(Text::NativeUpdateTitle.in_language(app.language()))
+                )
         );
         app.fullscreen = false;
         app.update_close = None;

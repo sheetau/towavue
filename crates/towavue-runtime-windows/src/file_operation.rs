@@ -21,12 +21,14 @@ pub enum FileOperationAction {
     Rename(OsString),
     RenameToPath(PathBuf),
     MoveToFolder(PathBuf),
+    CopyToFolder(PathBuf),
     Recycle,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum FileOperationOutcome {
     Moved(PathBuf),
+    Copied(PathBuf),
     Recycled,
     /// Windows can report a cross-volume move as successful even when deleting
     /// its source failed. Keep viewing the source and report both surviving files.
@@ -332,7 +334,11 @@ fn perform(
     source: &FileOperationSource,
     action: FileOperationAction,
 ) -> Result<FileOperationOutcome, FileOperationError> {
-    let lease = source.verify()?;
+    let lease = if matches!(action, FileOperationAction::CopyToFolder(_)) {
+        source.verify_for_copy()?
+    } else {
+        source.verify()?
+    };
     let target = match action {
         FileOperationAction::Rename(name) => {
             validate_name(&name)?;
@@ -351,6 +357,58 @@ fn perform(
                 return Err(FileOperationError::InvalidName);
             }
             source.path.with_file_name(name)
+        }
+        FileOperationAction::CopyToFolder(folder) => {
+            let folder = std::fs::canonicalize(folder)?;
+            let same = source
+                .path
+                .parent()
+                .map(std::fs::canonicalize)
+                .transpose()?
+                .as_ref()
+                == Some(&folder);
+            let from = wide(&source.path)?;
+            for index in 1..=9999 {
+                let name = if same {
+                    let mut name = source
+                        .path
+                        .file_stem()
+                        .ok_or(FileOperationError::InvalidName)?
+                        .to_owned();
+                    name.push(format!(" ({})", index + 1));
+                    if let Some(ext) = source.path.extension() {
+                        name.push(".");
+                        name.push(ext);
+                    }
+                    name
+                } else {
+                    source
+                        .path
+                        .file_name()
+                        .ok_or(FileOperationError::InvalidName)?
+                        .to_owned()
+                };
+                let target = folder.join(name);
+                let to = wide(&target)?;
+                // SAFETY: terminated buffers and verified source lease cover the call.
+                // Fail atomically if another writer creates this name.
+                match unsafe {
+                    windows::Win32::Storage::FileSystem::CopyFileW(
+                        PCWSTR(from.as_ptr()),
+                        PCWSTR(to.as_ptr()),
+                        true,
+                    )
+                } {
+                    Ok(()) => return Ok(FileOperationOutcome::Copied(target)),
+                    Err(error) if matches!(error.code().0 as u32, 0x80070050 | 0x800700b7) => {
+                        if !same {
+                            break;
+                        }
+                    }
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            return Err(FileOperationError::DestinationExists);
         }
         FileOperationAction::MoveToFolder(folder) => {
             let folder = std::path::absolute(folder)?;

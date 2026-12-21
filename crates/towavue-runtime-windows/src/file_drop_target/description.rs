@@ -55,7 +55,8 @@ struct Hover {
     data: IDataObject,
     single: Option<PathBuf>,
     label: Rc<str>,
-    shown: Option<Rc<str>>,
+    folder: Option<(String, bool, Language)>,
+    shown: Option<(Rc<str>, bool)>,
     refresh_once: bool,
 }
 
@@ -68,6 +69,7 @@ impl Description {
                 _ => None,
             },
             label: label.into(),
+            folder: None,
             shown: None,
             refresh_once: true,
         }));
@@ -77,18 +79,40 @@ impl Description {
     pub fn refine(&self, path: &Path, label: &'static str) {
         if let Some(hover) = self.0.borrow_mut().as_mut()
             && hover.single.as_deref() == Some(path)
+            && (hover.folder.take().is_some() || &*hover.label != label)
         {
             hover.label = label.into();
         }
     }
 
+    pub fn folder(&self, path: &Path, folder: &str, copy: bool, language: Language) {
+        if let Some(hover) = self.0.borrow_mut().as_mut()
+            && hover.single.as_deref() == Some(path)
+            && !hover
+                .folder
+                .as_ref()
+                .is_some_and(|(name, c, l)| name == folder && *c == copy && *l == language)
+        {
+            let (move_to, copy_to) = match language {
+                Language::English => ("Move to %1", "Copy to %1"),
+                Language::Japanese => ("%1 に移動", "%1 にコピー"),
+                Language::Russian => ("Переместить в %1", "Копировать в %1"),
+                Language::Spanish => ("Mover a %1", "Copiar a %1"),
+            };
+            hover.label = if copy { copy_to } else { move_to }.into();
+            hover.folder = Some((folder.to_owned(), copy, language));
+            hover.shown = None;
+        }
+    }
+
     pub fn update(&self, effect: DROPEFFECT) {
-        let (data, label) = {
+        let (data, value) = {
             let mut current = self.0.borrow_mut();
             let Some(hover) = current.as_mut() else {
                 return;
             };
-            let label = (effect == DROPEFFECT_COPY).then(|| Rc::clone(&hover.label));
+            let moving = hover.folder.as_ref().is_some_and(|(_, copy, _)| !copy);
+            let label = (effect == DROPEFFECT_COPY).then(|| (Rc::clone(&hover.label), moving));
             // The source and the Shell share this object. They can reset the
             // description between DragEnter and the first DragOver, especially
             // on re-entry. Repeat that first accepted label once, then coalesce.
@@ -97,10 +121,21 @@ impl Description {
                 return;
             }
             hover.shown.clone_from(&label);
-            (hover.data.clone(), label)
+            let mut value = payload(label.as_ref().map(|(text, _)| &**text));
+            if label.is_some()
+                && let Some((folder, _, _)) = &hover.folder
+            {
+                value.szInsert = payload(Some(folder)).szMessage;
+                if moving {
+                    value.r#type = windows::Win32::UI::Shell::DROPIMAGE_MOVE;
+                }
+            }
+            (hover.data.clone(), value)
         };
         // SetData can reenter this STA. No policy borrow survives the call.
-        publish(&data, label.as_deref());
+        if write_description(&data, value) {
+            refresh_drag_window(&data);
+        }
     }
 
     pub fn leave(&self) {
@@ -437,6 +472,24 @@ mod tests {
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
         description.leave();
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
+        description.enter(&data, std::slice::from_ref(&path), "Open in new tab");
+        description.folder(&path, "Pictures", false, Language::English);
+        description.update(DROPEFFECT_COPY);
+        assert_eq!(
+            { read()?.r#type },
+            windows::Win32::UI::Shell::DROPIMAGE_MOVE
+        );
+        assert_eq!({ read()?.szInsert }, {
+            payload(Some("Pictures")).szMessage
+        });
+        description.folder(&path, "Images", true, Language::English);
+        description.update(DROPEFFECT_COPY);
+        assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
+        assert_eq!({ read()?.szInsert }, { payload(Some("Images")).szMessage });
+        description.refine(&path, "Open in new tab");
+        description.update(DROPEFFECT_COPY);
+        assert_eq!({ read()?.szInsert }, [0; 260]);
+        description.leave();
         // Reuse the same object after a different target has handled it.
         description.enter(&data, std::slice::from_ref(&path), "Open in new tab");
         description.update(DROPEFFECT_COPY);

@@ -1,9 +1,11 @@
 use super::*;
+pub(crate) mod transfer;
 use crate::localization::Text;
 use egui::{Context, pos2};
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(crate) transfer: Option<transfer::Transfer>,
     pub hovering: bool,
     pub pointer: DragPointer,
     pub position: Option<(i32, i32)>,
@@ -151,6 +153,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Err(error) =
             target.drag_file(path, move |error| notify(AppEvent::FileDragFinished(error)))
         {
+            self.leave_transfer(true);
             self.set_status(error.to_string());
         }
         // OLE will consume the button-up (also on Escape). Release the egui button
@@ -216,6 +219,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn enqueue_dropped_path(&mut self, path: PathBuf) {
         self.file_drop.hovering = false;
+        if self.try_transfer(&path) {
+            return;
+        }
         if self.modal_input_blocked() {
             self.open_dropped_path(path); // Keep the existing guarded status.
             return;
@@ -384,7 +390,7 @@ pub(super) enum DragPointer {
 
 impl DragPointer {
     /// OLE owns pointer motion during an outgoing drag. Route the refreshed
-    /// client position only to the tab strip, leaving releases in the input
+    /// client position only to explicit drop targets, leaving releases in the input
     /// stream so the source can clear its grab. Recompute on every frame.
     pub fn route(&mut self, input: &mut egui::RawInput, local: bool) {
         if !local {

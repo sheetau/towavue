@@ -72,7 +72,10 @@ pub fn submenu<R>(
     let (open_item, parent_id) = MenuState::from_ui(ui, |state, stack| (state.open_item, stack.id));
     let parent = ui.ctx().read_response(parent_id)?;
     let config = MenuConfig::find(ui);
-    let hover = ui.ctx().pointer_hover_pos();
+    let hover = ui
+        .ctx()
+        .pointer_hover_pos()
+        .or_else(|| crate::file_drop::transfer::pointer(ui.ctx()));
     let hovered = hover.is_some_and(|pos| {
         button
             .rect

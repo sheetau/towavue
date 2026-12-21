@@ -86,6 +86,10 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    pub(super) fn track_drop_menu(&mut self, id: egui::Id) {
+        self.menu_open = Some(id);
+    }
+
     pub fn switch_tab(&mut self, tab: Option<towavue_core::TabId>, context: Option<&Context>) {
         if self.tab == tab {
             return;
@@ -509,6 +513,7 @@ impl Browser {
                 false,
                 crate::chrome::MUTED,
             );
+            crate::file_drop::transfer::arrow(&response);
             if response.clicked() {
                 self.menu_open = Some(egui::Popup::default_response_id(&response));
             }
@@ -586,6 +591,7 @@ impl Browser {
                 })
                 .inner
                 .help_path(path);
+            crate::file_drop::transfer::crumb(&name_response, path);
             if let Some(labels) = labels
                 && let Some(intent) = crate::thumbnail_menu::show_context(
                     ui,
@@ -628,7 +634,10 @@ impl Browser {
                     } else {
                         crate::fluent::Kind::ChevronRight
                     },
-                    if egui::Popup::is_id_open(ui.ctx(), popup_id) || arrow_response.hovered() {
+                    if crate::file_drop::transfer::arrow(arrow_response)
+                        || egui::Popup::is_id_open(ui.ctx(), popup_id)
+                        || arrow_response.hovered()
+                    {
                         chrome::FOREGROUND
                     } else {
                         chrome::MUTED
@@ -923,8 +932,11 @@ impl Browser {
                                 split_background(
                                     row,
                                     arrow_rect.left(),
-                                    response.hovered() || response.has_focus(),
+                                    response.hovered()
+                                        || response.has_focus()
+                                        || crate::file_drop::transfer::over(&response),
                                     arrow.hovered()
+                                        || crate::file_drop::transfer::over(&arrow)
                                         || arrow.has_focus()
                                         || (open && !response.hovered() && !response.has_focus()),
                                     ui.visuals().widgets.hovered.weak_bg_fill,
@@ -934,6 +946,7 @@ impl Browser {
                         } else {
                             ui.add(egui::Button::new(label).right_text(()).gap(0.0).truncate())
                         };
+                        crate::file_drop::transfer::crumb(&response, path);
                         if !children || depth >= 63 {
                             ids.push(response.id);
                         }

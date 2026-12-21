@@ -640,3 +640,47 @@ fn inactive_recycling_keeps_current_media_and_refreshes_filmstrip_membership() {
         "PASS inactive recycle: exact owned target removed, current document/view/edits retained, real Shell listing refreshed; no dialog or physical input"
     );
 }
+
+#[test]
+fn cross_window_drag_binds_the_sender_and_rejects_a_stale_transfer() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::file_operations::tests::cross_window_drag_binds_the_sender_and_rejects_a_stale_transfer",
+    ) else {
+        return;
+    };
+    let mut host = WindowHost::new(None, None).expect("host");
+    let owner = *host.windows.keys().next().expect("source");
+    let peer = host.add_application(None).expect("peer");
+    let path = root.join("drag.bmp");
+    let mut ids = Vec::new();
+    for (key, file) in [(owner, path.clone()), (peer, root.join("other.bmp"))] {
+        let app = host.windows.get_mut(&key).expect("app");
+        ids.push(app.tabs.open_new(file, MediaKind::Image));
+    }
+    assert_eq!(ids[0], ids[1], "tab IDs are window-local");
+    host.windows
+        .get_mut(&owner)
+        .expect("owner")
+        .start_filmstrip_transfer(&path);
+    let hover = [WindowEvent::HoveredFile(path.clone())];
+    assert!(host.route_filmstrip_transfer(peer, &hover, false));
+    assert!(host.windows[&peer].file_drop.transfer.is_none());
+    assert!(host.route_filmstrip_transfer(peer, &hover, true));
+    assert_eq!(
+        host.windows[&peer]
+            .file_drop
+            .transfer
+            .as_ref()
+            .expect("receiver")
+            .sender,
+        Some(owner)
+    );
+    let release = [WindowEvent::DroppedFile(path.clone())];
+    assert!(host.route_filmstrip_transfer(peer, &release, false));
+    host.windows
+        .get_mut(&owner)
+        .expect("owner")
+        .start_filmstrip_transfer(&path);
+    assert!(!host.route_filmstrip_transfer(peer, &release, false));
+    assert!(host.windows[&peer].file_drop.transfer.is_none());
+}

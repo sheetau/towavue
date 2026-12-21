@@ -3741,6 +3741,7 @@ where
             }
             AppEvent::ShellFiles(phase, result) => self.shell_finished(phase, result),
             AppEvent::FileDragFinished(error) => {
+                self.leave_transfer(true);
                 if let Some(message) = error {
                     self.set_status(message);
                 }
@@ -4607,6 +4608,7 @@ where
             self.finish_path_gesture(Some(&path_history::Route::Scrub));
         }
         self.finish_image_sequence_frame(image_presentation);
+        self.update_transfer(&context);
         #[cfg(feature = "presentation-verification")]
         if trace_frame {
             self.trace_burst(
@@ -4617,6 +4619,7 @@ where
     }
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        self.begin_transfer_frame(root.ctx());
         self.observe_file_clipboard(root.ctx());
         tab_icons::set(root.ctx(), self.shows_tab_icons());
         transparency::set(root.ctx(), self.shows_transparency_background());
@@ -6355,7 +6358,12 @@ where
                                             ui.scroll_to_rect(tab_rects[index], None);
                                         }
                                     }
-                                    let hovered = chrome::tab_hovered(ui, rect);
+                                    let hovered = chrome::tab_hovered(ui, rect)
+                                        || file_drop::transfer::tab(
+                                            ui.ctx(),
+                                            rect.intersect(clip),
+                                            id,
+                                        );
                                     let show_close = hovered || (active && !dirty);
                                     painter.rect_filled(
                                         rect,
@@ -8040,7 +8048,10 @@ where
             UiAction::DropTab(id, point, anchor) => self.request_tab_drop(id, point, anchor),
             UiAction::SetListingOrder(folders, order) => self.set_listing_order(folders, order),
             UiAction::DragFilmstripFile(path, generation) => {
-                if self.can_drag_filmstrip_file(&path, generation) {
+                if self.can_drag_filmstrip_file(&path, generation)
+                    && self.native_file_drop.is_some()
+                {
+                    self.start_filmstrip_transfer(&path);
                     self.drag_file(&path);
                 }
             }
@@ -12717,6 +12728,7 @@ where
         if changed || projection_changed {
             self.filmstrip.filter_changed();
         }
+        self.transfer_body(context, body);
         self.filmstrip.grid_mode = self.filmstrip_is_grid();
         self.filmstrip.show_with_header(
             context,
@@ -14350,6 +14362,7 @@ where
                 self.request_redraw();
             }
             WindowEvent::HoveredFileCancelled => {
+                self.leave_transfer(false);
                 self.file_drop.hovering = false;
                 self.seal_dropped_paths();
                 self.request_redraw();

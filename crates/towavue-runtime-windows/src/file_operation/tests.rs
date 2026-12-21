@@ -42,6 +42,48 @@ fn source(path: &Path) -> FileOperationSource {
 }
 
 #[test]
+fn filmstrip_copy_keeps_source_rejects_collisions_and_checks_identity() {
+    let temp = Fixture::new();
+    let path = temp.0.join("sample.jpg");
+    let folder = temp.0.join("destination");
+    fs::create_dir(&folder).expect("destination");
+    fs::write(&path, b"original").expect("fixture");
+    let version = source(&path);
+    let copy = |target: &Path| {
+        perform(
+            &version,
+            FileOperationAction::CopyToFolder(target.to_owned()),
+        )
+    };
+    let target = folder.join("sample.jpg");
+    let FileOperationOutcome::Copied(created) = copy(&folder).expect("copy") else {
+        panic!("wrong outcome")
+    };
+    assert_eq!(fs::canonicalize(&target).expect("copy path"), created);
+    assert_eq!(fs::read(&target).expect("copy bytes"), b"original");
+    fs::write(&target, b"keep").expect("occupied target");
+    assert!(matches!(
+        copy(&folder),
+        Err(FileOperationError::DestinationExists)
+    ));
+    assert_eq!(fs::read(&target).expect("occupied bytes"), b"keep");
+    for index in [2, 3] {
+        copy(&temp.0).expect("duplicate");
+        assert_eq!(
+            fs::read(temp.0.join(format!("sample ({index}).jpg"))).expect("duplicate bytes"),
+            b"original"
+        );
+    }
+    assert_eq!(fs::read(&path).expect("source"), b"original");
+    fs::write(&path, b"changed source").expect("modify source");
+    assert!(matches!(
+        copy(&temp.0),
+        Err(FileOperationError::SourceChanged)
+    ));
+    assert!(!temp.0.join("sample (4).jpg").exists());
+}
+
+#[test]
 fn rename_move_and_case_only_rename_keep_bytes_and_do_not_replace_destinations() {
     let fixture = Fixture::new();
     let original = fixture.0.join("original.png");

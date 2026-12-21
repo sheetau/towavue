@@ -1,0 +1,453 @@
+//! Internal routing for a single locally owned Filmstrip drag. OLE still
+//! advertises COPY only. External targets never authorize a source mutation.
+use super::*;
+use crate::file_operations::{Kind, Pending};
+use std::sync::OnceLock;
+use towavue_runtime_windows::{FileOperationAction, FileOperationSource};
+
+pub(crate) struct Transfer {
+    // None on the source. A receiver retains its own return tab separately
+    // from the sending window's tab namespace and shares only this drag's lease.
+    pub(crate) sender: Option<crate::window_host::WindowKey>,
+    source: PathBuf,
+    origin: TabId,
+    original: PathBuf,
+    version: Arc<OnceLock<FileOperationSource>>,
+    preview: Option<(TabId, bool)>,
+    dwell: Option<(Hover, Instant)>,
+    destination: Option<Destination>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+enum Hover {
+    Tab(TabId),
+    Menu(egui::Id),
+}
+
+struct Destination {
+    tab: TabId,
+    generation: u64,
+    bounds: egui::Rect,
+    folder: PathBuf,
+    copy: bool,
+    scale: f32,
+}
+
+#[derive(Clone)]
+enum Hit {
+    Tab(TabId),
+    Menu(egui::Id),
+    Folder(PathBuf, egui::Rect),
+}
+
+fn key() -> egui::Id {
+    egui::Id::new("filmstrip-file-destination")
+}
+
+pub(crate) fn pointer(ctx: &Context) -> Option<egui::Pos2> {
+    ctx.data(|data| data.get_temp::<egui::Pos2>(key()))
+}
+
+fn record(ctx: &Context, hit: Hit) {
+    ctx.data_mut(|data| data.insert_temp(key(), hit));
+}
+
+pub(crate) fn tab(ctx: &Context, rect: egui::Rect, id: TabId) -> bool {
+    if pointer(ctx).is_some_and(|p| rect.contains(p)) {
+        record(ctx, Hit::Tab(id));
+        true
+    } else {
+        false
+    }
+}
+
+pub(crate) fn over(response: &egui::Response) -> bool {
+    response.enabled()
+        && pointer(&response.ctx).is_some_and(|p| {
+            response.interact_rect.contains(p)
+                && response.ctx.layer_id_at(p) == Some(response.layer_id)
+        })
+}
+
+pub(crate) fn crumb(response: &egui::Response, folder: &Path) {
+    if over(response) {
+        record(
+            &response.ctx,
+            Hit::Folder(folder.to_owned(), response.interact_rect),
+        );
+        response.ctx.highlight_widget(response.id);
+    }
+}
+
+pub(crate) fn arrow(response: &egui::Response) -> bool {
+    if !over(response) {
+        return false;
+    }
+    record(
+        &response.ctx,
+        Hit::Menu(egui::Popup::default_response_id(response)),
+    );
+    true
+}
+
+impl Transfer {
+    pub(crate) fn receiver(&self, sender: crate::window_host::WindowKey, origin: TabId) -> Self {
+        Self {
+            sender: Some(sender),
+            origin,
+            original: self.original.clone(),
+            source: self.source.clone(),
+            version: self.version.clone(),
+            preview: None,
+            dwell: None,
+            destination: None,
+        }
+    }
+    pub(crate) fn same_drag(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.version, &other.version)
+    }
+
+    fn dwell(&mut self, next: Option<Hover>, now: Instant) -> Option<Hover> {
+        let Some(next) = next else {
+            self.dwell = None;
+            return None;
+        };
+        let delay = match next {
+            Hover::Tab(_) => 500,
+            Hover::Menu(_) => 350,
+        };
+        if let Some((old, start)) = &self.dwell
+            && *old == next
+        {
+            return (now.duration_since(*start) >= Duration::from_millis(delay)).then_some(next);
+        }
+        self.dwell = Some((next, now));
+        None
+    }
+}
+
+impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(crate) fn owns_transfer(&self, path: &Path) -> Option<&Transfer> {
+        self.file_drop.transfer.as_ref().filter(|transfer| {
+            transfer.sender.is_none()
+                && transfer.source == path
+                && !self.exit_requested
+                && self.tabs.tabs().iter().any(|tab| {
+                    tab.id == transfer.origin
+                        && tab.target.current_path() == Some(&transfer.original)
+                })
+        })
+    }
+
+    pub(crate) fn start_filmstrip_transfer(&mut self, path: &Path) {
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
+        let Some(original) = tab.target.current_path() else {
+            return;
+        };
+        let version = Arc::new(OnceLock::new());
+        let captured = version.clone();
+        // Do not stall drag start on network or removable media. No folder
+        // operation can be offered until the original identity is known.
+        let _ = towavue_runtime_windows::inspect_file_operation_source(
+            path.to_owned(),
+            move |result| {
+                if let Ok(source) = result {
+                    let _ = captured.set(source);
+                }
+            },
+        );
+        self.file_drop.transfer = Some(Transfer {
+            sender: None,
+            origin: tab.id,
+            original: original.to_owned(),
+            source: path.to_owned(),
+            version,
+            preview: None,
+            dwell: None,
+            destination: None,
+        });
+    }
+
+    pub(crate) fn begin_transfer_frame(&self, ctx: &Context) {
+        let point = match self.file_drop.pointer {
+            DragPointer::Local(point)
+                if self.file_drop.transfer.is_some()
+                    && self.file_drop.hovering
+                    && !self.modal_input_blocked()
+                    && !self.palette_open =>
+            {
+                point
+            }
+            _ => None,
+        };
+        ctx.data_mut(|data| {
+            data.remove::<Hit>(key());
+            data.remove::<egui::Pos2>(key());
+            if let Some(p) = point {
+                data.insert_temp(key(), p);
+            }
+        });
+    }
+
+    pub(crate) fn transfer_body(&self, ctx: &Context, body: egui::Rect) {
+        if !pointer(ctx).is_some_and(|p| body.contains(p))
+            || egui::Popup::is_any_open(ctx)
+            || self.pending_folder.is_some()
+            || self.image_loading
+            || self.state == PlaybackState::Loading
+            || ctx.data(|data| data.get_temp::<Hit>(key()).is_some())
+        {
+            return;
+        }
+        if let Some(transfer) = &self.file_drop.transfer
+            && (transfer.sender.is_some() || self.tabs.active_id() != Some(transfer.origin))
+            && let Some(snapshot) = self.folder_snapshot.as_ref()
+            && !snapshot.is_image_selection()
+            && self.path.as_deref().and_then(Path::parent) == Some(snapshot.folder_path.as_path())
+        {
+            record(ctx, Hit::Folder(snapshot.folder_path.clone(), body));
+        }
+    }
+
+    pub(crate) fn update_transfer(&mut self, ctx: &Context) {
+        let Some(mut transfer) = self.file_drop.transfer.take() else {
+            return;
+        };
+        transfer.destination = None;
+        let hit = ctx.data(|data| data.get_temp::<Hit>(key()));
+        let hover = match &hit {
+            Some(Hit::Tab(tab)) => Some(Hover::Tab(*tab)),
+            Some(Hit::Menu(id)) => Some(Hover::Menu(*id)),
+            None if transfer.sender.is_some()
+                && !self.filmstrip_open
+                && pointer(ctx).is_some_and(|p| p.y > 32.0) =>
+            {
+                self.tabs.active_id().map(Hover::Tab)
+            }
+            _ => None,
+        };
+        match transfer.dwell(hover, Instant::now()) {
+            Some(Hover::Menu(id)) if !egui::Popup::is_id_open(ctx, id) => {
+                egui::Popup::open_id(ctx, id);
+                self.filmstrip_browser.track_drop_menu(id);
+                self.request_redraw();
+            }
+            Some(Hover::Tab(id))
+                if (self.tabs.active_id() != Some(id)
+                    || (transfer.sender.is_some() && !self.filmstrip_open))
+                    && self
+                        .tabs
+                        .tabs()
+                        .iter()
+                        .any(|t| t.id == id && t.target.current_path().is_some())
+                    && !self.modal_input_blocked() =>
+            {
+                egui::Popup::close_all(ctx);
+                self.restore_preview(&mut transfer);
+                if transfer.sender.is_some() || transfer.origin != id {
+                    self.activate_tab(id);
+                    if self.tabs.active_id() == Some(id) {
+                        transfer.preview = Some((id, self.filmstrip_open));
+                        if !self.filmstrip_open {
+                            self.refresh_folder_snapshot();
+                            self.filmstrip.focus_current();
+                            self.filmstrip_open = true;
+                        }
+                    }
+                }
+                self.request_redraw();
+            }
+            _ => {}
+        }
+        if let Some(native) = &self.native_file_drop {
+            let copy = native.drag_control();
+            if let Some(Hit::Folder(folder, bounds)) = hit
+                && let Some(tab) = self.tabs.active_id()
+                && transfer.version.get().is_some()
+                && (copy || transfer.source.parent() != Some(&folder))
+                && self.active_export.is_none()
+                && !self.image_edit_pending
+                && !self.image_loading
+                && self.state != PlaybackState::Loading
+            {
+                native.describe_folder(
+                    &transfer.source,
+                    &crate::folder_navigation::folder_name(&folder),
+                    copy,
+                );
+                transfer.destination = Some(Destination {
+                    tab,
+                    generation: self.media_generation,
+                    bounds,
+                    folder,
+                    copy,
+                    scale: ctx.pixels_per_point(),
+                });
+            } else {
+                native.describe_single_file(
+                    &transfer.source,
+                    self.drop_label(&transfer.source)
+                        .in_language(self.language()),
+                );
+            }
+        }
+        self.file_drop.transfer = Some(transfer);
+    }
+
+    fn restore_preview(&mut self, transfer: &mut Transfer) {
+        if let Some((id, was_open)) = transfer.preview.take()
+            && self.tabs.active_id() == Some(id)
+            && self.tabs.tab_ids().any(|tab| tab == transfer.origin)
+        {
+            if !was_open {
+                self.close_filmstrip();
+            }
+            self.activate_tab(transfer.origin);
+        }
+    }
+
+    pub(crate) fn leave_transfer(&mut self, finished: bool) {
+        if let Some(mut transfer) = self.file_drop.transfer.take() {
+            self.restore_preview(&mut transfer);
+            if let Some(ctx) = &self.ui_context {
+                egui::Popup::close_all(ctx);
+                ctx.data_mut(|d| {
+                    d.remove::<egui::Pos2>(key());
+                    d.remove::<Hit>(key());
+                });
+            }
+            if !finished && transfer.sender.is_none() {
+                transfer.dwell = None;
+                transfer.destination = None;
+                self.file_drop.transfer = Some(transfer);
+            }
+            self.request_redraw();
+        }
+    }
+
+    pub(crate) fn try_transfer(&mut self, path: &Path) -> bool {
+        let Some(transfer) = &self.file_drop.transfer else {
+            return false;
+        };
+        let Some(copy) = self
+            .native_file_drop
+            .as_ref()
+            .and_then(|native| native.take_local_drop())
+        else {
+            return false;
+        };
+        let Some(dest) = &transfer.destination else {
+            self.leave_transfer(true);
+            return false;
+        };
+        let Some((x, y)) = self.file_drop.position else {
+            self.leave_transfer(true);
+            return true;
+        };
+        let point = pos2(x as f32, y as f32) / dest.scale;
+        if !dest.bounds.contains(point) {
+            self.leave_transfer(true);
+            return false;
+        }
+        let current = path == transfer.source
+            && self.tabs.active_id() == Some(dest.tab)
+            && self.media_generation == dest.generation
+            && self.filmstrip_open
+            && copy == dest.copy
+            && !self.modal_input_blocked()
+            && !self.palette_open
+            && self
+                .ui_context
+                .as_ref()
+                .is_some_and(|ctx| ctx.pixels_per_point() == dest.scale)
+            && (transfer.sender.is_some() || self.owns_transfer(path).is_some());
+        if !current {
+            self.leave_transfer(true);
+            return true;
+        }
+        let Some(source) = transfer.version.get().cloned() else {
+            self.leave_transfer(true);
+            return true;
+        };
+        let folder = dest.folder.clone();
+        let tab = dest.tab;
+        let Some(origin_path) = self.path.clone() else {
+            self.leave_transfer(true);
+            return true;
+        };
+        self.file_drop.transfer = None;
+        if let Some(ctx) = &self.ui_context {
+            egui::Popup::close_all(ctx);
+        }
+        self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
+        self.file_operations.pending = Some(Pending {
+            serial: self.file_operations.serial,
+            tab,
+            origin_path,
+            path: path.to_owned(),
+            instance: self.media_generation,
+            kind: Kind::Move,
+            source: None,
+        });
+        self.file_operations.ready = Some((
+            source,
+            if copy {
+                FileOperationAction::CopyToFolder(folder)
+            } else {
+                FileOperationAction::MoveToFolder(folder)
+            },
+        ));
+        self.request_redraw();
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tab_preview_and_breadcrumb_dwell_do_not_carry_between_targets() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::transfer::tests::tab_preview_and_breadcrumb_dwell_do_not_carry_between_targets",
+        ) else {
+            return;
+        };
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let tab = app.tabs.open_new(root.join("a.jpg"), MediaKind::Image);
+        let other = app.tabs.open_new(root.join("b.jpg"), MediaKind::Image);
+        let mut t = Transfer {
+            source: root.join("a.jpg"),
+            original: root.join("a.jpg"),
+            sender: None,
+            origin: tab,
+            version: Default::default(),
+            preview: None,
+            dwell: None,
+            destination: None,
+        };
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        assert!(t.dwell(Some(Hover::Tab(other)), at(0)).is_none());
+        assert!(t.dwell(Some(Hover::Tab(other)), at(499)).is_none());
+        assert!(t.dwell(Some(Hover::Tab(other)), at(500)) == Some(Hover::Tab(other)));
+        let menu = Hover::Menu("crumb".into());
+        assert!(t.dwell(Some(menu.clone()), at(501)).is_none());
+        assert!(t.dwell(None, at(800)).is_none());
+        assert!(t.dwell(Some(menu.clone()), at(901)).is_none());
+        assert!(t.dwell(Some(menu.clone()), at(1250)).is_none());
+        assert!(t.dwell(Some(menu.clone()), at(1251)) == Some(menu));
+        let ctx = fonts::test_context();
+        let point = egui::pos2(50.0, 20.0);
+        app.file_drop.hovering = true;
+        app.file_drop.pointer = DragPointer::Local(Some(point));
+        app.file_drop.transfer = Some(t);
+        app.begin_transfer_frame(&ctx);
+        assert_eq!(pointer(&ctx), Some(point));
+        app.file_drop.hovering = false;
+        app.begin_transfer_frame(&ctx);
+        assert_eq!(pointer(&ctx), None);
+    }
+}

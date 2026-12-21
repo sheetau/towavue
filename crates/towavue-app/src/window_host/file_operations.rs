@@ -362,6 +362,14 @@ impl WindowHost {
             app.file_operations.pending = None;
             match result {
                 Ok(Completed {
+                    outcome: FileOperationOutcome::Copied(_),
+                    ..
+                }) => app.set_status(
+                    localization::Text::PastedFiles
+                        .in_language(display_language)
+                        .into(),
+                ),
+                Ok(Completed {
                     outcome: FileOperationOutcome::Moved(path),
                     ..
                 }) => {

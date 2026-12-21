@@ -475,8 +475,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
         // Folder notifications arriving inside the mutation were deliberately held.
         // Re-enumerate with final paths rather than accepting an intermediate listing.
-        if completed.is_some_and(|result| matches!(result.outcome, FileOperationOutcome::Moved(_)))
-        {
+        if completed.is_some_and(|result| {
+            matches!(
+                result.outcome,
+                FileOperationOutcome::Moved(_) | FileOperationOutcome::Copied(_)
+            )
+        }) {
             // Keep the old view while the replacement Shell snapshot is pending.
             // Clearing it here would reset an open filmstrip's scroll position.
             self.refresh_folder_snapshot();

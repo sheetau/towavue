@@ -137,7 +137,8 @@ fn text_button(
             label,
         )
     });
-    let hot = response.hovered() || response.has_focus();
+    let hot =
+        response.hovered() || response.has_focus() || crate::file_drop::transfer::over(&response);
     let color = if hot {
         crate::chrome::FOREGROUND
     } else {

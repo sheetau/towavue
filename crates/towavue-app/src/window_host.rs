@@ -641,6 +641,48 @@ impl WindowHost {
         }
     }
 
+    fn route_filmstrip_transfer(
+        &mut self,
+        key: WindowKey,
+        events: &[WindowEvent],
+        local: bool,
+    ) -> bool {
+        if let [WindowEvent::HoveredFile(path)] = events
+            && local
+            && let Some(origin) = self.windows.get(&key).and_then(|app| app.tabs.active_id())
+            && let Some(receiver) = self.windows.iter().find_map(|(id, app)| {
+                if *id == key {
+                    return None;
+                }
+                app.owns_transfer(path).map(|t| t.receiver(*id, origin))
+            })
+            && let Some(app) = self.windows.get_mut(&key)
+        {
+            app.file_drop.transfer = Some(receiver);
+        }
+        // OLE can queue Drop until after DoDragDrop returns. Validate
+        // the sender and per-drag lease again before accepting a write.
+        if let [WindowEvent::DroppedFile(path)] = events
+            && let Some(receiver) = self
+                .windows
+                .get(&key)
+                .and_then(|app| app.file_drop.transfer.as_ref())
+            && let Some(sender) = receiver.sender
+            && !self
+                .windows
+                .get(&sender)
+                .and_then(|app| app.owns_transfer(path))
+                .is_some_and(|t| t.same_drag(receiver))
+        {
+            if let Some(app) = self.windows.get_mut(&key) {
+                app.file_drop.hovering = false;
+                app.leave_transfer(true);
+            }
+            return false;
+        }
+        true
+    }
+
     fn route(&mut self, event: Event) {
         let display_language = self.language.settings.display;
         match event {
@@ -724,6 +766,18 @@ impl WindowHost {
                 self.finish_source_publication(key, serial, result)
             }
             Event::Window(key, mut event) => {
+                if matches!(event, AppEvent::FileDragFinished(_)) {
+                    for app in self.windows.values_mut() {
+                        if app
+                            .file_drop
+                            .transfer
+                            .as_ref()
+                            .is_some_and(|t| t.sender == Some(key))
+                        {
+                            app.leave_transfer(true);
+                        }
+                    }
+                }
                 if let AppEvent::ShellFiles(
                     crate::original_files::Phase::Validate { protected, .. },
                     _,
@@ -952,6 +1006,16 @@ impl ApplicationHandler<Event> for WindowHost {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: Event) {
         match event {
             Event::Window(key, drag @ AppEvent::NativeFileDrag(..)) => {
+                let AppEvent::NativeFileDrag(events, _) = &drag else {
+                    unreachable!()
+                };
+                if !self.route_filmstrip_transfer(
+                    key,
+                    events,
+                    towavue_runtime_windows::FileDropTarget::local_drag_active(),
+                ) {
+                    return;
+                }
                 if let Some(app) = self.windows.get_mut(&key) {
                     app.user_event(event_loop, drag);
                 }

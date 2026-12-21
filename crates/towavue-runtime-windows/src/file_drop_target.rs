@@ -68,6 +68,8 @@ thread_local! { static APARTMENT: OnceCell<Apartment> = const { OnceCell::new() 
 #[derive(Default)]
 struct Policy {
     blocked: Cell<bool>,
+    control: Cell<bool>,
+    local_drop: Cell<Option<bool>>,
     video: Cell<bool>,
     language: Cell<Language>,
     group_images: Cell<bool>,
@@ -167,6 +169,21 @@ impl FileDropTarget {
 
     pub fn describe_single_file(&self, path: &Path, label: &'static str) {
         self.policy.description.refine(path, label);
+    }
+
+    pub fn drag_control(&self) -> bool {
+        self.policy.control.get()
+    }
+
+    /// Snapshot OLE modifiers at release, even if winit delivers the event later.
+    pub fn take_local_drop(&self) -> Option<bool> {
+        self.policy.local_drop.take()
+    }
+
+    pub fn describe_folder(&self, path: &Path, folder: &str, copy: bool) {
+        self.policy
+            .description
+            .folder(path, folder, copy, self.policy.language.get());
     }
 
     pub fn set_policy(&self, blocked: bool, video: bool, language: Language, group_images: bool) {
@@ -401,10 +418,12 @@ impl IDropTarget_Impl for Handler_Impl {
     fn DragEnter(
         &self,
         data: Ref<IDataObject>,
-        _: MODIFIERKEYS_FLAGS,
+        keys: MODIFIERKEYS_FLAGS,
         at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
+        self.policy.control.set(keys.0 & 8 != 0);
+        self.policy.local_drop.set(None);
         let paths = files(&data);
         self.classify(&paths);
         // SAFETY: OLE supplies a live in/out effect for the duration of each callback.
@@ -462,7 +481,13 @@ impl IDropTarget_Impl for Handler_Impl {
         }
         Ok(())
     }
-    fn DragOver(&self, _: MODIFIERKEYS_FLAGS, at: &POINTL, effect: *mut DROPEFFECT) -> Result<()> {
+    fn DragOver(
+        &self,
+        keys: MODIFIERKEYS_FLAGS,
+        at: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> Result<()> {
+        self.policy.control.set(keys.0 & 8 != 0);
         unsafe {
             *effect = self.effect(*effect);
             self.policy.description.update(*effect);
@@ -495,13 +520,16 @@ impl IDropTarget_Impl for Handler_Impl {
     fn Drop(
         &self,
         data: Ref<IDataObject>,
-        _: MODIFIERKEYS_FLAGS,
+        keys: MODIFIERKEYS_FLAGS,
         at: &POINTL,
         effect: *mut DROPEFFECT,
     ) -> Result<()> {
         let paths = files(&data);
         self.classify(&paths);
         let result = unsafe { self.effect(*effect) };
+        self.policy
+            .local_drop
+            .set((LOCAL_DRAG.get() && result != DROPEFFECT_NONE).then_some(keys.0 & 8 != 0));
         unsafe {
             *effect = result;
         }

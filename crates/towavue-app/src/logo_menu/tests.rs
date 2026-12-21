@@ -889,6 +889,48 @@ fn artwork(output: &egui::FullOutput) -> Vec<(egui::TextureId, egui::Color32)> {
 }
 
 #[test]
+fn reopening_a_directional_menu_only_shows_the_current_drag_arrow() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "logo_menu::tests::reopening_a_directional_menu_only_shows_the_current_drag_arrow",
+    ) else {
+        return;
+    };
+    let (mut app, origin) = setup(&root);
+    let context = app.ui_context.clone().expect("context");
+    let size = egui::vec2(640.0, 480.0);
+    let hover = artwork(&frame(
+        &mut app,
+        size,
+        vec![egui::Event::PointerMoved(origin)],
+    ));
+    assert_eq!(hover.len(), 1);
+    for delta in [
+        egui::vec2(24.0, 0.0),
+        egui::vec2(24.0, 0.0),
+        egui::vec2(0.0, 24.0),
+    ] {
+        let target = origin + delta;
+        let was_open = egui::Popup::is_any_open(&context);
+        for event in [
+            egui::Event::PointerMoved(origin),
+            pointer(origin, true),
+            egui::Event::PointerMoved(origin + egui::vec2(7.0, 0.0)),
+        ] {
+            assert_eq!(artwork(&frame(&mut app, size, vec![event])), hover);
+            assert!(!drag::held(&context));
+            assert_eq!(egui::Popup::is_any_open(&context), was_open);
+        }
+        let held = frame(&mut app, size, vec![egui::Event::PointerMoved(target)]);
+        assert_eq!(artwork(&held).len(), 2);
+        assert!(drag::held(&context));
+        let released = frame(&mut app, size, vec![pointer(target, false)]);
+        assert_eq!(artwork(&released).len(), 1);
+        assert!(!drag::held(&context));
+        assert!(egui::Popup::is_any_open(&context));
+    }
+}
+
+#[test]
 fn menu_logo_switches_tint_and_arrow_immediately() {
     let Some(root) = crate::tests::isolated_test_root(
         "logo_menu::tests::menu_logo_switches_tint_and_arrow_immediately",

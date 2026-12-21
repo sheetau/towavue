@@ -4,7 +4,8 @@ use crate::scroll_style::ScrollAreaStyle;
 pub(crate) fn held(context: &egui::Context) -> bool {
     context
         .data(|data| data.get_temp::<State>(state_id()))
-        .is_some_and(|state| state.drag.is_some() && state.section.is_some())
+        .and_then(|state| state.held_section())
+        .is_some()
 }
 
 pub(crate) fn captured(context: &egui::Context) -> bool {

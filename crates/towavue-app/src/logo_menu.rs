@@ -30,6 +30,13 @@ struct State {
     keyboard_origin: bool,
 }
 
+impl State {
+    fn held_section(&self) -> Option<Section> {
+        // The open menu can outlive the drag that selected it.
+        self.drag.filter(|drag| drag.crossed).and(self.section)
+    }
+}
+
 fn state_id() -> egui::Id {
     egui::Id::new("logo-menu-gesture")
 }
@@ -177,7 +184,13 @@ pub(super) fn show_with_recent(
                     let released = matches!(event, egui::Event::PointerButton { .. });
                     if let Some(owned) = &mut state.drag {
                         // Crossing the client edge does not change the gesture origin.
-                        let selected = direction(*pos - owned.origin);
+                        let delta = *pos - owned.origin;
+                        owned.crossed |= delta.length_sq() >= 64.0;
+                        if !owned.crossed && !released {
+                            // Keep an existing menu steady during initial pointer jitter.
+                            continue;
+                        }
+                        let selected = direction(delta);
                         if selected != state.section {
                             state.section = selected;
                             open = selected;
@@ -185,7 +198,6 @@ pub(super) fn show_with_recent(
                                 egui::Popup::close_id(context, popup);
                             }
                         }
-                        owned.crossed |= (*pos - owned.origin).length_sq() >= 64.0;
                         state.suppress |= owned.crossed;
                         if released {
                             if owned.crossed {
@@ -201,7 +213,6 @@ pub(super) fn show_with_recent(
             }
         }
     }
-    let selected = state.drag.and(state.section);
     if state.drag.is_some() {
         if !down {
             state.drag = None;
@@ -222,6 +233,7 @@ pub(super) fn show_with_recent(
         state.section = None;
     }
     let section = state.section;
+    let selected = state.held_section();
     if response.clicked() && !pointer_event && !suppress {
         state.keyboard_origin = true;
     }
@@ -266,7 +278,7 @@ pub(super) fn show_with_recent(
         })
         .inner
     });
-    if let Some(section) = state.drag.and(state.section) {
+    if let Some(section) = selected {
         // This noninteractive label follows gesture ownership, without a hover delay.
         egui::Area::new(response.id.with("drag-section-help"))
             .order(egui::Order::Tooltip)

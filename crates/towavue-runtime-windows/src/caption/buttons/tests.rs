@@ -15,7 +15,7 @@ pub(in crate::caption) fn verify_native_controls(caption: &NativeCaption) {
         pack(point)
     };
     let send = |message, point| {
-        // SAFETY: messages target only the hidden test HWND with scalar coordinates.
+        // SAFETY: messages target only the hidden test HWND with coordinates or its own handle.
         unsafe { SendMessageW(handle, message, None, Some(point)) }
     };
     for scale in [1.0, 1.25, 2.0] {
@@ -50,6 +50,9 @@ pub(in crate::caption) fn verify_native_controls(caption: &NativeCaption) {
             send(WM_CANCELMODE, LPARAM(0));
             assert!(caption.state.controls.pressed.get().is_none());
             send(WM_NCLBUTTONDOWN, screen(button.bounds.center()));
+            send(WM_CAPTURECHANGED, LPARAM(handle.0 as isize));
+            assert_eq!(caption.state.controls.pressed.get(), Some(button.action));
+            assert_eq!(caption.state.controls.hovered.get(), Some(button.action));
             send(
                 WM_LBUTTONUP,
                 pack(POINT {

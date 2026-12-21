@@ -579,6 +579,13 @@ unsafe extern "system" fn caption_proc(
         Rc::from_raw(data as *const CaptionState)
     };
     let state = &*callback_state;
+    if message == WM_CAPTURECHANGED && lparam.0 == handle.0 as isize {
+        // A second button can make winit call SetCapture again with its window
+        // state locked. We still own capture. Cancelling either gesture here
+        // could request a redraw and deadlock on that same lock.
+        // SAFETY: forward the original notification along the live subclass chain.
+        return unsafe { DefSubclassProc(handle, message, wparam, lparam) };
+    }
     if state.client_mouse.observe(message, lparam)
         && let Some(window) = state.window.upgrade()
     {
@@ -1164,6 +1171,58 @@ mod tests {
         }
     }
 
+    fn verify_client_capture(caption: &NativeCaption) {
+        use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture};
+        use winit::event::MouseButton;
+
+        // A reentrant lock would also block the event loop's own deadline.
+        // Bound this synchronous probe in the isolated test child.
+        let (finished, wait) = std::sync::mpsc::channel();
+        let watchdog = std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) =
+                wait.recv_timeout(std::time::Duration::from_secs(5))
+            {
+                eprintln!("Timed out during mouse capture in the caption test child");
+                std::process::exit(1);
+            }
+        });
+        let handle = caption.handle;
+        let send = |message, buttons, point| {
+            // SAFETY: synchronous client messages to our own hidden window only.
+            unsafe { SendMessageW(handle, message, Some(WPARAM(buttons)), Some(LPARAM(point))) };
+        };
+        send(WM_LBUTTONDOWN, 1, 0);
+        send(WM_RBUTTONDOWN, 3, 0);
+        // Also cover systems that omit the redundant SetCapture notification.
+        send(WM_CAPTURECHANGED, 0, handle.0 as isize);
+        send(WM_RBUTTONUP, 1, 0x0010_0008);
+        // SAFETY: query only this thread's capture.
+        assert_eq!(unsafe { GetCapture() }, handle);
+        send(WM_LBUTTONUP, 0, 0x0020_0018);
+        assert!(!caption.take_cancelled_press());
+        assert!(!caption.take_cancelled_secondary_press());
+        assert_eq!(
+            caption.take_client_release(MouseButton::Right),
+            Some((egui::PointerButton::Secondary, (8, 16)))
+        );
+        assert_eq!(
+            caption.take_client_release(MouseButton::Left),
+            Some((egui::PointerButton::Primary, (24, 32)))
+        );
+
+        send(WM_LBUTTONDOWN, 1, 0);
+        // SAFETY: simulate genuine capture loss on this thread's test window.
+        unsafe {
+            assert_eq!(GetCapture(), handle);
+            ReleaseCapture().expect("release test capture");
+        }
+        assert!(caption.take_cancelled_press());
+        send(WM_LBUTTONUP, 0, 0);
+        assert_eq!(caption.take_client_release(MouseButton::Left), None);
+        finished.send(()).expect("notify capture watchdog");
+        watchdog.join().expect("join capture watchdog");
+    }
+
     #[test]
     fn native_caption_owns_subclass_and_preserves_winit_close_delivery() {
         use std::os::windows::process::CommandExt;
@@ -1212,6 +1271,7 @@ mod tests {
                 );
                 let caption = NativeCaption::new(window.clone()).expect("native frame");
                 let handle = caption.handle;
+                verify_client_capture(&caption);
                 verify_move_size_timer(&caption);
                 verify_top_gutter_hits(&caption);
                 assert!(!caption.take_time_settings_changed());

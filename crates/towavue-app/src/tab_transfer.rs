@@ -23,6 +23,8 @@ pub(super) struct MediaTabTransfer {
     edits: Option<EditHistory>,
     source_version: Option<Option<towavue_runtime_windows::FileOperationSource>>,
     saved_source_options: Option<(ExportOptions, Option<towavue_core::VideoTrackId>)>,
+    restart_position: Option<(MediaTime, bool)>,
+    restart_view: Option<window_host::session::View>,
     source_backing: Option<towavue_runtime_windows::RetainedSource>,
     deleted_source: Option<source_backing::DeletedSource>,
     export_path: Option<PathBuf>,
@@ -334,6 +336,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             edits: self.edits.remove(&id),
             source_version: self.source_versions.remove(&id),
             saved_source_options: self.saved_source_options.remove(&id),
+            restart_position: self.restart_positions.remove(&id),
+            restart_view: self.restart_views.remove(&id),
             source_backing: self.source_backings.remove(&id),
             deleted_source: self.deleted_sources.remove(&id),
             export_path: self.export_paths.remove(&id),
@@ -405,6 +409,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         if let Some(options) = transfer.saved_source_options {
             self.saved_source_options.insert(id, options);
+        }
+        if let Some(cursor) = transfer.restart_position {
+            self.restart_positions.insert(id, cursor);
+        }
+        if let Some(view) = transfer.restart_view {
+            self.restart_views.insert(id, view);
         }
         if let Some(backing) = transfer.source_backing {
             self.source_backings.insert(id, backing);

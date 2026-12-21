@@ -531,27 +531,35 @@ fn toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashe
         });
         paint(&mut app, size, density, 3.41, vec![]);
         let preparing = paint(&mut app, size, density, 3.65, vec![]);
-        assert_eq!(
-            loading_indicator(&preparing).and_then(|node| node.value()),
-            Some(Text::UpdatePreparing.in_language(app.language()))
-        );
-        assert!(indicator(&preparing).is_none());
+        assert!(indicator(&preparing).is_some());
+        assert!(loading_indicator(&preparing).is_none());
         app.update_close
             .as_mut()
             .expect("pending update")
             .committing = true;
         let committing = paint(&mut app, size, density, 3.7, vec![]);
-        assert_eq!(
-            loading_indicator(&committing).and_then(|node| node.value()),
-            Some(Text::UpdateRestarting.in_language(app.language()))
-        );
+        assert!(indicator(&committing).is_some());
+        assert!(loading_indicator(&committing).is_none());
         app.fullscreen = true;
         let fullscreen = paint(&mut app, size, density, 3.72, vec![]);
-        let bounds = loading_indicator(&fullscreen)
-            .and_then(|node| node.bounds())
-            .expect("fullscreen restart activity");
-        assert_eq!(bounds.y0, 0.0);
-        assert!((bounds.y1 * f64::from(density) - 1.0).abs() < 0.001);
+        let bounds = fullscreen
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("tree")
+            .nodes
+            .iter()
+            .find_map(|(_, node)| {
+                (node.value() == Some(Text::UpdateRestarting.in_language(app.language()))
+                    && node.role() == egui::accesskit::Role::ProgressIndicator)
+                    .then(|| node.bounds())
+                    .flatten()
+            })
+            .expect("panel activity");
+        assert!(bounds.y0 > 0.0);
+        assert!(
+            (bounds.y1 * f64::from(density) - bounds.y0 * f64::from(density) - 1.0).abs() < 0.001
+        );
         app.fullscreen = false;
         app.update_close = None;
         assert!(indicator(&paint(&mut app, size, density, 3.75, vec![])).is_some());

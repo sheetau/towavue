@@ -1,5 +1,7 @@
 use crate::{MediaKind, MediaTime, PixelCrop};
 
+mod relaunch;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResampleFilter {
     Nearest,

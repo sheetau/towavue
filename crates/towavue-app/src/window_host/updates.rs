@@ -9,6 +9,7 @@ const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 #[derive(Clone, Copy, PartialEq)]
 enum Step {
     Guards,
+    SavingSession,
     Preparing,
     Committing,
     Exiting,
@@ -23,6 +24,9 @@ struct Attempt {
 #[derive(Default)]
 pub(super) struct Updates {
     service: Option<UpdateService>,
+    session: Option<session::Bundle>,
+    preview: bool,
+    restore_failed: bool,
     pub(super) worker_epoch: u64,
     shutdown_requested: bool,
     pub(super) startup: bool,
@@ -51,7 +55,71 @@ impl WindowHost {
         &mut self,
         initial_path: Option<PathBuf>,
     ) -> Result<(), Box<dyn Error>> {
-        self.start_update_worker(initial_path, true)
+        let result = std::env::var("TOWAVUE_UPDATE_RESULT").ok();
+        if !self.updates.restore_failed {
+            match result.as_deref() {
+                Some("success") => self.update_status_text(Text::UpdateComplete),
+                Some("failed") => self.update_status_text(Text::NativePreviousInstallFailed),
+                _ => {}
+            }
+        }
+        match std::env::var("TOWAVUE_UPDATE_PREVIEW").as_deref() {
+            Ok("1" | "complete") => {
+                self.updates.preview = true;
+                self.updates.enabled = true;
+                if result.is_none() {
+                    self.check_updates(false);
+                }
+                Ok(())
+            }
+            _ => self.start_update_worker(initial_path, true),
+        }
+    }
+
+    pub(crate) fn update_restore_failed(&mut self) {
+        self.updates.restore_failed = true;
+        self.update_status_text(Text::UpdateSessionFailure);
+    }
+
+    pub(crate) fn preview_restart(&self) -> Option<String> {
+        self.updates
+            .session
+            .as_ref()
+            .filter(|s| s.keep && self.updates.preview)
+            .map(|s| s.token.clone())
+    }
+
+    fn preview_download(&self) {
+        let Some(proxy) = self.proxy.clone() else {
+            return;
+        };
+        let epoch = self.updates.worker_epoch;
+        let mut version: ReleaseVersion =
+            env!("CARGO_PKG_VERSION").parse().expect("package version");
+        version.2 += 1;
+        std::thread::spawn(move || {
+            for percent in 0..=100 {
+                if proxy
+                    .send_event(Event::Update(
+                        epoch,
+                        UpdateEvent::Downloading { version, percent },
+                    ))
+                    .is_err()
+                {
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(60));
+            }
+            std::thread::sleep(Duration::from_millis(850));
+            let _ = proxy.send_event(Event::Update(
+                epoch,
+                UpdateEvent::Ready {
+                    version,
+                    phase: UpdatePhase::Ready,
+                    startup: false,
+                },
+            ));
+        });
     }
 
     fn start_update_worker(
@@ -94,7 +162,7 @@ impl WindowHost {
     fn update_status(&mut self, message: impl Into<String>) {
         let message = message.into();
         for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
-            app.set_status(message.clone());
+            app.update_panel = Some(crate::updates::Panel::message(message.clone()));
             app.request_redraw();
         }
     }
@@ -104,7 +172,8 @@ impl WindowHost {
     }
 
     pub(super) fn check_updates_on_focus(&mut self) {
-        if self.updates.startup
+        if self.updates.preview
+            || self.updates.startup
             || self.updates.shutdown_requested
             || self.updates.checking
             || self.updates.notice.is_some()
@@ -150,6 +219,8 @@ impl WindowHost {
         self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);
         if let Some(service) = &self.updates.service {
             service.check(manual);
+        } else if self.updates.preview {
+            self.preview_download();
         }
         if manual {
             self.update_status_text(Text::UpdateChecking);
@@ -184,6 +255,8 @@ impl WindowHost {
                     self.updates.deferring = true;
                     if let Some(service) = &self.updates.service {
                         service.defer();
+                    } else if self.updates.preview {
+                        self.update_event(UpdateEvent::Deferred);
                     }
                 } else {
                     self.begin_update(false);
@@ -241,6 +314,19 @@ impl WindowHost {
             });
             return;
         }
+        let snapshot = if !startup
+            && purpose == ClosePurpose::Update
+            && (self.updates.service.is_some() || self.updates.preview)
+        {
+            let Ok(snapshot) = session::Snapshot::capture(self) else {
+                self.updates.notice = None;
+                self.update_status_text(Text::UpdateStartFailed);
+                return;
+            };
+            Some(snapshot)
+        } else {
+            None
+        };
         self.updates.next_token = self
             .updates
             .next_token
@@ -249,7 +335,11 @@ impl WindowHost {
         let token = self.updates.next_token;
         self.updates.attempt = Some(Attempt {
             token,
-            step: Step::Guards,
+            step: if snapshot.is_some() {
+                Step::SavingSession
+            } else {
+                Step::Guards
+            },
             purpose,
         });
         if purpose == ClosePurpose::Update {
@@ -260,10 +350,54 @@ impl WindowHost {
             app.update_close = Some(Close {
                 token,
                 purpose,
-                approved: None,
+                approved: snapshot.is_some().then(|| app.edits.clone()),
                 committing: false,
             });
-            app.request_guarded(GuardedAction::CoordinatedExit(token));
+            if snapshot.is_none() {
+                app.request_guarded(GuardedAction::CoordinatedExit(token));
+            }
+            app.request_redraw();
+        }
+        if let Some(snapshot) = snapshot {
+            let Some(proxy) = self.proxy.clone() else {
+                self.cancel_update(Text::UpdateStartFailed);
+                return;
+            };
+            if std::thread::Builder::new()
+                .name("update-session".into())
+                .spawn(move || {
+                    let result = session::token().and_then(|key| snapshot.store(key));
+                    let _ = proxy.send_event(Event::SessionPrepared(token, result));
+                })
+                .is_err()
+            {
+                self.cancel_update(Text::UpdateStartFailed);
+            }
+        }
+        self.advance_update();
+    }
+
+    pub(super) fn session_prepared(
+        &mut self,
+        token: u64,
+        result: std::io::Result<session::Bundle>,
+    ) {
+        let Some(attempt) = self
+            .updates
+            .attempt
+            .as_mut()
+            .filter(|a| a.token == token && a.step == Step::SavingSession)
+        else {
+            return;
+        };
+        if let Ok(bundle) = result {
+            self.updates.session = Some(bundle);
+            attempt.step = Step::Guards;
+        } else {
+            self.cancel_update(Text::UpdateStartFailed);
+        }
+        if self.updates.attempt.is_some() && !self.update_approvals_current(token) {
+            self.cancel_update(Text::UpdateCancelledChanged);
         }
         self.advance_update();
     }
@@ -298,9 +432,14 @@ impl WindowHost {
         }
         if attempt.purpose == ClosePurpose::Update {
             if let Some(service) = &mut self.updates.service {
-                service.cancel_install(attempt.token);
+                if attempt.step != Step::SavingSession {
+                    service.cancel_install(attempt.token);
+                    self.updates.cancelling = Some(attempt.token);
+                }
+            } else if !self.updates.preview {
+                self.updates.cancelling = Some(attempt.token);
             }
-            self.updates.cancelling = Some(attempt.token);
+            self.updates.session = None;
         }
         self.updates.startup = false;
         for app in self.windows.values_mut() {
@@ -326,6 +465,12 @@ impl WindowHost {
 
     pub(super) fn update_event(&mut self, event: UpdateEvent) {
         match event {
+            UpdateEvent::Downloading { version, percent } => {
+                for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
+                    app.update_panel = Some(crate::updates::Panel::Downloading(version, percent));
+                    app.request_redraw();
+                }
+            }
             UpdateEvent::Disabled => {
                 self.updates.startup = false;
                 self.updates.enabled = false;
@@ -370,8 +515,12 @@ impl WindowHost {
                 phase,
                 startup,
             } => {
+                for app in self.windows.values_mut() {
+                    app.update_panel = None;
+                    app.request_redraw();
+                }
                 self.updates.enabled = true;
-                // Closing a native dialog returns focus to its owner. Don't
+                // Closing the update panel returns focus to its owner. Don't
                 // reopen the same notice on that event or later focus changes.
                 let focus = std::mem::take(&mut self.updates.focus_check);
                 if focus && !self.updates.manual_pending && self.updates.dismissed == Some(version)
@@ -425,6 +574,8 @@ impl WindowHost {
                     }
                     if let Some(service) = &self.updates.service {
                         service.commit(token);
+                    } else if self.updates.preview {
+                        self.update_event(UpdateEvent::Committed(token));
                     }
                 } else {
                     if self
@@ -447,6 +598,10 @@ impl WindowHost {
                     && attempt.step == Step::Committing
                 {
                     attempt.step = Step::Exiting;
+                    if let Some(session) = &mut self.updates.session {
+                        session.keep = true;
+                        self.updates.restart_ready = self.updates.preview;
+                    }
                     self.updates.startup = false;
                     for app in self.windows.values_mut() {
                         app.exit_requested = true;
@@ -490,6 +645,15 @@ impl WindowHost {
                 }
                 self.updates.manual = false;
                 let quiet = std::mem::take(&mut self.updates.focus_check);
+                for app in self.windows.values_mut() {
+                    if matches!(
+                        app.update_panel,
+                        Some(crate::updates::Panel::Downloading(..))
+                    ) {
+                        app.update_panel = None;
+                        app.request_redraw();
+                    }
+                }
                 if operation.is_none() && std::mem::take(&mut self.updates.manual_pending) {
                     self.check_updates(true);
                 } else if !quiet || operation.is_some() {
@@ -546,7 +710,19 @@ impl WindowHost {
                 }
                 self.updates.attempt.as_mut().expect("current attempt").step = Step::Preparing;
                 if let Some(service) = &mut self.updates.service {
-                    service.prepare(token);
+                    service.prepare(
+                        token,
+                        self.updates.session.as_ref().map(|s| s.token.clone()),
+                    );
+                } else if self.updates.preview
+                    && let Some(proxy) = self.proxy.clone()
+                {
+                    let epoch = self.updates.worker_epoch;
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(700));
+                        let _ = proxy
+                            .send_event(Event::Update(epoch, UpdateEvent::HandoffReady(token)));
+                    });
                 }
             }
             return;
@@ -575,7 +751,6 @@ impl WindowHost {
                     .min_by_key(|(key, _)| (Some(**key) != self.last_active_window, **key))
             {
                 app.update_notice = Some(notice);
-                app.open_native_prompt(FallbackPrompt::UpdateNotice(notice));
                 app.request_redraw();
             }
         }

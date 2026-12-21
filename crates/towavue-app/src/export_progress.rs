@@ -167,6 +167,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let pending = self
             .update_close
             .as_ref()
+            .filter(|close| close.purpose == crate::updates::ClosePurpose::LanguageRestart)
             .map(|close| {
                 (
                     LoadingOwner::Restart(close.token),
@@ -676,7 +677,7 @@ fn paint_span(ui: &egui::Ui, track: egui::Rect, start: f32, end: f32) {
     );
 }
 
-fn accessibility(
+pub(crate) fn accessibility(
     ui: &egui::Ui,
     track: egui::Rect,
     id: &'static str,

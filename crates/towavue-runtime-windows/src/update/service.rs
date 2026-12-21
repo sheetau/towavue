@@ -26,6 +26,10 @@ pub enum UpdateEvent {
     Unavailable(UpdateError),
     StartupComplete,
     InstallationInProgress,
+    Downloading {
+        version: ReleaseVersion,
+        percent: u8,
+    },
     Ready {
         version: ReleaseVersion,
         phase: UpdatePhase,
@@ -46,7 +50,7 @@ pub enum UpdateEvent {
 enum Request {
     Check(bool),
     Defer,
-    Prepare(u64, Cancellation),
+    Prepare(u64, Cancellation, Option<String>),
     Commit(u64),
     Cancel(u64),
     Stop,
@@ -111,10 +115,10 @@ impl UpdateService {
     pub fn defer(&self) {
         let _ = self.sender.send(Request::Defer);
     }
-    pub fn prepare(&mut self, token: u64) {
+    pub fn prepare(&mut self, token: u64, session: Option<String>) {
         let cancel = Cancellation::default();
         self.operation = Some((token, cancel.clone()));
-        let _ = self.sender.send(Request::Prepare(token, cancel));
+        let _ = self.sender.send(Request::Prepare(token, cancel, session));
     }
     pub fn commit(&self, token: u64) {
         let _ = self.sender.send(Request::Commit(token));
@@ -310,7 +314,25 @@ fn run(
                         }
                     } else if handoff.is_none() {
                         if let Some(update) = super::check_for_update(installed, &cancel)? {
-                            let update = context.store.download(update, &cancel)?;
+                            let version = update.manifest().version;
+                            let bytes = update.manifest().bytes;
+                            let mut last = 0;
+                            notify(UpdateEvent::Downloading {
+                                version,
+                                percent: 0,
+                            });
+                            let update =
+                                context
+                                    .store
+                                    .download_reporting(update, &cancel, |received| {
+                                        let percent = (received.saturating_mul(100) / bytes.max(1))
+                                            .min(100)
+                                            as u8;
+                                        if percent > last {
+                                            last = percent;
+                                            notify(UpdateEvent::Downloading { version, percent });
+                                        }
+                                    })?;
                             notify(UpdateEvent::Ready {
                                 version: update.version(),
                                 phase: update.phase(),
@@ -334,7 +356,7 @@ fn run(
                     }
                     notify(UpdateEvent::Deferred);
                 }
-                Request::Prepare(token, operation_cancel) => {
+                Request::Prepare(token, operation_cancel, session) => {
                     operation = Some(token);
                     if operation_cancel.is_cancelled() {
                         notify(UpdateEvent::Cancelled(token));
@@ -356,7 +378,8 @@ fn run(
                     match context.store.start_handoff(
                         selected,
                         &context.directory,
-                        initial_path.as_deref(),
+                        initial_path.as_deref().filter(|_| session.is_none()),
+                        session.as_deref(),
                         &operation_cancel,
                     ) {
                         Ok(pending) => {
@@ -587,7 +610,8 @@ mod tests {
         ));
         let operation = Cancellation::default();
         operation.cancel();
-        send.send(Request::Prepare(4, operation)).expect("request");
+        send.send(Request::Prepare(4, operation, None))
+            .expect("request");
         assert!(matches!(next(), UpdateEvent::Cancelled(4)));
         assert_eq!(
             fixture

@@ -49,6 +49,7 @@ mod seek_verification;
 pub(crate) use seek_verification::run as verify_reference_seek;
 mod language;
 mod placement;
+pub(crate) mod session;
 mod source_save;
 mod updates;
 
@@ -66,6 +67,7 @@ pub(crate) struct GraphicsRecoveryRequest {
 pub(crate) enum Event {
     StartupGraphics,
     Launch(towavue_runtime_windows::LaunchRequest),
+    SessionPrepared(u64, std::io::Result<session::Bundle>),
     Update(u64, towavue_runtime_windows::update::UpdateEvent),
     ViewPreferenceFailed(std::io::Error),
     PlaybackVolumePreferenceFailed(std::io::Error),
@@ -700,6 +702,7 @@ impl WindowHost {
                     self.pending_launches.push(request);
                 }
             }
+            Event::SessionPrepared(token, result) => self.session_prepared(token, result),
             Event::Update(epoch, event) => {
                 if epoch == self.updates.worker_epoch {
                     self.update_event(event);

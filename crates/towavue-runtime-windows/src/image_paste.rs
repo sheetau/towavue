@@ -15,6 +15,11 @@ pub struct PastedImage {
 }
 
 impl PastedImage {
+    pub fn reopen(original: RetainedSource) -> Result<Self, crate::image::ImageDecodeError> {
+        let image = Arc::new(crate::image::decode_image(original.original_path())?);
+        Ok(Self { original, image })
+    }
+
     pub fn image(&self) -> &Arc<DecodedImage> {
         &self.image
     }

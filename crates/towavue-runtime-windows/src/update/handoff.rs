@@ -111,6 +111,7 @@ impl UpdateStore {
         mut selected: CachedUpdate,
         installation: &Path,
         initial_path: Option<&Path>,
+        session: Option<&str>,
         cancel: &Cancellation,
     ) -> io::Result<PendingHandoff> {
         if cancel.is_cancelled() {
@@ -142,6 +143,10 @@ impl UpdateStore {
         let result = (|| {
             let executable = powershell()?;
             let mut command = Command::new(&executable);
+            command.env_remove("TOWAVUE_RESTART_SESSION");
+            if let Some(session) = session {
+                command.env("TOWAVUE_RESTART_SESSION", session);
+            }
             command
                 .creation_flags(CREATE_NO_WINDOW.0)
                 .args([

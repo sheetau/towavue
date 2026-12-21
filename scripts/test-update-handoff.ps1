@@ -61,7 +61,7 @@ public static class FixtureApp {
     public static void Main(string[] args) {
         string root = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         string release = Path.Combine(root, "parent.release");
-        if (File.Exists(release)) { File.WriteAllText(Path.Combine(root,"restarted.arguments"),String.Join("\n",args)); return; }
+        if (File.Exists(release)) { File.WriteAllText(Path.Combine(root,"restarted.result"),Environment.GetEnvironmentVariable("TOWAVUE_UPDATE_RESULT")); File.WriteAllText(Path.Combine(root,"restarted.arguments"),String.Join("\n",args)); return; }
         File.WriteAllText(Path.Combine(root,"parent.started"),"started");
         DateTime deadline = DateTime.UtcNow.AddSeconds(90);
         while (!File.Exists(release) && DateTime.UtcNow < deadline) System.Threading.Thread.Sleep(50);
@@ -82,7 +82,7 @@ public static class FixtureSetup {
         string root = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         string command = Environment.CommandLine;
         File.WriteAllText(Path.Combine(root,"setup.called"),command);
-        string prefix = "/S /TOWAVUEUPDATE=1 /TOWAVUEPROGRESS=1 /D=";
+        string prefix = "/S /TOWAVUEUPDATE=1 /D=";
         int at = command.IndexOf(prefix,StringComparison.Ordinal);
         if (at < 0) return 90;
         string destination = command.Substring(at + prefix.Length);
@@ -155,6 +155,8 @@ public static class FixtureSetup {
             } else {
                 $deadline = [DateTime]::UtcNow.AddSeconds(10)
                 while (-not (Test-Path -LiteralPath (Join-Path $installation 'restarted.arguments')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
+                $expectedResult = if ($case -in @('success','missing-media')) { 'success' } else { 'failed' }
+                Assert-True ([IO.File]::ReadAllText((Join-Path $installation 'restarted.result')) -ceq $expectedResult) 'Incorrect restart notification.'
                 $expectedArgument = if ($case -eq 'missing-media') { '' } else { $media }
                 Assert-True ([IO.File]::ReadAllText((Join-Path $installation 'restarted.arguments')) -ceq $expectedArgument) 'Restart did not preserve the expected media argument.'
             }

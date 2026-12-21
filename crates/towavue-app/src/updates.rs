@@ -1,6 +1,8 @@
 use crate::localization::{self, Text};
 use crate::*;
 use towavue_core::release::ReleaseVersion;
+mod panel;
+pub(super) use panel::Panel;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action {

@@ -68,22 +68,34 @@ impl SignedUpdate {
     /// Runs on a worker, into a newly reserved empty read/write staging file.
     /// Incomplete/error output must not be published or executed by the caller.
     pub fn download(&self, file: &mut File, cancel: &Cancellation) -> io::Result<()> {
+        self.receive(file, cancel, |_| {})?;
+        file.sync_all()?;
+        self.verify_file(file)
+    }
+
+    // The store syncs and verifies this same exclusive handle before publishing.
+    fn receive(
+        &self,
+        file: &mut File,
+        cancel: &Cancellation,
+        report: impl FnMut(u64),
+    ) -> io::Result<()> {
         use std::io::{Seek, SeekFrom};
         if file.metadata()?.len() != 0 {
             return Err(errors::text(Text::UpdateStageNotEmpty));
         }
         file.seek(SeekFrom::Start(0))?;
-        http::get(
+        http::get_with_progress(
             &self.manifest.setup_url(),
             self.manifest.bytes,
             file,
             cancel,
+            report,
         )?;
-        file.sync_all()?;
         if cancel.is_cancelled() {
             return Err(io::ErrorKind::Interrupted.into());
         }
-        self.verify_file(file)
+        Ok(())
     }
 
     /// The caller must keep the validated file protected from writes/replacement

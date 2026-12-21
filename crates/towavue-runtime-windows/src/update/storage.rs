@@ -439,7 +439,16 @@ impl UpdateStore {
         update: SignedUpdate,
         cancel: &Cancellation,
     ) -> io::Result<CachedUpdate> {
-        self.prepare(update.clone(), |file| update.download(file, cancel))
+        self.download_reporting(update, cancel, |_| {})
+    }
+
+    pub(super) fn download_reporting(
+        &self,
+        update: SignedUpdate,
+        cancel: &Cancellation,
+        report: impl FnMut(u64),
+    ) -> io::Result<CachedUpdate> {
+        self.prepare(update.clone(), |file| update.receive(file, cancel, report))
     }
 
     fn prepare(

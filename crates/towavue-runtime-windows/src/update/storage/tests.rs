@@ -336,7 +336,7 @@ fn runtime_handoff_refuses_cancellation_and_a_parent_outside_the_registered_appl
     cancelled.cancel();
     let result = fixture
         .store
-        .start_handoff(cached, &installation, None, &cancelled);
+        .start_handoff(cached, &installation, None, None, &cancelled);
     assert!(matches!(result, Err(error) if error.kind() == io::ErrorKind::Interrupted));
     let cached = fixture
         .store
@@ -350,9 +350,10 @@ fn runtime_handoff_refuses_cancellation_and_a_parent_outside_the_registered_appl
             .count(),
         3
     );
-    let result = fixture
-        .store
-        .start_handoff(cached, &installation, None, &Cancellation::default());
+    let result =
+        fixture
+            .store
+            .start_handoff(cached, &installation, None, None, &Cancellation::default());
     let error = match result {
         Err(error) => error,
         Ok(_) => panic!("A test runner must not become an update parent"),

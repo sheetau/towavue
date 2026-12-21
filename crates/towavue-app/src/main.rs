@@ -237,15 +237,39 @@ fn run() -> Result<(), Box<dyn Error>> {
     };
     let mut application =
         window_host::WindowHost::new(initial_path.clone(), Some(event_loop.create_proxy()))?;
-    if initial_path.is_none() && !new_window {
+    let restart = std::env::var(window_host::session::KEY)
+        .ok()
+        .filter(|_| initial_path.is_none() && !new_window);
+    if let Some(token) = restart {
+        if application.resume_update(token).is_err() {
+            application.update_restore_failed();
+        }
+    } else if initial_path.is_none()
+        && !new_window
+        && std::env::var_os("TOWAVUE_UPDATE_PREVIEW").is_none()
+        && std::env::var_os("TOWAVUE_UPDATE_RESULT").is_none()
+    {
         application.prepare_guide();
     }
     application.start_updates(initial_path)?;
     event_loop.run_app(&mut application)?;
+    let preview = application.preview_restart();
     let restart_language = application.language_restart_ready();
     restart::retire_then_restart(application, launch_server, restart_language, |language| {
-        let result = std::env::current_exe()
-            .and_then(|executable| std::process::Command::new(executable).spawn().map(|_| ()));
+        let result = std::env::current_exe().and_then(|executable| {
+            let mut command = std::process::Command::new(executable);
+            command
+                .env_remove(window_host::session::KEY)
+                .env_remove("TOWAVUE_UPDATE_RESULT")
+                .env_remove("TOWAVUE_UPDATE_PREVIEW");
+            if let Some(token) = preview {
+                command
+                    .env(window_host::session::KEY, token)
+                    .env("TOWAVUE_UPDATE_RESULT", "success")
+                    .env("TOWAVUE_UPDATE_PREVIEW", "complete");
+            }
+            command.spawn().map(|_| ())
+        });
         if let Err(error) = &result {
             towavue_runtime_windows::show_restart_failure(language, &error.to_string());
         }
@@ -650,7 +674,6 @@ enum FallbackPrompt {
     LanguageNotice(String),
     LanguageRestart(localization::Language, String),
     ConfigurationWarning(String),
-    UpdateNotice(updates::Notice),
     Recovery {
         position: MediaTime,
         state: PlaybackState,
@@ -1224,6 +1247,9 @@ struct Application<N> {
     path_route: path_history::Route,
     resume_history: Option<towavue_runtime_windows::VideoResumeHistory>,
     resume_owner: Option<resume::Owner>,
+    restart_window: Option<window_host::session::Restore>,
+    restart_views: BTreeMap<TabId, window_host::session::View>,
+    restart_positions: BTreeMap<TabId, (MediaTime, bool)>,
     resume_open: Option<towavue_runtime_windows::VideoResume>,
     resume_revision: u64,
     recent_paths: Vec<PathBuf>,
@@ -1285,6 +1311,7 @@ struct Application<N> {
     about_open: bool,
     guide: Option<guide::Guide>,
     update_notice: Option<updates::Notice>,
+    update_panel: Option<updates::Panel>,
     update_close: Option<updates::Close>,
     path: Option<PathBuf>,
     media_kind: Option<MediaKind>,
@@ -1566,6 +1593,9 @@ where
             path_route: path_history::Route::Direct,
             resume_history: None,
             resume_owner: None,
+            restart_window: None,
+            restart_views: BTreeMap::new(),
+            restart_positions: BTreeMap::new(),
             resume_open: None,
             resume_revision: 0,
             recent_paths: Vec::new(),
@@ -1626,6 +1656,7 @@ where
             about_open: false,
             guide: None,
             update_notice: None,
+            update_panel: None,
             update_close: None,
             path: None,
             media_kind: None,
@@ -1932,7 +1963,15 @@ where
                 ))
             }
         }
-        if let Some(path) = self.initial_path.take() {
+        if let Some(restore) = self.restart_window.take() {
+            if self.restore_window(restore).is_err() {
+                self.update_panel = Some(updates::Panel::message(
+                    localization::Text::UpdateSessionFailure
+                        .in_language(self.language())
+                        .to_owned(),
+                ));
+            }
+        } else if let Some(path) = self.initial_path.take() {
             if path.is_dir() {
                 self.open_folder_path(path);
             } else if self.initial_history_immediate {
@@ -2670,6 +2709,12 @@ where
         {
             self.refresh_folder_snapshot();
         }
+        if let Some(view) = self
+            .displayed_tab
+            .and_then(|id| self.restart_views.remove(&id))
+        {
+            self.restore_update_view(view);
+        }
         if let Some(saved) = saved_playback {
             self.restore_playback_tab(saved, transferred);
             return;
@@ -2720,7 +2765,10 @@ where
         self.playback_origin = self.window_key.map(|key| (key, media_generation));
         // Navigation keeps Filmstrip visible; prime the new session paused so
         // neither audio nor the playback clock advances behind the browser.
-        let paused = self.filmstrip_open;
+        let restart = self
+            .displayed_tab
+            .and_then(|id| self.restart_positions.remove(&id));
+        let paused = self.filmstrip_open || restart.is_some_and(|(_, playing)| !playing);
         match PlaybackSession::open_input_with_tracks(
             self.media_input(&path),
             graphics_device,
@@ -2755,6 +2803,11 @@ where
             && let Some(resume) = resume
         {
             self.install_resume(resume);
+        }
+        if self.session.is_some()
+            && let Some((time, _)) = restart
+        {
+            self.seek_to(time);
         }
         if self.media_duration.is_none() {
             self.load_duration(path.clone());
@@ -4915,6 +4968,7 @@ where
                 actions.push(UiAction::FinishResize(action));
             }
         }
+        self.draw_update_panel(&context, actions);
         tab_focus::finish(
             &context,
             self.image_loading || self.state == PlaybackState::Loading,
@@ -10880,6 +10934,8 @@ where
         self.path_history.remove(&id);
         self.filmstrip_browser
             .remove_tab(id, self.ui_context.as_ref());
+        self.restart_views.remove(&id);
+        self.restart_positions.remove(&id);
         self.source_versions.remove(&id);
         self.saved_source_options.remove(&id);
         self.source_backings.remove(&id);
@@ -11321,6 +11377,8 @@ where
             let id = tab.id;
             tab.target.set_current_path(path.clone(), kind);
             self.edits.insert(id, EditHistory::default());
+            self.restart_views.remove(&id);
+            self.restart_positions.remove(&id);
             self.source_versions.remove(&id);
             self.saved_source_options.remove(&id);
             self.source_backings.remove(&id);
@@ -11653,7 +11711,6 @@ where
             FallbackPrompt::ClearRecent
                 | FallbackPrompt::Guard
                 | FallbackPrompt::ExportError
-                | FallbackPrompt::UpdateNotice(_)
                 | FallbackPrompt::LanguageNotice(_)
                 | FallbackPrompt::LanguageRestart(..)
         ) && self
@@ -11686,13 +11743,6 @@ where
             FallbackPrompt::ClearRecent | FallbackPrompt::LanguageRestart(..)
         ) {
             self.set_status(towavue_core::localization::formatted::confirmation_failed(
-                self.language(),
-                &error.message(self.language()),
-            ));
-        }
-        if matches!(prompt, FallbackPrompt::UpdateNotice(_)) {
-            self.handle_update_action(updates::Action::Dismiss);
-            self.set_status(towavue_core::localization::formatted::update_notice_failed(
                 self.language(),
                 &error.message(self.language()),
             ));
@@ -11740,11 +11790,6 @@ where
                     (self.notify)(AppEvent::RestartLanguage(language));
                 }
             }
-            FallbackPrompt::UpdateNotice(_) => self.handle_update_action(match response {
-                PromptResponse::Yes => updates::Action::Install,
-                PromptResponse::No => updates::Action::NextLaunch,
-                _ => updates::Action::Dismiss,
-            }),
             FallbackPrompt::Recovery {
                 position, state, ..
             } if response == PromptResponse::Retry => {
@@ -12511,7 +12556,6 @@ where
         self.image_paste.pending.is_some()
             || self.about_open
             || self.guide.is_some()
-            || self.update_notice.is_some()
             || self.update_is_held() && !same_update
             || self.file_operations.busy()
             || self.original_files.busy()

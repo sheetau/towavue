@@ -22,18 +22,6 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
                 (message.clone(), PromptButtons::RestartApplication)
             }
             FallbackPrompt::ConfigurationWarning(message) => (message.clone(), PromptButtons::Ok),
-            FallbackPrompt::UpdateNotice(notice) => (
-                formatted::native_update_notice(
-                    language,
-                    &notice.version.to_string(),
-                    if notice.failed {
-                        text(Text::NativePreviousInstallFailed)
-                    } else {
-                        ""
-                    },
-                ),
-                PromptButtons::InstallUpdate,
-            ),
             FallbackPrompt::Recovery { error, .. } => (
                 formatted::native_recovery(language, error),
                 PromptButtons::RetryCancel,
@@ -81,7 +69,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{MediaTime, PlaybackState, updates};
+    use crate::{MediaTime, PlaybackState};
 
     #[test]
     fn japanese_native_prompt_content_preserves_actions_and_literal_user_values() {
@@ -105,13 +93,6 @@ mod tests {
             }
         ));
         assert!(!app.exit_requested);
-        let (message, buttons) =
-            app.native_prompt_content(&FallbackPrompt::UpdateNotice(updates::Notice {
-                version: "1.0.3".parse().expect("version"),
-                failed: true,
-            }));
-        assert!(message.contains("バージョン1.0.3") && message.contains("前回のインストール"));
-        assert!(matches!(buttons, PromptButtons::InstallUpdate));
         let error = "external {error} 0x80004005";
         let (message, buttons) = app.native_prompt_content(&FallbackPrompt::Recovery {
             position: MediaTime::ZERO,

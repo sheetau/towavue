@@ -81,6 +81,16 @@ pub(super) fn get(
     output: &mut impl Write,
     cancel: &Cancellation,
 ) -> io::Result<u64> {
+    get_with_progress(url, maximum, output, cancel, |_| {})
+}
+
+pub(super) fn get_with_progress(
+    url: &str,
+    maximum: u64,
+    output: &mut impl Write,
+    cancel: &Cancellation,
+    mut report: impl FnMut(u64),
+) -> io::Result<u64> {
     parts(url)?;
     let start = Instant::now();
     check(cancel, start)?;
@@ -208,6 +218,7 @@ pub(super) fn get(
                 return Err(super::errors::text(Text::UpdateResponseSizeLimit));
             }
             output.write_all(&buffer[..count as usize])?;
+            report(total);
         }
     }
     Err(super::errors::text(Text::UpdateRedirectLimit))

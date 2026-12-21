@@ -28,7 +28,12 @@ fn japanese_update_notices_preserve_states_external_details_and_guarded_edits() 
         let history = host.windows[&second].edits.clone();
         let check = |host: &mut WindowHost, expected: &str| {
             for app in host.windows.values_mut() {
-                assert_eq!(app.status_notice().as_deref(), Some(expected));
+                assert_eq!(
+                    app.update_panel
+                        .as_ref()
+                        .and_then(crate::updates::Panel::text),
+                    Some(expected)
+                );
                 assert!(!app.exit_requested);
                 let context = app.ui_context.clone().expect("context");
                 let mut output = egui::FullOutput::default();
@@ -42,7 +47,7 @@ fn japanese_update_notices_preserve_states_external_details_and_guarded_edits() 
                             ..Default::default()
                         },
                         |ui| {
-                            app.draw_status_bar(ui, &mut Vec::new(), &mut Vec::new());
+                            app.draw_update_panel(ui.ctx(), &mut Vec::new());
                         },
                     );
                 }
@@ -337,16 +342,7 @@ fn ready(host: &mut WindowHost, phase: UpdatePhase, startup: bool) {
 
 fn choose(host: &mut WindowHost, key: WindowKey, action: Action) {
     let app = host.windows.get_mut(&key).expect("window");
-    if matches!(app.native_prompt, Some(FallbackPrompt::UpdateNotice(_))) {
-        app.finish_native_prompt(Ok(match action {
-            Action::Install => PromptResponse::Yes,
-            Action::NextLaunch => PromptResponse::No,
-            Action::Dismiss => PromptResponse::Cancel,
-            _ => panic!("unexpected native update choice"),
-        }));
-    } else {
-        app.handle_update_action(action);
-    }
+    app.handle_update_action(action);
     crate::window_host::tests::drain_captured(host);
 }
 
@@ -373,10 +369,10 @@ fn focus_checks_are_silent_and_manual_checks_reach_the_active_owner() {
     assert!(!host.updates.checking);
     assert_eq!(
         host.windows[&first]
-            .status_message
+            .update_panel
             .as_ref()
-            .expect("unchanged status")
-            .0,
+            .and_then(crate::updates::Panel::text)
+            .expect("unchanged panel"),
         "unchanged"
     );
     host.check_updates_on_focus();
@@ -397,7 +393,7 @@ fn focus_checks_are_silent_and_manual_checks_reach_the_active_owner() {
     choose(&mut host, second, Action::Check);
     assert!(host.updates.manual);
     ready(&mut host, UpdatePhase::Ready, false);
-    assert!(host.windows[&second].native_prompt.is_some());
+    assert!(host.windows[&second].update_notice.is_some());
 }
 
 #[test]
@@ -428,11 +424,9 @@ fn native_update_dismissal_does_not_schedule_or_reopen_and_errors_keep_their_rea
     let (mut host, first, _) = host();
     ready(&mut host, UpdatePhase::Ready, false);
     let app = host.windows.get_mut(&first).expect("window");
-    assert!(matches!(
-        app.native_prompt,
-        Some(FallbackPrompt::UpdateNotice(_))
-    ));
-    app.finish_native_prompt(Ok(PromptResponse::Cancel));
+    assert!(app.native_prompt.is_none() && app.update_notice.is_some());
+    assert!(!app.modal_input_blocked());
+    app.handle_update_action(Action::Dismiss);
     host.advance_update();
     assert!(
         host.windows[&first].native_prompt.is_none(),
@@ -455,9 +449,9 @@ fn native_update_dismissal_does_not_schedule_or_reopen_and_errors_keep_their_rea
     );
     assert_eq!(
         host.windows[&first]
-            .status_message
+            .update_panel
             .as_ref()
-            .map(|(text, _)| text.as_str()),
+            .and_then(crate::updates::Panel::text),
         host.updates.unavailable.as_deref()
     );
 }
@@ -776,7 +770,7 @@ fn update_status_in_language(language: crate::localization::Language) {
                         .expect("accessibility");
                     let cancel = tree.nodes.iter().find(|(_, node)| {
                         node.label()
-                            == Some(crate::localization::Text::UpdateCancel.in_language(language))
+                            == Some(crate::localization::Text::Cancel.in_language(language))
                     });
                     if committing {
                         assert!(cancel.is_none());
@@ -787,10 +781,8 @@ fn update_status_in_language(language: crate::localization::Language) {
                         let area = context
                             .memory(|memory| memory.area_rect("update-status"))
                             .expect("update status area");
-                        assert!(
-                            (bounds.x0 as f32 - area.left() - chrome::TAB_PADDING).abs()
-                                <= 1.0 / density
-                        );
+                        assert!(area.right() > 570.0 && area.bottom() > 330.0);
+                        assert!(area.contains(egui::pos2(bounds.x0 as f32, bounds.y0 as f32)));
                         let label = crate::localization::Text::Cancel.in_language(language);
                         let text = output
                             .shapes
@@ -805,7 +797,7 @@ fn update_status_in_language(language: crate::localization::Language) {
                         assert!(!text.galley.elided);
                         assert!(f64::from(text.pos.x) >= bounds.x0);
                         assert!(f64::from(text.pos.x + text.galley.size().x) <= bounds.x1);
-                        assert!(bounds.y0 >= f64::from(360.0 - chrome::STATUS_HEIGHT));
+                        assert!(bounds.y0 >= f64::from(area.top()));
                         assert!(bounds.y1 <= 360.0);
                         cancel_position = Some(egui::pos2(
                             ((bounds.x0 + bounds.x1) * 0.5) as f32,
@@ -1170,7 +1162,10 @@ fn update_worker_restart_refusal_uses_host_language_without_changing_edits() {
         assert!(host.updates.service.is_none() && host.updates.attempt.is_none());
         for key in [first, second] {
             assert_eq!(
-                host.windows[&key].status_notice().as_deref(),
+                host.windows[&key]
+                    .update_panel
+                    .as_ref()
+                    .and_then(crate::updates::Panel::text),
                 Some(expected)
             );
             assert!(!host.windows[&key].exit_requested);
@@ -1178,4 +1173,94 @@ fn update_worker_restart_refusal_uses_host_language_without_changing_edits() {
         assert_eq!(host.windows[&second].edits, edits);
         assert_eq!(std::fs::read(&source).expect("source retained"), bytes);
     }
+}
+
+#[test]
+fn update_session_round_trip_keeps_order_uncommitted_edits_and_paste_until_all_windows_restore() {
+    use super::session::*;
+    use towavue_runtime_windows::{FileOperationSource, RetainedSource};
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::updates::tests::update_session_round_trip_keeps_order_uncommitted_edits_and_paste_until_all_windows_restore",
+    ) else {
+        return;
+    };
+    let path = root.join("日本 語.bmp");
+    crate::tab_transfer::tests::bitmap(&path);
+    let (mut old, first, second) = host();
+    let id = attach(&mut old, first, &path, true);
+    let app = old.windows.get_mut(&first).expect("first");
+    app.image_view.zoom = ZoomMode::Custom(1.75);
+    app.image_view.pan = (2.0, -3.0);
+    let original = RetainedSource::capture(&FileOperationSource::capture(&path).expect("stamp"))
+        .expect("original");
+    let app = old.windows.get_mut(&second).expect("second");
+    let paste = app.tabs.open_untitled_image();
+    app.source_backings.insert(paste, original);
+    app.edits
+        .entry(paste)
+        .or_default()
+        .push(EditOperation::FlipVertical, MediaKind::Image);
+    app.tabs.reorder(paste, 0);
+    let history = old.windows[&first].edits[&id].clone();
+    let key = token().expect("token");
+    let mut bundle = Snapshot::capture(&old)
+        .expect("snapshot")
+        .store(key.clone())
+        .expect("save");
+    let dir = std::env::temp_dir().join(format!("towavue-restart-{key}"));
+    assert_eq!(std::fs::read_dir(&dir).expect("files").count(), 2);
+    bundle.keep = true;
+    drop(bundle);
+    drop(old);
+    let mut new = WindowHost::new(None, None).expect("host");
+    new.resume_update(key).expect("resume");
+    assert_eq!(new.windows.len(), 2);
+    for (index, app) in new.windows.values_mut().enumerate() {
+        assert!(dir.exists());
+        app.ui_context = Some(crate::fonts::test_context());
+        let restore = app.restart_window.take().expect("pending");
+        app.restore_window(restore).expect("restored");
+        let active = app.tabs.active_id().expect("active");
+        assert!(app.edits[&active].is_dirty());
+        if index == 0 {
+            assert_eq!(app.edits[&active], history);
+            assert_eq!(app.image_view.zoom, ZoomMode::Custom(1.75));
+            assert_eq!(app.image_view.pan, (2.0, -3.0));
+            assert_eq!(app.path.as_ref(), Some(&path));
+        } else {
+            assert_eq!(app.tabs.tab_ids().next(), Some(active));
+            assert!(app.source_backings[&active].original_path().exists());
+            assert!(app.path.is_none());
+        }
+    }
+    assert!(!dir.exists());
+}
+
+#[test]
+fn update_progress_and_expiry_leave_other_status_and_input_available() {
+    let (mut host, first, _) = host();
+    host.update_event(UpdateEvent::Downloading {
+        version: ReleaseVersion(1, 1, 1),
+        percent: 42,
+    });
+    let app = host.windows.get_mut(&first).expect("first");
+    assert!(matches!(
+        app.update_panel,
+        Some(crate::updates::Panel::Downloading(_, 42))
+    ));
+    assert!(!app.modal_input_blocked());
+    ready(&mut host, UpdatePhase::Ready, false);
+    let app = host.windows.get_mut(&first).expect("first");
+    assert!(!app.modal_input_blocked());
+    assert!(app.update_notice.is_some());
+    app.update_notice = None;
+    app.update_panel = Some(crate::updates::Panel::Message(
+        "complete".into(),
+        Instant::now(),
+    ));
+    let ctx = crate::fonts::test_context();
+    let _ = ctx.run_ui(Default::default(), |ui| {
+        app.draw_update_panel(ui.ctx(), &mut vec![])
+    });
+    assert!(app.update_panel.is_none());
 }

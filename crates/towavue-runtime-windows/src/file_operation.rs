@@ -110,6 +110,12 @@ pub struct FileOperationSource {
 }
 
 impl FileOperationSource {
+    /// Stable identity and version for matching reopened tabs after an update.
+    pub fn restart_stamp(&self) -> [u64; 5] {
+        let s = self.stamp;
+        [s.volume.into(), s.index, s.length, s.created, s.written]
+    }
+
     pub(crate) fn stamp(&self) -> Stamp {
         self.stamp
     }

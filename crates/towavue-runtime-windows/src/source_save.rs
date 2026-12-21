@@ -237,6 +237,22 @@ struct Original {
 pub struct RetainedSource(Arc<Original>);
 
 impl RetainedSource {
+    /// Adopt an immutable update snapshot through a second name on the same
+    /// volume. Keep the recovery name intact until all windows acknowledge it.
+    pub fn reopen_snapshot(expected: &FileOperationSource) -> Result<Self, FileOperationError> {
+        let files = Files::under(expected.path(), &std::env::temp_dir(), "retained")?;
+        if fs::hard_link(expected.path(), &files.original).is_err() {
+            return Self::capture(expected);
+        }
+        let source = expected.with_path(files.original.clone());
+        let lease = source.verify_for_copy()?;
+        Ok(Self(Arc::new(Original {
+            _lease: lease,
+            source,
+            _files: files,
+        })))
+    }
+
     #[expect(
         clippy::permissions_set_readonly_false,
         reason = "Windows-only: clear FILE_ATTRIBUTE_READONLY on the owned copy for final cleanup; no Unix mode bits"

@@ -240,7 +240,7 @@ foreach ($mode in @('Apply','Rollback')) {
     Assert-True ((Get-Snapshot $pair) -ceq $before) 'Locked transaction partially changed files.'
     Invoke-TowavueUpdateTransaction -Mode $mode @token | Out-Null
 }
-foreach ($kind in @('journal','backup','stage','old-change','new-change','keep-change','new-missing','incoming-change','collision','retired-change','receipt-change')) {
+foreach ($kind in @('journal','backup','stage','old-change','new-change','keep-receipt','keep-change','new-missing','incoming-change','collision','retired-change','receipt-change')) {
     $pair = New-Pair $kind
     $token = Get-Token (New-TowavueUpdateTransaction @pair)
     $mode = 'Apply'
@@ -250,6 +250,13 @@ foreach ($kind in @('journal','backup','stage','old-change','new-change','keep-c
         'stage' { Write-Trial (Join-Path $token.TransactionDirectory '0.new') 'corrupt'; 'recovery source differs' }
         'old-change' { Write-Trial (Join-Path $pair.InstallDirectory 'towavue.exe') 'user replacement'; 'differs from its recorded bytes' }
         'new-change' { Invoke-TowavueUpdateTransaction -Mode Apply @token | Out-Null; Write-Trial (Join-Path $pair.InstallDirectory 'towavue.exe') 'user replacement'; $mode = 'Rollback'; 'unknown state' }
+        'keep-receipt' {
+            $journal = Get-Content -LiteralPath (Join-Path $token.TransactionDirectory 'journal.json') -Encoding UTF8 -Raw | ConvertFrom-Json
+            $slot = [Array]::IndexOf($journal.entries.name, 'keep.dll')
+            Assert-True ($slot -ge 0) 'Missing unchanged fixture.'
+            Write-Trial (Join-Path $token.TransactionDirectory "$slot.published") 'unexpected receipt'
+            'already used'
+        }
         'keep-change' { Invoke-TowavueUpdateTransaction -Mode Apply @token | Out-Null; Write-Trial (Join-Path $pair.InstallDirectory 'keep.dll') 'user replacement of an unchanged file'; $mode = 'Rollback'; 'unknown state' }
         'new-missing' { Invoke-TowavueUpdateTransaction -Mode Apply @token | Out-Null; [IO.File]::Move((Join-Path $pair.InstallDirectory 'towavue.exe'),(Join-Path $trialRoot 'removed-by-user.exe')); $mode = 'Rollback'; 'unknown state' }
         'incoming-change' { Write-Trial (Join-Path $pair.IncomingPayloadDirectory 'towavue.exe') 'changed input'; 'differs from its recorded bytes' }

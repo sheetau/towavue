@@ -200,3 +200,25 @@ if ($shortLength -gt 0 -and $shortPath.ToString() -ne $pair.InstallDirectory) {
 }
 else { Write-Output 'SKIP: this fixture directory has no distinct DOS short path; alias normalization was not exercised.' }
 Write-Output "PASS: read-only actions/metadata, replacement and user-file protection, repeat/cwd, twelve unsafe names, seven schema/identity cases, collision/extra payload, marker mismatch/encoding, lock/retry, overlap and junction refusal. Evidence: $trialRoot"
+
+# Installed paths must survive insertions, removals and duplicate leaf names.
+. (Join-Path $PSScriptRoot 'setup-companion-paths.ps1')
+$slots = Read-TowavueCompanionSlots
+$binding = Get-TowavueCompanionPath $slots 'BINDING.json'
+Assert-True ($binding -ceq 'companion-records/0000-BINDING.json') 'Released binding moved.'
+$added = Get-TowavueCompanionPath $slots 'catalog/new-material-v1/LICENSE'
+$other = Get-TowavueCompanionPath $slots 'catalog/another-material-v1/LICENSE'
+Assert-True ($added -cne $other -and $added -cmatch '^companion-records/p[0-9a-f]{16}-LICENSE$') 'New companion names collide.'
+Assert-True ((Get-TowavueCompanionPath $slots 'catalog/new-material-v1/LICENSE') -ceq $added) 'Companion path depends on insertion order.'
+
+# Exercise the final one-file batch as well as the parallel failure path.
+$pair = New-Pair 'multi-batch'
+$root = $pair.IncomingPayloadDirectory
+for ($n = 0; $n -lt 248; $n++) { [IO.File]::WriteAllText((Join-Path $root "$n.txt"), 'test', $utf8) }
+$records = @(Get-ChildItem -LiteralPath $root -File | ForEach-Object { Get-Record $root $_.Name })
+Assert-True ($records.Count -eq 251) 'Unexpected batch fixture size.'
+$pair.IncomingOwnershipId = Set-Inventory $root $records
+& $planner @pair | Out-Null
+Write-Trial (Join-Path $root '245.txt') 'changed'
+Expect-Failure $pair 'differs from its recorded bytes'
+Write-Output 'PASS: stable companion names, multi-batch inventory and changed-file rejection.'

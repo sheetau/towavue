@@ -141,12 +141,18 @@ function Invoke-TowavueUpdateTransaction {
         $sources = @{}
         $restorePaths = @{}
         $names = @{}
+        $unchanged = [Collections.Generic.List[int]]::new()
         Write-Verbose 'Verifying recovery files and acquiring installed-file handles.'
         for ($index = 0; $index -lt $journal.entries.Count; $index++) {
             $entry = $journal.entries[$index]
             if ($entry.name -notin @('Uninstall.exe','towavue-install.ini','licenses/INSTALLED-FILES.json')) { Assert-Name $entry.name }
             if ($names.ContainsKey($entry.name)) { throw 'Duplicate update journal target.' }
             $names.Add($entry.name,$true)
+            if ($Mode -eq 'Apply' -and $entry.action -eq 'keep' -and $entry.name -ine 'towavue.exe' -and
+                $entry.before -and (Test-UpdateRecord $entry.before $entry.after)) {
+                $unchanged.Add($index)
+                continue
+            }
             foreach ($side in @('old','new')) {
                 if ($entry.action -eq 'keep' -and $entry.name -ine 'towavue.exe') { break }
                 $expected = if ($side -eq 'old') { $entry.before } else { $entry.after }
@@ -158,9 +164,8 @@ function Invoke-TowavueUpdateTransaction {
                 if (-not (Test-UpdateRecord (Get-UpdateStreamRecord $stream) $expected)) { throw "Update recovery source differs: $index.$side" }
                 $sources["$index.$side"] = $stream
             }
-            $receiptPath = Join-Path $directory "$index.published"
-            Assert-LocalPath $receiptPath
-            $published = Test-Path -LiteralPath $receiptPath
+            $receiptPath = [IO.Path]::Combine($directory, "$index.published")
+            $published = [TowavueUpdatePaths]::Inspect($receiptPath)
             if ($published) {
                 if ($Mode -eq 'Apply') { throw 'Update transaction was already used; prepare a new one.' }
                 $stream = [IO.File]::Open($receiptPath,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
@@ -172,9 +177,8 @@ function Invoke-TowavueUpdateTransaction {
             $retired = $false
             $rollbackRetired = $false
             foreach ($phase in @('apply','rollback')) {
-                $path = Join-Path $directory "$index.$phase-retired"
-                Assert-LocalPath $path
-                if (-not (Test-Path -LiteralPath $path)) { continue }
+                $path = [IO.Path]::Combine($directory, "$index.$phase-retired")
+                if (-not [TowavueUpdatePaths]::Inspect($path)) { continue }
                 if ($Mode -eq 'Apply') { throw 'Update transaction was already used; prepare a new one.' }
                 $stream = [TowavueUpdatePaths]::OpenTarget($path,[IO.FileShare]::Delete)
                 $held.Add($stream)
@@ -186,10 +190,9 @@ function Invoke-TowavueUpdateTransaction {
                 if ($phase -eq 'apply') { $restorePaths[$index] = $path }
                 if ($phase -eq 'rollback') { $rollbackRetired = $true }
             }
-            $path = Join-Path $install $entry.name
-            Assert-LocalPath $path
+            $path = [IO.Path]::Combine($install, $entry.name.Replace('/','\'))
             $actual = $null
-            if (Test-Path -LiteralPath $path) {
+            if ([TowavueUpdatePaths]::Inspect($path)) {
                 if ([TowavueUpdatePaths]::Expand($path) -ine $path) { throw 'Update target uses a short-name alias.' }
                 # Deny new readers/writers, including executable image opens,
                 # while permitting our same-volume namespace replacement.
@@ -206,6 +209,12 @@ function Invoke-TowavueUpdateTransaction {
             if ($Mode -eq 'Rollback' -and -not $old -and $entry.before -and
                 (-not $restorePaths[$index] -or -not (Test-Path -LiteralPath (Split-Path -Parent $path) -PathType Container))) { throw 'Original retired file or its parent is unavailable; preserve the installation.' }
             $current[$index] = $actual
+        }
+        if ($unchanged.Count) {
+            $kept = @($journal.entries[$unchanged.ToArray()])
+            $records = @($kept.before)
+            [TowavueUpdatePaths]::HoldUnchanged($install,$directory,$unchanged.ToArray(),$kept.name,$records.bytes,$records.sha256,$held)
+            foreach ($index in $unchanged) { $current[$index] = $journal.entries[$index].before }
         }
         # No installed-file mutation occurs before all source and target checks.
         $needsChange = $false

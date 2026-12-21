@@ -45,16 +45,18 @@ function Read-Inventory([string]$Root,[string]$OwnershipId,[string]$Label) {
     }
     if (-not $files.ContainsKey('towavue.exe')) { throw 'Update inventory has no application executable.' }
     $verified = 0
+    $batch = [Collections.Generic.List[object]]::new()
     foreach ($name in $files.Keys) {
         $parent = $name
         while ($parent.Contains('/')) {
             $parent = $parent.Substring(0,$parent.LastIndexOf('/'))
             if ($files.ContainsKey($parent)) { throw 'Update inventory contains a file/directory collision.' }
         }
-        $actual = Get-Record $Root $name
-        if ($actual.bytes -ne $files[$name].bytes -or $actual.sha256 -cne $files[$name].sha256) { throw "Update file differs from its recorded bytes; preserve the replacement: $name" }
-        $verified++
-        if ($verified % 250 -eq 0 -or $verified -eq $files.Count) {
+        $batch.Add($files[$name])
+        if ($batch.Count -eq 250 -or $verified + $batch.Count -eq $files.Count) {
+            [TowavueUpdatePaths]::VerifyBatch($Root,$batch.name,$batch.bytes,$batch.sha256,($Label -eq 'installed'))
+            $verified += $batch.Count
+            $batch.Clear()
             Write-Verbose "Verified $Label files: $verified of $($files.Count)."
         }
     }
@@ -119,10 +121,9 @@ foreach ($name in $names) {
     $action = if (-not $old) { 'add' } elseif (-not $next) { 'remove' } elseif ($old.sha256 -ceq $next.sha256 -and $old.bytes -eq $next.bytes) { 'keep' } else { 'replace' }
     $actions.Add([pscustomobject]@{name=$name;action=$action;before=$old;after=$next})
 }
-# A read/write exclusive open performs no writes, but detects access and sharing
-# failures (including a running executable). This snapshot is not a retained lock;
-# an eventual updater must repeat validation immediately before replacement.
-foreach ($name in $oldFiles.Keys) {
+# Inventory members were opened exclusively during verification. Also check
+# installer-owned metadata outside the list. Apply reacquires retained handles.
+foreach ($name in @('licenses/INSTALLED-FILES.json','towavue-install.ini','Uninstall.exe')) {
     $stream = [TowavueUpdatePaths]::OpenTarget((Join-Path $InstallDirectory $name),[IO.FileShare]::None)
     $stream.Dispose()
 }

@@ -551,7 +551,6 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::UpdateInstalledOnly => "Las actualizaciones automáticas están disponibles en una copia de producción instalada.",
         Text::UpdateDownloading => "Descargando actualización",
         Text::UpdateVerifying => "Verificando actualización…",
-        Text::DismissUpdate => "Cerrar notificación",
         Text::UpdateReadyTitle => "Actualización lista",
         Text::UpdateComplete => "Actualización completada",
         Text::UpdateSessionFailure => "No se pudo restaurar la sesión. Se conservaron los datos de recuperación.",

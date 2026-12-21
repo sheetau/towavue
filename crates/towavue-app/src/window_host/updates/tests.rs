@@ -383,16 +383,18 @@ fn focus_checks_are_silent_and_manual_checks_reach_the_active_owner() {
     ready(&mut host, UpdatePhase::Ready, false);
     assert!(host.windows[&first].update_notice.is_none());
     assert!(host.windows[&second].update_notice.is_some());
-    choose(&mut host, second, Action::Dismiss);
+    choose(&mut host, second, Action::NextLaunch);
+    host.update_event(UpdateEvent::Deferred);
     let periodic = host.updates.next_check;
     host.check_updates_on_focus();
     assert!(host.updates.focus_check);
-    ready(&mut host, UpdatePhase::Ready, false);
+    // The service returns Current for automatic checks of a scheduled update.
+    host.update_event(UpdateEvent::Current);
     assert_eq!(periodic, host.updates.next_check);
     assert!(!host.updates.checking && host.updates.notice.is_none());
     choose(&mut host, second, Action::Check);
     assert!(host.updates.manual);
-    ready(&mut host, UpdatePhase::Ready, false);
+    ready(&mut host, UpdatePhase::NextLaunch, false);
     assert!(host.windows[&second].update_notice.is_some());
 }
 
@@ -415,9 +417,9 @@ fn downloaded_notice_waits_for_a_native_owner_window() {
 }
 
 #[test]
-fn native_update_dismissal_does_not_schedule_or_reopen_and_errors_keep_their_reason() {
+fn ready_update_requires_a_choice_and_errors_keep_their_reason() {
     let Some(_root) = crate::tests::isolated_test_root(
-        "window_host::updates::tests::native_update_dismissal_does_not_schedule_or_reopen_and_errors_keep_their_reason",
+        "window_host::updates::tests::ready_update_requires_a_choice_and_errors_keep_their_reason",
     ) else {
         return;
     };
@@ -426,17 +428,14 @@ fn native_update_dismissal_does_not_schedule_or_reopen_and_errors_keep_their_rea
     let app = host.windows.get_mut(&first).expect("window");
     assert!(app.native_prompt.is_none() && app.update_notice.is_some());
     assert!(!app.modal_input_blocked());
-    app.handle_update_action(Action::Dismiss);
+    assert!(!app.dismiss_overlay_or_fullscreen());
     host.advance_update();
-    assert!(
-        host.windows[&first].native_prompt.is_none(),
-        "queued choice must not reopen the prompt"
-    );
-    crate::window_host::tests::drain_captured(&mut host);
-    host.advance_update();
-    assert!(
-        host.updates.notice.is_none() && host.updates.attempt.is_none() && !host.updates.deferring
-    );
+    assert!(host.windows[&first].update_notice.is_some());
+    assert!(host.updates.attempt.is_none() && !host.updates.deferring);
+    choose(&mut host, first, Action::NextLaunch);
+    assert!(host.updates.deferring);
+    host.update_event(UpdateEvent::Deferred);
+    assert!(host.updates.notice.is_none());
     assert!(host.windows.values().all(|app| !app.exit_requested));
     host.update_event(UpdateEvent::Unavailable(
         "Run Setup to recover the installation.".into(),
@@ -1258,7 +1257,13 @@ fn update_progress_and_expiry_leave_other_status_and_input_available() {
     assert!(!app.modal_input_blocked());
     assert!(app.update_notice.is_some());
     app.update_notice = None;
-    app.update_panel = Some(crate::updates::Panel::Message(
+    host.update_status_text(Text::UpdateComplete);
+    let app = host.windows.get_mut(&first).expect("first");
+    assert!(matches!(
+        app.update_panel,
+        Some(crate::updates::Panel::RestartResult(..))
+    ));
+    app.update_panel = Some(crate::updates::Panel::RestartResult(
         "complete".into(),
         Instant::now(),
     ));
@@ -1281,7 +1286,7 @@ fn update_panel_stays_inside_media_and_elides_long_titles_without_resizing() {
             "Short".to_string(),
             "Very long update information ".repeat(12),
         ] {
-            app.update_panel = Some(crate::updates::Panel::message(title.clone()));
+            app.update_panel = Some(crate::updates::Panel::restart_result(title.clone()));
             let mut output = egui::FullOutput::default();
             for _ in 0..3 {
                 let mut input = egui::RawInput {
@@ -1313,10 +1318,22 @@ fn update_panel_stays_inside_media_and_elides_long_titles_without_resizing() {
                 .shapes
                 .iter()
                 .find_map(|shape| match &shape.shape {
-                    egui::Shape::Text(t) if t.galley.text() == title.trim() => Some(&t.galley),
+                    egui::Shape::Text(t) if t.galley.text() == title.trim() => {
+                        let inset = 1.0 + 2.0 * chrome::PADDING as f32;
+                        assert!(
+                            (t.pos.x - area.left() - inset).abs() < 1.5,
+                            "heading at {:?} in {area:?}",
+                            t.pos
+                        );
+                        Some(&t.galley)
+                    }
                     _ => None,
                 })
                 .expect("painted heading");
+            assert!(
+                area.height() <= chrome::ROW_HEIGHT + 2.0 * chrome::PADDING as f32 + 3.0,
+                "restart result has no footer: {area:?}"
+            );
             assert_eq!(heading.rows.len(), 1);
             assert_eq!(heading.elided, title.len() > 20);
             assert_eq!(heading.job.sections[0].format.font_id.size, chrome::TEXT_LG);

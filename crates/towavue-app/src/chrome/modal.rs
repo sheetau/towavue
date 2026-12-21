@@ -151,6 +151,13 @@ pub(crate) fn bounds(context: &Context) -> Rect {
     rect.shrink2(egui::vec2(MARGIN, vertical_gap))
 }
 
+pub(crate) fn modal_frame(context: &Context) -> egui::Frame {
+    egui::Frame::popup(&context.global_style())
+        .inner_margin(super::PADDING)
+        .fill(super::BACKGROUND)
+        .stroke(egui::Stroke::new(1.0, super::BORDER))
+}
+
 pub fn modal(context: &Context, id: Id, preview: bool) -> egui::Modal {
     let media = bounds(context);
     let client = context.content_rect();
@@ -170,16 +177,62 @@ pub fn modal(context: &Context, id: Id, preview: bool) -> egui::Modal {
     let area = egui::Modal::default_area(id)
         .constrain_to(client)
         .anchor(anchor, offset);
-    let frame = egui::Frame::popup(&context.global_style())
-        .inner_margin(super::PADDING)
-        .fill(super::BACKGROUND)
-        .stroke(egui::Stroke::new(1.0, super::BORDER));
+    let frame = modal_frame(context);
     let modal = egui::Modal::new(id).area(area).frame(frame);
     if preview {
         modal.backdrop_color(egui::Color32::TRANSPARENT)
     } else {
         modal.backdrop_color(super::MODAL_BACKDROP)
     }
+}
+
+pub(crate) fn modal_heading(
+    ui: &mut Ui,
+    text: &str,
+    headings: &[&str],
+    wrap: egui::TextWrapMode,
+) -> f32 {
+    let inset = 2.0 * super::PADDING as f32;
+    let heading_width = if headings.is_empty() && wrap == egui::TextWrapMode::Wrap {
+        ui.available_width()
+    } else {
+        (ui.available_width() - inset).max(1.0)
+    };
+    let heading_galley = |title: &str| {
+        egui::WidgetText::from(
+            egui::RichText::new(title)
+                .size(super::TEXT_LG)
+                .color(super::FOREGROUND),
+        )
+        .into_galley(ui, Some(wrap), heading_width, egui::TextStyle::Body)
+    };
+    let title = heading_galley(text);
+    let heading_size = headings.iter().fold(title.size(), |size, text| {
+        size.max(heading_galley(text).size())
+    });
+    let (header, _) = ui.allocate_exact_size(
+        egui::vec2(
+            heading_size.x + inset,
+            heading_size.y.max(super::ROW_HEIGHT),
+        ),
+        egui::Sense::hover(),
+    );
+    let elided = title.elided;
+    let heading = ui.put(
+        header
+            .with_max_x(header.left() + title.size().x + inset)
+            .shrink2(egui::vec2(super::PADDING as f32, 0.0)),
+        egui::Label::new(title).halign(egui::Align::Min),
+    );
+    let height = if headings.is_empty() {
+        heading.rect.height()
+    } else {
+        header.height()
+    };
+    if elided {
+        heading.on_hover_text(text);
+    }
+    height
 }
 
 /// Header and action rows stay outside the sole scrolling body. Measure their
@@ -231,43 +284,7 @@ pub fn paged_modal_body<R>(
         node.set_label(title);
         node.set_modal();
     });
-    let inset = 2.0 * super::PADDING as f32;
-    let heading_width = if headings.is_empty() {
-        ui.available_width()
-    } else {
-        (ui.available_width() - inset).max(1.0)
-    };
-    let heading_galley = |title: &str| {
-        egui::WidgetText::from(
-            egui::RichText::new(title)
-                .size(super::TEXT_LG)
-                .color(super::FOREGROUND),
-        )
-        .into_galley(
-            ui,
-            Some(egui::TextWrapMode::Wrap),
-            heading_width,
-            egui::TextStyle::Body,
-        )
-    };
-    let page_title = title;
-    let title = heading_galley(title);
-    let heading_size = headings.iter().fold(title.size(), |size, text| {
-        size.max(heading_galley(text).size())
-    });
-    let (header, _) = ui.allocate_exact_size(
-        egui::vec2(
-            heading_size.x + inset,
-            heading_size.y.max(super::ROW_HEIGHT),
-        ),
-        egui::Sense::hover(),
-    );
-    let heading = ui.put(
-        header
-            .with_max_x(header.left() + title.size().x + inset)
-            .shrink2(egui::vec2(super::PADDING as f32, 0.0)),
-        egui::Label::new(title).halign(egui::Align::Min),
-    );
+    let header_height = modal_heading(ui, title, headings, egui::TextWrapMode::Wrap);
     let header_gap = (super::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0);
     ui.add_space(header_gap);
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -304,11 +321,7 @@ pub fn paged_modal_body<R>(
         + footer_gap;
     let height = (bounds.height()
         - FRAME_SPACE
-        - if headings.is_empty() {
-            heading.rect.height()
-        } else {
-            header.height()
-        }
+        - header_height
         - header_gap
         - ui.spacing().item_spacing.y
         - footer)
@@ -322,7 +335,7 @@ pub fn paged_modal_body<R>(
     let scroll = if headings.is_empty() {
         scroll.id_salt("modal-body")
     } else {
-        scroll.id_salt(("modal-body", page_title))
+        scroll.id_salt(("modal-body", title))
     };
     let body = scroll
         .auto_shrink([true, true])

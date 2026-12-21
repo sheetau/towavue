@@ -1,17 +1,22 @@
 use super::*;
 
+#[derive(Clone)]
 pub(crate) enum Panel {
     Downloading(ReleaseVersion, u8),
     Message(String, Instant),
+    RestartResult(String, Instant),
 }
 
 impl Panel {
     pub(crate) fn message(message: String) -> Self {
         Self::Message(message, Instant::now() + Duration::from_secs(8))
     }
+    pub(crate) fn restart_result(message: String) -> Self {
+        Self::RestartResult(message, Instant::now() + Duration::from_secs(8))
+    }
     #[cfg(test)]
     pub(crate) fn text(&self) -> Option<&str> {
-        if let Self::Message(text, _) = self {
+        if let Self::Message(text, _) | Self::RestartResult(text, _) = self {
             Some(text)
         } else {
             None
@@ -55,14 +60,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         format!("{}  {version}  {percent}%", t(Text::UpdateDownloading))
                     }
                 }
-                Some(Panel::Message(text, until)) => {
+                Some(Panel::Message(text, until) | Panel::RestartResult(text, until)) => {
                     let remaining = until.saturating_duration_since(Instant::now());
                     if remaining.is_zero() {
                         self.update_panel = None;
                         return;
                     }
                     ctx.request_repaint_after(remaining);
-                    buttons.push(t(Text::NativeOk));
+                    if matches!(self.update_panel, Some(Panel::Message(..))) {
+                        buttons.push(t(Text::NativeOk));
+                    }
                     text.clone()
                 }
             }
@@ -80,10 +87,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         // Use the dialog frame and footer without a modal layer or a backdrop.
         // Only the panel's own bounds intercept pointer events.
-        let frame = egui::Frame::popup(&ctx.global_style())
-            .inner_margin(chrome::PADDING)
-            .fill(chrome::BACKGROUND)
-            .stroke(egui::Stroke::new(1.0, chrome::BORDER));
+        let frame = chrome::modal_frame(ctx);
         let mut choice = None;
         egui::Area::new("update-status".into())
             .order(egui::Order::Foreground)
@@ -95,31 +99,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 frame.show(ui, |ui| {
                     ui.set_width((media.width() - 2.0 * pad - 2.0).clamp(1.0, 264.0));
                     ui.spacing_mut().item_spacing.y = pad;
-                    let (mut header, _) = ui.allocate_exact_size(
-                        egui::vec2(ui.available_width(), chrome::ROW_HEIGHT),
-                        egui::Sense::hover(),
-                    );
-                    if ready {
-                        let close = header
-                            .with_min_x((header.right() - chrome::ROW_HEIGHT).max(header.left()));
-                        header.max.x = close.left();
-                        if ui
-                            .put(close, egui::Button::new("×").frame(false))
-                            .on_hover_text(t(Text::DismissUpdate))
-                            .clicked()
-                        {
-                            actions.push(UiAction::Update(Action::Dismiss));
-                        }
-                    }
-                    let inset = pad.min(header.width() * 0.5);
-                    let title = egui::RichText::new(&message)
-                        .size(chrome::TEXT_LG)
-                        .color(chrome::FOREGROUND);
-                    ui.put(
-                        header.shrink2(egui::vec2(inset, 0.0)),
-                        egui::Label::new(title).truncate().halign(egui::Align::Min),
-                    )
-                    .on_hover_text(&message);
+                    chrome::modal_heading(ui, &message, &[], egui::TextWrapMode::Truncate);
                     if progress.is_some() || busy {
                         let pixel = 1.0 / ctx.pixels_per_point();
                         let (rect, _) = ui.allocate_exact_size(

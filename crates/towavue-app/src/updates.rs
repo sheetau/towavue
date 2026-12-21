@@ -10,7 +10,6 @@ pub(super) enum Action {
     Install,
     NextLaunch,
     Cancel,
-    Dismiss,
 }
 
 #[derive(Clone, Copy)]
@@ -89,10 +88,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             // Invalidate approval synchronously, before a queued helper-ready
             // event can be routed. The host cancels the other windows as a unit.
             self.update_close = None;
-        } else if matches!(
-            action,
-            Action::Install | Action::NextLaunch | Action::Dismiss
-        ) && self.update_notice.is_none()
+        } else if matches!(action, Action::Install | Action::NextLaunch)
+            && self.update_notice.is_none()
         {
             return;
         }

@@ -1965,7 +1965,7 @@ where
         }
         if let Some(restore) = self.restart_window.take() {
             if self.restore_window(restore).is_err() {
-                self.update_panel = Some(updates::Panel::message(
+                self.update_panel = Some(updates::Panel::restart_result(
                     localization::Text::UpdateSessionFailure
                         .in_language(self.language())
                         .to_owned(),

@@ -36,7 +36,6 @@ pub(super) struct Updates {
     manual: bool,
     manual_pending: bool,
     focus_check: bool,
-    dismissed: Option<ReleaseVersion>,
     next_check: Option<Instant>,
     notice: Option<Notice>,
     attempt: Option<Attempt>,
@@ -151,7 +150,6 @@ impl WindowHost {
         self.updates.manual = false;
         self.updates.manual_pending = false;
         self.updates.focus_check = false;
-        self.updates.dismissed = None;
         self.updates.cancelling = None;
         self.updates.deferring = false;
         self.updates.notice = None;
@@ -160,15 +158,26 @@ impl WindowHost {
     }
 
     fn update_status(&mut self, message: impl Into<String>) {
-        let message = message.into();
+        self.show_update_panel(crate::updates::Panel::message(message.into()));
+    }
+
+    fn show_update_panel(&mut self, panel: crate::updates::Panel) {
         for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
-            app.update_panel = Some(crate::updates::Panel::message(message.clone()));
+            app.update_panel = Some(panel.clone());
             app.request_redraw();
         }
     }
 
     fn update_status_text(&mut self, text: Text) {
-        self.update_status(text.in_language(self.language.settings.display));
+        let message = text.in_language(self.language.settings.display);
+        match text {
+            Text::UpdateComplete
+            | Text::NativePreviousInstallFailed
+            | Text::UpdateSessionFailure => {
+                self.show_update_panel(crate::updates::Panel::restart_result(message.to_owned()));
+            }
+            _ => self.update_status(message),
+        }
     }
 
     pub(super) fn check_updates_on_focus(&mut self) {
@@ -233,12 +242,6 @@ impl WindowHost {
         }
         match action {
             Action::Check => self.check_updates(true),
-            Action::Dismiss => {
-                self.updates.dismissed = self.updates.notice.take().map(|notice| notice.version);
-                for app in self.windows.values_mut() {
-                    app.update_notice = None;
-                }
-            }
             Action::Cancel => self.cancel_update(Text::UpdateCancelled),
             Action::Install | Action::NextLaunch => {
                 if self.updates.notice.is_none()
@@ -520,16 +523,8 @@ impl WindowHost {
                     app.request_redraw();
                 }
                 self.updates.enabled = true;
-                // Closing the update panel returns focus to its owner. Don't
-                // reopen the same notice on that event or later focus changes.
-                let focus = std::mem::take(&mut self.updates.focus_check);
-                if focus && !self.updates.manual_pending && self.updates.dismissed == Some(version)
-                {
-                    self.updates.checking = false;
-                    return;
-                }
+                self.updates.focus_check = false;
                 self.updates.manual_pending = false;
-                self.updates.dismissed = None;
                 self.updates.checking = false;
                 self.updates.manual = false;
                 self.updates.next_check = Some(Instant::now() + CHECK_INTERVAL);

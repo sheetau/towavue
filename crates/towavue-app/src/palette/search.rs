@@ -289,6 +289,36 @@ mod tests {
     }
 
     #[test]
+    fn file_and_folder_synonyms_keep_the_two_order_settings_distinct() {
+        use CommandId::{DirectoryOrder, MediaOrder};
+        use localization::Language::*;
+
+        for (language, files, folders) in [
+            (English, "file order", "directory order"),
+            (English, "sort files by date", "sort folders by name"),
+            (Japanese, "ファイルの並び順", "フォルダの並び順"),
+            (Japanese, "ファイルを並べ替え", "フォルダーソート"),
+            (Russian, "порядок файлов", "сортировка папок"),
+            (Russian, "сортировать файлы по имени", "сортировать папки"),
+            (Spanish, "ordenar archivos", "ordenar carpetas"),
+            (Spanish, "ordenar ficheros por fecha", "ordenar directorios"),
+        ] {
+            for (query, expected, other) in [
+                (files, MediaOrder, DirectoryOrder),
+                (folders, DirectoryOrder, MediaOrder),
+            ] {
+                let (rows, _, direct) = ranked(query, language, &[other]);
+                assert_eq!(
+                    rows.get(direct).map(|row| row.id),
+                    Some(expected),
+                    "{query}"
+                );
+                assert!(!rows.iter().any(|row| row.id == other), "{query}");
+            }
+        }
+    }
+
+    #[test]
     fn vocabulary_covers_actions_languages_directions_and_numeric_qualifiers() {
         for language in [
             localization::Language::English,
@@ -320,6 +350,16 @@ mod tests {
                 ("revert edit", CommandId::Undo),
                 ("clipboard", CommandId::PasteImage),
                 ("jump to 30", CommandId::SeekVideo30),
+                ("open containing folder", CommandId::RevealFile),
+                ("ファイルの場所を開く", CommandId::RevealFile),
+                ("ファイルを検索", CommandId::SearchCurrentFiles),
+                ("горячие клавиши", CommandId::OpenKeyboardSettings),
+                ("сортировка файлов", CommandId::MediaOrder),
+                ("найти папки", CommandId::SearchCurrentFolders),
+                ("copiar ruta", CommandId::CopyFilePath),
+                ("archivos recientes", CommandId::OpenGallery),
+                ("doble página", CommandId::ToggleReadingMode),
+                ("miniaturas", CommandId::ToggleFilmstrip),
             ] {
                 let (matches, _, direct) = ranked(query, language, &[]);
                 assert!(

@@ -9,7 +9,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         OpenFile => "load|import|読み込み|ファイルを開く",
         OpenFolder => "directory|browse folder|フォルダーを開く|ディレクトリ",
         PinnedFolders => "favorite folders|pins|ピン留め|お気に入り|フォルダ",
-        OpenGallery => "recent files|library|history grid|履歴一覧|ギャラリー",
+        OpenGallery => {
+            "recent files|library|history grid|最近使ったファイル|履歴一覧|ギャラリー|недавние файлы|история файлов|archivos recientes|historial de archivos"
+        }
         ToggleReuseFolderTab => "reuse tab|same folder tab|タブ再利用",
         ReuseFolderTabOff => "separate tabs|new tabs|タブ再利用しない",
         ReuseFolderTabAll => "reuse any media|同じフォルダーで再利用",
@@ -30,11 +32,15 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
             "open recent folder|folder history|recent directories|最近使ったフォルダーを開く|最近のフォルダー"
         }
         FocusSearch => "find in gallery|search history|検索欄|履歴検索",
-        SearchCurrentFiles => "find files|filter files|ファイル検索|絞り込み",
+        SearchCurrentFiles => {
+            "find files|filter files|search files|ファイル検索|ファイルを検索|絞り込み|поиск файлов|найти файлы|buscar archivos|filtrar archivos"
+        }
         ToggleFolderPin => {
             "pin folder|unpin folder|favorite|ピン留め|ピン解除|お気に入り|открепить|desfijar"
         }
-        SearchCurrentFolders => "find folders|filter directories|フォルダー検索",
+        SearchCurrentFolders => {
+            "find folders|filter directories|search directories|フォルダー検索|フォルダ検索|フォルダーを検索|поиск папок|найти папки|buscar carpetas|filtrar carpetas"
+        }
         ShowLicenses => "copyright|third party notices|ライセンス|著作権",
         CheckForUpdates => "upgrade|latest version|更新確認|アップデート",
         Welcome => "welcome|guide|tutorial|使い方|はじめに|ガイド|руководство|guía",
@@ -79,10 +85,12 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         FilmstripRow => {
             "filmstrip layout horizontal single row strip|フィルムストリップ 横 一列 配置"
         }
-        ToggleFilmstrip => "thumbnails|thumbnail strip|folder overview|サムネイル|一覧",
+        ToggleFilmstrip => {
+            "thumbnails|thumbnail strip|folder overview|サムネイル一覧|画像一覧|миниатюры|лента кадров|miniaturas|tira de imágenes"
+        }
         ToggleCommandPalette => "commands|actions|コマンド検索|操作検索",
         OpenKeyboardSettings => {
-            "keybindings|hotkeys|shortcut settings|キー割り当て|ショートカット設定"
+            "keybindings|hotkeys|shortcut settings|keyboard shortcuts|キー割り当て|ショートカットキー|ショートカット設定|горячие клавиши|сочетания клавиш|atajos de teclado|accesos directos de teclado"
         }
         ReloadShortcuts => "refresh keybindings|reload hotkeys|キー設定再読込",
         ZoomIn => "magnify|enlarge view|拡大|ズームイン",
@@ -102,20 +110,34 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ExpandSelection => "grow selection|expand|選択範囲を広げる",
         ContractSelection => "shrink selection|contract|選択範囲を狭める",
         ZoomSelection => "magnify selection|選択範囲を拡大",
-        ToggleReadingMode => "comic|manga|book|reader|漫画|読書|見開き",
+        ToggleReadingMode => {
+            "comic|manga|book|reader|two page spread|漫画|マンガ|読書|見開き|две страницы|комиксы|манга|doble página|cómic"
+        }
         IncreaseReadingPages => "more pages|increase spread|表示ページを増やす",
         DecreaseReadingPages => "fewer pages|decrease spread|表示ページを減らす",
         ToggleReadingAxis => "vertical reading|horizontal reading|scroll direction|縦読み|横読み",
         ReverseReadingOrder => {
             "reading direction|right to left|left to right|右開き|左開き|読む順序"
         }
-        MediaOrder => {
-            "media sort order|explorer shell|name created modified accessed size extension|ascending descending|メディア並び順|名前 作成日時 更新日時 アクセス日時 サイズ 拡張子 昇順 降順"
+        MediaOrder => concat!(
+            "file order|sort files|file sorting|media sort order|sort by name|sort by filename|sort by date|",
+            "explorer shell|name created modified accessed size extension|ascending descending|",
+            "メディア並び順|ファイルの並び順|ファイル順|ファイル並び順|ファイルの並べ替え|ファイル並べ替え|ファイルを並べ替え|ファイルソート|",
+            "名前順 ファイル名順 日付順 作成日時 更新日時 アクセス日時 サイズ順 拡張子順 昇順 降順 エクスプローラー順|",
+            "порядок файлов|сортировка файлов|сортировать файлы|по имени дате размеру расширению|",
+            "orden de archivos|ordenar archivos|ordenar ficheros|ordenar por nombre fecha tamaño extensión"
+        ),
+        DirectoryOrder => concat!(
+            "folder sorting|sort folders|directory order|sort directories|sort by name|sort by date|",
+            "explorer shell|created modified accessed|ascending descending|",
+            "フォルダー並び順|フォルダの並び順|フォルダ順|フォルダ並び順|フォルダーの並べ替え|フォルダの並べ替え|フォルダーを並べ替え|フォルダーソート|フォルダソート|",
+            "名前順 日付順 作成日時 更新日時 アクセス日時 昇順 降順 エクスプローラー順|",
+            "порядок папок|сортировка папок|сортировать папки|по имени дате|",
+            "orden de carpetas|ordenar carpetas|ordenar directorios|ordenar por nombre fecha"
+        ),
+        ReloadFolderOrder => {
+            "refresh sort|rescan folder|reload file order|refresh folder order|並び順を再読込|並び順を更新|フォルダー再読み込み|обновить порядок файлов|обновить сортировку|actualizar orden|recargar carpeta"
         }
-        DirectoryOrder => {
-            "folder directory sort order|explorer shell|name created modified accessed|ascending descending|フォルダー並び順|名前 作成日時 更新日時 アクセス日時 昇順 降順"
-        }
-        ReloadFolderOrder => "refresh sort|rescan folder|並び順を再読込",
         ReadingLeft => "read left|左へ読む",
         ReadingRight => "read right|右へ読む",
         IncreaseReadingFirstPage => "offset spread forward|見開き開始を進める",
@@ -184,8 +206,12 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         CopyFile => "clipboard original|元ファイル|コピー",
         PasteFiles => "clipboard files|貼り付け|ペースト",
         FileProperties => "shell properties|プロパティ",
-        CopyFilePath => "copy location|clipboard path|パスコピー|場所コピー",
-        RevealFile => "explorer|show in folder|file location|エクスプローラー|保存場所",
+        CopyFilePath => {
+            "copy location|clipboard path|copy full path|パスコピー|パスをコピー|フルパス|場所コピー|скопировать путь|полный путь|copiar ruta|ruta completa"
+        }
+        RevealFile => {
+            "explorer|show in folder|file location|open containing folder|エクスプローラー|保存場所|ファイルの場所を開く|открыть папку файла|показать в папке|abrir ubicación del archivo|mostrar en carpeta"
+        }
         CopyImage => "copy pixels|clipboard image|画像コピー",
         PasteImage => "clipboard|import clipboard|貼り付け|クリップボード",
         ResizeImage => "resample image|image dimensions|image resolution|画像サイズ|解像度変更",

@@ -647,4 +647,66 @@ fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
     frame(&mut strip, &context, &snapshot, 0.8, vec![button(c, false)]);
     assert!(strip.selected_files(&path).is_none());
     assert!(!strip.clear_selection());
+    // Dismiss the context menu opened by the outside click before the
+    // next gesture. Ctrl belongs to the press, not movement or release.
+    egui::Popup::close_all(&context);
+    frame(&mut strip, &context, &snapshot, 0.85, vec![]);
+    let sweep = |strip: &mut Filmstrip, time: f64, start, end, ctrl: bool| {
+        let mut press = button(start, true);
+        if let egui::Event::PointerButton { modifiers, .. } = &mut press {
+            modifiers.ctrl = ctrl;
+        }
+        frame(
+            strip,
+            &context,
+            &snapshot,
+            time,
+            vec![PointerMoved(start), press],
+        );
+        frame(
+            strip,
+            &context,
+            &snapshot,
+            time + 0.05,
+            vec![PointerMoved(end)],
+        );
+        frame(
+            strip,
+            &context,
+            &snapshot,
+            time + 0.1,
+            vec![button(end, false)],
+        );
+    };
+    sweep(&mut strip, 0.9, c, b, false);
+    assert_eq!(
+        strip.selected_files(&path).expect("last two cards"),
+        [path.clone(), root.join("third.png")]
+    );
+    sweep(&mut strip, 1.1, a, b, true);
+    assert_eq!(
+        strip.selected_files(&path).expect("combined selection"),
+        [
+            root.join("second.png"),
+            path.clone(),
+            root.join("third.png")
+        ]
+    );
+    // A plain sweep replaces the group. Picking up an unselected card
+    // clears it immediately, before the OLE loop or any release.
+    sweep(&mut strip, 1.3, a, b, false);
+    assert_eq!(strip.selected_files(&path).expect("two files").len(), 2);
+    frame(&mut strip, &context, &snapshot, 1.5, vec![PointerMoved(c)]);
+    frame(&mut strip, &context, &snapshot, 1.6, vec![primary(c, true)]);
+    let (actions, _) = frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        1.7,
+        vec![PointerMoved(c + egui::vec2(12., 0.))],
+    );
+    assert!(
+        matches!(actions.as_slice(), [UiAction::DragFilmstripFile(hit, _)] if hit == &root.join("third.png"))
+    );
+    assert!(!strip.clear_selection());
 }

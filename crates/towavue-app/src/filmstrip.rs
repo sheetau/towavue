@@ -1879,7 +1879,14 @@ impl Filmstrip {
         } else {
             self.pause_preparation();
         }
-        self.drag.finish(context, actions);
+        if let Some(action) = self.drag.finish(context) {
+            if let UiAction::DragFilmstripFile(path, _) = &action
+                && !self.marquee.contains(path)
+            {
+                self.clear_selection();
+            }
+            actions.push(action);
+        }
     }
 
     #[cfg(test)]
@@ -2134,7 +2141,7 @@ impl Filmstrip {
                 }
             }
         });
-        self.recent_drag.finish(ui.ctx(), actions);
+        actions.extend(self.recent_drag.finish(ui.ctx()));
         self.focused_card = focused_card;
         self.recent_focus = recent_focus;
         self.gallery_viewport = wanted.iter().map(|(path, _)| path.clone()).collect();

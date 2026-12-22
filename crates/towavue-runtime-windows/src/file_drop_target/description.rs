@@ -57,6 +57,7 @@ struct Hover {
     data: IDataObject,
     first: Option<PathBuf>,
     batch: Option<Rc<str>>,
+    local_count: Option<usize>,
     label: Rc<str>,
     folder: Option<(String, bool, Language)>,
     shown: Option<(Rc<str>, bool, bool)>,
@@ -70,6 +71,8 @@ impl Description {
             data: data.clone(),
             first: paths.first().cloned(),
             batch: (paths.len() > 1).then(|| label.clone()),
+            local_count: (paths.len() > 1 && FileDropTarget::local_drag_active())
+                .then_some(paths.len()),
             label,
             folder: None,
             shown: None,
@@ -139,7 +142,14 @@ impl Description {
                 return;
             }
             hover.shown.clone_from(&label);
-            let mut value = payload(label.as_ref().map(|(text, _, _)| &**text));
+            // The private Shell image represents one thumbnail. Count only
+            // local actions here, leaving media summaries and other sources alone.
+            let mut value = match (&label, hover.local_count) {
+                (Some((text, _, false)), Some(count)) if hover.batch.as_ref() != Some(text) => {
+                    payload(Some(&format!("{text} ({count})")))
+                }
+                _ => payload(label.as_ref().map(|(text, _, _)| &**text)),
+            };
             if rejected {
                 value.r#type = DROPIMAGE_NONE;
             } else if label.is_some()
@@ -533,6 +543,52 @@ mod tests {
         });
         description.leave();
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
+        Ok(())
+    }
+
+    #[test]
+    fn only_local_batch_actions_append_a_count()
+    -> std::result::Result<(), Box<dyn std::error::Error>> {
+        // SAFETY: the Shell object is released before this test STA exits.
+        unsafe { OleInitialize(None) }?;
+        let _apartment = Apartment;
+        let path = std::env::current_exe()?;
+        let data = file_data(&path)?;
+        let paths = vec![path.clone(); 3];
+        let description = Description::default();
+        let read = || read_description(&data).ok_or("missing Shell description");
+        for local in [false, true] {
+            let enter = || description.enter(&data, &paths, "Image 3 (group)");
+            if local {
+                during_local_drag(enter);
+            } else {
+                enter();
+            }
+            for (copy, verb) in [(false, "Move"), (true, "Copy")] {
+                description.folder(&path, "Pictures", copy, Language::English);
+                description.update(DROPEFFECT_COPY);
+                let suffix = if local { " (3)" } else { "" };
+                assert_eq!({ read()?.szMessage }, {
+                    payload(Some(&format!("{verb} to %1{suffix}"))).szMessage
+                });
+                assert_eq!({ read()?.szInsert }, {
+                    payload(Some("Pictures")).szMessage
+                });
+            }
+            description.routed(DROPEFFECT_COPY, Some("Add to Reference"), false);
+            let add = if local {
+                "Add to Reference (3)"
+            } else {
+                "Add to Reference"
+            };
+            assert_eq!({ read()?.szMessage }, { payload(Some(add)).szMessage });
+            description.refine(&path, "Open in new tab");
+            description.update(DROPEFFECT_COPY);
+            assert_eq!({ read()?.szMessage }, {
+                payload(Some("Image 3 (group)")).szMessage
+            });
+            description.leave();
+        }
         Ok(())
     }
 

@@ -3,11 +3,19 @@
 use super::*;
 use crate::thumbnail_menu::{Owner, Scope};
 
+struct Anchor {
+    offset: egui::Pos2,
+    initial: Range<usize>,
+    // Sorted snapshot indices, captured once on Ctrl-press. Never accumulate
+    // hits from intermediate rectangles when the pointer doubles back.
+    retained: Vec<usize>,
+}
+
 #[derive(Default)]
 pub(super) struct Selection {
     source: Option<(Option<Owner>, Scope, u64)>,
     paths: Vec<PathBuf>,
-    anchor: Option<(egui::Pos2, Range<usize>)>,
+    anchor: Option<Anchor>,
     sweep_frame: Option<u64>,
     dragged: bool,
     click: Option<egui::PointerButton>,
@@ -107,33 +115,45 @@ impl Selection {
             return None;
         }
         let threshold = ctx.options(|o| o.input_options.max_click_dist);
-        let (press, secondary, down, released, point) = ctx.input(|i| {
+        let (press, down, released, point) = ctx.input(|i| {
             let p = &i.pointer;
             (
                 i.events.iter().find_map(|event| match event {
                     egui::Event::PointerButton {
                         pos,
-                        button: egui::PointerButton::Primary | egui::PointerButton::Secondary,
+                        button: button @ (egui::PointerButton::Primary | egui::PointerButton::Secondary),
                         pressed: true,
-                        ..
-                    } => Some(*pos),
+                        modifiers,
+                    } => Some((*pos, *button, modifiers.ctrl)),
                     _ => None,
                 }),
-                p.secondary_pressed(),
                 p.secondary_down(),
                 p.secondary_released(),
                 p.interact_pos(),
             )
         });
-        if let Some(at) = press {
+        if let Some((at, button, ctrl)) = press {
             self.dragged = false;
             let inside = screen.contains(at) && !rail.contains(at);
-            self.click = inside.then_some(if secondary {
-                egui::PointerButton::Secondary
-            } else {
-                egui::PointerButton::Primary
+            self.click = inside.then_some(button);
+            self.anchor = (inside && button == egui::PointerButton::Secondary).then(|| {
+                let retained = if ctrl && !self.paths.is_empty() {
+                    let paths: std::collections::HashSet<_> = self.paths.iter().collect();
+                    snapshot
+                        .items
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, item)| paths.contains(&item.path).then_some(index))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                Anchor {
+                    offset: (at - origin).to_pos2(),
+                    initial: range.clone(),
+                    retained,
+                }
             });
-            self.anchor = (inside && secondary).then(|| ((at - origin).to_pos2(), range.clone()));
         }
         if let Some(button) = self.click
             && ctx.input(|i| i.pointer.button_released(button))
@@ -153,15 +173,19 @@ impl Selection {
             self.anchor = None;
             return None;
         }
-        let (offset, initial) = self.anchor.as_ref()?;
+        let Anchor {
+            offset,
+            initial,
+            retained,
+        } = self.anchor.as_ref()?;
         let start = origin + offset.to_vec2();
         let end = screen.clamp(point?);
         let rect = Rect::from_two_pos(start, end);
         let indices = range.start.min(initial.start)..range.end.max(initial.end);
-        if released {
-            self.anchor = None;
-        }
         if start.distance(end) <= threshold && !self.dragged {
+            if released {
+                self.anchor = None;
+            }
             return None;
         }
         self.dragged = true;
@@ -169,11 +193,24 @@ impl Selection {
         // Retain listing order across viewport scrolling. Never include the
         // document-only placeholder left behind by recycling its source.
         self.paths.clear();
-        for index in indices {
+        let left = retained.partition_point(|&i| i < indices.start);
+        let right = retained.partition_point(|&i| i < indices.end);
+        let inside = indices.filter(|&i| {
+            card(i).intersects(rect) || retained[left..right].binary_search(&i).is_ok()
+        });
+        for index in retained[..left]
+            .iter()
+            .copied()
+            .chain(inside)
+            .chain(retained[right..].iter().copied())
+        {
             let path = &snapshot.items[index].path;
-            if deleted != Some(path.as_path()) && card(index).intersects(rect) {
+            if deleted != Some(path.as_path()) {
                 self.paths.push(path.clone());
             }
+        }
+        if released {
+            self.anchor = None;
         }
         Some(rect)
     }

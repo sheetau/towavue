@@ -126,7 +126,7 @@ impl State {
         }
     }
 
-    pub(super) fn finish(&mut self, context: &Context, actions: &mut Vec<UiAction>) {
+    pub(super) fn finish(&mut self, context: &Context) -> Option<UiAction> {
         let (pointer, down, released) = context.input(|input| {
             (
                 input.pointer.interact_pos(),
@@ -145,12 +145,13 @@ impl State {
             context.set_dragged_id(drag.widget);
             let drag = self.drag.take().expect("pending drag");
             self.claimed = Some(context.cumulative_frame_nr());
-            actions.push(match scope.source {
+            return Some(match scope.source {
                 Source::Filmstrip { generation, .. } => {
                     UiAction::DragFilmstripFile(drag.path, generation)
                 }
                 Source::Gallery(revision) => UiAction::DragGalleryFile(drag.path, revision),
             });
         }
+        None
     }
 }

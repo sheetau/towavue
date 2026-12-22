@@ -2152,6 +2152,10 @@ where
 
     fn open_folder_path(&mut self, folder: PathBuf) {
         let intent = if self.reference_active() {
+            self.reveal_reference_folder();
+            if let Some(previous) = self.reference_folder().map(Path::to_owned) {
+                self.reference.history.seed_folder(&previous);
+            }
             FolderIntent::OpenReplacing(self.tabs.active_id(), self.media_generation, false)
         } else {
             FolderIntent::Open
@@ -2207,7 +2211,7 @@ where
             menu::RecentAction::Clear => self.open_native_prompt(FallbackPrompt::ClearRecent),
             menu::RecentAction::Open(path, kind, target) => {
                 if self.reference_active() && target != menu::OpenTarget::Window {
-                    if self.filmstrip_open && kind == towavue_runtime_windows::RecentKind::Folder {
+                    if kind == towavue_runtime_windows::RecentKind::Folder {
                         self.open_folder_path(path);
                     } else {
                         self.close_filmstrip();
@@ -5539,7 +5543,7 @@ where
 
     fn cancel_view_drag(&mut self) -> bool {
         let mut canceled_press = self.cancel_hold_speed();
-        canceled_press |= self.reference.cancel();
+        canceled_press |= self.reference.cancel_drag();
         canceled_press |= self.finish_track_drag(true);
         canceled_press |= self.cancel_video_scrub();
         canceled_press |= self.rotation_drag.take().is_some();
@@ -5941,7 +5945,7 @@ where
     ) {
         // Recompute from the press snapshot: rounded live edges must not feed
         // back into the next frame's anchor/center, even after a collapsed drag.
-        let Some(mut selection) = (match self.view_drag {
+        let Some(selection) = (match self.view_drag {
             Some(ViewDrag::Selection {
                 before: Some(before),
                 ..
@@ -5950,105 +5954,13 @@ where
         }) else {
             return;
         };
-        let ratio_selection = selection;
-        let pixel_ratio = ratio_selection.width() * image_size.0 as f32
-            / (ratio_selection.height() * image_size.1 as f32).max(1.0);
-        if let SelectionDrag::Corner { left, top } = edge {
-            let anchor = UnitPoint {
-                x: if left {
-                    ratio_selection.max.x
-                } else {
-                    ratio_selection.min.x
-                },
-                y: if top {
-                    ratio_selection.max.y
-                } else {
-                    ratio_selection.min.y
-                },
-            };
-            let mut width = if left {
-                anchor.x - point.x
-            } else {
-                point.x - anchor.x
-            }
-            .max(0.0);
-            let mut height = if top {
-                anchor.y - point.y
-            } else {
-                point.y - anchor.y
-            }
-            .max(0.0);
-            if preserve_ratio {
-                let ratio = ratio_selection.width() / ratio_selection.height().max(f32::EPSILON);
-                let max_width = if left { anchor.x } else { 1.0 - anchor.x };
-                let max_height = if top { anchor.y } else { 1.0 - anchor.y };
-                width = width
-                    .max(height * ratio)
-                    .min(max_width)
-                    .min(max_height * ratio);
-                height = width / ratio.max(f32::EPSILON);
-            }
-            selection = UnitRect {
-                min: UnitPoint {
-                    x: if left { anchor.x - width } else { anchor.x },
-                    y: if top { anchor.y - height } else { anchor.y },
-                },
-                max: UnitPoint {
-                    x: if left { anchor.x } else { anchor.x + width },
-                    y: if top { anchor.y } else { anchor.y + height },
-                },
-            };
-            self.image_view.selection = Some(selection);
-            return;
-        }
-        match edge {
-            SelectionDrag::Left => selection.min.x = point.x.min(selection.max.x),
-            SelectionDrag::Right => selection.max.x = point.x.max(selection.min.x),
-            SelectionDrag::Top => selection.min.y = point.y.min(selection.max.y),
-            SelectionDrag::Bottom => selection.max.y = point.y.max(selection.min.y),
-            SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {
-                return;
-            }
-        }
-        if preserve_ratio && image_size.0 > 0 && image_size.1 > 0 {
-            match edge {
-                SelectionDrag::Left | SelectionDrag::Right => {
-                    let center = (selection.min.y + selection.max.y) * 0.5;
-                    let width = selection.width().min(
-                        2.0 * center.min(1.0 - center) * image_size.1 as f32 * pixel_ratio
-                            / image_size.0 as f32,
-                    );
-                    if matches!(edge, SelectionDrag::Left) {
-                        selection.min.x = selection.max.x - width;
-                    } else {
-                        selection.max.x = selection.min.x + width;
-                    }
-                    let height = width * image_size.0 as f32
-                        / pixel_ratio.max(f32::EPSILON)
-                        / image_size.1 as f32;
-                    selection.min.y = (center - height * 0.5).max(0.0);
-                    selection.max.y = (center + height * 0.5).min(1.0);
-                }
-                SelectionDrag::Top | SelectionDrag::Bottom => {
-                    let center = (selection.min.x + selection.max.x) * 0.5;
-                    let height = selection.height().min(
-                        2.0 * center.min(1.0 - center) * image_size.0 as f32
-                            / pixel_ratio.max(f32::EPSILON)
-                            / image_size.1 as f32,
-                    );
-                    if matches!(edge, SelectionDrag::Top) {
-                        selection.min.y = selection.max.y - height;
-                    } else {
-                        selection.max.y = selection.min.y + height;
-                    }
-                    let width = height * image_size.1 as f32 * pixel_ratio / image_size.0 as f32;
-                    selection.min.x = (center - width * 0.5).max(0.0);
-                    selection.max.x = (center + width * 0.5).min(1.0);
-                }
-                SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {}
-            }
-        }
-        self.image_view.selection = Some(selection);
+        self.image_view.selection = Some(selection::resized(
+            selection,
+            edge,
+            point,
+            preserve_ratio,
+            image_size,
+        ));
     }
 
     fn draw_top_bar(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
@@ -6473,12 +6385,13 @@ where
                                             ui.scroll_to_rect(tab_rects[index], None);
                                         }
                                     }
-                                    let hovered = chrome::tab_hovered(ui, rect)
-                                        || file_drop::transfer::tab(
+                                    let hovered = (tab.target.current_path().is_some()
+                                        && file_drop::transfer::tab(
                                             ui.ctx(),
                                             rect.intersect(clip),
                                             id,
-                                        );
+                                        ))
+                                        || chrome::tab_hovered(ui, rect);
                                     let show_close = hovered || (active && !dirty);
                                     painter.rect_filled(
                                         rect,
@@ -6904,6 +6817,27 @@ where
                                         && target == tab.id
                                     {
                                         tab_ui.memory_mut(|memory| memory.request_focus(focus));
+                                    }
+                                }
+                                if let Some(transfer) = &self.file_drop.transfer
+                                    && let Some((target, fraction)) =
+                                        transfer.tab_progress(Instant::now())
+                                    && self.tabs.active_id() != Some(target)
+                                    && let Some(index) =
+                                        self.tabs.tab_ids().position(|id| id == target)
+                                    && let Some(rect) = tab_rects.get(index)
+                                    && file_drop::transfer::pointer(ui.ctx())
+                                        .is_some_and(|point| rect.intersect(strip).contains(point))
+                                {
+                                    let track = chrome::progress_track(
+                                        *rect,
+                                        3.0,
+                                        ui.ctx().pixels_per_point(),
+                                    );
+                                    let fill =
+                                        track.with_max_x(track.left() + track.width() * fraction);
+                                    if fill.is_positive() {
+                                        ui.painter().rect_filled(fill, 0., chrome::FOREGROUND);
                                     }
                                 }
                                 if let Some(action) = drag_layout.finish(ui, strip) {
@@ -7753,7 +7687,11 @@ where
                 saved_folders: &self.saved_folders,
                 native_folder: self.source_save.native_folder.as_ref(),
                 folders: &self.recent_folders,
-                folder: self.folder_snapshot.as_ref(),
+                folder: if self.reference_active() {
+                    self.reference.folder.as_ref()
+                } else {
+                    self.folder_snapshot.as_ref()
+                },
                 search: completed.as_ref().map(|(_, result)| result.as_ref()),
                 search_revision: completed.as_ref().map(|(revision, _)| *revision),
                 can_search: self.file_search_root().is_some(),
@@ -7877,6 +7815,9 @@ where
     fn file_search_root(&self) -> Option<&Path> {
         if self.palette.everything {
             return Some(Path::new(""));
+        }
+        if self.reference_active() {
+            return self.reference_folder();
         }
         self.folder_snapshot
             .as_ref()
@@ -8190,8 +8131,12 @@ where
                 if self.reference_active() =>
             {
                 if !self.modal_input_blocked() {
-                    self.close_filmstrip();
-                    self.reference_paths(vec![path], None);
+                    if path.is_dir() {
+                        self.open_folder_path(path);
+                    } else {
+                        self.close_filmstrip();
+                        self.reference_paths(vec![path], None);
+                    }
                 }
             }
             UiAction::OpenMedia(path, force_new) => {
@@ -8303,7 +8248,11 @@ where
                     && self.filmstrip_open
                     && !self.modal_input_blocked()
                 {
-                    self.open_folder_path(folder);
+                    if background {
+                        self.request_folder_open(folder, FolderIntent::Background(tab, generation));
+                    } else {
+                        self.open_folder_path(folder);
+                    }
                     return;
                 }
                 if self.filmstrip_open
@@ -8605,7 +8554,9 @@ where
                 if self.keyboard_settings_active() {
                     self.keyboard_settings.request_search_focus();
                 } else {
-                    if self.media_kind.is_some() && !self.filmstrip_open {
+                    if self.reference_active() && !self.filmstrip_open {
+                        self.open_reference_strip();
+                    } else if self.media_kind.is_some() && !self.filmstrip_open {
                         self.refresh_folder_snapshot();
                         self.filmstrip.focus_current();
                         self.filmstrip_open = true;
@@ -9098,14 +9049,12 @@ where
                 self.request_redraw();
             }
             CommandId::ToggleFolderPin => {
-                if let Some(folder) = self
-                    .path
-                    .as_deref()
-                    .and_then(Path::parent)
-                    .filter(|p| !p.as_os_str().is_empty())
-                {
+                if let Some(folder) = self.browsing_folder().filter(|p| !p.as_os_str().is_empty()) {
                     self.set_folder_pin(folder.to_owned(), !self.current_folder_pinned());
                 }
+            }
+            CommandId::ReloadFolderOrder if self.reference_active() => {
+                self.refresh_reference_folder()
             }
             CommandId::ReloadFolderOrder => self.refresh_folder_snapshot_from_disk(),
             CommandId::ReverseReadingOrder => {
@@ -10016,7 +9965,7 @@ where
             DialogIntent::ExportFrame(intent) => intent.finish(self, result),
             DialogIntent::OpenFile | DialogIntent::OpenFolder if self.reference_active() => {
                 match result {
-                    Ok(Some(path)) if self.filmstrip_open && path.is_dir() => {
+                    Ok(Some(path)) if matches!(intent, DialogIntent::OpenFolder) => {
                         self.open_folder_path(path)
                     }
                     Ok(Some(path)) => {
@@ -12643,6 +12592,7 @@ where
             reference: self.reference_active(),
             reference_selection: self.reference.selected(),
             reference_images: self.reference.len() > 0,
+            reference_folder: self.reference_active() && self.reference_folder().is_some(),
             has_audio_tracks: self
                 .session
                 .as_ref()
@@ -12666,13 +12616,9 @@ where
                 && (self.media_kind != Some(MediaKind::Image)
                     || self.image_error.is_none() && !self.image_edit_pending),
             can_history_back: self.history_available(false)
-                || (self.reference_active()
-                    && self.filmstrip_open
-                    && self.reference.history.index(false).is_some()),
+                || (self.reference_active() && self.reference.history.index(false).is_some()),
             can_history_forward: self.history_available(true)
-                || (self.reference_active()
-                    && self.filmstrip_open
-                    && self.reference.history.index(true).is_some()),
+                || (self.reference_active() && self.reference.history.index(true).is_some()),
             media_kind: self.media_kind,
             palette_open: self.palette_open,
             has_recent_paths: !self.recent_paths.is_empty() || !self.recent_folders.is_empty(),
@@ -12913,12 +12859,14 @@ where
                         .origin
                         .as_deref()
                         .and_then(Path::parent)
+                        .or_else(|| self.recent_folders.first().map(PathBuf::as_path))
                         .unwrap_or(Path::new("")),
                 )
             });
         let source = listing.as_deref().or(folder_source);
         let mut body = rect;
         let mut projection_changed = false;
+        let reference_labels = (reference && enabled).then(|| self.original_labels());
         let status = status.unwrap_or_else(|| {
             body.max.y -= chrome::STATUS_HEIGHT;
             let status = egui::Rect::from_min_max(body.left_bottom(), rect.max);
@@ -12952,7 +12900,11 @@ where
                 status,
                 self.status_separator_visible(),
                 enabled,
-                self.filmstrip.background.as_ref().map(|menu| &menu.labels),
+                self.filmstrip
+                    .background
+                    .as_ref()
+                    .map(|menu| &menu.labels)
+                    .or(reference_labels.as_ref()),
             ) {
                 match target {
                     filmstrip_browser::Action::Menu(intent) => {
@@ -13094,7 +13046,7 @@ where
         } else if self.filmstrip_open {
             self.close_filmstrip();
             true
-        } else if self.cancel_view_drag() {
+        } else if self.cancel_view_drag() || self.reference.cancel() {
             true
         } else if self.fullscreen {
             self.set_fullscreen(false);
@@ -21997,9 +21949,9 @@ mod tests {
                     tree.nodes.iter().any(|(_, node)| node
                         .label()
                         .or_else(|| node.value())
-                        .is_some_and(|value| value.contains(&format!("focus.png · {expected}")))),
+                        .is_some_and(|value| value == expected)),
                     !fullscreen,
-                    "drag metrics follow the path without revealing fullscreen status: {expected}"
+                    "drag metrics stay separate without revealing fullscreen status: {expected}"
                 );
                 frame(&mut app, vec![button(end, false)]);
                 let expected = format!(
@@ -22021,8 +21973,8 @@ mod tests {
                     tree.nodes.iter().any(|(_, node)| node
                         .label()
                         .or_else(|| node.value())
-                        .is_some_and(|value| value.contains(&format!("focus.png · {expected}")))),
-                    "released metrics follow the path"
+                        .is_some_and(|value| value == expected)),
+                    "released metrics have a separate status field"
                 );
                 assert!(
                     !tree

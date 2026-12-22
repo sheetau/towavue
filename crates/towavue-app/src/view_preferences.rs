@@ -235,7 +235,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             self.reorder_gallery_folder();
             if self.pending_folder.is_none() {
-                self.refresh_folder_snapshot();
+                if self.reference_active() {
+                    self.refresh_reference_folder();
+                } else {
+                    self.refresh_folder_snapshot();
+                }
             }
         }
         self.request_redraw();

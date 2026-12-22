@@ -4,6 +4,7 @@ use towavue_core::localization::formatted;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Group {
+    Selection,
     File,
     Display,
     Playback,
@@ -67,14 +68,35 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn status_info(&self) -> StatusInfo {
         let language = self.language();
         let mut details = StatusInfo::default();
+        let reference = self.reference_active();
+        let selection = if reference {
+            self.reference.selection_status(language)
+        } else {
+            self.visual_selection_status()
+        };
+        if let Some(selection) = selection {
+            details.push(Group::Selection, &selection, &selection);
+            details.action(Action::Palette("selection"));
+        }
         let held = self.image_handoff.as_ref();
         let image = held.map(|held| &held.image).or(self.image.as_ref());
         let file = held.map_or_else(
             || self.status_file_details.get(self.status_file_source()),
             |held| held.file_details.as_ref(),
         );
-        if matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video)) {
-            let (short, help) = match held.map_or(self.image_view.zoom, |held| held.view.zoom) {
+        if reference || matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video)) {
+            let zoom = if reference {
+                ZoomMode::Custom(
+                    self.reference.zoom()
+                        * self
+                            .ui_context
+                            .as_ref()
+                            .map_or(1., egui::Context::pixels_per_point),
+                )
+            } else {
+                held.map_or(self.image_view.zoom, |held| held.view.zoom)
+            };
+            let (short, help) = match zoom {
                 ZoomMode::Fit => (
                     Text::StatusFit.in_language(language).into(),
                     Text::StatusFitHelp.in_language(language).into(),
@@ -102,7 +124,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 short,
                 formatted::status_reduction(language, &help, reduction),
             );
-            details.action(Action::Command(if self.image_view.zoom == ZoomMode::Fit {
+            details.action(Action::Command(if zoom == ZoomMode::Fit {
                 CommandId::CoverWindow
             } else {
                 CommandId::FitToWindow
@@ -156,7 +178,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let value = image.decoded.format.to_uppercase();
             details.push(Group::File, &value, &value);
         }
-        let dimensions = if let Some(held) = held {
+        let dimensions = if reference {
+            self.reference.canvas_size()
+        } else if let Some(held) = held {
             Some(held.dimensions())
         } else if let Some(image) = image {
             Some(image.held_edit_view.map_or_else(
@@ -265,8 +289,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
         }
-        if let Some(image) = image {
-            if image.decoded.is_animated() {
+        if reference || image.is_some() {
+            if let Some(image) = image.filter(|image| image.decoded.is_animated()) {
                 let value = formatted::status_frames(language, image.decoded.frames.len());
                 details.push(
                     Group::Playback,
@@ -311,6 +335,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             details.folder_help = details.fields.remove(index).help;
         }
         details.fields.sort_by_key(|field| match field.group {
+            Group::Selection => -1,
             Group::Display => 0,
             Group::Playback => 1,
             Group::Document => 2,

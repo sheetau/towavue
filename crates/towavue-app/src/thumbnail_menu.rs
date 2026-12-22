@@ -277,9 +277,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Scope::Folder => {
                 if !self.filmstrip_open
                     || !self
-                        .path
-                        .as_deref()
-                        .and_then(Path::parent)
+                        .browsing_folder()
                         .is_some_and(|folder| folder.ancestors().any(|ancestor| ancestor == path))
                     || matches!(intent.action, Action::File(_) | Action::RemoveHistory)
                 {
@@ -307,10 +305,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     intent.action == Action::Tab,
                 )),
                 Action::Window => {
-                    self.open_folder_path(path);
-                    if let Some((_, intent)) = &mut self.pending_folder {
-                        *intent = FolderIntent::Window(Some(owner.tab), owner.instance);
-                    }
+                    self.request_folder_open(
+                        path,
+                        FolderIntent::Window(Some(owner.tab), owner.instance),
+                    );
                 }
                 Action::Folder(original_files::FolderAction::Explore) => self.reveal_path(path),
                 Action::Folder(action) => self.folder_action(path, action),

@@ -255,6 +255,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         self.draw_gallery_status(ui, actions);
                         return;
                     }
+                    let dragging = matches!(
+                        self.view_drag,
+                        Some(ViewDrag::Selection { .. } | ViewDrag::MoveSelection { .. })
+                    ) || (self.reference_active() && self.reference.dragging());
                     let info = self.status_info();
                     if self.update_is_held()
                         && self
@@ -618,30 +622,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 })
                             })
                             .flatten();
-                            let selection = self.visual_selection_status();
-                            let dragging = selection.is_some()
-                                && matches!(
-                                    self.view_drag,
-                                    Some(
-                                        ViewDrag::Selection { .. } | ViewDrag::MoveSelection { .. }
-                                    )
-                                );
                             let mut path_link = false;
                             let mut path_tooltip = false;
                             let mut export_link = None;
                             let mut reading_adjustment = None;
-                            let mut metrics = None;
-                            let mut media_label =
+                            let media_label =
                                 |mut name: String, mut tooltip: String, order: Option<&str>| {
                                     let base = name.len();
-                                    if let Some(value) = &selection {
-                                        name.push_str(" · ");
-                                        let start = name.len();
-                                        name.push_str(value);
-                                        if dragging {
-                                            metrics = Some(start..name.len());
-                                        }
-                                    }
                                     if let Some(notice) = order {
                                         name.push_str(" · ");
                                         name.push_str(notice);
@@ -722,29 +709,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 )
                             };
                             let reading_hint = !DRAG_SLIDERS && self.reading_drag.is_some();
-                            let label: egui::WidgetText = if let Some(range) = metrics {
-                                let mut job = egui::text::LayoutJob::default();
-                                for (part, tint) in [
-                                    (&text[..range.start], color),
-                                    (&text[range.clone()], chrome::FOREGROUND),
-                                    (&text[range.end..], color),
-                                ] {
-                                    if !part.is_empty() {
-                                        job.append(
-                                            part,
-                                            0.,
-                                            egui::TextFormat {
-                                                font_id: egui::FontId::proportional(
-                                                    chrome::TEXT_LG,
-                                                ),
-                                                color: tint,
-                                                ..Default::default()
-                                            },
-                                        );
-                                    }
-                                }
-                                job.into()
-                            } else if let Some(hint) = &reading_adjustment {
+                            let label: egui::WidgetText = if let Some(hint) = &reading_adjustment {
                                 hint.layout(12.0).into()
                             } else if reading_hint {
                                 fonts::reading_hint(&text, 12.0, color).into()
@@ -764,6 +729,27 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 egui::vec2(path_width, 24.0),
                                 egui::Sense::hover(),
                             );
+                            let mut slot = slot;
+                            if self.reference_active()
+                                && let Some(folder) = self.reference_folder()
+                            {
+                                let name = folder_navigation::folder_name(folder);
+                                let extent = width(ui, &name).min(slot.width() * 0.55);
+                                let folder_rect = slot.with_min_x(slot.right() - extent);
+                                slot.max.x =
+                                    (folder_rect.left() - chrome::ITEM_GAP).max(slot.left());
+                                if item_at(
+                                    ui,
+                                    folder_rect,
+                                    RichText::new(name).size(chrome::TEXT_LG),
+                                    true,
+                                )
+                                .help_text(folder.display().to_string())
+                                .clicked()
+                                {
+                                    actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
+                                }
+                            }
                             let response =
                                 item_at(ui, slot, label, path_link || export_link.is_some())
                                     .help_ui_above(|ui| {
@@ -854,7 +840,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 let response = item_at(
                                     ui,
                                     rect,
-                                    RichText::new(text).size(chrome::TEXT_LG),
+                                    if dragging
+                                        && matches!(
+                                            action,
+                                            Some(status_info::Action::Palette("selection"))
+                                        )
+                                    {
+                                        RichText::new(text)
+                                            .size(chrome::TEXT_LG)
+                                            .color(chrome::FOREGROUND)
+                                    } else {
+                                        RichText::new(text).size(chrome::TEXT_LG)
+                                    },
                                     action.is_some(),
                                 );
                                 if matches!(action, Some(status_info::Action::Rate)) {

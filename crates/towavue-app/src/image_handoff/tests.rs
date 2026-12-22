@@ -787,7 +787,14 @@ fn handoff_is_original_display_only_until_the_latest_source_is_ready() {
                 .shapes
                 .iter()
                 .any(|shape| matches!(&shape.shape, egui::Shape::Text(text)
-            if text.galley.text().ends_with("old.png · Selection(XY:18,32 · 54×96px)")))
+            if text.galley.text() == "Selection(XY:18,32 · 54×96px)"))
+        );
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|shape| matches!(&shape.shape, egui::Shape::Text(text)
+            if text.galley.text().ends_with("old.png")))
         );
         assert!(
             !output

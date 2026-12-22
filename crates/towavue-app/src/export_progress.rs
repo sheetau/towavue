@@ -46,8 +46,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             || (!status_bar::DRAG_SLIDERS && self.track_drag.is_some())
         {
             self.status_notice().map(GestureHint::Text)
-        } else if self.view_drag.is_some() {
-            self.visual_selection_status().map(GestureHint::Text)
         } else {
             None
         }

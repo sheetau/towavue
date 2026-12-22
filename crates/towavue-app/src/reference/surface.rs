@@ -4,7 +4,7 @@ use std::collections::btree_map::Entry;
 
 pub(super) struct Surface {
     pub view: Rect,
-    pub cropping: bool,
+    pub crop: Option<crop::Crop>,
     drag: Option<Drag>,
     visible: BTreeMap<usize, ImagePresentation>,
 }
@@ -12,7 +12,7 @@ impl Default for Surface {
     fn default() -> Self {
         Self {
             view: Rect::from_min_size(Pos2::ZERO, vec2(960., 540.)),
-            cropping: false,
+            crop: None,
             drag: None,
             visible: BTreeMap::new(),
         }
@@ -87,10 +87,10 @@ impl Scale {
 enum Gesture {
     Pan(scene::Camera),
     Marquee(BTreeSet<u64>),
-    Move,
+    Move { bounds: Rect, toggle: Option<u64> },
     Scale(Scale),
     Rotate(Pos2),
-    Crop,
+    Crop(crop::Drag),
 }
 struct Drag {
     start: Pos2,
@@ -101,13 +101,68 @@ struct Drag {
 
 impl Surface {
     pub fn cancel(&mut self, scene: &mut Scene) -> bool {
-        let cropping = std::mem::take(&mut self.cropping);
+        let dragging = self.cancel_drag(scene);
+        self.crop.take().is_some() || dragging
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.drag.is_some()
+    }
+
+    pub fn selection_bounds(&self, scene: &Scene) -> Rect {
+        if let Some(crop) = self.crop
+            && let Some(region) = crop.selection
+            && let Some(pose) = crop.pose(scene)
+        {
+            return pose.cropped(region).bounds();
+        }
+        if let Some(Drag {
+            gesture: Gesture::Marquee(_),
+            start,
+            current,
+            ..
+        }) = &self.drag
+        {
+            return Rect::from_two_pos(
+                scene.camera.world(self.view, *start),
+                scene.camera.world(self.view, *current),
+            )
+            .intersect(scene.bounds(false));
+        }
+        scene.bounds(true)
+    }
+
+    pub fn toggle_crop(&mut self, scene: &mut Scene) {
+        if let Some(crop) = self.crop {
+            let Some(selection) = crop.selection else {
+                return;
+            };
+            self.crop = None;
+            let before = scene.slots();
+            if let [(index, layer)] = before.as_slice()
+                && layer.id == crop.id
+            {
+                scene.layers[*index].pose = layer.pose.cropped(selection);
+                scene.record(before);
+            }
+        } else if let Some(&id) = scene.selected.first()
+            && scene.selected.len() == 1
+        {
+            self.crop = Some(crop::Crop {
+                id,
+                selection: None,
+            });
+        }
+    }
+
+    pub fn cancel_drag(&mut self, scene: &mut Scene) -> bool {
         let Some(drag) = self.drag.take() else {
-            return cropping;
+            return false;
         };
         match drag.gesture {
             Gesture::Pan(camera) => scene.camera = camera,
             Gesture::Marquee(selection) => scene.selected = selection,
+            Gesture::Crop(drag) => self.crop = Some(drag.before),
             _ => {
                 for (index, item) in drag.before {
                     scene.layers[index] = item;
@@ -154,8 +209,16 @@ impl Surface {
         let world = scene.camera.world(self.view, p);
         let gesture = if pan {
             Gesture::Pan(scene.camera)
-        } else if self.cropping {
-            Gesture::Crop
+        } else if let Some(before) = self.crop {
+            let Some(pose) = before.pose(scene) else {
+                self.crop = None;
+                return;
+            };
+            let edge = before.hit(pose, pose.pixel(world), scene.camera.zoom);
+            if matches!(edge, Some(SelectionDrag::New(_))) {
+                self.crop.as_mut().expect("crop").selection = None;
+            }
+            Gesture::Crop(crop::Drag { before, edge })
         } else if let Some((anchor, edge)) = self.handle(scene, p) {
             if mods.alt {
                 Gesture::Rotate(scene.bounds(true).center())
@@ -163,11 +226,9 @@ impl Surface {
                 Gesture::Scale(Scale::new(scene, edge, anchor, world, mods.shift))
             }
         } else if let Some(id) = scene.hit(world) {
+            let toggle = (mods.shift && scene.selected.contains(&id)).then_some(id);
             if mods.shift {
-                if !scene.selected.insert(id) {
-                    scene.selected.remove(&id);
-                    return;
-                }
+                scene.selected.insert(id);
             } else if !scene.selected.contains(&id) {
                 scene.selected.clear();
                 scene.selected.insert(id);
@@ -175,7 +236,10 @@ impl Surface {
             if mods.alt {
                 Gesture::Rotate(scene.bounds(true).center())
             } else {
-                Gesture::Move
+                Gesture::Move {
+                    bounds: scene.bounds(true),
+                    toggle,
+                }
             }
         } else {
             let old = scene.selected.clone();
@@ -184,7 +248,10 @@ impl Surface {
             }
             Gesture::Marquee(old)
         };
-        let before = if matches!(gesture, Gesture::Pan(_) | Gesture::Marquee(_)) {
+        let before = if matches!(
+            gesture,
+            Gesture::Pan(_) | Gesture::Marquee(_) | Gesture::Crop(_)
+        ) {
             Vec::new()
         } else {
             scene.slots()
@@ -233,50 +300,57 @@ impl Surface {
                     );
                 }
             }
-            Gesture::Crop => {
-                if let Some((index, item)) = drag.before.first() {
-                    let source = item.pose;
-                    let mut crop = Rect::from_two_pos(source.pixel(start), source.pixel(end));
-                    crop.min = crop.min.round();
-                    crop.max = crop.max.round();
-                    crop = crop.intersect(source.crop);
-                    let pose = &mut scene.layers[*index].pose;
-                    *pose = source;
-                    if moved && crop.is_positive() {
-                        pose.center = source.point(crop.center());
-                        pose.crop = crop;
-                    }
+            Gesture::Crop(edit) => {
+                if let Some(crop) = &mut self.crop
+                    && let Some(pose) = crop.pose(scene)
+                {
+                    crop.selection = if moved {
+                        edit.update(pose, pose.pixel(start), pose.pixel(end), shift)
+                    } else if matches!(edit.edge, Some(SelectionDrag::New(_))) {
+                        None
+                    } else {
+                        edit.before.selection
+                    };
                 }
             }
-            _ => {
+            Gesture::Move { bounds, toggle } => {
+                let offset = if !moved {
+                    Vec2::ZERO
+                } else if shift {
+                    scene.snap(*bounds, delta)
+                } else {
+                    delta
+                };
+                for (index, item) in &drag.before {
+                    scene.layers[*index].pose.center = item.pose.center + offset;
+                }
+                if release
+                    && !moved
+                    && let Some(id) = toggle
+                {
+                    scene.selected.remove(id);
+                    drag.before.clear();
+                }
+            }
+            Gesture::Rotate(center) => {
+                let mut angle = (end - *center).angle() - (start - *center).angle();
+                if shift {
+                    let step = 15_f32.to_radians();
+                    angle = (angle / step).round() * step;
+                }
+                let rotation = egui::emath::Rot2::from_angle(angle);
                 for (index, item) in &drag.before {
                     let pose = &mut scene.layers[*index].pose;
                     *pose = item.pose;
-                    if !moved {
-                        continue;
-                    }
-                    match drag.gesture {
-                        Gesture::Move => pose.center += delta,
-                        Gesture::Rotate(center) => {
-                            let mut angle = (end - center).angle() - (start - center).angle();
-                            if shift {
-                                let step = 15_f32.to_radians();
-                                angle = (angle / step).round() * step;
-                            }
-                            pose.center = center
-                                + egui::emath::Rot2::from_angle(angle) * (pose.center - center);
-                            pose.rotate(angle);
-                        }
-                        _ => {}
+                    if moved {
+                        pose.center = *center + rotation * (pose.center - *center);
+                        pose.rotate(angle);
                     }
                 }
             }
         }
         if release {
             let drag = self.drag.take().expect("active drag");
-            if matches!(drag.gesture, Gesture::Crop) {
-                self.cropping = false;
-            }
             if !drag.before.is_empty() {
                 scene.record(drag.before);
             }
@@ -305,8 +379,14 @@ impl Surface {
             return;
         };
         if response.contains_pointer() && self.drag.is_none() {
-            if self.cropping {
-                ui.ctx().set_cursor_icon(CursorIcon::Crosshair);
+            if let Some(crop) = self.crop {
+                if let Some(pose) = crop.pose(scene) {
+                    let pixel = pose.pixel(scene.camera.world(self.view, p));
+                    let icon = crop
+                        .hit(pose, pixel, scene.camera.zoom)
+                        .map_or(CursorIcon::Grab, SelectionDrag::cursor);
+                    ui.ctx().set_cursor_icon(icon);
+                }
             } else if let Some((_, edge)) = self.handle(scene, p) {
                 ui.ctx().set_cursor_icon(edge.cursor());
             } else if scene.hit(scene.camera.world(self.view, p)).is_some() {
@@ -315,6 +395,7 @@ impl Surface {
             if wheel != 0. {
                 scene.previous = None;
                 scene.camera.zoom_at(self.view, p, (wheel * 0.004).exp());
+                ui.ctx().request_repaint();
             }
             if primary || secondary {
                 self.start(scene, p, secondary, mods);
@@ -338,14 +419,22 @@ impl Surface {
             }
             let cursor = match drag.gesture {
                 Gesture::Scale(ref scale) => scale.edge.cursor(),
-                Gesture::Crop | Gesture::Marquee(_) => CursorIcon::Crosshair,
+                Gesture::Crop(edit) => edit
+                    .edge
+                    .map_or(CursorIcon::Grabbing, SelectionDrag::cursor),
+                Gesture::Marquee(_) => CursorIcon::Crosshair,
                 _ => CursorIcon::Grabbing,
             };
             self.update(scene, p, mods.shift, released);
+            // The status bar was laid out before this input pass.
+            if released {
+                ui.ctx().request_repaint();
+            }
             ui.ctx().set_cursor_icon(cursor);
         }
-        if response.double_clicked() && self.drag.is_none() {
+        if response.double_clicked() && self.drag.is_none() && self.crop.is_none() {
             scene.fit(self.view, !scene.selected.is_empty());
+            ui.ctx().request_repaint();
         }
     }
 
@@ -382,7 +471,22 @@ impl Surface {
             scene.camera.world(self.view, self.view.max),
         );
         let mut used = BTreeSet::new();
-        for layer in &scene.layers {
+        // Paint the crop target last, above a neutral scrim. This also
+        // exposes its obscured parts without touching the stacking order.
+        let target = self.crop.map(|c| c.id);
+        let layers = scene
+            .layers
+            .iter()
+            .filter(|l| Some(l.id) != target)
+            .chain(target.and_then(|id| scene.layers.iter().find(|l| l.id == id)));
+        for layer in layers {
+            if Some(layer.id) == target {
+                painter.rect_filled(
+                    self.view,
+                    0.,
+                    Color32::from_rgba_unmultiplied(48, 48, 48, 190),
+                );
+            }
             let pose = layer.pose;
             if !pose.intersects(visible) {
                 continue;
@@ -450,7 +554,8 @@ impl Surface {
                 mesh
             };
             painter.add(mesh);
-            if scene.selected.contains(&layer.id)
+            if self.crop.is_none()
+                && scene.selected.contains(&layer.id)
                 && (scene.selected.len() > 1 || pose.axes[0].y != 0. || pose.axes[1].x != 0.)
             {
                 painter.add(egui::Shape::closed_line(
@@ -460,7 +565,30 @@ impl Surface {
             }
         }
         self.visible.retain(|key, _| used.contains(key));
-        if !scene.selected.is_empty() {
+        if let Some(crop) = self.crop {
+            if let Some(region) = crop.selection
+                && let Some(pose) = crop.pose(scene)
+            {
+                let corners = pose
+                    .cropped(region)
+                    .corners()
+                    .map(|p| scene.camera.screen(self.view, p));
+                if pose.axes[0].y.abs() < 1e-5 || pose.axes[0].x.abs() < 1e-5 {
+                    towavue_runtime_windows::paint_selection_outline(
+                        &painter,
+                        Rect::from_two_pos(corners[0], corners[2]),
+                    );
+                } else {
+                    let pixel = 1. / ui.ctx().pixels_per_point();
+                    for (width, color) in [(3., chrome::BACKGROUND), (1., chrome::FOREGROUND)] {
+                        painter.add(egui::Shape::closed_line(
+                            corners.to_vec(),
+                            egui::Stroke::new(width * pixel, color),
+                        ));
+                    }
+                }
+            }
+        } else if !scene.selected.is_empty() {
             let corners = self.corners(scene);
             towavue_runtime_windows::paint_selection_outline(
                 &painter,

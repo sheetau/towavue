@@ -359,9 +359,14 @@ mod tests {
                             assert_eq!(result, IDCANCEL.0);
                         }
                         2 | 3 => assert!(
-                            show_initialized_dialog(Language::English, case == 3, HWND::default())
-                                .expect("open dialog")
-                                .is_none()
+                            show_initialized_dialog(
+                                Language::English,
+                                case == 3,
+                                HWND::default(),
+                                None
+                            )
+                            .expect("open dialog")
+                            .is_none()
                         ),
                         4 | 5 => {
                             let source = std::env::temp_dir().join("towavue-caption-test.png");

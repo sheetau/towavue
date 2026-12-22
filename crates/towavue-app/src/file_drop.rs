@@ -344,8 +344,26 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     .or_else(|| ctx.input(|i| i.pointer.hover_pos()))
             });
             self.prepare_file_drop();
-            self.close_filmstrip();
-            self.reference_paths(paths, point);
+            // A mixed drop imports only explicitly dropped images. There is
+            // one browsing location, so the first folder wins.
+            let mut folder = None;
+            let images = paths
+                .into_iter()
+                .filter(|path| {
+                    if path.is_dir() {
+                        folder.get_or_insert_with(|| path.clone());
+                        false
+                    } else {
+                        true
+                    }
+                })
+                .collect();
+            if let Some(folder) = folder {
+                self.open_folder_path(folder);
+            } else {
+                self.close_filmstrip();
+            }
+            self.reference_paths(images, point);
             self.restore_reference_source();
             return;
         }

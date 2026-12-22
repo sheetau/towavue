@@ -44,10 +44,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn navigate_folder(&mut self, direction: FolderNavigation) {
-        if self.modal_input_blocked() || !self.can_replace_active_tab() {
+        if self.modal_input_blocked() || !(self.reference_active() || self.can_replace_active_tab())
+        {
             return;
         }
-        let Some(folder) = self.path.as_deref().and_then(std::path::Path::parent) else {
+        let Some(folder) = self.browsing_folder() else {
             return;
         };
         let generation = self

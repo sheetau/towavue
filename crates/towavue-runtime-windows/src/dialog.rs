@@ -740,9 +740,11 @@ fn dialog_thread(
         OleInitialize(None)?;
         let _apartment = DialogApartment;
         match kind {
-            FileDialogKind::OpenFile => show_initialized_dialog(language, false, owner_handle),
+            FileDialogKind::OpenFile => {
+                show_initialized_dialog(language, false, owner_handle, location)
+            }
             FileDialogKind::OpenSubtitle => {
-                show_initialized_open_dialog(language, false, true, owner_handle)
+                show_initialized_open_dialog(language, false, true, owner_handle, None)
             }
             FileDialogKind::RenameFile { source } => {
                 show_relocation_dialog(language, &source, owner_handle, false)
@@ -750,7 +752,9 @@ fn dialog_thread(
             FileDialogKind::MoveFile { source } => {
                 show_relocation_dialog(language, &source, owner_handle, true)
             }
-            FileDialogKind::OpenFolder => show_initialized_dialog(language, true, owner_handle),
+            FileDialogKind::OpenFolder => {
+                show_initialized_dialog(language, true, owner_handle, location)
+            }
             FileDialogKind::SaveExport {
                 suggested_name,
                 request,
@@ -866,8 +870,9 @@ unsafe fn show_initialized_dialog(
     language: Language,
     folder: bool,
     owner: HWND,
+    location: Option<&std::path::Path>,
 ) -> Result<Option<PathBuf>, DialogError> {
-    unsafe { show_initialized_open_dialog(language, folder, false, owner) }
+    unsafe { show_initialized_open_dialog(language, folder, false, owner, location) }
 }
 
 unsafe fn show_initialized_open_dialog(
@@ -875,6 +880,7 @@ unsafe fn show_initialized_open_dialog(
     folder: bool,
     subtitles: bool,
     owner: HWND,
+    location: Option<&std::path::Path>,
 ) -> Result<Option<PathBuf>, DialogError> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
@@ -884,6 +890,10 @@ unsafe fn show_initialized_open_dialog(
             options |= FOS_PICKFOLDERS;
         }
         dialog.SetOptions(options)?;
+        // A recent folder may have disappeared. Keep the Shell default in that case.
+        if let Some(location) = location {
+            let _ = set_dialog_folder(&dialog, location);
+        }
         if subtitles {
             let label = wide(Text::Subtitles.in_language(language));
             let pattern = wide(&format!(

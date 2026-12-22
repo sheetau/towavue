@@ -1205,7 +1205,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::CommandRemoveReference => "Quitar de referencias",
         Text::Reference => "Referencias",
         Text::ReferenceEmpty => "Arrastra o pega imágenes. Este tablero es temporal.",
-        Text::ReferenceCrop => "Arrastra para recortar · Esc para cancelar",
+        Text::ReferenceCrop => "Arrastra para seleccionar · Repite Recortar para aplicar · Esc para cancelar",
         Text::ReferenceSkipped => "No se pudieron añadir todas las imágenes. Usa imágenes fijas dentro del límite de memoria.",
         Text::ReferenceTemporary => "Cierra las referencias antes de reiniciar. Este tablero es temporal.",
         Text::ShowGallery => "Mostrar la galería",

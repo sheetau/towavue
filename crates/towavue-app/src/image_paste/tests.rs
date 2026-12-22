@@ -160,11 +160,12 @@ fn untitled_paste_edits_and_save_as_preserve_original_history_and_pathless_state
                     app.draw_status_bar(ui, &mut actions, &mut Vec::new());
                 },
             );
-            let expected = if selected {
-                "image.png · Selection(XY:0,0 · 3×2px)"
-            } else {
-                "image.png"
-            };
+            let expected = "image.png";
+            assert_eq!(
+                output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Text(text) if text.galley.text() == "Selection(XY:0,0 · 3×2px)")),
+                selected
+            );
             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                 egui::Shape::Text(text) if text.galley.text() == expected)));
             assert!(!app.edits[&id].is_dirty());

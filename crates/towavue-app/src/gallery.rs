@@ -108,9 +108,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
     }
 
     pub(super) fn current_folder_pinned(&self) -> bool {
-        self.path
-            .as_deref()
-            .and_then(std::path::Path::parent)
+        self.browsing_folder()
             .is_some_and(|folder| self.pinned_folders().iter().any(|pin| pin == folder))
     }
 

@@ -6,6 +6,115 @@ use towavue_core::{MediaKind, PixelCrop, UnitRect};
 #[cfg(test)]
 mod gesture_tests;
 
+pub(super) fn resized(
+    mut selection: UnitRect,
+    edge: crate::SelectionDrag,
+    point: towavue_core::UnitPoint,
+    preserve_ratio: bool,
+    image_size: (u32, u32),
+) -> UnitRect {
+    use crate::SelectionDrag;
+    use towavue_core::UnitPoint;
+    let ratio_selection = selection;
+    let pixel_ratio = ratio_selection.width() * image_size.0 as f32
+        / (ratio_selection.height() * image_size.1 as f32).max(1.0);
+    if let SelectionDrag::Corner { left, top } = edge {
+        let anchor = UnitPoint {
+            x: if left {
+                ratio_selection.max.x
+            } else {
+                ratio_selection.min.x
+            },
+            y: if top {
+                ratio_selection.max.y
+            } else {
+                ratio_selection.min.y
+            },
+        };
+        let mut width = if left {
+            anchor.x - point.x
+        } else {
+            point.x - anchor.x
+        }
+        .max(0.0);
+        let mut height = if top {
+            anchor.y - point.y
+        } else {
+            point.y - anchor.y
+        }
+        .max(0.0);
+        if preserve_ratio {
+            let ratio = ratio_selection.width() / ratio_selection.height().max(f32::EPSILON);
+            let max_width = if left { anchor.x } else { 1.0 - anchor.x };
+            let max_height = if top { anchor.y } else { 1.0 - anchor.y };
+            width = width
+                .max(height * ratio)
+                .min(max_width)
+                .min(max_height * ratio);
+            height = width / ratio.max(f32::EPSILON);
+        }
+        selection = UnitRect {
+            min: UnitPoint {
+                x: if left { anchor.x - width } else { anchor.x },
+                y: if top { anchor.y - height } else { anchor.y },
+            },
+            max: UnitPoint {
+                x: if left { anchor.x } else { anchor.x + width },
+                y: if top { anchor.y } else { anchor.y + height },
+            },
+        };
+        return selection;
+    }
+    match edge {
+        SelectionDrag::Left => selection.min.x = point.x.min(selection.max.x),
+        SelectionDrag::Right => selection.max.x = point.x.max(selection.min.x),
+        SelectionDrag::Top => selection.min.y = point.y.min(selection.max.y),
+        SelectionDrag::Bottom => selection.max.y = point.y.max(selection.min.y),
+        SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {
+            return selection;
+        }
+    }
+    if preserve_ratio && image_size.0 > 0 && image_size.1 > 0 {
+        match edge {
+            SelectionDrag::Left | SelectionDrag::Right => {
+                let center = (selection.min.y + selection.max.y) * 0.5;
+                let width = selection.width().min(
+                    2.0 * center.min(1.0 - center) * image_size.1 as f32 * pixel_ratio
+                        / image_size.0 as f32,
+                );
+                if matches!(edge, SelectionDrag::Left) {
+                    selection.min.x = selection.max.x - width;
+                } else {
+                    selection.max.x = selection.min.x + width;
+                }
+                let height = width * image_size.0 as f32
+                    / pixel_ratio.max(f32::EPSILON)
+                    / image_size.1 as f32;
+                selection.min.y = (center - height * 0.5).max(0.0);
+                selection.max.y = (center + height * 0.5).min(1.0);
+            }
+            SelectionDrag::Top | SelectionDrag::Bottom => {
+                let center = (selection.min.x + selection.max.x) * 0.5;
+                let height = selection.height().min(
+                    2.0 * center.min(1.0 - center) * image_size.0 as f32
+                        / pixel_ratio.max(f32::EPSILON)
+                        / image_size.1 as f32,
+                );
+                if matches!(edge, SelectionDrag::Top) {
+                    selection.min.y = selection.max.y - height;
+                } else {
+                    selection.max.y = selection.min.y + height;
+                }
+                let width = height * image_size.1 as f32 * pixel_ratio / image_size.0 as f32;
+                selection.min.x = (center - width * 0.5).max(0.0);
+                selection.max.x = (center + width * 0.5).min(1.0);
+            }
+            SelectionDrag::New(_) | SelectionDrag::Corner { .. } => {}
+        }
+    }
+    selection
+}
+
 pub(super) fn claim_edges(context: &egui::Context) {
     let pass = context.cumulative_pass_nr();
     context.data_mut(|data| data.insert_temp(Id::new("selection-edge-pass"), pass));

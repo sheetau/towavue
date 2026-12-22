@@ -63,8 +63,9 @@ fn verify_video_selection_zoom<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mu
             tree.nodes.iter().any(|(_, node)| node
                 .label()
                 .or_else(|| node.value())
-                .is_some_and(|text| { text.contains(&format!(" · {expected}")) })),
-            "drag metrics or released path suffix: {expected}"
+                .is_some_and(|text| text == expected)
+                && node.role() == egui::accesskit::Role::Button),
+            "standalone selection button: {expected}"
         );
         let galley = output
             .shapes

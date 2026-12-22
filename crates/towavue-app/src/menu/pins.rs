@@ -21,9 +21,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Action::Unpin(path) => self.set_folder_pin(path, false),
             Action::Open(path, background) => {
                 if self.reference_active() {
-                    if !self.filmstrip_open {
-                        self.open_reference_strip();
-                    }
                     self.open_folder_path(path);
                     return;
                 }

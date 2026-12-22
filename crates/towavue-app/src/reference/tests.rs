@@ -172,6 +172,7 @@ fn reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview()
     assert_eq!(app.reference.scene.layers[0].pose.center, Pos2::ZERO);
     app.dispatch(RotateClockwise);
     app.dispatch(ApplyCrop);
+    assert_eq!(app.reference.canvas_size(), Some((100, 200)));
     let a = pos - vec2(35., 50.);
     let b = pos + vec2(35., 50.);
     frame(
@@ -182,6 +183,28 @@ fn reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview()
         &mut app,
         vec![egui::Event::PointerMoved(b), button(b, false)],
     );
+    assert_eq!(
+        app.reference.scene.layers[0].pose.crop.size(),
+        vec2(200., 100.)
+    );
+    assert!(
+        app.reference
+            .surface
+            .crop
+            .is_some_and(|crop| crop.selection.is_some())
+    );
+    let status = app.status_info();
+    assert!(matches!(
+        status.fields[0].action,
+        Some(status_info::Action::Palette("selection"))
+    ));
+    assert!(status.fields[0].text.starts_with("Selection(XY:"));
+    assert!(status.fields.iter().any(|f| matches!(
+        f.action,
+        Some(status_info::Action::Command(ToggleImageInterpolation))
+    )));
+    app.dispatch(ApplyCrop);
+    assert!(app.reference.surface.crop.is_none());
     let crop = app.reference.scene.layers[0].pose.crop;
     assert!(crop.width() < 200. && crop.height() < 100. && crop.is_positive());
     app.dispatch(Undo);
@@ -189,6 +212,99 @@ fn reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview()
         app.reference.scene.layers[0].pose.crop.size(),
         vec2(200., 100.)
     );
+    app.dispatch(ApplyCrop);
+    assert!(app.dismiss_overlay_or_fullscreen());
+    assert!(app.reference.surface.crop.is_none());
+}
+
+#[test]
+fn shift_move_snaps_nearby_edges_and_corners_with_a_zoom_independent_threshold() {
+    let mut scene = Scene::default();
+    scene.add(
+        vec![pixels(100, 100), pixels(100, 100)],
+        Some(Pos2::ZERO),
+        view(),
+        None,
+    );
+    scene.layers[0].pose.center = pos2(50., 50.);
+    scene.layers[1].pose.center = pos2(250., 50.);
+    scene.selected.remove(&scene.layers[0].id);
+    let bounds = scene.bounds(true);
+    assert_eq!(scene.snap(bounds, vec2(-96., 4.)), vec2(-100., 0.));
+    assert_eq!(scene.snap(bounds, vec2(-96., 97.)), vec2(-100., 100.));
+    assert_eq!(scene.snap(bounds, vec2(-96., 200.)), vec2(-96., 200.));
+    scene.camera.zoom = 2.;
+    assert_eq!(scene.snap(bounds, vec2(-96., 4.)), vec2(-96., 4.));
+    assert_eq!(scene.snap(bounds, vec2(-98., 2.)), vec2(-100., 0.));
+    let mut board = Board {
+        scene,
+        ..Default::default()
+    };
+    assert_eq!(board.canvas_size(), Some((300, 100)));
+    assert_eq!(
+        board
+            .selection_status(localization::Language::English)
+            .as_deref(),
+        Some("Selection(XY:200,0 · 100×100px)")
+    );
+    board.scene.layers[1].pose.center.x -= 100.;
+    assert_eq!(board.canvas_size(), Some((200, 100)));
+}
+
+#[test]
+fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "reference::tests::folder_navigation_uses_recent_path_and_never_imports_a_directory",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    app.dispatch(OpenReference);
+    let recent = root.join("recent");
+    let other = root.join("other");
+    for dir in [&recent, &other] {
+        std::fs::create_dir(dir).expect("folder");
+        crate::tab_transfer::tests::bitmap(&dir.join("inside.bmp"));
+    }
+    app.recent_folders = vec![recent.clone(), other.clone()];
+    assert_eq!(app.file_search_root(), Some(recent.as_path()));
+    app.dispatch(SearchCurrentFiles);
+    assert!(app.palette_open);
+    app.cancel_command_overlay();
+    for (command, expected) in [
+        (None, &other),
+        (Some(HistoryBack), &recent),
+        (Some(HistoryForward), &other),
+    ] {
+        if let Some(command) = command {
+            app.dispatch(command);
+        } else {
+            app.handle_recent_action(menu::RecentAction::Open(
+                other.clone(),
+                towavue_runtime_windows::RecentKind::Folder,
+                menu::OpenTarget::Tab,
+            ));
+        }
+        let end = Instant::now() + Duration::from_secs(15);
+        while app.pending_folder.is_some() {
+            app.finish_folder_load();
+            assert!(Instant::now() < end, "folder enumeration");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(app.filmstrip_open && !app.filmstrip_gallery());
+        assert_eq!(app.file_search_root(), Some(expected.as_path()));
+        assert!(!app.reference.pending());
+        app.close_filmstrip();
+    }
+    app.enqueue_dropped_path(recent.clone());
+    app.seal_dropped_paths();
+    assert!(app.filmstrip_open && !app.filmstrip_gallery());
+    assert!(!app.reference.pending());
+    assert!(matches!(
+        app.pending_folder,
+        Some((_, FolderIntent::OpenReplacing(..)))
+    ));
 }
 
 #[test]

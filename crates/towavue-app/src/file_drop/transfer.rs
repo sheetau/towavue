@@ -91,6 +91,8 @@ pub(crate) fn arrow(response: &egui::Response) -> bool {
     true
 }
 
+const TAB_DELAY: Duration = Duration::from_millis(500);
+
 impl Transfer {
     pub(super) fn over_folder(&self, point: egui::Pos2) -> bool {
         self.destination
@@ -118,19 +120,29 @@ impl Transfer {
         Arc::ptr_eq(&self.version, &other.version)
     }
 
+    pub(crate) fn tab_progress(&self, now: Instant) -> Option<(TabId, f32)> {
+        let (Hover::Tab(id), start) = self.dwell.as_ref()? else {
+            return None;
+        };
+        Some((
+            *id,
+            (now.duration_since(*start).as_secs_f32() / TAB_DELAY.as_secs_f32()).min(1.),
+        ))
+    }
+
     fn dwell(&mut self, next: Option<Hover>, now: Instant) -> Option<Hover> {
         let Some(next) = next else {
             self.dwell = None;
             return None;
         };
         let delay = match next {
-            Hover::Tab(_) => 500,
-            Hover::Menu(_) => 350,
+            Hover::Tab(_) => TAB_DELAY,
+            Hover::Menu(_) => Duration::from_millis(350),
         };
         if let Some((old, start)) = &self.dwell
             && *old == next
         {
-            return (now.duration_since(*start) >= Duration::from_millis(delay)).then_some(next);
+            return (now.duration_since(*start) >= delay).then_some(next);
         }
         self.dwell = Some((next, now));
         None
@@ -345,7 +357,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 );
             }
         }
-        if over_folder != transfer.destination.is_some() {
+        let waiting = transfer
+            .tab_progress(Instant::now())
+            .is_some_and(|(tab, fraction)| fraction < 1. && self.tabs.active_id() != Some(tab));
+        if waiting || over_folder != transfer.destination.is_some() {
             self.request_redraw();
         }
         self.file_drop.transfer = Some(transfer);
@@ -623,10 +638,19 @@ mod tests {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         assert!(t.dwell(Some(Hover::Tab(other)), at(0)).is_none());
+        assert_eq!(t.tab_progress(at(250)), Some((other, 0.5)));
+        for density in [1., 1.25, 2.] {
+            let tab = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(124., 26.));
+            let track = chrome::progress_track(tab, 3., density);
+            assert_eq!(track.width(), 118.);
+            assert!((track.height() * density - 1.).abs() < 0.001);
+        }
+        assert_eq!(t.tab_progress(at(505)), Some((other, 1.)));
         assert!(t.dwell(Some(Hover::Tab(other)), at(499)).is_none());
         assert!(t.dwell(Some(Hover::Tab(other)), at(500)) == Some(Hover::Tab(other)));
         let menu = Hover::Menu("crumb".into());
         assert!(t.dwell(Some(menu.clone()), at(501)).is_none());
+        assert!(t.tab_progress(at(502)).is_none());
         assert!(t.dwell(None, at(800)).is_none());
         assert!(t.dwell(Some(menu.clone()), at(901)).is_none());
         assert!(t.dwell(Some(menu.clone()), at(1250)).is_none());

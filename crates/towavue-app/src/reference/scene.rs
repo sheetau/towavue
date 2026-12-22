@@ -34,6 +34,17 @@ impl Pose {
         self.axes = self.axes.map(|axis| axis * factor);
     }
 
+    pub fn cropped(self, selection: UnitRect) -> Self {
+        let region = selection_rect(self.crop, selection);
+        // Round-trip normalized selection edges to exact source pixels.
+        let crop = Rect::from_min_max(region.min.round(), region.max.round());
+        Self {
+            center: self.point(crop.center()),
+            crop,
+            ..self
+        }
+    }
+
     pub fn corners(self) -> [Pos2; 4] {
         let r = self.crop;
         [
@@ -148,6 +159,38 @@ impl Scene {
             .filter(|l| !selection || self.selected.contains(&l.id))
             .fold(Rect::NOTHING, |r, l| r.union(l.pose.bounds()))
     }
+    // Snap the moving group as a unit. Limit candidates to touching
+    // projections so distant parallel edges never pull the pointer sideways.
+    pub fn snap(&self, bounds: Rect, delta: Vec2) -> Vec2 {
+        let moved = bounds.translate(delta);
+        let tolerance = 6. / self.camera.zoom;
+        let mut best = Vec2::splat(f32::INFINITY);
+        for layer in &self.layers {
+            if self.selected.contains(&layer.id) {
+                continue;
+            }
+            let other = layer.pose.bounds();
+            if !moved.expand(tolerance).intersects(other) {
+                continue;
+            }
+            for axis in 0..2 {
+                for a in [moved.min[axis], moved.max[axis]] {
+                    for b in [other.min[axis], other.max[axis]] {
+                        let gap = b - a;
+                        if gap.abs() <= tolerance && gap.abs() < best[axis].abs() {
+                            best[axis] = gap;
+                        }
+                    }
+                }
+            }
+        }
+        delta
+            + vec2(
+                if best.x.is_finite() { best.x } else { 0. },
+                if best.y.is_finite() { best.y } else { 0. },
+            )
+    }
+
     pub fn fit(&mut self, view: Rect, selection: bool) {
         if selection && let Some(previous) = self.previous.take() {
             self.camera = previous;
@@ -268,9 +311,17 @@ impl Scene {
                             RotateFineCounterclockwise => -1.,
                             _ => return,
                         };
-                        pose.rotate(degrees.to_radians());
-                        pose.center =
-                            pivot + Rot2::from_angle(degrees.to_radians()) * (pose.center - pivot);
+                        // Keep exact quarter turns on the pixel grid. A tiny
+                        // cosine error would add a pixel to the enclosing canvas.
+                        if degrees.abs() == 90. {
+                            let turn = |v: Vec2| vec2(-v.y, v.x) * degrees.signum();
+                            pose.axes = pose.axes.map(turn);
+                            pose.center = pivot + turn(pose.center - pivot);
+                        } else {
+                            pose.rotate(degrees.to_radians());
+                            pose.center = pivot
+                                + Rot2::from_angle(degrees.to_radians()) * (pose.center - pivot);
+                        }
                     }
                 }
             }

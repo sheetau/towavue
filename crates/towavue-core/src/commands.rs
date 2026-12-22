@@ -645,6 +645,7 @@ pub struct CommandContext {
     pub reference: bool,
     pub reference_selection: usize,
     pub reference_images: bool,
+    pub reference_folder: bool,
     pub has_video_frame: bool,
     pub has_audio_tracks: bool,
     pub image_transition: bool,
@@ -710,7 +711,13 @@ impl CommandDefinition {
                 | ToggleImageMinification
                 | Undo
                 | Redo => return true,
+                FocusSearch => return true,
+                PreviousFolder | NextFolder | ParentFolder | FirstChildFolder | ToggleFolderPin
+                | SearchCurrentFiles | SearchCurrentFolders | ReloadFolderOrder => {
+                    return context.reference_folder;
+                }
                 HistoryBack => return context.can_history_back,
+                HistoryForward => return context.can_history_forward,
                 SelectAll => return context.reference_images,
                 ApplyCrop => return context.reference_selection == 1,
                 RotateClockwise

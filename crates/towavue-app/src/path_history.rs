@@ -72,6 +72,12 @@ impl History {
         }
     }
 
+    pub(super) fn seed_folder(&mut self, folder: &Path) {
+        if self.entries.is_empty() {
+            self.record(Target::Folder(folder.to_owned()));
+        }
+    }
+
     pub(super) fn step_folder(&mut self, forward: bool) -> Option<PathBuf> {
         let index = self.index(forward)?;
         let Target::Folder(path) = self.entries.get(index)? else {

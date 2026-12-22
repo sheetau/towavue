@@ -111,8 +111,8 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ResizeViewFit => "window resize behavior|resizing zoom|ウィンドウ変更時の表示",
         ResizeViewKeepArea => "retain visible region|表示範囲を維持",
         ResizeViewKeepScale => "retain zoom|倍率を維持",
-        ClearSelection => "deselect|unselect|選択解除",
-        SelectAll => "select entire|全選択|全体を選択",
+        ClearSelection => "clear selection|deselect|unselect|選択解除",
+        SelectAll => "selection|select entire|全選択|全体を選択",
         ExpandSelection => "grow selection|expand|選択範囲を広げる",
         ContractSelection => "shrink selection|contract|選択範囲を狭める",
         ZoomSelection => "magnify selection|選択範囲を拡大",
@@ -150,7 +150,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         DecreaseReadingFirstPage => "offset spread backward|見開き開始を戻す",
         Undo => "revert edit|undo change|取り消し|元に戻す",
         Redo => "repeat undone edit|やり直し",
-        ApplyCrop => "cut image|trim picture|切り抜き|トリミング",
+        ApplyCrop => "crop selection|cut image|trim picture|切り抜き|トリミング",
         DeleteTimeSelection => {
             "remove selected time|cut selection|erase segment|時間範囲削除|区間削除"
         }

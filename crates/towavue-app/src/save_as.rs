@@ -317,7 +317,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             );
         }
         let mut kind = kind;
-        let mut location = None;
+        let mut location = if self.reference_active()
+            && matches!(kind, FileDialogKind::OpenFile | FileDialogKind::OpenFolder)
+        {
+            self.reference_folder().map(Path::to_owned)
+        } else {
+            None
+        };
         if let Some((name, path)) = hint
             && let FileDialogKind::SaveExport { suggested_name, .. }
             | FileDialogKind::SaveFrame { suggested_name, .. } = &mut kind

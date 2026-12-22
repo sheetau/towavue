@@ -162,6 +162,13 @@ pub fn tab_close_visible(ui: &mut Ui, rect: Rect, dirty: bool, visible: bool) ->
     response
 }
 
+pub(super) fn progress_track(rect: Rect, radius: f32, density: f32) -> Rect {
+    let bottom = (rect.bottom() * density).round() / density;
+    rect.shrink2(egui::vec2(radius, 0.0))
+        .with_max_y(bottom)
+        .with_min_y(bottom - 1.0 / density)
+}
+
 /// Full-size close artwork for browser search.
 pub(super) fn paint_close(ui: &Ui, rect: Rect, color: Color32) {
     crate::fluent::paint(ui, rect, crate::fluent::Kind::Dismiss, color);

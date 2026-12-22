@@ -2,6 +2,7 @@
 use super::*;
 use egui::{Pos2, Rect, Vec2};
 use localization::Text;
+mod crop;
 mod scene;
 mod surface;
 #[cfg(test)]
@@ -50,6 +51,41 @@ impl Board {
     pub fn selected(&self) -> usize {
         self.scene.selected.len()
     }
+    pub fn cancel_drag(&mut self) -> bool {
+        self.surface.cancel_drag(&mut self.scene)
+    }
+
+    pub fn dragging(&self) -> bool {
+        self.surface.dragging()
+    }
+
+    pub fn zoom(&self) -> f32 {
+        self.scene.camera.zoom
+    }
+
+    pub fn canvas_size(&self) -> Option<(u32, u32)> {
+        let bounds = self.scene.bounds(false);
+        bounds
+            .is_positive()
+            .then(|| (bounds.width().ceil() as u32, bounds.height().ceil() as u32))
+    }
+
+    pub fn selection_status(&self, language: localization::Language) -> Option<String> {
+        let bounds = self.scene.bounds(false);
+        let selected = self.surface.selection_bounds(&self.scene);
+        if !bounds.is_positive() || !selected.is_positive() {
+            return None;
+        }
+        let pos = selected.min - bounds.min;
+        Some(towavue_core::localization::formatted::selection_rectangle(
+            language,
+            pos.x.round() as u32,
+            pos.y.round() as u32,
+            selected.width().ceil() as u32,
+            selected.height().ceil() as u32,
+        ))
+    }
+
     pub fn cancel(&mut self) -> bool {
         self.surface.cancel(&mut self.scene)
     }
@@ -74,7 +110,56 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    pub(super) fn reference_folder(&self) -> Option<&Path> {
+        self.reference
+            .folder
+            .as_ref()
+            .map(|f| f.folder_path.as_path())
+            .or_else(|| self.reference.origin.as_deref().and_then(Path::parent))
+            .or_else(|| self.recent_folders.first().map(PathBuf::as_path))
+    }
+
+    pub(super) fn browsing_folder(&self) -> Option<&Path> {
+        if self.reference_active() {
+            self.reference_folder()
+        } else {
+            self.path.as_deref().and_then(Path::parent)
+        }
+    }
+
+    // Explicit folder navigation reveals the folder, even when the strip
+    // was closed or showing recent files. Reopening alone keeps its source.
+    pub(super) fn reveal_reference_folder(&mut self) {
+        if !self.filmstrip_open {
+            self.restore_reference_strip();
+        }
+        if self.filmstrip_gallery() {
+            self.toggle_filmstrip_gallery();
+        }
+    }
+
+    pub(super) fn refresh_reference_folder(&mut self) {
+        if let Some(folder) = self.reference_folder() {
+            let generation = self.folder_order.request_refreshed(folder.to_owned());
+            self.pending_folder = Some((
+                generation,
+                FolderIntent::OpenReplacing(self.tabs.active_id(), self.media_generation, false),
+            ));
+        }
+    }
+
     pub(super) fn open_reference_strip(&mut self) {
+        self.restore_reference_strip();
+        if let Some(folder) = self.reference_folder() {
+            self.request_folder_open(
+                folder.to_owned(),
+                FolderIntent::OpenReplacing(self.tabs.active_id(), self.media_generation, false),
+            );
+        }
+        self.refresh_gallery_source();
+    }
+
+    fn restore_reference_strip(&mut self) {
         self.filmstrip_browser
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
         self.filmstrip_browser
@@ -87,16 +172,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         } else {
             self.filmstrip.focus_current();
         }
-        if let Some(path) = self
-            .reference
-            .folder
-            .as_ref()
-            .map(|f| f.folder_path.as_path())
-            .or_else(|| self.reference.origin.as_deref().and_then(Path::parent))
-        {
-            self.open_folder_path(path.to_owned());
-        }
-        self.refresh_gallery_source();
     }
     pub(super) fn open_reference(&mut self) {
         if let Some(id) = self.tabs.reference() {
@@ -211,7 +286,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let notify = self.notify.clone();
-        let order = self.folder_order.media_order();
         let mut remaining = LIMIT.saturating_sub(board.scene.retained_bytes());
         let side = self
             .ui_context
@@ -226,40 +300,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 anchor: request.anchor,
                 transform: None,
             };
-            let mut paths = VecDeque::from(request.paths);
-            let mut provider = None;
+            // Directories are browsing targets. Never expand them into layers.
             let mut decoded = BTreeMap::<PathBuf, Arc<DecodedImage>>::new();
-            while let Some(path) = paths.pop_front() {
+            for path in request.paths {
                 if cancel.is_cancelled() {
                     return;
                 }
                 if remaining == 0 || batch.images.len() >= 4096 {
                     batch.skipped = true;
                     break;
-                }
-                if path.is_dir() {
-                    if provider.is_none() {
-                        provider = FolderOrderProvider::new().ok();
-                        if let Some(shell) = &provider {
-                            shell.set_orders(order, order);
-                        }
-                    }
-                    if let Some(listing) = provider
-                        .as_mut()
-                        .and_then(|shell| shell.snapshot(&path).ok())
-                    {
-                        for item in listing
-                            .items
-                            .into_iter()
-                            .rev()
-                            .filter(|it| it.kind == MediaKind::Image)
-                        {
-                            paths.push_front(item.path);
-                        }
-                    } else {
-                        batch.skipped = true;
-                    }
-                    continue;
                 }
                 if let Some(image) = decoded.get(&path) {
                     batch.images.push(image.clone());
@@ -328,6 +377,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if !batch.images.is_empty() && board.scene.layers.is_empty() {
             board.pending_fit = batch.anchor.is_none();
         }
+        if !batch.images.is_empty() {
+            board.cancel();
+        }
         board.scene.add(
             batch.images,
             batch.anchor,
@@ -356,15 +408,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let scene = &mut board.scene;
         let view = board.surface.view;
         match command {
-            HistoryBack | HistoryForward if self.filmstrip_open => {
+            HistoryBack | HistoryForward => {
                 if let Some(path) = board.history.step_folder(command == HistoryForward) {
                     self.open_folder_path(path);
                 }
             }
-            Undo | Redo => scene.history(command == Redo),
+            Undo | Redo => {
+                board.surface.crop = None;
+                scene.history(command == Redo);
+            }
+            SelectAll if let Some(crop) = &mut board.surface.crop => {
+                crop.selection = Some(UnitRect::FULL)
+            }
             SelectAll => scene.selected = scene.layers.iter().map(|l| l.id).collect(),
+            ClearSelection if board.surface.crop.is_some() => board.surface.crop = None,
             ClearSelection => scene.selected.clear(),
-            ApplyCrop => board.surface.cropping = true,
+            ApplyCrop => board.surface.toggle_crop(scene),
             RotateClockwise
             | RotateCounterclockwise
             | RotateFineClockwise
@@ -374,7 +433,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             | ReferenceFront
             | ReferenceBack
             | ArrangeReference
-            | RemoveReference => scene.change(command),
+            | RemoveReference => {
+                board.surface.crop = None;
+                scene.change(command);
+            }
             ZoomSelection | FitToWindow => scene.fit(view, command == ZoomSelection),
             ZoomIn | ZoomOut | ActualSize => {
                 scene.previous = None;
@@ -404,6 +466,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         // Explicit drops already have a world-space anchor and must not recenter.
         if std::mem::take(&mut board.pending_fit) && ui.max_rect() != board.surface.view {
             board.scene.fit(ui.max_rect(), false);
+            ui.ctx().request_repaint();
         }
         board.surface.show(
             ui,
@@ -419,20 +482,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if b.busy {
             return Text::LoadingImages.in_language(self.language()).into();
         }
-        if b.surface.cropping {
+        if b.surface.crop.is_some() {
             return Text::ReferenceCrop.in_language(self.language()).into();
         }
         format!(
-            "{} · {} / {} · {:.0}%",
+            "{} · {} / {}",
             Text::Reference.in_language(self.language()),
             b.selected(),
-            b.len(),
-            b.scene.camera.zoom
-                * 100.
-                * self
-                    .ui_context
-                    .as_ref()
-                    .map_or(1., egui::Context::pixels_per_point)
+            b.len()
         )
     }
 }

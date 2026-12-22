@@ -194,11 +194,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
                 if let Some((version, fraction)) = progress {
                     let density = ctx.pixels_per_point();
-                    let bottom = (rect.bottom() * density).round() / density;
-                    let track = rect
-                        .shrink2(egui::vec2(f32::from(chrome::RADIUS_SM), 0.0))
-                        .with_max_y(bottom)
-                        .with_min_y(bottom - 1.0 / density);
+                    let track = chrome::progress_track(rect, f32::from(chrome::RADIUS_SM), density);
                     let description = format!("{message} ({version})");
                     crate::export_progress::accessibility(
                         ui,

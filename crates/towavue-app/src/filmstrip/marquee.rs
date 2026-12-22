@@ -4,6 +4,7 @@ use super::*;
 use crate::thumbnail_menu::{Owner, Scope};
 
 struct Anchor {
+    press: egui::Pos2,
     offset: egui::Pos2,
     initial: Range<usize>,
     // Sorted snapshot indices, captured once on Ctrl-press. Never accumulate
@@ -149,6 +150,7 @@ impl Selection {
                     Vec::new()
                 };
                 Anchor {
+                    press: at,
                     offset: (at - origin).to_pos2(),
                     initial: range.clone(),
                     retained,
@@ -174,6 +176,7 @@ impl Selection {
             return None;
         }
         let Anchor {
+            press,
             offset,
             initial,
             retained,
@@ -182,7 +185,11 @@ impl Selection {
         let end = screen.clamp(point?);
         let rect = Rect::from_two_pos(start, end);
         let indices = range.start.min(initial.start)..range.end.max(initial.end);
-        if start.distance(end) <= threshold && !self.dragged {
+        // Scroll and layout changes move the content anchor even when
+        // the pointer hasn't moved. Only pointer travel starts a sweep.
+        if !self.dragged
+            && (press.distance(point?) <= threshold || ctx.input(|i| i.pointer.secondary_clicked()))
+        {
             if released {
                 self.anchor = None;
             }

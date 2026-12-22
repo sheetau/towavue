@@ -199,6 +199,14 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
         for _ in 0..3 {
             frame(vec![]);
         }
+        let blank = egui::pos2(480., 80.);
+        frame(press(blank, egui::PointerButton::Secondary, true));
+        frame(vec![egui::Event::PointerMoved(blank + egui::vec2(50., 0.))]);
+        frame(press(blank, egui::PointerButton::Secondary, false));
+        assert!(
+            !egui::Popup::is_any_open(&context),
+            "returning to the press point after a sweep is not a click"
+        );
         for point in [egui::pos2(480., 20.), egui::pos2(480., 80.)] {
             for down in [true, false] {
                 assert!(

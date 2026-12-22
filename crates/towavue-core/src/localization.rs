@@ -46,7 +46,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::ResizeViewKeepArea => Text::ResizeViewKeepArea,
         CommandId::ResizeViewKeepScale => Text::ResizeViewKeepScale,
         CommandId::OpenFolder => Text::CommandOpenFolder,
-        CommandId::OpenReference => Text::CommandOpenReference,
+        CommandId::OpenReference => Text::NewReference,
         CommandId::ArrangeReference => Text::CommandArrangeReference,
         CommandId::FitReferenceSelection => Text::CommandFitReferenceSelection,
         CommandId::ResetReferenceTransform => Text::CommandResetReferenceTransform,

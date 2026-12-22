@@ -63,6 +63,23 @@ impl Pose {
         )
     }
 
+    // Separating axes of the two cropped parallelograms. Touching edges
+    // have no visible overlap and must not create a stacking edit.
+    pub fn overlaps(self, other: Self) -> bool {
+        if !self.bounds().intersect(other.bounds()).is_positive() {
+            return false;
+        }
+        let radius = |pose: Self, n: Vec2| {
+            (pose.axes[0].dot(n).abs() * pose.crop.width()
+                + pose.axes[1].dot(n).abs() * pose.crop.height())
+                * 0.5
+        };
+        self.axes.into_iter().chain(other.axes).all(|edge| {
+            let n = edge.rot90();
+            (self.center - other.center).dot(n).abs() < radius(self, n) + radius(other, n)
+        })
+    }
+
     pub fn intersects(self, rect: Rect) -> bool {
         if !self.bounds().intersects(rect) {
             return false;
@@ -125,6 +142,48 @@ impl Camera {
 // A history entry owns only the touched slots. Arc clones retain the immutable
 // pixels across deletion and undo, with no texture or source file dependency.
 pub(super) type Slots = Vec<(usize, Layer)>;
+// A save point must survive undo eviction without pinning deleted images.
+// Layer IDs uniquely identify immutable pixels for the lifetime of a scene.
+struct SavedLayer {
+    id: u64,
+    pose: Pose,
+    opacity: f32,
+    vertical: bool,
+}
+
+impl SavedLayer {
+    fn matches(&self, item: &Layer) -> bool {
+        self.id == item.id
+            && self.vertical == item.vertical
+            && (self.opacity - item.opacity).abs() <= f32::EPSILON
+            && self.pose.equivalent(item.pose)
+    }
+}
+
+impl From<&Layer> for SavedLayer {
+    fn from(l: &Layer) -> Self {
+        Self {
+            id: l.id,
+            pose: l.pose,
+            opacity: l.opacity,
+            vertical: l.vertical,
+        }
+    }
+}
+
+impl Pose {
+    // Allow roundoff from an inverse rotation, including a full turn.
+    fn equivalent(self, other: Self) -> bool {
+        self.crop == other.crop
+            && self.center.distance(other.center) <= 0.0001
+            && self
+                .axes
+                .into_iter()
+                .zip(other.axes)
+                .all(|(a, b)| (a - b).length() <= a.length() * 0.000002)
+    }
+}
+
 struct Change {
     prior: u64,
     revision: u64,
@@ -211,6 +270,8 @@ pub(super) struct Scene {
     pub camera: Camera,
     pub previous: Option<Camera>,
     pub revision: u64,
+    saved: Vec<SavedLayer>,
+    pub matches_saved: bool,
     serial: u64,
     next_id: u64,
     canvas_origin: Pos2,
@@ -222,6 +283,8 @@ pub(super) struct Scene {
 impl Scene {
     pub fn from_layers(layers: Vec<Layer>) -> Self {
         Self {
+            saved: layers.iter().map(SavedLayer::from).collect(),
+            matches_saved: true,
             next_id: layers.len() as u64,
             layers,
             ..Default::default()
@@ -311,19 +374,34 @@ impl Scene {
             zoom: (ratio.x.min(ratio.y) * if selection { 1. } else { 0.92 }).clamp(0.0001, 512.),
         };
     }
+    pub fn mark_saved(&mut self) {
+        self.saved = self.layers.iter().map(SavedLayer::from).collect();
+        self.matches_saved = true;
+    }
+
+    fn check_saved(&mut self) {
+        self.matches_saved = self.layers.len() == self.saved.len()
+            && self
+                .saved
+                .iter()
+                .zip(&self.layers)
+                .all(|(a, b)| a.matches(b));
+    }
+
     pub fn record(&mut self, before: Slots) {
         let after = self.slots();
         if before.len() == after.len()
-            && before.iter().zip(&after).all(|((i, a), (j, b))| {
-                i == j
-                    && a.id == b.id
-                    && a.pose == b.pose
-                    && a.opacity == b.opacity
-                    && a.vertical == b.vertical
-            })
+            && before
+                .iter()
+                .zip(&after)
+                .all(|((i, a), (j, b))| i == j && SavedLayer::from(a).matches(b))
         {
+            for (index, layer) in before {
+                self.layers[index] = layer;
+            }
             return;
         }
+        self.check_saved();
         self.previous = None;
         self.redo.clear();
         self.serial += 1;
@@ -388,6 +466,7 @@ impl Scene {
             drop(kept);
             self.layers = layers;
         }
+        self.check_saved();
         self.revision = if redo { change.revision } else { change.prior };
         if redo {
             self.undo.push_back(change)
@@ -468,6 +547,9 @@ impl Scene {
         };
         self.previous = None;
         self.canvas_origin = pivot + change.map(self.canvas_origin - pivot);
+        for layer in &mut self.saved {
+            change.transform(&mut layer.pose, pivot);
+        }
         // This is a view change, not an edit. Reproject retained poses too:
         // undo must restore the same content in the current view, even for
         // deleted layers. Pixels, zoom and the camera center stay untouched.

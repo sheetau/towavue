@@ -268,6 +268,21 @@ impl Surface {
             && corners.iter().any(|corner| corner.distance(p) <= 24.)
     }
 
+    fn hover_rotation_direction(&self, scene: &Scene, p: Pos2) -> usize {
+        if !self.rotation_zone(scene, p) {
+            return self.rotation_direction(scene, p);
+        }
+        let corners = self.corners(scene);
+        let nearest = (0..4)
+            .min_by(|&a, &b| {
+                corners[a]
+                    .distance_sq(p)
+                    .total_cmp(&corners[b].distance_sq(p))
+            })
+            .unwrap_or_default();
+        [5, 7, 1, 3][nearest]
+    }
+
     fn rotation_direction(&self, scene: &Scene, point: Pos2) -> usize {
         let center = scene
             .camera
@@ -364,7 +379,9 @@ impl Surface {
                 for (index, item) in &drag.before {
                     let pose = &mut scene.layers[*index].pose;
                     *pose = item.pose;
-                    pose.rescale(scale.original, scale.center, scale.factor);
+                    if moved {
+                        pose.rescale(scale.original, scale.center, scale.factor);
+                    }
                 }
             }
             Gesture::Pan(camera) => {
@@ -477,6 +494,13 @@ impl Surface {
                 // reorder slots on release, in the gesture's one undo step.
                 if let Some(id) = drag.raise
                     && let Some(index) = scene.layers.iter().position(|l| l.id == id)
+                    && (drag
+                        .before
+                        .iter()
+                        .any(|(i, l)| l.pose.center != scene.layers[*i].pose.center)
+                        || scene.layers[index + 1..]
+                            .iter()
+                            .any(|front| scene.layers[index].pose.overlaps(front.pose)))
                 {
                     scene.layers[index..].rotate_left(1);
                 }
@@ -518,7 +542,7 @@ impl Surface {
             } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             } else if (!scene.layers.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
-                self.rotation_cursor = Some(self.rotation_direction(scene, p));
+                self.rotation_cursor = Some(self.hover_rotation_direction(scene, p));
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
             } else if let Some((_, edge)) = self.handle(scene, p) {
                 ui.ctx().set_cursor_icon(edge.cursor());
@@ -570,7 +594,7 @@ impl Surface {
             }
             ui.ctx().set_cursor_icon(cursor);
         }
-        // The first click can change selection and raise the hit layer.
+        // The first click can change selection.
         // Recognize the pointer's click pair even when the newly focused
         // canvas did not own egui's first widget click.
         if self.drag.is_none()
@@ -928,9 +952,28 @@ mod gesture_tests {
         let p = scene
             .camera
             .screen(surface.view, scene.layers[0].pose.center);
+        let revision = scene.revision;
+        surface.start(&mut scene, p, false, Modifiers::NONE);
+        surface.update(&mut scene, p, false, true);
+        assert_eq!(scene.revision, revision);
+        assert_eq!(scene.layers[0].id, 1);
+        scene.layers[1].pose.center = pos2(-20., 0.);
+        assert!(!scene.layers[0].pose.overlaps(scene.layers[1].pose));
+        scene.layers[1].pose.center.x -= 10.;
         surface.start(&mut scene, p, false, Modifiers::NONE);
         surface.update(&mut scene, p, false, true);
         assert_eq!(scene.layers[1].id, 1);
+        scene.history(false);
+        assert_eq!(scene.revision, revision);
+        scene.layers[1].pose.center = pos2(120., 0.);
+        surface.start(&mut scene, p, false, Modifiers::NONE);
+        let p = p + vec2(10., 0.);
+        surface.update(&mut scene, p, false, true);
+        assert_eq!(scene.layers[1].id, 1);
+        for (corner, direction) in surface.corners(&scene).into_iter().zip([5, 7, 1, 3]) {
+            let point = corner + (corner - p).normalized() * 12.;
+            assert_eq!(surface.hover_rotation_direction(&scene, point), direction);
+        }
         let top = surface.corners(&scene)[0];
         assert!(!surface.rotation_zone(&scene, top));
         assert!(surface.rotation_zone(&scene, top - Vec2::splat(10.)));

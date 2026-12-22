@@ -3106,7 +3106,11 @@ where
                 .folder
                 .as_ref()
                 .is_none_or(|f| f.folder_path != snapshot.folder_path);
+            let first_folder = self.reference_folder().is_none();
             self.reference.folder = Some(snapshot);
+            if first_folder && self.filmstrip_open && self.filmstrip_gallery() {
+                self.toggle_filmstrip_gallery();
+            }
             if changed && !self.filmstrip_gallery() {
                 self.filmstrip.focus_current();
             }
@@ -12928,6 +12932,9 @@ where
     }
 
     fn toggle_filmstrip_gallery(&mut self) {
+        if self.reference_active() && self.reference_folder().is_none() {
+            return;
+        }
         let gallery = !self.filmstrip_browser.gallery;
         let reference = self.reference_active();
         self.filmstrip
@@ -12990,21 +12997,19 @@ where
         } else {
             held.as_deref().or(self.folder_snapshot.as_ref())
         };
-        let folder = self
-            .path
-            .as_deref()
-            .and_then(Path::parent)
-            .or_else(|| folder_source.map(|snapshot| snapshot.folder_path.as_path()))
-            .or_else(|| {
-                reference.then_some(
-                    self.reference
-                        .origin
-                        .as_deref()
-                        .and_then(Path::parent)
-                        .or_else(|| self.recent_folders.first().map(PathBuf::as_path))
-                        .unwrap_or(Path::new("")),
-                )
-            });
+        let folder = if reference {
+            Some(
+                folder_source
+                    .map(|s| s.folder_path.as_path())
+                    .or(self.reference.media_folder.as_deref())
+                    .unwrap_or(Path::new("")),
+            )
+        } else {
+            self.path
+                .as_deref()
+                .and_then(Path::parent)
+                .or_else(|| folder_source.map(|snapshot| snapshot.folder_path.as_path()))
+        };
         let source = listing.as_deref().or(folder_source);
         let mut body = rect;
         let mut projection_changed = false;

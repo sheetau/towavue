@@ -2747,6 +2747,10 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     draw(&mut app, vec![]);
     assert!(app.filmstrip.selected_path().is_some());
     app.toggle_filmstrip_gallery();
+    assert!(app.filmstrip_gallery(), "no folder to switch to");
+    assert!(app.filmstrip_browser.folder.as_os_str().is_empty());
+    app.reference.folder = Some(source.clone());
+    app.toggle_filmstrip_gallery();
     app.close_filmstrip();
     app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
     assert!(!app.filmstrip_gallery());

@@ -62,7 +62,13 @@ pub(super) fn items(
         {
             continue;
         }
-        let (label, submenu, shortcut) = if *id == LoadSubtitles {
+        let (label, submenu, shortcut) = if *id == OpenReference {
+            (
+                text(ui.ctx(), Text::CommandOpenReference),
+                true,
+                String::new(),
+            )
+        } else if *id == LoadSubtitles {
             (text(ui.ctx(), Text::Subtitles), true, String::new())
         } else if *id == CycleAudioTrack {
             (

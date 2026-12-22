@@ -412,7 +412,7 @@ impl Browser {
                 );
                 if toggle.middle_clicked() {
                     target = Some(Action::OpenGallery);
-                } else if toggle.clicked() {
+                } else if toggle.clicked() && !self.folder.as_os_str().is_empty() {
                     target = Some(Action::ToggleGallery);
                 }
                 let search = Rect::from_min_max(

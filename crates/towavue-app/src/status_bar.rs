@@ -636,9 +636,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     tooltip.push_str(&name[base..]);
                                     (name, chrome::MUTED, tooltip)
                                 };
-                            let (text, color, tooltip) = if let Some(message) =
-                                selection_hint.filter(|_| !dragging)
-                            {
+                            let (text, color, tooltip) = if self.reference_active() {
+                                (self.reference_status(), chrome::MUTED, String::new())
+                            } else if let Some(message) = selection_hint.filter(|_| !dragging) {
                                 (message.clone(), chrome::FOREGROUND, message)
                             } else if !dragging && let Some(message) = self.status_notice() {
                                 reading_adjustment = self.reading_adjustment_hint();
@@ -661,24 +661,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     format!("{prefix}{}", display_name_with_parent(path)),
                                     format!("{prefix}{}", path.display()),
                                     self.folder_order_notice(),
-                                )
-                            } else if self.reference_active() {
-                                (
-                                    self.reference.path.as_ref().map_or_else(
-                                        || self.reference_status(),
-                                        |p| {
-                                            format!("{} · {}", self.reference_status(), p.display())
-                                        },
-                                    ),
-                                    chrome::MUTED,
-                                    self.reference.path.as_ref().map_or_else(
-                                        || {
-                                            localization::Text::ReferenceEmpty
-                                                .in_language(language)
-                                                .into()
-                                        },
-                                        |p| p.display().to_string(),
-                                    ),
                                 )
                             } else if self.media_kind.is_none()
                                 && !self.keyboard_settings_active()
@@ -741,13 +723,45 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 egui::Sense::hover(),
                             );
                             let mut slot = slot;
-                            if let Some(label_width) = reference_width
-                                && let Some(folder) = self.reference_folder()
-                            {
-                                let name = folder_navigation::folder_name(folder);
-                                let extent = width(ui, &name).min(slot.width() * 0.55);
+                            if let Some(label_width) = reference_width {
+                                let folder = self.reference_folder();
+                                let name = folder.map_or_else(
+                                    || localization::Text::Gallery.in_language(language).to_owned(),
+                                    folder_navigation::folder_name,
+                                );
+                                let notice = (!dragging)
+                                    .then(|| self.status_notice())
+                                    .flatten()
+                                    .or_else(|| self.reference_notice());
+                                let color = if notice.is_some() {
+                                    chrome::FOREGROUND
+                                } else {
+                                    chrome::MUTED
+                                };
+                                let path = notice.or_else(|| {
+                                    self.reference
+                                        .path
+                                        .as_ref()
+                                        .map(|p| p.display().to_string())
+                                });
+                                let extent = width(ui, &name).min(slot.width() * 0.45);
+                                let reserved = path.as_ref().map_or(0., |p| {
+                                    (width(ui, p) + chrome::ITEM_GAP).min(slot.width() * 0.35)
+                                });
                                 let left = (slot.left() + label_width + chrome::ITEM_GAP)
-                                    .min(slot.right() - extent);
+                                    .min(slot.right() - extent - reserved);
+                                if let Some(path) = path {
+                                    let rect = slot.with_min_x(
+                                        (left + extent + chrome::ITEM_GAP).min(slot.right()),
+                                    );
+                                    item_at(
+                                        ui,
+                                        rect,
+                                        RichText::new(&path).size(chrome::TEXT_LG).color(color),
+                                        false,
+                                    )
+                                    .help_text(path);
+                                }
                                 let folder_rect = slot.with_min_x(left).with_max_x(left + extent);
                                 slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
                                 if item_at(
@@ -756,7 +770,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     RichText::new(name).size(chrome::TEXT_LG),
                                     true,
                                 )
-                                .help_text(folder.display().to_string())
+                                .help_text(folder.map_or_else(
+                                    || localization::Text::Gallery.in_language(language).to_owned(),
+                                    |f| f.display().to_string(),
+                                ))
                                 .clicked()
                                 {
                                     actions.push(UiAction::Command(CommandId::ToggleFilmstrip));

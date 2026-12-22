@@ -32,9 +32,23 @@ pub(crate) struct Saving {
     pub destination: Arc<PathBuf>,
 }
 
+fn has_media(path: &Path, cancelled: impl Fn() -> bool) -> bool {
+    path.parent()
+        .and_then(|p| p.read_dir().ok())
+        .is_some_and(|mut entries| {
+            entries.any(|entry| {
+                cancelled()
+                    || entry.is_ok_and(|e| {
+                        MediaKind::from_path(&e.path()).is_some()
+                            && e.file_type().is_ok_and(|t| t.is_file())
+                    })
+            })
+        })
+}
+
 pub(crate) enum FileResult {
     Read(std::io::Result<(FileOperationSource, Vec<ReferenceLayer>, bool)>),
-    Saved(std::io::Result<FileOperationSource>, u64),
+    Saved(std::io::Result<(FileOperationSource, bool)>, u64),
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
@@ -79,17 +93,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let result =
                 towavue_runtime_windows::read_reference(&path, &store, || cancel.is_cancelled())
                     .map(|(source, layers)| {
-                        let media = path.parent().and_then(|p| p.read_dir().ok()).is_some_and(
-                            |mut entries| {
-                                entries.any(|entry| {
-                                    cancel.is_cancelled()
-                                        || entry.is_ok_and(|e| {
-                                            MediaKind::from_path(&e.path()).is_some()
-                                                && e.file_type().is_ok_and(|t| t.is_file())
-                                        })
-                                })
-                            },
-                        );
+                        let media = has_media(&path, || cancel.is_cancelled());
                         (source, layers, media)
                     });
             if !cancel.is_cancelled() {
@@ -184,7 +188,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     vertical: l.vertical,
                 })
                 .collect::<Vec<_>>();
-            let result = towavue_runtime_windows::write_reference(target, &layers);
+            let result = towavue_runtime_windows::write_reference(target, &layers).map(|source| {
+                let media = has_media(source.path(), || false);
+                (source, media)
+            });
             notify(AppEvent::ReferenceDocument(
                 id,
                 FileResult::Saved(result, revision),
@@ -246,7 +253,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 board.busy = false;
                 board.pending_fit = true;
                 if media {
-                    board.origin = Some(source.path().to_owned());
+                    board.media_folder = source.path().parent().map(Path::to_owned);
                     board.folder_mode = true;
                 }
                 self.pump_reference_imports(id);
@@ -264,7 +271,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 if self.reference_id != Some(id) {
                     return;
                 }
-                let source = match result {
+                let (source, media) = match result {
                     Ok(source) => source,
                     Err(error) => {
                         self.pending_guard = continuation;
@@ -275,8 +282,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         return;
                     }
                 };
+                if self.reference.folder.is_none() {
+                    let folder = source.path().parent().filter(|_| media).map(Path::to_owned);
+                    if self.reference.media_folder != folder {
+                        self.reference.media_folder = folder;
+                        self.reference.folder_mode = media;
+                        if self.filmstrip_open {
+                            self.filmstrip_browser.set_gallery(!media);
+                            self.refresh_reference_folder();
+                        }
+                    }
+                }
                 self.reference.lease = Some(destination);
                 self.reference.saved_revision = revision;
+                if self.reference.scene.revision == revision {
+                    self.reference.scene.mark_saved();
+                } else {
+                    self.reference.scene.matches_saved = false;
+                }
                 action = continuation;
                 if let Some(recent) = &self.recent_files
                     && let Some(parent) = source.path().parent()

@@ -281,6 +281,22 @@ fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
         crate::tab_transfer::tests::bitmap(&dir.join("inside.bmp"));
     }
     app.recent_folders = vec![recent.clone(), other.clone()];
+    assert_eq!(app.file_search_root(), None);
+    app.open_reference_strip();
+    app.toggle_filmstrip_gallery();
+    assert!(app.filmstrip_gallery());
+    app.close_filmstrip();
+    app.handle_recent_action(menu::RecentAction::Open(
+        recent.clone(),
+        towavue_runtime_windows::RecentKind::Folder,
+        menu::OpenTarget::Replace,
+    ));
+    let end = Instant::now() + Duration::from_secs(15);
+    while app.pending_folder.is_some() {
+        assert!(Instant::now() < end, "initial folder enumeration");
+        app.finish_folder_load();
+        std::thread::sleep(Duration::from_millis(5));
+    }
     assert_eq!(app.file_search_root(), Some(recent.as_path()));
     app.dispatch(SearchCurrentFiles);
     assert!(app.palette_open);
@@ -827,6 +843,16 @@ fn reference_files_restore_embedded_layers_and_independent_save_points() {
     assert!(!app.tab_dirty(id));
     app.reference.reset_canvas();
     assert!(!app.tab_dirty(id));
+    for (forward, reverse) in [
+        (RotateClockwise, RotateCounterclockwise),
+        (FlipHorizontal, FlipHorizontal),
+        (RotateFineClockwise, RotateFineCounterclockwise),
+    ] {
+        app.reference.scene.change(forward);
+        assert!(app.tab_dirty(id));
+        app.reference.scene.change(reverse);
+        assert!(!app.tab_dirty(id));
+    }
     app.dispatch(RemoveReference);
     assert!(app.tab_dirty(id));
     app.dispatch(Undo);

@@ -49,6 +49,7 @@ pub(super) struct Board {
     pub origin: Option<PathBuf>,
     pub saved_strip: Option<Box<filmstrip::View>>,
     pub reopen_strip: bool,
+    pub media_folder: Option<PathBuf>,
     pub folder_mode: bool,
     pending_fit: bool,
     pub history: path_history::History,
@@ -75,6 +76,7 @@ impl Board {
     pub fn dirty(&self) -> bool {
         (self.path.is_some() || !self.scene.layers.is_empty())
             && self.scene.revision != self.saved_revision
+            && (self.path.is_none() || !self.scene.matches_saved)
     }
     pub fn release_display(&mut self) {
         self.surface.display.inactive();
@@ -172,8 +174,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .folder
             .as_ref()
             .map(|f| f.folder_path.as_path())
-            .or_else(|| self.reference.origin.as_deref().and_then(Path::parent))
-            .or_else(|| self.recent_folders.first().map(PathBuf::as_path))
+            .or(self.reference.media_folder.as_deref())
     }
 
     pub(super) fn browsing_folder(&self) -> Option<&Path> {
@@ -533,21 +534,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.refresh_title();
         }
     }
-    pub(super) fn reference_status(&self) -> String {
+    pub(super) fn reference_notice(&self) -> Option<String> {
         let b = &self.reference;
         if b.busy {
-            return Text::LoadingImages.in_language(self.language()).into();
+            return Some(Text::LoadingImages.in_language(self.language()).into());
         }
         if let Some(opacity) = b.surface.opacity(&b.scene) {
-            return format!(
+            return Some(format!(
                 "{} · {:.0}%",
                 Text::ReferenceOpacity.in_language(self.language()),
                 opacity * 100.
-            );
+            ));
         }
         if b.surface.crop.is_some() {
-            return Text::ReferenceCrop.in_language(self.language()).into();
+            return Some(Text::ReferenceCrop.in_language(self.language()).into());
         }
+        None
+    }
+    pub(super) fn reference_status(&self) -> String {
+        let b = &self.reference;
         format!(
             "{} · {} / {}",
             Text::Reference.in_language(self.language()),

@@ -757,14 +757,39 @@ fn reference_submenu(
         egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
     }
     crate::chrome::menu_button(ui, text(ui.ctx(), Text::CommandOpenReference), |ui| {
-        ui.set_max_width(340.0);
-        let mut any = false;
-        for path in recent
+        let paths = recent
             .files
             .iter()
             .filter(|p| towavue_core::is_reference(p))
-            .take(10)
-        {
+            .take(RECENT_MENU_LIMIT);
+        let mut width = sizing::text_width(ui, text(ui.ctx(), Text::NewReference));
+        for path in paths.clone() {
+            width = width.max(sizing::text_width(
+                ui,
+                &path.file_name().unwrap_or_default().to_string_lossy(),
+            ));
+        }
+        if paths.clone().next().is_some() {
+            width = width.max(sizing::text_width(
+                ui,
+                text(ui.ctx(), Text::ClearRecentlyOpened),
+            ));
+        }
+        ui.set_width(
+            (width + 2. * ui.spacing().button_padding.x)
+                .ceil()
+                .min(340.)
+                .min(ui.available_width()),
+        );
+        if ui.button(text(ui.ctx(), Text::NewReference)).clicked() {
+            *chosen = Some(CommandId::OpenReference);
+            ui.close();
+        }
+        let mut any = false;
+        for path in paths {
+            if !any {
+                crate::chrome::separator(ui);
+            }
             any = true;
             let name = path.file_name().unwrap_or_default().to_string_lossy();
             if ui
@@ -789,10 +814,6 @@ fn reference_submenu(
                 recent.action = Some(RecentAction::ClearReferences);
                 ui.close();
             }
-        }
-        if ui.button(text(ui.ctx(), Text::NewReference)).clicked() {
-            *chosen = Some(CommandId::OpenReference);
-            ui.close();
         }
     })
     .response

@@ -116,20 +116,33 @@ impl Description {
         }
     }
 
-    pub fn update(&self, effect: DROPEFFECT) {
-        self.routed(effect, None, false);
-    }
-
-    pub fn routed(&self, effect: DROPEFFECT, label: Option<&'static str>, rejected: bool) {
+    pub fn routed(&self, effect: DROPEFFECT, route: Route, language: Language) {
+        let rejected = route == Route::Rejected;
         let (data, value) = {
             let mut current = self.0.borrow_mut();
             let Some(hover) = current.as_mut() else {
                 return;
             };
-            if let Some(label) = label
-                && (hover.folder.take().is_some() || &*hover.label != label)
+            // Enter computes the batch summary once. Crossing the Reference
+            // toolbar or leaving its canvas must restore it on either source.
+            if route != Route::Standard {
+                hover.folder = None;
+            }
+            if matches!(route, Route::Tab | Route::Standard)
+                && hover.folder.is_none()
+                && let Some(batch) = &hover.batch
             {
-                hover.label = label.into();
+                hover.label = Rc::clone(batch);
+            } else if route != Route::Standard {
+                let label = if route == Route::Tab {
+                    Text::OpenNewTab
+                } else {
+                    Text::CommandAddToReference
+                }
+                .in_language(language);
+                if &*hover.label != label {
+                    hover.label = label.into();
+                }
             }
             let moving = hover.folder.as_ref().is_some_and(|(_, copy, _)| !copy);
             let label = (rejected || effect == DROPEFFECT_COPY)
@@ -487,36 +500,36 @@ mod tests {
         let description = Description::default();
         let read = || read_description(&data).ok_or("missing Shell description");
         description.enter(&data, std::slice::from_ref(&path), "Open in towavue");
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("Open in towavue")).szMessage
         });
         description.refine(&path, "新規タブで開く");
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("新規タブで開く")).szMessage
         });
-        description.routed(DROPEFFECT_COPY, Some("Add to Reference"), false);
+        description.routed(DROPEFFECT_COPY, Route::Canvas, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
-        description.routed(DROPEFFECT_NONE, Some("Add to Reference"), true);
+        description.routed(DROPEFFECT_NONE, Route::Rejected, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_NONE);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("Add to Reference")).szMessage
         });
-        description.routed(DROPEFFECT_COPY, Some("Open in new tab"), false);
+        description.routed(DROPEFFECT_COPY, Route::Tab, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("Open in new tab")).szMessage
         });
-        description.update(DROPEFFECT_NONE);
+        description.routed(DROPEFFECT_NONE, Route::Standard, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
         description.leave();
         assert_eq!({ read()?.r#type }, DROPIMAGE_INVALID);
         description.enter(&data, std::slice::from_ref(&path), "Open in new tab");
         description.folder(&path, "Pictures", false, Language::English);
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!(
             { read()?.r#type },
             windows::Win32::UI::Shell::DROPIMAGE_MOVE
@@ -525,19 +538,19 @@ mod tests {
             payload(Some("Pictures")).szMessage
         });
         description.folder(&path, "Images", true, Language::English);
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
         assert_eq!({ read()?.szInsert }, { payload(Some("Images")).szMessage });
         description.refine(&path, "Open in new tab");
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.szInsert }, [0; 260]);
         description.leave();
         // Reuse the same object after a different target has handled it.
         description.enter(&data, std::slice::from_ref(&path), "Open in new tab");
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.r#type }, DROPIMAGE_COPY);
         publish(&data, None);
-        description.update(DROPEFFECT_COPY);
+        description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
         assert_eq!({ read()?.szMessage }, {
             payload(Some("Open in new tab")).szMessage
         });
@@ -566,7 +579,7 @@ mod tests {
             }
             for (copy, verb) in [(false, "Move"), (true, "Copy")] {
                 description.folder(&path, "Pictures", copy, Language::English);
-                description.update(DROPEFFECT_COPY);
+                description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
                 let suffix = if local { " (3)" } else { "" };
                 assert_eq!({ read()?.szMessage }, {
                     payload(Some(&format!("{verb} to %1{suffix}"))).szMessage
@@ -575,15 +588,23 @@ mod tests {
                     payload(Some("Pictures")).szMessage
                 });
             }
-            description.routed(DROPEFFECT_COPY, Some("Add to Reference"), false);
+            description.routed(DROPEFFECT_COPY, Route::Canvas, Language::English);
             let add = if local {
                 "Add to Reference (3)"
             } else {
                 "Add to Reference"
             };
             assert_eq!({ read()?.szMessage }, { payload(Some(add)).szMessage });
+            for route in [Route::Tab, Route::Standard] {
+                description.routed(DROPEFFECT_COPY, route, Language::English);
+                assert_eq!({ read()?.szMessage }, {
+                    payload(Some("Image 3 (group)")).szMessage
+                });
+                assert_eq!({ read()?.szInsert }, [0; 260]);
+                description.routed(DROPEFFECT_COPY, Route::Canvas, Language::English);
+            }
             description.refine(&path, "Open in new tab");
-            description.update(DROPEFFECT_COPY);
+            description.routed(DROPEFFECT_COPY, Route::Standard, Language::English);
             assert_eq!({ read()?.szMessage }, {
                 payload(Some("Image 3 (group)")).szMessage
             });

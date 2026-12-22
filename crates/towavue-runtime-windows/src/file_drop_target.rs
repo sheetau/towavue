@@ -472,16 +472,9 @@ impl Handler {
     }
 
     fn describe(&self, route: Route, effect: DROPEFFECT) {
-        let label = match route {
-            Route::Standard => return self.policy.description.update(effect),
-            Route::Tab => Text::OpenNewTab,
-            Route::Canvas | Route::Rejected => Text::CommandAddToReference,
-        };
-        self.policy.description.routed(
-            effect,
-            Some(label.in_language(self.policy.language.get())),
-            route == Route::Rejected,
-        );
+        self.policy
+            .description
+            .routed(effect, route, self.policy.language.get());
     }
 
     fn effect(&self, allowed: DROPEFFECT, route: Route) -> DROPEFFECT {

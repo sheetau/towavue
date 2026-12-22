@@ -981,11 +981,7 @@ impl Filmstrip {
         }
         .or_else(|| {
             snapshot
-                .filter(|folder| {
-                    !folder.items.is_empty()
-                        && (self.reference
-                            || self.browse_scope == crate::thumbnail_menu::Scope::Filmstrip)
-                })
+                .filter(|folder| !folder.items.is_empty())
                 .map(|_| 0)
         });
         self.selection =

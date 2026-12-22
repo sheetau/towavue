@@ -708,6 +708,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     ),
                                 )
                             };
+                            let reference_width = self.reference_active().then(|| width(ui, &text));
                             let reading_hint = !DRAG_SLIDERS && self.reading_drag.is_some();
                             let label: egui::WidgetText = if let Some(hint) = &reading_adjustment {
                                 hint.layout(12.0).into()
@@ -730,14 +731,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 egui::Sense::hover(),
                             );
                             let mut slot = slot;
-                            if self.reference_active()
+                            if let Some(label_width) = reference_width
                                 && let Some(folder) = self.reference_folder()
                             {
                                 let name = folder_navigation::folder_name(folder);
                                 let extent = width(ui, &name).min(slot.width() * 0.55);
-                                let folder_rect = slot.with_min_x(slot.right() - extent);
-                                slot.max.x =
-                                    (folder_rect.left() - chrome::ITEM_GAP).max(slot.left());
+                                let left = (slot.left() + label_width + chrome::ITEM_GAP)
+                                    .min(slot.right() - extent);
+                                let folder_rect = slot.with_min_x(left).with_max_x(left + extent);
+                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
                                 if item_at(
                                     ui,
                                     folder_rect,

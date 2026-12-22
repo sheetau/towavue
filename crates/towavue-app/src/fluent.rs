@@ -5,6 +5,7 @@ mod paths;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub(crate) enum Kind {
+    Rotate,
     Search,
     Pin,
     ChevronUp,

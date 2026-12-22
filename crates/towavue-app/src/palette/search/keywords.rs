@@ -11,6 +11,8 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         PinnedFolders => "favorite folders|pins|ピン留め|お気に入り|フォルダ",
         OpenReference => "reference board|canvas|資料|キャンバス",
         AddToReference => "reference board|資料に追加",
+        FitReferenceSelection => "zoom to selection|fit selection|選択範囲にズーム",
+        ResetReferenceTransform => "reset rotation|reset scale|reset flip|変形リセット",
         ArrangeReference => "align|pack|整列",
         ReferenceFront => "layer order|重なり順",
         ReferenceBack => "layer order|重なり順",
@@ -218,7 +220,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         RevealFile => {
             "explorer|show in folder|file location|open containing folder|エクスプローラー|保存場所|ファイルの場所を開く|открыть папку файла|показать в папке|abrir ubicación del archivo|mostrar en carpeta"
         }
-        CopyImage => "copy pixels|clipboard image|画像コピー",
+        CopyImage => "copy pixels|clipboard image|copy current frame|画像コピー|フレームをコピー",
         PasteImage => "clipboard|import clipboard|貼り付け|クリップボード",
         ResizeImage => "resample image|image dimensions|image resolution|画像サイズ|解像度変更",
         ResizeVideo => "resample video|video dimensions|video resolution|動画サイズ|動画解像度",

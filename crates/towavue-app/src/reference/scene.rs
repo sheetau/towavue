@@ -87,6 +87,7 @@ pub(super) struct Layer {
     pub id: u64,
     pub image: Arc<DecodedImage>,
     pub pose: Pose,
+    pub opacity: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +127,59 @@ struct Change {
     after: Slots,
 }
 
+// Keep the canvas basis orthogonal. Poses and undo slots share the same
+// display axes, so layer gestures always act in screen directions.
+#[derive(Default, Clone, Copy)]
+struct Orientation {
+    degrees: i32,
+    mirrored: bool,
+}
+
+impl Orientation {
+    fn map(self, v: Vec2) -> Vec2 {
+        let v = if self.mirrored { vec2(-v.x, v.y) } else { v };
+        match self.degrees.rem_euclid(360) {
+            0 => v,
+            90 => vec2(-v.y, v.x),
+            180 => -v,
+            270 => vec2(v.y, -v.x),
+            degrees => Rot2::from_angle((degrees as f32).to_radians()) * v,
+        }
+    }
+
+    fn then(self, next: Self) -> Self {
+        Self {
+            degrees: (next.degrees
+                + if next.mirrored {
+                    -self.degrees
+                } else {
+                    self.degrees
+                })
+            .rem_euclid(360),
+            mirrored: self.mirrored != next.mirrored,
+        }
+    }
+
+    fn from_command(command: CommandId) -> Option<Self> {
+        use CommandId::*;
+        let (degrees, mirrored) = match command {
+            RotateClockwise => (90, false),
+            RotateCounterclockwise => (-90, false),
+            RotateFineClockwise => (1, false),
+            RotateFineCounterclockwise => (-1, false),
+            FlipHorizontal => (0, true),
+            FlipVertical => (180, true),
+            _ => return None,
+        };
+        Some(Self { degrees, mirrored })
+    }
+
+    fn transform(self, pose: &mut Pose, pivot: Pos2) {
+        pose.center = pivot + self.map(pose.center - pivot);
+        pose.axes = pose.axes.map(|axis| self.map(axis));
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Scene {
     pub layers: Vec<Layer>,
@@ -133,6 +187,7 @@ pub(super) struct Scene {
     pub camera: Camera,
     pub previous: Option<Camera>,
     next_id: u64,
+    orientation: Orientation,
     undo: VecDeque<Change>,
     redo: Vec<Change>,
 }
@@ -163,7 +218,7 @@ impl Scene {
     // projections so distant parallel edges never pull the pointer sideways.
     pub fn snap(&self, bounds: Rect, delta: Vec2) -> Vec2 {
         let moved = bounds.translate(delta);
-        let tolerance = 6. / self.camera.zoom;
+        let tolerance = 4. / self.camera.zoom;
         let mut best = Vec2::splat(f32::INFINITY);
         for layer in &self.layers {
             if self.selected.contains(&layer.id) {
@@ -204,16 +259,15 @@ impl Scene {
         let ratio = view.size() / bounds.size();
         self.camera = Camera {
             center: bounds.center(),
-            zoom: (ratio.x.min(ratio.y) * 0.92).clamp(0.0001, 512.),
+            zoom: (ratio.x.min(ratio.y) * if selection { 1. } else { 0.92 }).clamp(0.0001, 512.),
         };
     }
     pub fn record(&mut self, before: Slots) {
         let after = self.slots();
         if before.len() == after.len()
-            && before
-                .iter()
-                .zip(&after)
-                .all(|((i, a), (j, b))| i == j && a.id == b.id && a.pose == b.pose)
+            && before.iter().zip(&after).all(|((i, a), (j, b))| {
+                i == j && a.id == b.id && a.pose == b.pose && a.opacity == b.opacity
+            })
         {
             return;
         }
@@ -276,8 +330,47 @@ impl Scene {
             self.redo.push(change)
         }
     }
+    fn orient_canvas(&mut self, command: CommandId) {
+        let change = if command == CommandId::ResetReferenceTransform {
+            let old = self.orientation;
+            Orientation {
+                degrees: if old.mirrored {
+                    old.degrees
+                } else {
+                    -old.degrees
+                },
+                ..old
+            }
+        } else if let Some(transform) = Orientation::from_command(command) {
+            transform
+        } else {
+            return;
+        };
+        self.orientation = self.orientation.then(change);
+        self.previous = None;
+        // This is a view change, not an edit. Reproject retained poses too:
+        // undo must restore the same content in the current view, even for
+        // deleted layers. Pixels, zoom and the visible center stay untouched.
+        for layer in
+            self.layers
+                .iter_mut()
+                .chain(self.undo.iter_mut().chain(&mut self.redo).flat_map(|step| {
+                    step.before
+                        .iter_mut()
+                        .chain(&mut step.after)
+                        .map(|(_, layer)| layer)
+                }))
+        {
+            change.transform(&mut layer.pose, self.camera.center);
+        }
+    }
+
     pub fn change(&mut self, command: CommandId) {
         use CommandId::*;
+        if self.selected.is_empty() {
+            self.orient_canvas(command);
+            return;
+        }
         let before = self.slots();
         let pivot = self.bounds(true).center();
         match command {
@@ -288,45 +381,66 @@ impl Scene {
             ReferenceFront | ReferenceBack => self
                 .layers
                 .sort_by_key(|l| self.selected.contains(&l.id) == (command == ReferenceFront)),
-            ArrangeReference => self.arrange(pivot, 1.5),
+            ArrangeReference => self.pack(pivot),
             _ => {
                 for layer in &mut self.layers {
                     if !self.selected.contains(&layer.id) {
                         continue;
                     }
-                    let pose = &mut layer.pose;
-                    if matches!(command, FlipVertical | FlipHorizontal) {
-                        let flip = if command == FlipHorizontal {
-                            vec2(-1., 1.)
-                        } else {
-                            vec2(1., -1.)
-                        };
-                        pose.center = pivot + (pose.center - pivot) * flip;
-                        pose.axes = pose.axes.map(|axis| axis * flip);
-                    } else {
-                        let degrees: f32 = match command {
-                            RotateClockwise => 90.,
-                            RotateCounterclockwise => -90.,
-                            RotateFineClockwise => 1.,
-                            RotateFineCounterclockwise => -1.,
-                            _ => return,
-                        };
-                        // Keep exact quarter turns on the pixel grid. A tiny
-                        // cosine error would add a pixel to the enclosing canvas.
-                        if degrees.abs() == 90. {
-                            let turn = |v: Vec2| vec2(-v.y, v.x) * degrees.signum();
-                            pose.axes = pose.axes.map(turn);
-                            pose.center = pivot + turn(pose.center - pivot);
-                        } else {
-                            pose.rotate(degrees.to_radians());
-                            pose.center = pivot
-                                + Rot2::from_angle(degrees.to_radians()) * (pose.center - pivot);
-                        }
+                    if command == ResetReferenceTransform {
+                        layer.pose.axes = [Vec2::X, Vec2::Y].map(|axis| self.orientation.map(axis));
+                    } else if let Some(change) = Orientation::from_command(command) {
+                        change.transform(&mut layer.pose, pivot);
                     }
                 }
             }
         }
         self.record(before);
+    }
+
+    // Justify each row to a common width. Uniform per-image scaling preserves
+    // aspect ratios and the total area of the selected bounding rectangles.
+    fn pack(&mut self, center: Pos2) {
+        let mut layers: Vec<_> = self
+            .layers
+            .iter_mut()
+            .filter(|l| self.selected.contains(&l.id))
+            .collect();
+        if layers.len() < 2 {
+            return;
+        }
+        let area = layers.iter().map(|l| l.pose.bounds().area()).sum::<f32>();
+        let columns = ((layers.len() as f32 * 1.5).sqrt().round() as usize).max(1);
+        let rows = layers.len().div_ceil(columns);
+        let mut heights = Vec::with_capacity(rows);
+        let mut start = 0;
+        for row in 1..=rows {
+            let end = row * layers.len() / rows;
+            let aspect = layers[start..end]
+                .iter()
+                .map(|l| l.pose.bounds().aspect_ratio())
+                .sum::<f32>();
+            heights.push(1. / aspect);
+            start = end;
+        }
+        let sum = heights.iter().sum::<f32>();
+        let width = (area / sum).sqrt();
+        let mut y = center.y - width * sum * 0.5;
+        start = 0;
+        for (row, height) in heights.into_iter().enumerate() {
+            let end = (row + 1) * layers.len() / rows;
+            let height = height * width;
+            let mut x = center.x - width * 0.5;
+            for layer in &mut layers[start..end] {
+                let size = layer.pose.bounds().size();
+                let scale = height / size.y;
+                let next = pos2(x + size.x * scale * 0.5, y + height * 0.5);
+                layer.pose.rescale(layer.pose.center, next, scale);
+                x += size.x * scale;
+            }
+            start = end;
+            y += height;
+        }
     }
 
     // Lay out rows using the actual rotated extents. Never reflow other layers.
@@ -405,10 +519,12 @@ impl Scene {
                 pose.axes = [vec2(x.x, y.x), vec2(x.y, y.y)];
                 pose.crop = Rect::from_points(&pixels);
             }
+            pose.axes = pose.axes.map(|axis| self.orientation.map(axis));
             self.layers.push(Layer {
                 id: self.next_id,
                 image,
                 pose,
+                opacity: 1.,
             });
         }
         self.arrange(anchor, view.aspect_ratio().clamp(0.5, 3.));

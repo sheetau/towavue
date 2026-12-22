@@ -4,6 +4,43 @@ use super::Kind;
 use tiny_skia::{Path, PathBuilder};
 pub(super) fn paths(kind: Kind) -> Vec<Path> {
     match kind {
+        Kind::Rotate => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(8.0, 3.0);
+            path.cubic_to(5.23858, 3.0, 3.0, 5.23858, 3.0, 8.0);
+            path.cubic_to(3.0, 8.27614, 2.77614, 8.5, 2.5, 8.5);
+            path.cubic_to(2.22386, 8.5, 2.0, 8.27614, 2.0, 8.0);
+            path.cubic_to(2.0, 4.68629, 4.68629, 2.0, 8.0, 2.0);
+            path.cubic_to(11.3137, 2.0, 14.0, 4.68629, 14.0, 8.0);
+            path.cubic_to(14.0, 9.79253, 13.2139, 11.4009, 11.9686, 12.5);
+            path.line_to(13.0, 12.5);
+            path.cubic_to(13.2761, 12.5, 13.5, 12.7239, 13.5, 13.0);
+            path.cubic_to(13.5, 13.2761, 13.2761, 13.5, 13.0, 13.5);
+            path.line_to(10.5, 13.5);
+            path.cubic_to(10.2239, 13.5, 10.0, 13.2761, 10.0, 13.0);
+            path.line_to(10.0, 12.911);
+            path.cubic_to(9.99986, 12.9041, 9.99986, 12.8973, 10.0, 12.8904);
+            path.line_to(10.0, 10.5);
+            path.cubic_to(10.0, 10.2239, 10.2239, 10.0, 10.5, 10.0);
+            path.cubic_to(10.7761, 10.0, 11.0, 10.2239, 11.0, 10.5);
+            path.line_to(11.0, 12.0005);
+            path.cubic_to(12.215, 11.0878, 13.0, 9.63527, 13.0, 8.0);
+            path.cubic_to(13.0, 5.23858, 10.7614, 3.0, 8.0, 3.0);
+            path.close();
+            path.move_to(6.0, 8.0);
+            path.cubic_to(6.0, 6.89543, 6.89543, 6.0, 8.0, 6.0);
+            path.cubic_to(9.10457, 6.0, 10.0, 6.89543, 10.0, 8.0);
+            path.cubic_to(10.0, 9.10457, 9.10457, 10.0, 8.0, 10.0);
+            path.cubic_to(6.89543, 10.0, 6.0, 9.10457, 6.0, 8.0);
+            path.close();
+            path.move_to(8.0, 7.0);
+            path.cubic_to(7.44772, 7.0, 7.0, 7.44772, 7.0, 8.0);
+            path.cubic_to(7.0, 8.55228, 7.44772, 9.0, 8.0, 9.0);
+            path.cubic_to(8.55228, 9.0, 9.0, 8.55228, 9.0, 8.0);
+            path.cubic_to(9.0, 7.44772, 8.55228, 7.0, 8.0, 7.0);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
         Kind::Play => vec![{
             let mut path = PathBuilder::new();
             path.move_to(6.23541, 2.1919);

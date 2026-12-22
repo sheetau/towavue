@@ -18,6 +18,7 @@ pub(super) fn pointer_gestures_cancelled(context: &egui::Context) -> bool {
 pub struct MediaCursors {
     zoom_in: winit::window::CustomCursor,
     grabbing: winit::window::CustomCursor,
+    pub rotation: [winit::window::CustomCursor; 8],
 }
 
 impl MediaCursors {
@@ -26,6 +27,14 @@ impl MediaCursors {
         Self {
             zoom_in: event_loop.create_custom_cursor(cursor_source(ZOOM_IN, 6, size)),
             grabbing: event_loop.create_custom_cursor(cursor_source(GRABBING, 13, size)),
+            rotation: std::array::from_fn(|direction| {
+                let size = (24. * scale_factor).round().clamp(16., 128.) as u16;
+                let rgba = rotation_pixels(direction, size);
+                event_loop.create_custom_cursor(
+                    winit::window::CustomCursor::from_rgba(rgba, size, size, size / 2, size / 2)
+                        .expect("centered rotation cursor"),
+                )
+            }),
         }
     }
 
@@ -39,6 +48,65 @@ impl MediaCursors {
 
     pub fn handles(icon: egui::CursorIcon) -> bool {
         matches!(icon, egui::CursorIcon::ZoomIn | egui::CursorIcon::Grabbing)
+    }
+}
+
+// Rotate the pinned Fluent arrow around its hotspot at native DPI. A
+// one-point dark outline keeps the white arrow visible over light photos.
+fn rotation_pixels(direction: usize, size: u16) -> Vec<u8> {
+    let side = u32::from(size);
+    let mut mask = tiny_skia::Pixmap::new(side, side).expect("cursor mask");
+    let scale = f32::from(size) / 16.;
+    let transform = tiny_skia::Transform::from_scale(scale, scale)
+        .pre_translate(8., 8.)
+        .pre_rotate(45. * direction as f32)
+        .pre_translate(-8., -8.);
+    crate::fluent::fill(
+        &mut mask,
+        crate::fluent::Kind::Rotate,
+        &tiny_skia::Paint::default(),
+        transform,
+    );
+    let radius = (f32::from(size) / 24.).round().max(1.) as u32;
+    let mut rgba = Vec::with_capacity((side * side * 4) as usize);
+    let alpha = |x: u32, y: u32| mask.pixels()[(y * side + x) as usize].alpha();
+    for y in 0..side {
+        for x in 0..side {
+            let mut outline = 0;
+            for yy in y.saturating_sub(radius)..=(y + radius).min(side - 1) {
+                for xx in x.saturating_sub(radius)..=(x + radius).min(side - 1) {
+                    outline = outline.max(alpha(xx, yy));
+                }
+            }
+            let white = (u16::from(alpha(x, y)) * 255 / u16::from(outline.max(1))) as u8;
+            rgba.extend_from_slice(&[white, white, white, outline]);
+        }
+    }
+    rgba
+}
+
+#[test]
+fn rotation_cursors_keep_eight_distinct_outlined_directions() {
+    for size in [24, 30, 48] {
+        let images: std::collections::BTreeSet<_> =
+            (0..8).map(|i| rotation_pixels(i, size)).collect();
+        assert_eq!(images.len(), 8);
+        for pixels in images {
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[0] == 255 && p[3] > 128)
+            );
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .any(|p| p[0] == 0 && p[3] > 128)
+            );
+        }
     }
 }
 

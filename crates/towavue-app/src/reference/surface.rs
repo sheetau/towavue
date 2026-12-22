@@ -5,6 +5,7 @@ use std::collections::btree_map::Entry;
 pub(super) struct Surface {
     pub view: Rect,
     pub crop: Option<crop::Crop>,
+    pub rotation_cursor: Option<usize>,
     drag: Option<Drag>,
     visible: BTreeMap<usize, ImagePresentation>,
 }
@@ -13,6 +14,7 @@ impl Default for Surface {
         Self {
             view: Rect::from_min_size(Pos2::ZERO, vec2(960., 540.)),
             crop: None,
+            rotation_cursor: None,
             drag: None,
             visible: BTreeMap::new(),
         }
@@ -63,8 +65,8 @@ impl Scale {
     }
 
     fn update(&mut self, last: Pos2, point: Pos2, shift: bool) {
-        // Rebase at the live pose when Shift changes. Keep a single undo
-        // boundary and never apply incremental transforms to source pixels.
+        // Shift always uses the pre-drag center. Releasing it fixes the
+        // opposite side of the current preview for the rest of the drag.
         if shift != self.centered {
             self.centered = shift;
             self.start = last;
@@ -77,7 +79,7 @@ impl Scale {
         let ratio = 1. + delta.dot(arm) / arm.length_sq().max(1e-12);
         self.factor = (self.base_factor * ratio).clamp(self.limits.0, self.limits.1);
         self.center = if shift {
-            self.base_center
+            self.original
         } else {
             self.base_center + self.opposite * (self.base_factor - self.factor)
         };
@@ -90,6 +92,7 @@ enum Gesture {
     Move { bounds: Rect, toggle: Option<u64> },
     Scale(Scale),
     Rotate(Pos2),
+    Opacity,
     Crop(crop::Drag),
 }
 struct Drag {
@@ -97,6 +100,7 @@ struct Drag {
     current: Pos2,
     before: Slots,
     gesture: Gesture,
+    raise: Option<u64>,
 }
 
 impl Surface {
@@ -205,8 +209,38 @@ impl Surface {
         };
         Some((scene.camera.world(self.view, anchor), edge))
     }
+    fn rotation_zone(&self, scene: &Scene, p: Pos2) -> bool {
+        if scene.selected.is_empty() {
+            return false;
+        }
+        let corners = self.corners(scene);
+        let bounds = Rect::from_min_max(corners[0], corners[2]);
+        !bounds.contains(p)
+            && self.handle(scene, p).is_none()
+            && corners.iter().any(|corner| corner.distance(p) <= 24.)
+    }
+
+    fn rotation_direction(&self, scene: &Scene, point: Pos2) -> usize {
+        let center = scene.camera.screen(self.view, scene.bounds(true).center());
+        (((point - center).angle() / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(8)
+            as usize
+    }
+
+    pub fn opacity(&self, scene: &Scene) -> Option<f32> {
+        let Gesture::Opacity = self.drag.as_ref()?.gesture else {
+            return None;
+        };
+        let layer = scene
+            .layers
+            .iter()
+            .rev()
+            .find(|l| scene.selected.contains(&l.id))?;
+        Some(layer.opacity)
+    }
+
     fn start(&mut self, scene: &mut Scene, p: Pos2, pan: bool, mods: egui::Modifiers) {
         let world = scene.camera.world(self.view, p);
+        let mut raise = None;
         let gesture = if pan {
             Gesture::Pan(scene.camera)
         } else if let Some(before) = self.crop {
@@ -219,13 +253,17 @@ impl Surface {
                 self.crop.as_mut().expect("crop").selection = None;
             }
             Gesture::Crop(crop::Drag { before, edge })
+        } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
+            Gesture::Opacity
+        } else if (!scene.selected.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
+            Gesture::Rotate(scene.bounds(true).center())
         } else if let Some((anchor, edge)) = self.handle(scene, p) {
-            if mods.alt {
-                Gesture::Rotate(scene.bounds(true).center())
-            } else {
-                Gesture::Scale(Scale::new(scene, edge, anchor, world, mods.shift))
-            }
+            Gesture::Scale(Scale::new(scene, edge, anchor, world, mods.shift))
         } else if let Some(id) = scene.hit(world) {
+            raise = Some(id);
+            if !scene.selected.contains(&id) || mods.shift {
+                scene.previous = None;
+            }
             let toggle = (mods.shift && scene.selected.contains(&id)).then_some(id);
             if mods.shift {
                 scene.selected.insert(id);
@@ -242,6 +280,7 @@ impl Surface {
                 }
             }
         } else {
+            scene.previous = None;
             let old = scene.selected.clone();
             if !mods.shift {
                 scene.selected.clear();
@@ -261,6 +300,7 @@ impl Surface {
             current: p,
             before,
             gesture,
+            raise,
         });
     }
     fn update(&mut self, scene: &mut Scene, p: Pos2, shift: bool, release: bool) {
@@ -332,6 +372,16 @@ impl Surface {
                     drag.before.clear();
                 }
             }
+            Gesture::Opacity => {
+                let amount = if moved {
+                    (p.x - drag.start.x) / 240.
+                } else {
+                    0.
+                };
+                for (index, item) in &drag.before {
+                    scene.layers[*index].opacity = (item.opacity + amount).clamp(0., 1.);
+                }
+            }
             Gesture::Rotate(center) => {
                 let mut angle = (end - *center).angle() - (start - *center).angle();
                 if shift {
@@ -352,6 +402,13 @@ impl Surface {
         if release {
             let drag = self.drag.take().expect("active drag");
             if !drag.before.is_empty() {
+                // Preview the picked layer on top during the drag. Only
+                // reorder slots on release, in the gesture's one undo step.
+                if let Some(id) = drag.raise
+                    && let Some(index) = scene.layers.iter().position(|l| l.id == id)
+                {
+                    scene.layers[index..].rotate_left(1);
+                }
                 scene.record(drag.before);
             }
         }
@@ -387,6 +444,11 @@ impl Surface {
                         .map_or(CursorIcon::Grab, SelectionDrag::cursor);
                     ui.ctx().set_cursor_icon(icon);
                 }
+            } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
+                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            } else if (!scene.selected.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
+                self.rotation_cursor = Some(self.rotation_direction(scene, p));
+                ui.ctx().set_cursor_icon(CursorIcon::Grab);
             } else if let Some((_, edge)) = self.handle(scene, p) {
                 ui.ctx().set_cursor_icon(edge.cursor());
             } else if scene.hit(scene.camera.world(self.view, p)).is_some() {
@@ -418,6 +480,11 @@ impl Surface {
                 return;
             }
             let cursor = match drag.gesture {
+                Gesture::Rotate(_) => {
+                    self.rotation_cursor = Some(self.rotation_direction(scene, p));
+                    CursorIcon::Grab
+                }
+                Gesture::Opacity => CursorIcon::ResizeHorizontal,
                 Gesture::Scale(ref scale) => scale.edge.cursor(),
                 Gesture::Crop(edit) => edit
                     .edge
@@ -473,18 +540,21 @@ impl Surface {
         let mut used = BTreeSet::new();
         // Paint the crop target last, above a neutral scrim. This also
         // exposes its obscured parts without touching the stacking order.
-        let target = self.crop.map(|c| c.id);
+        let target = self
+            .crop
+            .map(|c| c.id)
+            .or_else(|| self.drag.as_ref()?.raise);
         let layers = scene
             .layers
             .iter()
             .filter(|l| Some(l.id) != target)
             .chain(target.and_then(|id| scene.layers.iter().find(|l| l.id == id)));
         for layer in layers {
-            if Some(layer.id) == target {
+            if self.crop.is_some() && Some(layer.id) == target {
                 painter.rect_filled(
                     self.view,
                     0.,
-                    Color32::from_rgba_unmultiplied(48, 48, 48, 190),
+                    Color32::from_rgba_unmultiplied(18, 18, 18, 190),
                 );
             }
             let pose = layer.pose;
@@ -513,7 +583,7 @@ impl Surface {
             let size = vec2(w as f32, h as f32);
             let corners = pose.corners().map(|p| scene.camera.screen(self.view, p));
             let r = pose.crop;
-            let mesh = if r.size() == size {
+            let mut mesh = if r.size() == size {
                 let mut mesh = egui::Mesh::with_texture(image.texture.id());
                 mesh.vertices.reserve(4);
                 for (pos, uv) in corners.into_iter().zip([
@@ -553,6 +623,11 @@ impl Surface {
                 }
                 mesh
             };
+            if layer.opacity < 1. {
+                for vertex in &mut mesh.vertices {
+                    vertex.color = Color32::from_white_alpha((layer.opacity * 255.).round() as u8);
+                }
+            }
             painter.add(mesh);
             if self.crop.is_none()
                 && scene.selected.contains(&layer.id)
@@ -620,7 +695,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shift_rebases_edge_and_corner_resize_at_the_live_center() {
+    fn shift_scales_edges_and_corners_about_the_original_center() {
         for opposite in [vec2(-100., 0.), vec2(-100., -50.)] {
             let start = Pos2::ZERO - opposite;
             let mut scale = Scale {
@@ -641,7 +716,7 @@ mod tests {
             assert_eq!(scale.factor, 1.5);
             let second = first - opposite * 0.5;
             scale.update(first, second, true);
-            assert_eq!(scale.center, Pos2::ZERO - opposite * 0.5);
+            assert_eq!(scale.center, Pos2::ZERO);
             assert_eq!(scale.factor, 2.);
             scale.update(second, second, false);
             let anchor = scale.center + opposite * scale.factor;
@@ -649,5 +724,49 @@ mod tests {
             assert_eq!(scale.center + opposite * scale.factor, anchor);
             assert_eq!(scale.factor, 1.5);
         }
+    }
+}
+
+#[cfg(test)]
+mod gesture_tests {
+    use super::*;
+    use egui::{Modifiers, pos2};
+    #[test]
+    fn outside_rotation_opacity_and_raise_do_not_lose_the_gesture_target() {
+        let mut scene = Scene::default();
+        let mut surface = Surface::default();
+        let image = super::super::tests::pixels(100, 80);
+        scene.add(
+            vec![image.clone(), image],
+            Some(Pos2::ZERO),
+            surface.view,
+            None,
+        );
+        scene.layers[0].pose.center = pos2(-120., 0.);
+        scene.layers[1].pose.center = pos2(120., 0.);
+        scene.selected.clear();
+        let p = scene
+            .camera
+            .screen(surface.view, scene.layers[0].pose.center);
+        surface.start(&mut scene, p, false, Modifiers::NONE);
+        surface.update(&mut scene, p, false, true);
+        assert_eq!(scene.layers[1].id, 1);
+        let top = surface.corners(&scene)[0];
+        assert!(!surface.rotation_zone(&scene, top));
+        assert!(surface.rotation_zone(&scene, top - Vec2::splat(10.)));
+        let outside = p + vec2(200., 0.);
+        surface.start(&mut scene, outside, false, Modifiers::ALT);
+        surface.update(&mut scene, p + vec2(0., 200.), false, true);
+        assert_eq!(scene.selected.first(), Some(&1));
+        assert!((scene.layers[1].pose.axes[0] - Vec2::Y).length() < 0.001);
+        surface.start(&mut scene, outside, false, Modifiers::ALT | Modifiers::CTRL);
+        surface.update(&mut scene, outside - vec2(120., 0.), false, true);
+        assert_eq!(scene.layers[1].opacity, 0.5);
+        assert_eq!(scene.layers[0].opacity, 1.);
+        scene.history(false);
+        assert_eq!(scene.layers[1].opacity, 1.);
+        scene.history(false);
+        scene.history(false);
+        assert_eq!(scene.layers[0].id, 1);
     }
 }

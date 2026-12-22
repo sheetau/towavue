@@ -49,6 +49,8 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::OpenReference => Text::CommandOpenReference,
         CommandId::AddToReference => Text::CommandAddToReference,
         CommandId::ArrangeReference => Text::CommandArrangeReference,
+        CommandId::FitReferenceSelection => Text::CommandFitReferenceSelection,
+        CommandId::ResetReferenceTransform => Text::CommandResetReferenceTransform,
         CommandId::ReferenceFront => Text::CommandReferenceFront,
         CommandId::ReferenceBack => Text::CommandReferenceBack,
         CommandId::RemoveReference => Text::CommandRemoveReference,

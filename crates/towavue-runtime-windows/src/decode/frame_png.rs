@@ -46,6 +46,16 @@ pub(crate) fn edited_video_track_frame_png(
     operations: &[EditOperation],
     cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<u8>, DecodeError> {
+    let (selected, orientation) = select_frame(path, track, target, cancelled)?;
+    encode(&selected, orientation, operations, cancelled)
+}
+
+fn select_frame(
+    path: &Path,
+    track: Option<VideoTrackId>,
+    target: MediaTime,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<(frame::Video, VideoOrientation), DecodeError> {
     check_cancelled(cancelled)?;
     ffmpeg::init()?;
     let mut input = format::input(path)?;
@@ -173,15 +183,22 @@ pub(crate) fn edited_video_track_frame_png(
             ));
         }
     }
-    encode(&selected, orientation, operations, cancelled)
+    Ok((selected, orientation))
 }
 
-fn encode(
+struct Raster {
+    rgb: frame::Video,
+    grayscale: bool,
+    wide: bool,
+    alpha: bool,
+}
+
+fn edited_raster(
     source: &frame::Video,
     orientation: VideoOrientation,
     operations: &[EditOperation],
     cancelled: &(dyn Fn() -> bool + Sync),
-) -> Result<Vec<u8>, DecodeError> {
+) -> Result<Raster, DecodeError> {
     check_cancelled(cancelled)?;
     let orientation = frame_orientation(source, orientation)?;
     let (width, height) = (source.width(), source.height());
@@ -283,9 +300,84 @@ fn encode(
         );
     }
     output.set_pts(Some(0));
-    let output = edits::apply(output, operations, cancelled)?;
+    Ok(Raster {
+        rgb: edits::apply(output, operations, cancelled)?,
+        grayscale,
+        wide: depth > 8,
+        alpha,
+    })
+}
+
+// Use the same exact PTS and edited straight-alpha raster as PNG export.
+// The clipboard is RGBA8. Keep odd and single-pixel selections intact.
+pub(crate) fn clipboard_frame(
+    snapshot: &crate::VideoFrameSnapshot,
+    operations: &[EditOperation],
+    selection: Option<towavue_core::UnitRect>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<arboard::ImageData<'static>, DecodeError> {
+    let (selected, orientation) = select_frame(
+        snapshot.source_path(),
+        snapshot.track,
+        snapshot.time,
+        cancelled,
+    )?;
+    let Raster {
+        rgb, wide, alpha, ..
+    } = edited_raster(&selected, orientation, operations, cancelled)?;
+    let size = (rgb.width(), rgb.height());
+    let crop = towavue_core::PixelCrop::selection_bounds(
+        selection.unwrap_or(towavue_core::UnitRect::FULL),
+        size,
+    )
+    .ok_or_else(|| invalid(Text::FrameImageValidationCropExceedsTheCurrentFrame))?;
+    let width = crop.width as usize;
+    let height = crop.height as usize;
+    let sample = if wide { 2 } else { 1 };
+    let stride = sample * if alpha { 4 } else { 3 };
+    let mut bytes = Vec::with_capacity(width * height * 4);
+    for y in crop.y..crop.y + crop.height {
+        check_cancelled(cancelled)?;
+        let start = y as usize * rgb.stride(0) + crop.x as usize * stride;
+        for pixel in rgb.data(0)[start..start + width * stride].chunks_exact(stride) {
+            let channel = |i: usize| {
+                let offset = i * sample;
+                if wide {
+                    let v = u16::from_be_bytes([pixel[offset], pixel[offset + 1]]);
+                    ((u32::from(v) + 128) / 257) as u8
+                } else {
+                    pixel[offset]
+                }
+            };
+            bytes.extend_from_slice(&[
+                channel(0),
+                channel(1),
+                channel(2),
+                if alpha { channel(3) } else { 255 },
+            ]);
+        }
+    }
+    Ok(arboard::ImageData {
+        width,
+        height,
+        bytes: bytes.into(),
+    })
+}
+
+fn encode(
+    source: &frame::Video,
+    orientation: VideoOrientation,
+    operations: &[EditOperation],
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<u8>, DecodeError> {
+    let Raster {
+        rgb: output,
+        grayscale,
+        wide,
+        alpha,
+    } = edited_raster(source, orientation, operations, cancelled)?;
     let mut output = if grayscale {
-        pack_grayscale(output, depth > 8, alpha, cancelled)?
+        pack_grayscale(output, wide, alpha, cancelled)?
     } else {
         output
     };

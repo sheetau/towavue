@@ -120,6 +120,28 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 }
 
 impl PendingFrameExport {
+    pub(super) fn copy_video(
+        self,
+        selection: Option<UnitRect>,
+        notify: impl FnOnce(Result<(u32, u32), towavue_runtime_windows::ClipboardImageError>)
+        + Send
+        + 'static,
+    ) -> std::io::Result<towavue_runtime_windows::ImageCopyJob> {
+        let Snapshot::Video(snapshot) = self.frame else {
+            unreachable!("video capture")
+        };
+        towavue_runtime_windows::ImageCopyJob::start_video(
+            snapshot,
+            self.operations,
+            selection,
+            move |result| {
+                // Keep temporary media alive if the source tab closes mid-copy.
+                drop(self.input);
+                notify(result);
+            },
+        )
+    }
+
     pub(super) fn finish<N: Fn(AppEvent) + Send + Sync + 'static>(
         self,
         app: &mut Application<N>,

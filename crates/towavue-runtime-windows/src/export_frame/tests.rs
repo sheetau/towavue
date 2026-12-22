@@ -71,6 +71,38 @@ impl Drop for Fixture {
 }
 
 #[test]
+fn clipboard_matches_edited_frame_and_exact_odd_selection_without_publishing() {
+    use crate::image_clipboard::video_pixels;
+    use towavue_core::{UnitPoint, UnitRect};
+    let fixture = Fixture::new();
+    let snapshot = fixture.snapshot();
+    let cancel = AtomicBool::new(false);
+    let original = video_pixels(&snapshot, &[], None, &cancel).expect("full frame");
+    assert_eq!((original.width, original.height), (32, 24));
+    let edits = [EditOperation::RotateClockwise];
+    let region = UnitRect {
+        min: UnitPoint {
+            x: 3. / 24.,
+            y: 5. / 32.,
+        },
+        max: UnitPoint {
+            x: 8. / 24.,
+            y: 6. / 32.,
+        },
+    };
+    let copy = video_pixels(&snapshot, &edits, Some(region), &cancel).expect("selected pixels");
+    assert_eq!((copy.width, copy.height), (5, 1));
+    for i in 0..5 {
+        let src = ((23 - 3 - i) * 32 + 5) * 4;
+        assert_eq!(&copy.bytes[i * 4..i * 4 + 4], &original.bytes[src..src + 4]);
+    }
+    assert!(video_pixels(&snapshot, &[], None, &AtomicBool::new(true)).is_err());
+    fs::write(&fixture.source, b"changed").expect("replace source");
+    assert!(video_pixels(&snapshot, &[], None, &cancel).is_err());
+    fixture.assert_no_staging();
+}
+
+#[test]
 fn frame_export_worker_publishes_edited_png_without_changing_source() {
     let fixture = Fixture::new();
     let original = fs::read(&fixture.source).expect("source bytes");

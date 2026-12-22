@@ -56,6 +56,63 @@ fn key(key: egui::Key) -> egui::Event {
 }
 
 #[test]
+fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "filmstrip::grid_tests::gallery_with_no_current_or_retained_card_marks_the_first_item",
+    ) else {
+        return;
+    };
+    let context = crate::fonts::test_context();
+    let path = root.join("first.png");
+    let snapshot = FolderSnapshot {
+        folder_identity: towavue_core::ShellIdentity::new(vec![]),
+        folder_path: root.to_owned(),
+        items: vec![towavue_core::FolderMediaItem {
+            identity: towavue_core::ShellIdentity::new(vec![]),
+            path: path.clone(),
+            kind: MediaKind::Image,
+        }],
+        sort_columns: vec![],
+        source: towavue_core::FolderSnapshotSource::NaturalNameFallback,
+        generation: 1,
+        captured_at: std::time::SystemTime::now(),
+    };
+    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+        .expect("strip");
+    strip.seed_outline_fixture(&context, &path);
+    for scope in [
+        crate::thumbnail_menu::Scope::Gallery,
+        crate::thumbnail_menu::Scope::GalleryFolder,
+        crate::thumbnail_menu::Scope::Filmstrip,
+    ] {
+        strip.browse_scope = scope;
+        strip.selection = Some(root.join("removed.png"));
+        let _ = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(960., 576.),
+                )),
+                ..Default::default()
+            },
+            |_| {
+                strip.show_with_header(
+                    &context,
+                    context.content_rect(),
+                    Some(&snapshot),
+                    None,
+                    true,
+                    &mut Vec::new(),
+                    0.,
+                    context.content_rect(),
+                );
+            },
+        );
+        assert_eq!(strip.selection.as_ref(), Some(&path));
+    }
+}
+
+#[test]
 fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_restore() {
     let Some(root) = crate::tests::isolated_test_root(
         "filmstrip::grid_tests::grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_restore",

@@ -1191,6 +1191,7 @@ struct Application<N> {
     fullscreen_seek_until: Option<Instant>,
     viewing_cursor: cursor::ViewingCursor,
     platform_cursor: egui::CursorIcon,
+    rotating_cursor: bool,
     media_cursors: Option<cursor::MediaCursors>,
     original_files: original_files::State,
     file_operations: file_operations::State,
@@ -1538,6 +1539,7 @@ where
             fullscreen_seek_until: None,
             viewing_cursor: cursor::ViewingCursor::default(),
             platform_cursor: egui::CursorIcon::Default,
+            rotating_cursor: false,
             media_cursors: None,
             original_files: Default::default(),
             file_operations: file_operations::State::default(),
@@ -4540,11 +4542,23 @@ where
                 self.window.as_ref().expect("window exists"),
                 platform_output,
             );
-        // egui-winit owns the other platform output, but its standard Windows
-        // mapping cannot supply these two glyphs. Also restore ordinary cursors
-        // after a custom one, even when egui-winit cached the fallback icon.
-        if context.input(|input| input.pointer.has_pointer())
-            && (cursor::MediaCursors::handles(previous_cursor)
+        // Restore ordinary cursors after a custom one even if egui-winit
+        // cached the fallback. Menus and hidden cursors take precedence.
+        let direction = self.reference.take_rotation_cursor();
+        let was_rotating = std::mem::take(&mut self.rotating_cursor);
+        let has_pointer = context.input(|input| input.pointer.has_pointer());
+        if has_pointer
+            && self.platform_cursor == egui::CursorIcon::Grab
+            && let Some(direction) = direction
+            && let Some(cursors) = &self.media_cursors
+        {
+            let window = self.window.as_ref().expect("window exists");
+            window.set_cursor_visible(true);
+            window.set_cursor(cursors.rotation[direction].clone());
+            self.rotating_cursor = true;
+        } else if has_pointer
+            && (was_rotating
+                || cursor::MediaCursors::handles(previous_cursor)
                 || cursor::MediaCursors::handles(self.platform_cursor))
         {
             cursor::set_native(
@@ -8520,6 +8534,8 @@ where
             | CommandId::ReferenceFront
             | CommandId::ReferenceBack
             | CommandId::ArrangeReference
+            | CommandId::FitReferenceSelection
+            | CommandId::ResetReferenceTransform
             | CommandId::RemoveReference => {}
             CommandId::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             CommandId::ResizeViewFit
@@ -8974,7 +8990,21 @@ where
                     );
                     return;
                 }
-                let Some(request) = self.image_copy_request() else {
+                let notify = Arc::clone(&self.notify);
+                let completed = move |result| notify(AppEvent::ImageCopied(result));
+                let job = if self.media_kind == Some(MediaKind::Video) {
+                    let Some(intent) = self.capture_frame_export() else {
+                        self.set_status(
+                            localization::Text::FrameExportUnavailable
+                                .in_language(language)
+                                .into(),
+                        );
+                        return;
+                    };
+                    intent.copy_video(self.image_view.selection, completed)
+                } else if let Some(request) = self.image_copy_request() {
+                    towavue_runtime_windows::ImageCopyJob::start(request, completed)
+                } else {
                     self.set_status(
                         localization::Text::WaitForCopyImage
                             .in_language(language)
@@ -8982,10 +9012,7 @@ where
                     );
                     return;
                 };
-                let notify = Arc::clone(&self.notify);
-                match towavue_runtime_windows::ImageCopyJob::start(request, move |result| {
-                    notify(AppEvent::ImageCopied(result));
-                }) {
+                match job {
                     Ok(job) => {
                         self.image_copy = Some(job);
                         self.set_status(

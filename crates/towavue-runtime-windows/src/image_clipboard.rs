@@ -25,27 +25,53 @@ impl ImageCopyJob {
         request: ImageCopyRequest,
         notify: impl FnOnce(Result<(u32, u32), ClipboardImageError>) + Send + 'static,
     ) -> std::io::Result<Self> {
+        Self::spawn(
+            move |cancel| {
+                let bytes = pixels(&request, cancel)?;
+                Ok(arboard::ImageData {
+                    width: request.size.0 as usize,
+                    height: request.size.1 as usize,
+                    bytes: Cow::Owned(bytes),
+                })
+            },
+            notify,
+        )
+    }
+
+    pub fn start_video(
+        snapshot: crate::VideoFrameSnapshot,
+        operations: Vec<towavue_core::EditOperation>,
+        selection: Option<towavue_core::UnitRect>,
+        notify: impl FnOnce(Result<(u32, u32), ClipboardImageError>) + Send + 'static,
+    ) -> std::io::Result<Self> {
+        Self::spawn(
+            move |cancel| video_pixels(&snapshot, &operations, selection, cancel),
+            notify,
+        )
+    }
+
+    fn spawn(
+        render: impl FnOnce(&AtomicBool) -> Result<arboard::ImageData<'static>, ClipboardImageError>
+        + Send
+        + 'static,
+        notify: impl FnOnce(Result<(u32, u32), ClipboardImageError>) + Send + 'static,
+    ) -> std::io::Result<Self> {
         let cancelled = Arc::new(AtomicBool::new(false));
         let cancel = Arc::clone(&cancelled);
         let thread = thread::Builder::new()
             .name("towavue-image-copy".into())
             .spawn(move || {
-                let result = pixels(&request, &cancel).and_then(|rgba| {
+                let result = render(&cancel).and_then(|image| {
+                    let size = (image.width as u32, image.height as u32);
                     if cancel.load(Ordering::Relaxed) {
                         return Err(ClipboardImageError::Message(
                             Text::ClipboardImageCopyCancelled,
                         ));
                     }
                     arboard::Clipboard::new()
-                        .and_then(|mut clipboard| {
-                            clipboard.set_image(arboard::ImageData {
-                                width: request.size.0 as usize,
-                                height: request.size.1 as usize,
-                                bytes: Cow::Owned(rgba),
-                            })
-                        })
+                        .and_then(|mut clipboard| clipboard.set_image(image))
                         .map_err(|error| ClipboardImageError::Diagnostic(error.to_string()))?;
-                    Ok(request.size)
+                    Ok(size)
                 });
                 notify(result);
             })?;
@@ -63,6 +89,25 @@ impl Drop for ImageCopyJob {
             let _ = thread.join();
         }
     }
+}
+
+pub(crate) fn video_pixels(
+    snapshot: &crate::VideoFrameSnapshot,
+    operations: &[towavue_core::EditOperation],
+    selection: Option<towavue_core::UnitRect>,
+    cancel: &AtomicBool,
+) -> Result<arboard::ImageData<'static>, ClipboardImageError> {
+    let failure = |error: std::io::Error| ClipboardImageError::Diagnostic(error.to_string());
+    let lease = crate::export::frame::SourceLease::open(snapshot.source_path()).map_err(failure)?;
+    if lease.source != snapshot.source {
+        return Err(ClipboardImageError::Message(Text::FrameExportSourceChanged));
+    }
+    let data = crate::decode::frame_png::clipboard_frame(snapshot, operations, selection, &|| {
+        cancel.load(Ordering::Relaxed)
+    })
+    .map_err(|error| ClipboardImageError::Diagnostic(error.to_string()))?;
+    lease.verify_path().map_err(failure)?;
+    Ok(data)
 }
 
 fn pixels(

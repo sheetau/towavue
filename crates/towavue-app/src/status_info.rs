@@ -198,7 +198,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             details.push(
                 Group::File,
                 &value,
-                formatted::status_pixels(language, &value),
+                if reference {
+                    format!(
+                        "{} · {value}",
+                        Text::ReferenceCanvasSize.in_language(language)
+                    )
+                } else {
+                    formatted::status_pixels(language, &value)
+                },
             );
         }
         if details.fields.len() > format_field

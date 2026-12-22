@@ -48,7 +48,12 @@ pub(super) fn items(
         if (*id == AddToReference && context.media_kind != Some(towavue_core::MediaKind::Image))
             || (matches!(
                 id,
-                ArrangeReference | ReferenceFront | ReferenceBack | RemoveReference
+                ArrangeReference
+                    | FitReferenceSelection
+                    | ResetReferenceTransform
+                    | ReferenceFront
+                    | ReferenceBack
+                    | RemoveReference
             ) && !context.reference)
         {
             continue;

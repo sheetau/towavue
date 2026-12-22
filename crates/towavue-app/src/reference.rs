@@ -59,6 +59,10 @@ impl Board {
         self.surface.dragging()
     }
 
+    pub fn take_rotation_cursor(&mut self) -> Option<usize> {
+        self.surface.rotation_cursor.take()
+    }
+
     pub fn zoom(&self) -> f32 {
         self.scene.camera.zoom
     }
@@ -433,11 +437,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             | ReferenceFront
             | ReferenceBack
             | ArrangeReference
+            | ResetReferenceTransform
             | RemoveReference => {
                 board.surface.crop = None;
                 scene.change(command);
             }
-            ZoomSelection | FitToWindow => scene.fit(view, command == ZoomSelection),
+            FitReferenceSelection | ZoomSelection | FitToWindow => {
+                scene.fit(view, command != FitToWindow)
+            }
             ZoomIn | ZoomOut | ActualSize => {
                 scene.previous = None;
                 let factor = match command {
@@ -481,6 +488,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let b = &self.reference;
         if b.busy {
             return Text::LoadingImages.in_language(self.language()).into();
+        }
+        if let Some(opacity) = b.surface.opacity(&b.scene) {
+            return format!(
+                "{} · {:.0}%",
+                Text::ReferenceOpacity.in_language(self.language()),
+                opacity * 100.
+            );
         }
         if b.surface.crop.is_some() {
             return Text::ReferenceCrop.in_language(self.language()).into();

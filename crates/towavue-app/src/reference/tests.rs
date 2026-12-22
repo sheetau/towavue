@@ -2,7 +2,7 @@ use super::*;
 use CommandId::*;
 use egui::{pos2, vec2};
 
-fn pixels(w: u32, h: u32) -> Arc<DecodedImage> {
+pub(super) fn pixels(w: u32, h: u32) -> Arc<DecodedImage> {
     Arc::new(DecodedImage {
         format: "bmp",
         animation_plays: 1,
@@ -233,6 +233,7 @@ fn shift_move_snaps_nearby_edges_and_corners_with_a_zoom_independent_threshold()
     assert_eq!(scene.snap(bounds, vec2(-96., 4.)), vec2(-100., 0.));
     assert_eq!(scene.snap(bounds, vec2(-96., 97.)), vec2(-100., 100.));
     assert_eq!(scene.snap(bounds, vec2(-96., 200.)), vec2(-96., 200.));
+    assert_eq!(scene.snap(bounds, vec2(-95., 5.)), vec2(-95., 5.));
     scene.camera.zoom = 2.;
     assert_eq!(scene.snap(bounds, vec2(-96., 4.)), vec2(-96., 4.));
     assert_eq!(scene.snap(bounds, vec2(-98., 2.)), vec2(-100., 0.));
@@ -475,4 +476,93 @@ fn edge_drag_preserves_the_opposite_side_and_rotated_pixel_mapping() {
     }
     app.dispatch(Undo);
     assert!(app.reference.scene.layers[0].pose == original);
+}
+
+#[test]
+fn canvas_orientation_keeps_edit_axes_screen_relative_through_history_and_reset() {
+    let mut scene = Scene::default();
+    scene.add(vec![pixels(80, 40)], Some(pos2(100., 40.)), view(), None);
+    scene.camera.center = pos2(30., 10.);
+    scene.camera.zoom = 2.;
+    scene.selected.clear();
+    scene.change(RotateClockwise);
+    scene.change(FlipHorizontal);
+    let pose = scene.layers[0].pose;
+    assert_eq!(pose.center, pos2(60., 80.));
+    assert_eq!(pose.axes, [Vec2::Y, Vec2::X]);
+    scene.selected.insert(1);
+    scene.change(FlipHorizontal);
+    assert_eq!(scene.layers[0].pose.axes, [Vec2::Y, -Vec2::X]);
+    scene.history(false);
+    assert!(scene.layers[0].pose == pose);
+    scene.selected.clear();
+    scene.change(ResetReferenceTransform);
+    assert_eq!(scene.layers[0].pose.center, pos2(100., 40.));
+    assert_eq!(scene.layers[0].pose.axes, [Vec2::X, Vec2::Y]);
+    assert_eq!(scene.camera.center, pos2(30., 10.));
+    assert_eq!(scene.camera.zoom, 2.);
+    scene.history(true);
+    assert_eq!(scene.layers[0].pose.axes, [Vec2::X, -Vec2::Y]);
+    scene.layers[0].pose.crop.max.x = 45.;
+    scene.layers[0].pose.axes[0] *= 2.;
+    scene.change(ResetReferenceTransform);
+    assert_eq!(scene.layers[0].pose.axes, [Vec2::X, Vec2::Y]);
+    assert_eq!(scene.layers[0].pose.crop.max.x, 45.);
+    assert_eq!(scene.layers[0].pose.center, pos2(100., 40.));
+}
+
+#[test]
+fn arrangement_justifies_unequal_images_and_selection_fills_the_view() {
+    let mut scene = Scene::default();
+    scene.add(
+        vec![
+            pixels(80, 20),
+            pixels(50, 80),
+            pixels(60, 60),
+            pixels(70, 80),
+        ],
+        Some(Pos2::ZERO),
+        view(),
+        None,
+    );
+    scene.change(ArrangeReference);
+    let bounds = scene.bounds(true);
+    let area = scene
+        .layers
+        .iter()
+        .map(|l| l.pose.bounds().area())
+        .sum::<f32>();
+    assert!((bounds.area() - area).abs() < 0.01);
+    scene.fit(view(), true);
+    let ratio = bounds.size() * scene.camera.zoom / view().size();
+    assert!((ratio.x.max(ratio.y) - 1.).abs() < 0.0001);
+}
+
+#[test]
+fn reference_defaults_do_not_take_over_video_or_image_shortcuts() {
+    use towavue_core::{CommandContext, ShortcutMatch};
+    let bindings = crate::shortcuts::defaults();
+    let board = CommandContext {
+        reference: true,
+        reference_images: true,
+        reference_selection: 2,
+        ..Default::default()
+    };
+    let video = CommandContext {
+        media_kind: Some(MediaKind::Video),
+        has_video_frame: true,
+        ..Default::default()
+    };
+    for (key, command, context) in [
+        ("Space", FitReferenceSelection, board),
+        ("Shift+A", ArrangeReference, board),
+        ("Shift+0", ResetReferenceTransform, board),
+        ("Space", TogglePause, video),
+        ("Ctrl+C", CopyImage, video),
+    ] {
+        assert_eq!(
+            bindings.resolve(&[key.parse().expect("stroke")], context),
+            ShortcutMatch::Command(command)
+        );
+    }
 }

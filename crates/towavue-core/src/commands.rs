@@ -11,6 +11,8 @@ pub enum CommandId {
     OpenReference,
     AddToReference,
     ArrangeReference,
+    FitReferenceSelection,
+    ResetReferenceTransform,
     ReferenceFront,
     ReferenceBack,
     RemoveReference,
@@ -243,6 +245,8 @@ impl CommandId {
             Self::OpenReference => "open_reference",
             Self::AddToReference => "add_to_reference",
             Self::ArrangeReference => "arrange_reference",
+            Self::FitReferenceSelection => "fit_reference_selection",
+            Self::ResetReferenceTransform => "reset_reference_transform",
             Self::ReferenceFront => "reference_front",
             Self::ReferenceBack => "reference_back",
             Self::RemoveReference => "remove_reference",
@@ -694,6 +698,8 @@ impl CommandDefinition {
                     && !context.image_transition;
             }
             ArrangeReference => return context.reference && context.reference_selection > 1,
+            FitReferenceSelection => return context.reference && context.reference_selection > 0,
+            ResetReferenceTransform => return context.reference && context.reference_images,
             RemoveReference if context.filmstrip_open => return false,
             ReferenceFront | ReferenceBack | RemoveReference => {
                 return context.reference && context.reference_selection > 0;
@@ -725,9 +731,9 @@ impl CommandDefinition {
                 | RotateFineClockwise
                 | RotateFineCounterclockwise
                 | FlipHorizontal
-                | FlipVertical
-                | ClearSelection
-                | ZoomSelection => return context.reference_selection > 0,
+                | FlipVertical => return context.reference_images,
+                ClearSelection => return context.reference_selection > 0,
+                ZoomSelection => return false,
                 DeleteFile | RenameFile | MoveFile | PasteFiles => return false,
                 _ => {}
             }
@@ -889,7 +895,10 @@ impl CommandDefinition {
         {
             return false;
         }
-        if self.id == CommandId::ExportFrame && !context.has_video_frame {
+        if (self.id == CommandId::ExportFrame
+            || (self.id == CommandId::CopyImage && context.media_kind == Some(MediaKind::Video)))
+            && !context.has_video_frame
+        {
             return false;
         }
         if (matches!(
@@ -1073,6 +1082,8 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::OpenReference, &[]),
     command(CommandId::AddToReference, &[]),
     command(CommandId::ArrangeReference, &[]),
+    command(CommandId::FitReferenceSelection, &[]),
+    command(CommandId::ResetReferenceTransform, &[]),
     command(CommandId::ReferenceFront, &[]),
     command(CommandId::ReferenceBack, &[]),
     command(CommandId::RemoveReference, &[]),
@@ -1247,7 +1258,7 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::CopyFilePath, ANY_MEDIA),
     command(CommandId::RevealFile, ANY_MEDIA),
     command(CommandId::ToggleFolderPin, ANY_MEDIA),
-    command(CommandId::CopyImage, &[MediaKind::Image]),
+    command(CommandId::CopyImage, VISUAL_MEDIA),
     command(CommandId::ResizeImage, &[MediaKind::Image]),
     command(CommandId::ToggleImageInterpolation, &[MediaKind::Image]),
     command(CommandId::ToggleImageMinification, &[MediaKind::Image]),

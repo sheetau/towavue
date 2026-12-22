@@ -138,6 +138,9 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::Redo, "Ctrl+Shift+Z"),
         (CommandId::ApplyCrop, "Ctrl+Y"),
         (CommandId::CopyImage, "Ctrl+C"),
+        (CommandId::FitReferenceSelection, "Space"),
+        (CommandId::ArrangeReference, "Shift+A"),
+        (CommandId::ResetReferenceTransform, "Shift+0"),
         (CommandId::PasteImage, "Ctrl+V"),
         (CommandId::ResizeImage, "Ctrl+R"),
         (CommandId::ResizeVideo, "Ctrl+R"),
@@ -626,6 +629,9 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                     definition.id,
                     CommandId::CycleAudioTrack
                         | CommandId::WindowZoom25
+                        | CommandId::ArrangeReference
+                        | CommandId::ResetReferenceTransform
+                        | CommandId::FitReferenceSelection
                         | CommandId::WindowZoom50
                         | CommandId::WindowZoom100
                         | CommandId::WindowZoom200
@@ -690,6 +696,13 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
             })
         })
         .chain(std::iter::once(towavue_core::CommandContext::default()))
+        .chain(std::iter::once(towavue_core::CommandContext {
+            reference: true,
+            reference_selection: 2,
+            reference_images: true,
+            reference_folder: true,
+            ..Default::default()
+        }))
         .filter(|context| definition.is_enabled(*context))
         .collect();
         let kept: Vec<_> = bindings

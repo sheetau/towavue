@@ -165,7 +165,10 @@ impl RecentGrid {
     }
 }
 
+mod marquee;
+
 pub struct Filmstrip {
+    marquee: marquee::Selection,
     pub(crate) background: Option<crate::original_files::Background>,
     pub(crate) grid_mode: bool,
     pub(crate) reference: bool,
@@ -223,6 +226,7 @@ impl Filmstrip {
     }
 
     pub fn filter_changed(&mut self) {
+        self.clear_selection();
         self.cancel_drag();
         self.layout = Default::default();
         self.scroll_offset = 0.0;
@@ -241,6 +245,7 @@ impl Filmstrip {
     pub fn new(cache: PreviewCache, notify: impl Fn() + Send + 'static) -> std::io::Result<Self> {
         Ok(Self {
             background: None,
+            marquee: Default::default(),
             reference: false,
             browse_scope: crate::thumbnail_menu::Scope::Filmstrip,
             menu_owner: None,
@@ -298,6 +303,7 @@ impl Filmstrip {
     /// Retire view/input ownership and pending work without discarding bounded
     /// ready pixels. Revalidate them asynchronously when another view uses them.
     pub fn suspend_view(&mut self) {
+        self.clear_selection();
         self.restored_grid = None;
         self.held_deleted = None;
         self.held_snapshot = None;
@@ -502,6 +508,7 @@ impl Filmstrip {
     }
 
     pub fn take_view(&mut self) -> View {
+        self.clear_selection();
         let offset = self.scroll_target.map_or(self.scroll_offset, |target| {
             self.layout.center_offset(target)
         });
@@ -946,6 +953,8 @@ impl Filmstrip {
         self.layout.grid = geometry;
         let columns = self.layout.grid.map_or(1, |grid| grid.columns);
         self.drag.begin(context, snapshot, current, screen, enabled);
+        self.marquee
+            .bind(self.menu_owner, self.browse_scope, snapshot);
         let pointer = context.input(|input| input.pointer.hover_pos());
         let pointer_moved = self.window_focused
             && pointer != self.pointer_position
@@ -1531,6 +1540,15 @@ impl Filmstrip {
                             rect
                         }
                     };
+                    let sweep = self.marquee.update(
+                        ui,
+                        screen,
+                        origin,
+                        range.clone(),
+                        &card_rect,
+                        snapshot,
+                        self.held_deleted.as_deref(),
+                    );
                     // Set the shared target before creating any button so queued
                     // pointer or Tab navigation + Enter cannot activate the old target.
                     let pointer_target =
@@ -1721,7 +1739,10 @@ impl Filmstrip {
                                 ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
                             }
                         }
-                        if !deleted {
+                        if self.marquee.contains(&item.path) {
+                            towavue_runtime_windows::paint_selection_outline(ui.painter(), rect);
+                        }
+                        if !deleted && sweep.is_none() {
                             crate::thumbnail_menu::show(
                                 ui,
                                 &response,
@@ -1741,6 +1762,9 @@ impl Filmstrip {
                         if !deleted && response.middle_clicked() {
                             actions.push(UiAction::OpenFilmstripMedia(item.path.clone(), true));
                         }
+                    }
+                    if let Some(rect) = sweep {
+                        towavue_runtime_windows::paint_selection_outline(ui.painter(), rect);
                     }
                     if let Some(index) = selected_index {
                         let bounds = self.indicator.paint(ui, card_rect(index), origin);
@@ -1804,7 +1828,9 @@ impl Filmstrip {
                 if let Some(bar) = context.read_response(output.id.with(0usize)) {
                     self.swipe.exclusions.push(bar.interact_rect);
                 }
-                if let (Some(menu), Some(response)) = (&self.background, &menu_response) {
+                if !self.marquee.sweeping(context)
+                    && let (Some(menu), Some(response)) = (&self.background, &menu_response)
+                {
                     menu.show(ui, response, &self.swipe.exclusions, actions);
                 }
             });

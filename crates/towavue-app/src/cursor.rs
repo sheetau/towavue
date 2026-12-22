@@ -59,7 +59,7 @@ fn rotation_pixels(direction: usize, size: u16) -> Vec<u8> {
     let scale = f32::from(size) / 16.;
     let transform = tiny_skia::Transform::from_scale(scale, scale)
         .pre_translate(8., 8.)
-        .pre_rotate(45. * direction as f32)
+        .pre_rotate(45. * ((direction + 3) % 8) as f32)
         .pre_translate(-8., -8.);
     crate::fluent::fill(
         &mut mask,

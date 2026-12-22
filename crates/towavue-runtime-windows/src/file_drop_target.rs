@@ -145,13 +145,24 @@ impl FileDropTarget {
         path: &Path,
         finished: impl FnOnce(Option<String>) + 'static,
     ) -> Result<bool> {
+        self.drag_files(vec![path.to_owned()], finished)
+    }
+
+    pub fn drag_files(
+        &self,
+        paths: Vec<PathBuf>,
+        finished: impl FnOnce(Option<String>) + 'static,
+    ) -> Result<bool> {
+        if paths.is_empty() {
+            return Ok(false);
+        }
         if self.policy.blocked.get() || !crate::input::primary_mouse_down() {
             return Ok(false);
         }
         let hwnd = self.policy.hwnd.ok_or(E_HANDLE)?;
         let pending = Pending {
             owner: Rc::downgrade(&self.policy),
-            path: path.to_owned(),
+            paths,
             finished: Box::new(finished),
         };
         PENDING.with(|slot| {
@@ -204,7 +215,7 @@ const START_DRAG: u32 = WM_APP + 0x354;
 
 struct Pending {
     owner: Weak<Policy>,
-    path: PathBuf,
+    paths: Vec<PathBuf>,
     finished: Box<dyn FnOnce(Option<String>)>,
 }
 
@@ -247,7 +258,7 @@ pub(crate) fn dispatch_drag(hwnd: HWND, message: u32) -> bool {
         return false;
     };
     if let Some(owner) = pending.owner.upgrade() {
-        let error = run_drag(&owner, hwnd, &pending.path)
+        let error = run_drag(&owner, hwnd, &pending.paths)
             .err()
             .map(|e| e.to_string());
         (pending.finished)(error);
@@ -255,14 +266,15 @@ pub(crate) fn dispatch_drag(hwnd: HWND, message: u32) -> bool {
     true
 }
 
-fn run_drag(owner: &Policy, hwnd: HWND, path: &Path) -> Result<()> {
+fn run_drag(owner: &Policy, hwnd: HWND, paths: &[PathBuf]) -> Result<()> {
     if owner.blocked.get() || !crate::input::primary_mouse_down() {
         return Ok(());
     }
     let Some(window) = owner.window.upgrade() else {
         return Ok(());
     };
-    let data = file_data(path)?;
+    let path = paths.first().ok_or(E_INVALIDARG)?;
+    let data = selection_data(paths)?;
     // SAFETY: the window, data and apartment stay alive until OLE returns.
     // No thread-local borrow or winit callback is held while OLE pumps messages.
     unsafe {
@@ -285,6 +297,13 @@ fn file_item(path: &Path) -> Result<IShellItem> {
     wide.push(0);
     // SAFETY: the terminated path lives through parsing on the calling STA.
     unsafe { SHCreateItemFromParsingName(PCWSTR(wide.as_ptr()), None) }
+}
+
+fn selection_data(paths: &[PathBuf]) -> Result<IDataObject> {
+    match paths {
+        [path] => file_data(path),
+        _ => crate::shell::file_selection(paths),
+    }
 }
 
 fn file_data(path: &Path) -> Result<IDataObject> {
@@ -695,7 +714,7 @@ mod tests {
         PENDING.with(|slot| {
             *slot.borrow_mut() = Some(Pending {
                 owner: Rc::downgrade(&owner),
-                path: PathBuf::from("must not be opened"),
+                paths: vec![PathBuf::from("must not be opened")],
                 finished: Box::new(move |err| {
                     assert!(err.is_none());
                     assert!(!done.replace(true));

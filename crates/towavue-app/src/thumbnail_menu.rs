@@ -207,6 +207,34 @@ pub(crate) fn show_context(
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    fn remove_filmstrip_history(&mut self, path: PathBuf) {
+        if let Some(history) = &self.recent_files {
+            history.remove(path.clone(), towavue_runtime_windows::RecentKind::File);
+        }
+        self.viewed_media.forget(Some(&path));
+        self.gallery_paths.retain(|old| old != &path);
+        self.recent_paths.retain(|old| old != &path);
+        self.recent_dates.remove(&path);
+        self.gallery_missing_files.retain(|old| old != &path);
+        self.gallery_listing.invalidate();
+        self.request_redraw();
+    }
+
+    pub(super) fn filmstrip_files(&self, hit: &Path) -> Option<Vec<PathBuf>> {
+        let Some(paths) = self.filmstrip.selected_files(hit) else {
+            return Some(vec![hit.to_owned()]);
+        };
+        // Reject a stale group as a whole instead of acting on only a subset.
+        if paths.iter().all(|path| {
+            self.filmstrip_target(path).is_some()
+                && !(self.current_source_deleted() && self.path.as_ref() == Some(path))
+        }) {
+            Some(paths.to_vec())
+        } else {
+            None
+        }
+    }
+
     pub(super) fn handle_thumbnail_menu(&mut self, intent: Intent) {
         let Some(owner) = intent.owner else {
             return;
@@ -316,6 +344,50 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             return;
         }
+        if self.filmstrip_open
+            && matches!(
+                intent.scope,
+                Scope::Filmstrip | Scope::Gallery | Scope::GalleryFolder
+            )
+            && !matches!(
+                intent.action,
+                Action::Open | Action::Reveal | Action::File(file_operations::Kind::Rename)
+            )
+        {
+            let Some(paths) = self.filmstrip_files(&path) else {
+                return;
+            };
+            if paths.len() > 1 {
+                use towavue_runtime_windows::file_clipboard::Action as Shell;
+                match intent.action {
+                    Action::Original => self.start_shell(Shell::CopySelection(paths)),
+                    Action::Properties => self.start_shell(Shell::SelectionProperties(paths)),
+                    Action::Copy => {
+                        if let Some(ctx) = &self.ui_context {
+                            ctx.copy_text(
+                                paths
+                                    .iter()
+                                    .map(|p| format!("\"{}\"", p.display()))
+                                    .collect::<Vec<_>>()
+                                    .join("\r\n"),
+                            );
+                        }
+                    }
+                    Action::Tab => self.open_selection_tabs(paths, true),
+                    Action::Window => self.pending_selection_windows.push(paths),
+                    Action::File(kind) if intent.scope == Scope::Filmstrip => {
+                        self.begin_file_selection(kind, paths)
+                    }
+                    Action::RemoveHistory if intent.scope == Scope::Gallery => {
+                        for path in paths {
+                            self.remove_filmstrip_history(path);
+                        }
+                    }
+                    _ => {}
+                }
+                return;
+            }
+        }
         match intent.action {
             Action::Original | Action::Properties
                 if intent.scope.supports_original_file() && path.is_absolute() =>
@@ -334,16 +406,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             Action::Reveal => self.reveal_path(path),
             Action::RemoveHistory if intent.scope == Scope::Gallery => {
-                if let Some(history) = &self.recent_files {
-                    history.remove(path.clone(), towavue_runtime_windows::RecentKind::File);
-                }
-                self.viewed_media.forget(Some(&path));
-                self.gallery_paths.retain(|old| old != &path);
-                self.recent_paths.retain(|old| old != &path);
-                self.recent_dates.remove(&path);
-                self.gallery_missing_files.retain(|old| old != &path);
-                self.gallery_listing.invalidate();
-                self.request_redraw();
+                self.remove_filmstrip_history(path);
             }
             Action::File(kind)
                 if matches!(

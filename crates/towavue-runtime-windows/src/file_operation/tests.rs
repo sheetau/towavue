@@ -42,6 +42,90 @@ fn source(path: &Path) -> FileOperationSource {
 }
 
 #[test]
+fn one_selection_prompt_covers_only_reviewed_collisions_and_leaves_unrelated_items_running() {
+    for copy in [false, true] {
+        for replace in [false, true] {
+            let temp = Fixture::new();
+            let folder = temp.0.join("out");
+            fs::create_dir(&folder).expect("destination");
+            let names = [
+                "a.bmp",
+                "b.bmp",
+                "busy.bmp",
+                "changed.bmp",
+                "late.bmp",
+                "unique.bmp",
+            ];
+            let files = names.map(|name| {
+                let path = temp.0.join(name);
+                fs::write(&path, b"new").expect("source");
+                source(&path)
+            });
+            for name in &names[..4] {
+                fs::write(folder.join(name), b"old").expect("target");
+            }
+            let open = [folder.join("busy.bmp")];
+            let batch = FileOperationBatch::new(files.to_vec());
+            let mut prompts = 0;
+            for (index, file) in files.iter().enumerate() {
+                let action = if copy {
+                    FileOperationAction::CopyToFolder(folder.clone())
+                } else {
+                    FileOperationAction::MoveToFolder(folder.clone())
+                };
+                let outcome = batch
+                    .run(file, action, &open, |pairs| {
+                        prompts += 1;
+                        assert_eq!(pairs.len(), 3);
+                        assert!(pairs.iter().all(|(_, to)| !open.contains(to)));
+                        fs::write(folder.join("changed.bmp"), b"different")
+                            .expect("replaced after inspection");
+                        fs::write(folder.join("late.bmp"), b"arrival").expect("late arrival");
+                        Ok(replace)
+                    })
+                    .unwrap_or_else(|error| {
+                        panic!("copy {copy}, replace {replace}, file {index}: {error:?}")
+                    });
+                let accepted = index == 5 || (replace && index < 2);
+                assert_eq!(outcome == FileOperationOutcome::Skipped, !accepted);
+                assert_eq!(file.path().exists(), copy || !accepted);
+                let expected: &[u8] = match index {
+                    3 => b"different",
+                    4 => b"arrival",
+                    _ if accepted => b"new",
+                    _ => b"old",
+                };
+                assert_eq!(
+                    fs::read(folder.join(names[index])).expect("destination"),
+                    expected
+                );
+            }
+            assert_eq!(prompts, 1);
+        }
+    }
+}
+
+#[test]
+fn cross_volume_publication_retires_only_the_verified_source_after_success() {
+    let fixture = Fixture::new();
+    let original = fixture.0.join("source.bmp");
+    let target = fixture.0.join("out.bmp");
+    fs::write(&original, b"source").expect("original");
+    fs::write(&target, b"old").expect("target");
+    let stale = source(&target);
+    fs::write(&target, b"unreviewed").expect("changed");
+    assert!(batch::replace_across_volumes(&source(&original), &stale).is_err());
+    assert_eq!(fs::read(&original).expect("retained"), b"source");
+    assert_eq!(fs::read(&target).expect("unmodified"), b"unreviewed");
+    assert_eq!(
+        batch::replace_across_volumes(&source(&original), &source(&target)).expect("move"),
+        FileOperationOutcome::Moved(target.clone())
+    );
+    assert_eq!(fs::read(&target).expect("published"), b"source");
+    assert!(!original.exists());
+}
+
+#[test]
 fn filmstrip_copy_keeps_source_rejects_collisions_and_checks_identity() {
     let temp = Fixture::new();
     let path = temp.0.join("sample.jpg");

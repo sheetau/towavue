@@ -526,3 +526,87 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
         }
     }
 }
+
+#[test]
+fn secondary_sweep_selects_in_listing_order_and_clears_on_an_outside_press() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "filmstrip::grid_tests::secondary_sweep_selects_in_listing_order_and_clears_on_an_outside_press",
+    ) else {
+        return;
+    };
+    let context = crate::fonts::test_context();
+    let path = root.join("first.png");
+    let mut snapshot = FolderSnapshot {
+        folder_identity: towavue_core::ShellIdentity::new(vec![]),
+        folder_path: root.to_owned(),
+        items: vec![towavue_core::FolderMediaItem {
+            identity: towavue_core::ShellIdentity::new(vec![]),
+            path: path.clone(),
+            kind: MediaKind::Image,
+        }],
+        sort_columns: vec![],
+        source: towavue_core::FolderSnapshotSource::NaturalNameFallback,
+        generation: 1,
+        captured_at: std::time::SystemTime::now(),
+    };
+    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+        .expect("strip");
+    strip.seed_outline_fixture(&context, &path);
+
+    for other in ["second.png", "third.png"] {
+        let mut item = snapshot.items[0].clone();
+        item.path = root.join(other);
+        strip.seed_outline_fixture(&context, &item.path);
+        snapshot.items.push(item);
+    }
+    for i in 0..3 {
+        frame(&mut strip, &context, &snapshot, i as f64 / 60., vec![]);
+    }
+    let point = |index| {
+        let id = strip
+            .card_paths
+            .iter()
+            .find(|(_, _, i)| *i == index)
+            .expect("card")
+            .0;
+        context.read_response(id).expect("rect").rect.center()
+    };
+    let (a, b, c) = (point(0), point(1), point(2));
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Secondary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    use egui::Event::PointerMoved;
+    frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        0.1,
+        vec![PointerMoved(b), button(b, true)],
+    );
+    frame(&mut strip, &context, &snapshot, 0.2, vec![PointerMoved(a)]);
+    frame(&mut strip, &context, &snapshot, 0.3, vec![button(a, false)]);
+    assert!(!egui::Popup::is_any_open(&context));
+    let paths = strip.selected_files(&path).expect("group");
+    assert_eq!(paths, [path.clone(), root.join("second.png")]);
+    assert_eq!(strip.selected_files(&paths[1]), Some(paths));
+    frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        0.4,
+        vec![PointerMoved(c), button(c, true)],
+    );
+    assert!(strip.selected_files(&path).is_none());
+    frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        0.5,
+        vec![PointerMoved(a), button(a, false)],
+    );
+    assert!(strip.clear_selection());
+    assert!(!strip.clear_selection());
+}

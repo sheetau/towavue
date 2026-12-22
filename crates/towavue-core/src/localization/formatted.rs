@@ -3,6 +3,23 @@ use super::Language;
 
 mod spanish;
 
+pub fn file_conflicts(language: Language, count: usize) -> String {
+    match language {
+        Language::English => {
+            format!("The destination already contains {count} files with matching names.")
+        }
+        Language::Japanese => {
+            format!("同じ名前のファイルが {count} 件あります。まとめて置換またはスキップします。")
+        }
+        Language::Russian => {
+            format!("Файлов с совпадающими именами: {count}. Выберите действие для всех.")
+        }
+        Language::Spanish => {
+            format!("Hay {count} archivos con nombres coincidentes. Elige una acción para todos.")
+        }
+    }
+}
+
 pub fn calendar_day(language: Language, name: &str, year: u16, month: u16, day: u16) -> String {
     match language {
         Language::English => format!("{name} {day}, {year}"),

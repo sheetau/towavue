@@ -37,10 +37,20 @@ impl WindowHost {
                 || app.image_edit_pending
                 || app.state == PlaybackState::Loading
         });
+        if current
+            && blocked
+            && self.windows[&owner].file_operations.continuation
+            && self.windows.iter().all(|(key, app)| {
+                app.active_export.is_none() && (*key == owner || !app.modal_input_blocked())
+            })
+        {
+            // A preceding move can restart readers. Wait for their normal
+            // completion event instead of losing the rest of the selection.
+            return;
+        }
         if !current || blocked {
             let app = self.windows.get_mut(&owner).expect("request owner");
-            app.file_operations.ready = None;
-            app.file_operations.pending = None;
+            app.file_operations.clear_request();
             app.set_status(
                 localization::Text::FileChangeBusy
                     .in_language(display_language)
@@ -56,6 +66,22 @@ impl WindowHost {
             .expect("request")
             .serial;
         let (source, action) = app.file_operations.ready.take().expect("ready request");
+        if !app.file_operations.continuation
+            && !app.file_operations.remaining.is_empty()
+            && matches!(
+                action,
+                FileOperationAction::MoveToFolder(_) | FileOperationAction::CopyToFolder(_)
+            )
+        {
+            let files = std::iter::once(&source)
+                .chain(&app.file_operations.remaining)
+                .cloned()
+                .collect();
+            app.file_operations.batch =
+                Some(towavue_runtime_windows::FileOperationBatch::new(files));
+        }
+        app.file_operations.batch_action =
+            (!app.file_operations.remaining.is_empty()).then(|| action.clone());
         let deleting = matches!(action, FileOperationAction::Recycle);
         let path = source.path().to_owned();
         let dirty = self.windows.values().any(|app| {
@@ -135,7 +161,7 @@ impl WindowHost {
             app.request_redraw();
         }
         if let Some(app) = self.windows.get_mut(&pending.owner) {
-            app.file_operations.pending = None;
+            app.file_operations.clear_request();
             app.set_status(message);
         }
     }
@@ -307,7 +333,10 @@ impl WindowHost {
             )
         } else {
             let original = source.clone();
-            towavue_runtime_windows::start_file_operation(source, action, move |result| {
+            let complete = move |result: Result<
+                FileOperationOutcome,
+                towavue_runtime_windows::FileOperationError,
+            >| {
                 let result = result
                     .map(|outcome| {
                         let resume = match &outcome {
@@ -333,7 +362,30 @@ impl WindowHost {
                     })
                     .map_err(Failure::Operation);
                 notify(AppEvent::FileOperationFinished(serial, result));
-            })
+            };
+            let app = &self.windows[&owner];
+            if let Some(batch) = &app.file_operations.batch {
+                let open = self
+                    .windows
+                    .values()
+                    .flat_map(|app| {
+                        app.tabs
+                            .tabs()
+                            .iter()
+                            .filter_map(|tab| tab.target.current_path().map(Path::to_owned))
+                    })
+                    .collect();
+                batch.start(
+                    source,
+                    action,
+                    app.window.clone(),
+                    app.language(),
+                    open,
+                    complete,
+                )
+            } else {
+                towavue_runtime_windows::start_file_operation(source, action, complete)
+            }
         };
         if let Err(error) = result {
             self.finish_host_file_operation(owner, serial, Err(Failure::Start(error)));
@@ -375,8 +427,27 @@ impl WindowHost {
             sender.return_to_drag_place(place.tab, moved, place.next);
         }
         if let Some(app) = self.windows.get_mut(&owner) {
-            app.file_operations.pending = None;
+            if let Some(action) = app.file_operations.batch_action.take()
+                && matches!(&result,Ok(completed) if matches!(completed.outcome,
+                    FileOperationOutcome::Moved(_) | FileOperationOutcome::Copied(_) | FileOperationOutcome::Recycled | FileOperationOutcome::Skipped))
+            {
+                app.continue_file_selection(action);
+            }
+            if matches!(&result, Ok(completed) if completed.outcome==FileOperationOutcome::Skipped)
+            {
+                app.file_operations.skipped += 1;
+            }
+            let skipped = app.file_operations.skipped;
+            let finished = app.file_operations.ready.is_none();
+            if finished {
+                app.file_operations.clear_request();
+            }
+            let report_skips = finished && skipped > 0 && result.is_ok();
             match result {
+                Ok(Completed {
+                    outcome: FileOperationOutcome::Skipped,
+                    ..
+                }) => {}
                 Ok(Completed {
                     outcome: FileOperationOutcome::Copied(_),
                     ..
@@ -441,6 +512,12 @@ impl WindowHost {
                     ));
                 }
                 Err(error) => app.set_status(error.message(display_language)),
+            }
+            if report_skips {
+                app.set_status(format!(
+                    "{} {skipped}",
+                    localization::Text::PasteSkipped.in_language(display_language)
+                ));
             }
             app.request_redraw();
         }

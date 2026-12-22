@@ -2,7 +2,7 @@
   "repository": "https://github.com/microsoft/fluentui-system-icons",
   "commit": "883bef1e12d37343d0b2a64a1af43d0209de1128",
   "icons": {
-    "Rotate": "assets/Arrow Rotate Clockwise/SVG/ic_fluent_arrow_rotate_clockwise_16_regular.svg",
+    "Rotate": "assets/Arrow Turn Bidirectional Down Right/SVG/ic_fluent_arrow_turn_bidirectional_down_right_20_regular.svg",
     "Play": "assets/Play/SVG/ic_fluent_play_16_filled.svg",
     "Pause": "assets/Pause/SVG/ic_fluent_pause_16_filled.svg",
     "Previous": "assets/Previous/SVG/ic_fluent_previous_16_filled.svg",
@@ -42,7 +42,7 @@
     "Pin": "assets/Pin/SVG/ic_fluent_pin_16_regular.svg"
   },
   "sha256": {
-    "ic_fluent_arrow_rotate_clockwise_16_regular.svg": "68441d69dcedbdf6d556f5dd92dbe99ec4cef3d3f1de6bd96936c51c13bdb64d",
+    "ic_fluent_arrow_turn_bidirectional_down_right_20_regular.svg": "f637086f1599f11c7e99f0609ea63fb4bccaf2ed75bed1e90d631cfd3845410b",
     "ic_fluent_play_16_filled.svg": "8e605c988e57d87d25d95bcd4653fa992d157ea43516c3726510c33c8790dfc9",
     "ic_fluent_pause_16_filled.svg": "020008db82d1bace9de856ef44656b203b86b323619c304eb4aef9788ef1fe60",
     "ic_fluent_previous_16_filled.svg": "2efb764b80e3ee80a59096f6dd7cb0185ed1065c9eb0d25c5eec1f590af7922f",

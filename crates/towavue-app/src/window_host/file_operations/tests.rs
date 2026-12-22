@@ -155,8 +155,9 @@ fn choose_at(host: &mut WindowHost, owner: WindowKey, kind: Kind, path: PathBuf,
         assert!(!app.exit_requested);
     }
     let deadline = Instant::now() + Duration::from_secs(10);
-    while host.file_operation.is_some() {
+    while host.file_operation.is_some() || host.windows[&owner].file_operations.ready.is_some() {
         super::super::tests::drain_captured(host);
+        host.start_pending_file_operation();
         assert!(Instant::now() < deadline, "file operation deadline");
         std::thread::sleep(Duration::from_millis(2));
     }
@@ -462,6 +463,62 @@ pub(crate) fn exercise(host: &mut WindowHost) {
     eprintln!(
         "PASS native file relocation: shared-device video owners release readers across rename round trips; active paused frames and edits/views, retained background positions/views, and fresh metadata ownership are verified"
     );
+}
+
+#[test]
+fn batch_move_skips_collisions_and_continues_with_unrelated_files() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::file_operations::tests::batch_move_skips_collisions_and_continues_with_unrelated_files",
+    ) else {
+        return;
+    };
+    let current = root.join("current.bmp");
+    let folder = root.join("destination");
+    std::fs::create_dir(&folder).expect("destination");
+    let paths = ["a.bmp", "b.bmp", "c.bmp", "d.bmp"].map(|name| root.join(name));
+    for path in paths.iter().chain([&current]) {
+        std::fs::write(path, b"original").expect("source");
+    }
+    std::fs::write(folder.join("c.bmp"), b"untouched").expect("collision");
+    let mut host = WindowHost::new(None, None).expect("host");
+    let owner = *host.windows.keys().next().expect("window");
+    *host.captured_events.lock().expect("events") = Some(VecDeque::new());
+    let app = host.windows.get_mut(&owner).expect("app");
+    let active = app.tabs.open_new(current.clone(), MediaKind::Image);
+    app.path = Some(current.clone());
+    app.displayed_tab = Some(active);
+    app.media_kind = Some(MediaKind::Image);
+    app.state = PlaybackState::Paused;
+    let (tx, rx) = mpsc::channel();
+    towavue_runtime_windows::inspect_file_operation_sources(paths.to_vec(), move |files| {
+        tx.send(files).expect("receiver")
+    })
+    .expect("worker");
+    let mut sources = VecDeque::from(
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("snapshot")
+            .expect("identities"),
+    );
+    app.file_operations.remaining = sources.split_off(1);
+    choose_at(
+        &mut host,
+        owner,
+        Kind::Move,
+        paths[0].clone(),
+        folder.clone(),
+    );
+    for (index, path) in paths.iter().enumerate() {
+        assert_eq!(path.exists(), index == 2);
+    }
+    assert_eq!(
+        std::fs::read(folder.join("b.bmp")).expect("second moved"),
+        b"original"
+    );
+    assert_eq!(
+        std::fs::read(folder.join("c.bmp")).expect("existing file"),
+        b"untouched"
+    );
+    assert_eq!(host.windows[&owner].path.as_ref(), Some(&current));
 }
 
 #[test]

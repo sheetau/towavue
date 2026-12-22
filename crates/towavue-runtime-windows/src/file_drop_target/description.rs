@@ -55,7 +55,8 @@ pub(super) struct Description(RefCell<Option<Hover>>);
 
 struct Hover {
     data: IDataObject,
-    single: Option<PathBuf>,
+    first: Option<PathBuf>,
+    batch: Option<Rc<str>>,
     label: Rc<str>,
     folder: Option<(String, bool, Language)>,
     shown: Option<(Rc<str>, bool, bool)>,
@@ -64,13 +65,12 @@ struct Hover {
 
 impl Description {
     pub fn enter(&self, data: &IDataObject, paths: &[PathBuf], label: impl Into<Rc<str>>) {
+        let label = label.into();
         let old = self.0.replace(Some(Hover {
             data: data.clone(),
-            single: match paths {
-                [path] => Some(path.clone()),
-                _ => None,
-            },
-            label: label.into(),
+            first: paths.first().cloned(),
+            batch: (paths.len() > 1).then(|| label.clone()),
+            label,
             folder: None,
             shown: None,
             refresh_once: true,
@@ -80,16 +80,22 @@ impl Description {
 
     pub fn refine(&self, path: &Path, label: &'static str) {
         if let Some(hover) = self.0.borrow_mut().as_mut()
-            && hover.single.as_deref() == Some(path)
-            && (hover.folder.take().is_some() || &*hover.label != label)
+            && hover.first.as_deref() == Some(path)
         {
-            hover.label = label.into();
+            if let Some(batch) = &hover.batch {
+                if hover.folder.take().is_some() || hover.label != *batch {
+                    hover.label = batch.clone();
+                    hover.shown = None;
+                }
+            } else if hover.folder.take().is_some() || &*hover.label != label {
+                hover.label = label.into();
+            }
         }
     }
 
     pub fn folder(&self, path: &Path, folder: &str, copy: bool, language: Language) {
         if let Some(hover) = self.0.borrow_mut().as_mut()
-            && hover.single.as_deref() == Some(path)
+            && hover.first.as_deref() == Some(path)
             && !hover
                 .folder
                 .as_ref()

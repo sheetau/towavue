@@ -13,7 +13,8 @@ pub(crate) struct Transfer {
     place: Option<DragPlace>,
     origin: TabId,
     original: PathBuf,
-    version: Arc<OnceLock<FileOperationSource>>,
+    paths: Vec<PathBuf>,
+    version: Arc<OnceLock<Vec<FileOperationSource>>>,
     preview: Option<(TabId, bool)>,
     dwell: Option<(Hover, Instant)>,
     destination: Option<Destination>,
@@ -94,6 +95,10 @@ pub(crate) fn arrow(response: &egui::Response) -> bool {
 const TAB_DELAY: Duration = Duration::from_millis(500);
 
 impl Transfer {
+    fn matches_drop(&self, events: &[WindowEvent]) -> bool {
+        events.len()==self.paths.len() && events.iter().zip(&self.paths).all(|(event,expected)| matches!(event,WindowEvent::DroppedFile(actual) if actual==expected))
+    }
+
     pub(super) fn over_folder(&self, point: egui::Pos2) -> bool {
         self.destination
             .as_ref()
@@ -110,6 +115,7 @@ impl Transfer {
             origin,
             original: self.original.clone(),
             source: self.source.clone(),
+            paths: self.paths.clone(),
             version: self.version.clone(),
             preview: None,
             dwell: None,
@@ -168,10 +174,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn drag_neighbour(&self, path: &Path) -> Option<PathBuf> {
         let adjacent = |snapshot: &FolderSnapshot| {
             let index = snapshot.item_index(path)?;
-            snapshot
-                .items
-                .get(index + 1)
-                .or_else(|| index.checked_sub(1).and_then(|i| snapshot.items.get(i)))
+            let selection = self.filmstrip.selected_files(path).unwrap_or_default();
+            snapshot.items[index + 1..]
+                .iter()
+                .chain(snapshot.items[..index].iter().rev())
+                .find(|item| !selection.contains(&item.path))
                 .map(|item| item.path.clone())
         };
         self.filmstrip_browser
@@ -199,19 +206,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let captured = version.clone();
         // Do not stall drag start on network or removable media. No folder
         // operation can be offered until the original identity is known.
-        let _ = towavue_runtime_windows::inspect_file_operation_source(
-            path.to_owned(),
-            move |result| {
+        let paths = self
+            .filmstrip
+            .selected_files(path)
+            .map_or_else(|| vec![path.to_owned()], <[PathBuf]>::to_vec);
+        let _ =
+            towavue_runtime_windows::inspect_file_operation_sources(paths.clone(), move |result| {
                 if let Ok(source) = result {
                     let _ = captured.set(source);
                 }
-            },
-        );
+            });
         self.file_drop.transfer = Some(Transfer {
             sender: None,
             origin: tab.id,
-            place: if original == path {
-                self.drag_neighbour(path).map(|next| DragPlace {
+            place: if paths.iter().any(|p| p == original) {
+                self.drag_neighbour(original).map(|next| DragPlace {
                     sender: None,
                     tab: tab.id,
                     next,
@@ -221,6 +230,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             },
             original: original.to_owned(),
             source: path.to_owned(),
+            paths,
             version,
             preview: None,
             dwell: None,
@@ -330,7 +340,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 && !self.filmstrip_gallery()
                 && let Some(tab) = self.tabs.active_id()
                 && transfer.version.get().is_some()
-                && (copy || transfer.source.parent() != Some(&folder))
+                && (copy || transfer.paths.iter().all(|p| p.parent() != Some(&folder)))
                 && self.active_export.is_none()
                 && !self.image_edit_pending
                 && !self.image_loading
@@ -416,17 +426,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && !self.filmstrip_open
             && !self.modal_input_blocked()
             && !self.palette_open
-            && MediaKind::from_path(path) == Some(MediaKind::Image)
+            && let Some(transfer) = self.file_drop.transfer.as_ref()
+            && transfer
+                .paths
+                .iter()
+                .all(|p| MediaKind::from_path(p) == Some(MediaKind::Image))
             && let Some(at) = point.filter(|p| self.reference.contains(*p))
         {
+            let paths = transfer.paths.clone();
             self.file_drop.transfer = None;
-            self.reference_paths(vec![path.to_owned()], Some(at));
+            self.reference_paths(paths, Some(at));
         } else {
             self.leave_transfer(true);
         }
     }
 
-    pub(crate) fn try_transfer(&mut self, path: &Path) -> bool {
+    pub(crate) fn try_transfer(&mut self, events: &[WindowEvent]) -> bool {
+        let [WindowEvent::DroppedFile(path), ..] = events else {
+            return false;
+        };
         let Some(transfer) = &self.file_drop.transfer else {
             return false;
         };
@@ -437,6 +455,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         else {
             return false;
         };
+        // A single OLE drop owns the whole selection. Never let a suffix
+        // fall through to tab creation after consuming a folder destination.
+        if !transfer.matches_drop(events) {
+            self.leave_transfer(true);
+            return true;
+        }
         if self.reference_canvas_drop() {
             self.drop_on_reference(path);
             return true;
@@ -458,7 +482,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.leave_transfer(true);
             return false;
         }
-        let current = path == transfer.source
+        let current = path == &transfer.source
             && self.tabs.active_id() == Some(dest.tab)
             && self.media_generation == dest.generation
             && self.filmstrip_open
@@ -474,11 +498,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.leave_transfer(true);
             return true;
         }
-        let Some(source) = transfer.version.get().cloned() else {
+        let Some(mut sources) = transfer.version.get().cloned() else {
             self.leave_transfer(true);
             return true;
         };
         let place = (!copy).then(|| transfer.place.clone()).flatten();
+        if !sources
+            .iter()
+            .map(FileOperationSource::path)
+            .eq(transfer.paths.iter().map(PathBuf::as_path))
+        {
+            self.leave_transfer(true);
+            return true;
+        }
+        if place.is_some() {
+            // Moving the displayed file can change the active tab's reader.
+            // Return to its neighbour only after the other items have moved.
+            sources.sort_by_key(|s| s.path() == transfer.original);
+        }
+        let mut remaining = VecDeque::from(sources);
+        let Some(source) = remaining.pop_front() else {
+            self.leave_transfer(true);
+            return true;
+        };
         let folder = dest.folder.clone();
         let tab = dest.tab;
         let Some(origin_path) = self.path.clone() else {
@@ -490,12 +532,19 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             egui::Popup::close_all(ctx);
         }
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
+        self.file_operations.continuation = false;
+        self.file_operations.remaining = remaining;
+        self.file_operations.last_place = place;
         self.file_operations.pending = Some(Pending {
-            place,
+            place: if self.file_operations.remaining.is_empty() {
+                self.file_operations.last_place.take()
+            } else {
+                None
+            },
             serial: self.file_operations.serial,
             tab,
             origin_path,
-            path: path.to_owned(),
+            path: source.path().to_owned(),
             instance: self.media_generation,
             kind: Kind::Move,
             source: None,
@@ -626,6 +675,7 @@ mod tests {
         let other = app.tabs.open_new(root.join("b.jpg"), MediaKind::Image);
         let mut t = Transfer {
             source: root.join("a.jpg"),
+            paths: vec![root.join("a.jpg")],
             place: None,
             original: root.join("a.jpg"),
             sender: None,
@@ -635,6 +685,15 @@ mod tests {
             dwell: None,
             destination: None,
         };
+        t.paths.push(root.join("b.jpg"));
+        let events = [
+            WindowEvent::DroppedFile(root.join("a.jpg")),
+            WindowEvent::DroppedFile(root.join("b.jpg")),
+        ];
+        assert!(t.matches_drop(&events));
+        assert!(!t.matches_drop(&events[..1]));
+        t.paths.reverse();
+        assert!(!t.matches_drop(&events));
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         assert!(t.dwell(Some(Hover::Tab(other)), at(0)).is_none());

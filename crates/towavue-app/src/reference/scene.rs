@@ -131,19 +131,19 @@ struct Change {
 // display axes, so layer gestures always act in screen directions.
 #[derive(Default, Clone, Copy)]
 struct Orientation {
-    degrees: i32,
+    degrees: f32,
     mirrored: bool,
 }
 
 impl Orientation {
     fn map(self, v: Vec2) -> Vec2 {
         let v = if self.mirrored { vec2(-v.x, v.y) } else { v };
-        match self.degrees.rem_euclid(360) {
-            0 => v,
-            90 => vec2(-v.y, v.x),
-            180 => -v,
-            270 => vec2(v.y, -v.x),
-            degrees => Rot2::from_angle((degrees as f32).to_radians()) * v,
+        match self.degrees.rem_euclid(360.) {
+            0. => v,
+            90. => vec2(-v.y, v.x),
+            180. => -v,
+            270. => vec2(v.y, -v.x),
+            degrees => Rot2::from_angle(degrees.to_radians()) * v,
         }
     }
 
@@ -155,7 +155,7 @@ impl Orientation {
                 } else {
                     self.degrees
                 })
-            .rem_euclid(360),
+            .rem_euclid(360.),
             mirrored: self.mirrored != next.mirrored,
         }
     }
@@ -171,7 +171,10 @@ impl Orientation {
             FlipVertical => (180, true),
             _ => return None,
         };
-        Some(Self { degrees, mirrored })
+        Some(Self {
+            degrees: degrees as f32,
+            mirrored,
+        })
     }
 
     fn transform(self, pose: &mut Pose, pivot: Pos2) {
@@ -346,11 +349,28 @@ impl Scene {
         } else {
             return;
         };
+        self.apply_canvas(change, self.bounds(false).center());
+    }
+
+    pub fn rotate_canvas(&mut self, pivot: Pos2, angle: f32) {
+        self.apply_canvas(
+            Orientation {
+                degrees: angle.to_degrees(),
+                mirrored: false,
+            },
+            pivot,
+        );
+    }
+
+    fn apply_canvas(&mut self, change: Orientation, pivot: Pos2) {
+        if !pivot.is_finite() {
+            return;
+        }
         self.orientation = self.orientation.then(change);
         self.previous = None;
         // This is a view change, not an edit. Reproject retained poses too:
         // undo must restore the same content in the current view, even for
-        // deleted layers. Pixels, zoom and the visible center stay untouched.
+        // deleted layers. Pixels, zoom and the camera center stay untouched.
         for layer in
             self.layers
                 .iter_mut()
@@ -361,7 +381,7 @@ impl Scene {
                         .map(|(_, layer)| layer)
                 }))
         {
-            change.transform(&mut layer.pose, self.camera.center);
+            change.transform(&mut layer.pose, pivot);
         }
     }
 
@@ -381,7 +401,7 @@ impl Scene {
             ReferenceFront | ReferenceBack => self
                 .layers
                 .sort_by_key(|l| self.selected.contains(&l.id) == (command == ReferenceFront)),
-            ArrangeReference => self.pack(pivot),
+            ArrangeReference => self.arrange(pivot, 1.5, false),
             _ => {
                 for layer in &mut self.layers {
                     if !self.selected.contains(&layer.id) {
@@ -398,53 +418,8 @@ impl Scene {
         self.record(before);
     }
 
-    // Justify each row to a common width. Uniform per-image scaling preserves
-    // aspect ratios and the total area of the selected bounding rectangles.
-    fn pack(&mut self, center: Pos2) {
-        let mut layers: Vec<_> = self
-            .layers
-            .iter_mut()
-            .filter(|l| self.selected.contains(&l.id))
-            .collect();
-        if layers.len() < 2 {
-            return;
-        }
-        let area = layers.iter().map(|l| l.pose.bounds().area()).sum::<f32>();
-        let columns = ((layers.len() as f32 * 1.5).sqrt().round() as usize).max(1);
-        let rows = layers.len().div_ceil(columns);
-        let mut heights = Vec::with_capacity(rows);
-        let mut start = 0;
-        for row in 1..=rows {
-            let end = row * layers.len() / rows;
-            let aspect = layers[start..end]
-                .iter()
-                .map(|l| l.pose.bounds().aspect_ratio())
-                .sum::<f32>();
-            heights.push(1. / aspect);
-            start = end;
-        }
-        let sum = heights.iter().sum::<f32>();
-        let width = (area / sum).sqrt();
-        let mut y = center.y - width * sum * 0.5;
-        start = 0;
-        for (row, height) in heights.into_iter().enumerate() {
-            let end = (row + 1) * layers.len() / rows;
-            let height = height * width;
-            let mut x = center.x - width * 0.5;
-            for layer in &mut layers[start..end] {
-                let size = layer.pose.bounds().size();
-                let scale = height / size.y;
-                let next = pos2(x + size.x * scale * 0.5, y + height * 0.5);
-                layer.pose.rescale(layer.pose.center, next, scale);
-                x += size.x * scale;
-            }
-            start = end;
-            y += height;
-        }
-    }
-
     // Lay out rows using the actual rotated extents. Never reflow other layers.
-    fn arrange(&mut self, center: Pos2, aspect: f32) {
+    fn arrange(&mut self, center: Pos2, aspect: f32, importing: bool) {
         let sizes: Vec<_> = self
             .layers
             .iter()
@@ -455,7 +430,11 @@ impl Scene {
             return;
         }
         let area = sizes.iter().map(|s| s.x * s.y).sum::<f32>();
-        let gap = (area / sizes.len() as f32).sqrt() * 0.035;
+        let gap = if importing {
+            (area / sizes.len() as f32).sqrt() * 0.035
+        } else {
+            0.
+        };
         let width = (area * aspect).sqrt();
         let mut cursor = Vec2::ZERO;
         let mut height = 0_f32;
@@ -527,7 +506,7 @@ impl Scene {
                 opacity: 1.,
             });
         }
-        self.arrange(anchor, view.aspect_ratio().clamp(0.5, 3.));
+        self.arrange(anchor, view.aspect_ratio().clamp(0.5, 3.), true);
         let size = self.bounds(true).size();
         let ratio = view.size() / (size * self.camera.zoom);
         let scale = (ratio.x.min(ratio.y) * 0.8).min(1.);

@@ -380,16 +380,32 @@ pub fn confirm_file_delete(
 pub(crate) fn replace_existing(
     owner: HWND,
     language: Language,
-    source: &std::path::Path,
-    destination: &std::path::Path,
+    pairs: &[(PathBuf, PathBuf)],
+    moving: bool,
 ) -> windows::core::Result<bool> {
-    let title = wide(Text::CommandPasteFiles.in_language(language));
-    let instruction = wide(Text::PasteConflict.in_language(language));
-    let message = wide(&format!(
-        "{}\n→ {}",
-        source.display(),
-        destination.display()
-    ));
+    let title = wide(
+        if moving {
+            Text::CommandMoveFile
+        } else {
+            Text::CommandPasteFiles
+        }
+        .in_language(language),
+    );
+    let instruction = if pairs.len() > 1 {
+        wide(&formatted::file_conflicts(language, pairs.len()))
+    } else {
+        wide(Text::PasteConflict.in_language(language))
+    };
+    let names = |items: &[(PathBuf, PathBuf)]| {
+        items
+            .iter()
+            .map(|(from, to)| format!("{}\n→ {}", from.display(), to.display()))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    };
+    let split = pairs.len().min(3);
+    let message = wide(&names(&pairs[..split]));
+    let details = wide(&names(&pairs[split..]));
     let labels = button_labels(
         language,
         [(IDYES.0, Text::PasteReplace), (IDCANCEL.0, Text::PasteSkip)],
@@ -401,6 +417,11 @@ pub(crate) fn replace_existing(
         dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(instruction.as_ptr()),
+        pszExpandedInformation: if pairs.len() > split {
+            PCWSTR(details.as_ptr())
+        } else {
+            PCWSTR::null()
+        },
         pszContent: PCWSTR(message.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),

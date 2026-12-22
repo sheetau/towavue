@@ -362,22 +362,27 @@ impl WindowHost {
             .flat_map(|(key, app)| {
                 std::mem::take(&mut app.pending_window_launches)
                     .into_iter()
-                    .map(|path| (*key, path))
+                    .map(|path| (*key, Some(path), Vec::new()))
+                    .chain(
+                        std::mem::take(&mut app.pending_selection_windows)
+                            .into_iter()
+                            .map(|paths| (*key, None, paths)),
+                    )
             })
             .collect();
-        for (source, path) in local {
-            let result = self.open_launched_window_with(
-                Some(path),
-                visible,
-                display_language,
-                |app, device| {
+        for (source, path, selection) in local {
+            let result =
+                self.open_launched_window_with(path, visible, display_language, |app, device| {
                     app.initial_history_immediate = false;
                     app.start_on_device(event_loop, device, false)
                         .map_err(|error| {
                             localization::window_start_error(error.as_ref(), display_language)
-                        })
-                },
-            );
+                        })?;
+                    if !selection.is_empty() {
+                        app.open_selection_tabs(selection, false);
+                    }
+                    Ok(())
+                });
             if let Err(error) = result
                 && let Some(app) = self.windows.get_mut(&source)
             {
@@ -649,7 +654,7 @@ impl WindowHost {
         events: &[WindowEvent],
         local: bool,
     ) -> bool {
-        if let [WindowEvent::HoveredFile(path)] = events
+        if let [WindowEvent::HoveredFile(path), ..] = events
             && local
             && let Some(origin) = self.windows.get(&key).and_then(|app| app.tabs.active_id())
             && let Some(receiver) = self.windows.iter().find_map(|(id, app)| {
@@ -664,7 +669,7 @@ impl WindowHost {
         }
         // OLE can queue Drop until after DoDragDrop returns. Validate
         // the sender and per-drag lease again before accepting a write.
-        if let [WindowEvent::DroppedFile(path)] = events
+        if let [WindowEvent::DroppedFile(path), ..] = events
             && let Some(receiver) = self
                 .windows
                 .get(&key)

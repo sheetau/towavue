@@ -151,12 +151,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.gallery_has_path(path)
     }
 
-    pub(super) fn drag_file(&mut self, path: &Path) {
+    pub(super) fn drag_files(&mut self, paths: Vec<PathBuf>) {
         let Some(target) = &self.native_file_drop else {
             return;
         };
         let notify = Arc::clone(&self.notify);
-        match target.drag_file(path, move |error| notify(AppEvent::FileDragFinished(error))) {
+        match target.drag_files(paths, move |error| {
+            notify(AppEvent::FileDragFinished(error))
+        }) {
             Ok(true) => {}
             result => {
                 self.finish_file_drag();
@@ -285,9 +287,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn enqueue_dropped_path(&mut self, path: PathBuf) {
         self.file_drop.hovering = false;
-        if self.try_transfer(&path) {
-            return;
-        }
         if self.modal_input_blocked() {
             self.open_dropped_path(path); // Keep the existing guarded status.
             return;
@@ -367,11 +366,78 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.restore_reference_source();
             return;
         }
+        self.file_drop.queued.extend(
+            Self::selection_targets(paths, true)
+                .into_iter()
+                .map(|target| (target, insertion.clone())),
+        );
+    }
+
+    pub(super) fn register_background_tab(
+        &mut self,
+        active: TabId,
+        path: PathBuf,
+        kind: MediaKind,
+    ) {
+        let added = self.tabs.open_new(path.clone(), kind);
+        self.seed_tab_preferences(added);
+        self.path_history.entry(added).or_default().visit(&path);
+        self.begin_history_visit(added, &path);
+        self.edits.entry(added).or_default();
+        // Register only the path; activation loads it without interrupting this tab.
+        self.tabs.activate(active);
+        self.request_redraw();
+    }
+
+    // Context-menu opens use the same ordering and image grouping as drops,
+    // but deliberately bypass the Reference canvas and its insertion target.
+    pub(super) fn open_selection_tabs(&mut self, paths: Vec<PathBuf>, background: bool) {
+        // A freshly started window has the implicit Gallery. Give the
+        // first actual file the foreground, as on a single-path launch.
+        if !background
+            && self.tabs.len() == 1
+            && let Some(gallery) = self.tabs.gallery()
+        {
+            self.tabs.take_gallery(gallery);
+        }
+        let active = self.tabs.active_id();
+        let restore_strip = self.filmstrip_open;
+        let gallery = self.filmstrip_gallery();
+        for target in Self::selection_targets(paths, self.groups_dropped_images()) {
+            match target {
+                DropTarget::Images(images) => self.open_dropped_images(images),
+                DropTarget::Path(path) => {
+                    if let Some(id) = self.tabs.active_id()
+                        && let Some(kind) = MediaKind::from_path(&path)
+                    {
+                        self.register_background_tab(id, path, kind);
+                    } else {
+                        self.open_viewed(path, true);
+                    }
+                }
+            }
+        }
+        if !background && self.tabs.is_empty() {
+            self.tabs.open_gallery();
+            self.refresh_gallery_source();
+        }
+        if background && let Some(active) = active {
+            self.activate_tab(active);
+            if restore_strip && !self.filmstrip_open {
+                self.dispatch(CommandId::ToggleFilmstrip);
+            }
+            if self.filmstrip_open && gallery != self.filmstrip_gallery() {
+                self.toggle_filmstrip_gallery();
+            }
+        }
+    }
+
+    fn selection_targets(paths: Vec<PathBuf>, group: bool) -> Vec<DropTarget> {
         let mut images = Vec::new();
         let mut others = Vec::new();
         let mut first_image = 0;
         for path in paths {
-            if MediaKind::from_path(&path) == Some(MediaKind::Image) && path.is_file() {
+            if group && MediaKind::from_path(&path) == Some(MediaKind::Image) && path.is_file() {
                 if images.is_empty() {
                     first_image = others.len();
                 }
@@ -388,9 +454,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(target) = target {
             others.insert(first_image, target);
         }
-        self.file_drop
-            .queued
-            .extend(others.into_iter().map(|target| (target, insertion.clone())));
+        others
     }
 
     fn open_dropped_images(&mut self, paths: Vec<PathBuf>) {
@@ -581,6 +645,47 @@ mod tests {
         assert_eq!(app.tabs.active_id(), Some(active));
     }
 
+    #[test]
+    fn selection_menu_groups_background_images_and_respects_the_disabled_setting() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::tests::selection_menu_groups_background_images_and_respects_the_disabled_setting",
+        ) else {
+            return;
+        };
+        let paths = vec![root.join("b.bmp"), root.join("a.bmp")];
+        for path in &paths {
+            tab_transfer::tests::bitmap(path);
+        }
+        let mut app = Application::new(None, |_| {}).expect("app");
+        app.dispatch(CommandId::OpenReference);
+        let board = app.tabs.active_id();
+        app.open_selection_tabs(paths.clone(), true);
+        assert_eq!(app.tabs.active_id(), board);
+        assert_eq!(app.tabs.tabs().len(), 1);
+        let group = app
+            .tabs
+            .tabs()
+            .iter()
+            .find(|tab| Some(tab.id) != board)
+            .expect("image group")
+            .id;
+        app.activate_tab(group);
+        let snapshot = app.folder_snapshot.as_ref().expect("selection retained");
+        assert!(snapshot.is_image_selection());
+        assert!(snapshot.items.iter().map(|item| &item.path).eq(&paths));
+        app.group_dropped_images = false;
+        let instance = app.media_generation;
+        app.open_selection_tabs(paths.clone(), true);
+        assert_eq!(app.tabs.tabs().len(), 3);
+        assert_eq!(app.tabs.active_id(), Some(group));
+        assert_eq!(app.media_generation, instance);
+        let mut child = Application::new(None, |_| {}).expect("new window");
+        child.group_dropped_images = false;
+        child.open_selection_tabs(paths.clone(), false);
+        assert_eq!(child.tabs.len(), 2);
+        assert_eq!(child.tabs.gallery(), None);
+        assert_eq!(child.path.as_ref(), paths.first());
+    }
     #[test]
     fn grouped_images_keep_drop_order_across_folders_tabs_and_missing_files() {
         let Some(root) = crate::tests::isolated_test_root(

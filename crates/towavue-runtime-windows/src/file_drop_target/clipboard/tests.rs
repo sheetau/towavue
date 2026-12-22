@@ -18,6 +18,16 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
     let file = root.join("雪 1.PNG");
     let target = folder.join("雪 1.PNG");
     fs::write(&file, b"first")?;
+    {
+        let second = folder.join("second.png");
+        fs::write(&second, b"second")?;
+        let files = [second.clone(), file.clone()];
+        let data = selection_data(&files)?;
+        assert!(description::write_copy_effect(&data));
+        assert_eq!(read(&data).expect("mixed-folder Shell selection"), files);
+        drop(data);
+        fs::remove_file(second)?;
+    }
     let paths = std::slice::from_ref(&file);
     {
         let data = file_data(&file)?;
@@ -36,7 +46,7 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
         ));
         assert!(matches!(read(&data), Err(Outcome::Cut)));
     }
-    let no_prompt = |_: &Path, _: &Path| -> Result<bool> { panic!("unexpected prompt") };
+    let no_prompt = |_: &[(PathBuf, PathBuf)]| -> Result<bool> { panic!("unexpected prompt") };
     assert!(matches!(
         paste::copy(
             &[
@@ -76,15 +86,15 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
         matches!(paste::copy(paths,&folder,std::slice::from_ref(&target),||true,no_prompt),Outcome::Pasted(r) if r.skipped==1)
     );
     assert!(
-        matches!(paste::copy(paths,&folder,&[],||true,|_,_|Ok(false)),Outcome::Pasted(r) if r.skipped==1)
+        matches!(paste::copy(paths,&folder,&[],||true,|_|Ok(false)),Outcome::Pasted(r) if r.skipped==1)
     );
     assert_eq!(fs::read(&target)?, b"existing");
     assert!(
-        matches!(paste::copy(paths,&folder,&[],||true,|_,dest|{fs::write(dest,b"changed after prompt").expect("race"); Ok(true)}),Outcome::Pasted(r) if r.failed==1)
+        matches!(paste::copy(paths,&folder,&[],||true,|pairs|{fs::write(&pairs[0].1,b"changed after prompt").expect("race"); Ok(true)}),Outcome::Pasted(r) if r.failed==1)
     );
     assert_eq!(fs::read(&target)?, b"changed after prompt");
     assert!(
-        matches!(paste::copy(paths,&folder,&[],||true,|_,_|Ok(true)),Outcome::Pasted(r) if r.copied.len()==1)
+        matches!(paste::copy(paths,&folder,&[],||true,|_|Ok(true)),Outcome::Pasted(r) if r.copied.len()==1)
     );
     assert_eq!(fs::read(&target)?, b"first");
     assert_eq!(fs::read(&file)?, b"first");
@@ -92,11 +102,29 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
     let second = root.join("another.wav");
     fs::write(&second, b"second")?;
     let batch = [file.clone(), second.clone()];
-    let result = paste::copy(&batch, &folder, &[], || true, |_, _| Ok(false));
+    let result = paste::copy(&batch, &folder, &[], || true, |_| Ok(false));
     assert!(
         matches!(result,Outcome::Pasted(r) if r.copied.len()==1 && r.skipped==1 && r.failed==0)
     );
     assert_eq!(fs::read(folder.join("another.wav"))?, b"second");
+    let third = root.join("third.png");
+    fs::write(&third, b"third")?;
+    let mut prompts = 0;
+    let result = paste::copy(
+        &[file, second.clone(), third],
+        &folder,
+        &[],
+        || true,
+        |pairs| {
+            prompts += 1;
+            assert_eq!(pairs.len(), 2);
+            Ok(false)
+        },
+    );
+    assert_eq!(prompts, 1);
+    assert!(
+        matches!(result,Outcome::Pasted(r) if r.copied.len()==1 && r.skipped==2 && r.failed==0)
+    );
     assert_eq!(fs::read(second)?, b"second");
     fs::remove_dir_all(root)?;
     Ok(())

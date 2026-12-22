@@ -17,6 +17,7 @@ use windows::Win32::{
 };
 
 mod paste;
+pub(crate) use paste::replace_copy;
 #[cfg(test)]
 mod tests;
 
@@ -24,6 +25,8 @@ mod tests;
 pub enum Action {
     Inspect(u32),
     Copy(PathBuf),
+    CopySelection(Vec<PathBuf>),
+    SelectionProperties(Vec<PathBuf>),
     Properties(PathBuf),
     Explore(PathBuf),
     Paste {
@@ -93,10 +96,26 @@ fn run(
 ) -> Result<Outcome> {
     let explore = matches!(action, Action::Explore(_));
     match action {
-        Action::Copy(path) => {
-            let source = FileOperationSource::capture(&path).map_err(|_| E_INVALIDARG)?;
-            let _lock = source.verify_for_copy().map_err(|_| E_INVALIDARG)?;
-            let data = file_data(&path)?;
+        Action::SelectionProperties(paths) => {
+            let data = selection_data(&paths)?;
+            // SAFETY: the complete Shell selection and its apartment remain
+            // live through the native property sheet call. Flags are reserved.
+            unsafe {
+                windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0)?;
+            }
+        }
+        Action::Copy(_) | Action::CopySelection(_) => {
+            let paths = match action {
+                Action::Copy(path) => vec![path],
+                Action::CopySelection(paths) => paths,
+                _ => unreachable!(),
+            };
+            let _locks = paths
+                .iter()
+                .map(|path| FileOperationSource::capture(path)?.verify_for_copy())
+                .collect::<std::result::Result<Vec<_>, _>>()
+                .map_err(|_| E_INVALIDARG)?;
+            let data = selection_data(&paths)?;
             if !description::write_copy_effect(&data) {
                 return Ok(Outcome::Failed);
             }
@@ -163,9 +182,9 @@ fn run(
                     &folder,
                     &protected,
                     || sequence() == Some(expected),
-                    |from, to| {
+                    |pairs| {
                         prompting(true);
-                        let result = dialog::replace_existing(owner, language, from, to);
+                        let result = dialog::replace_existing(owner, language, pairs, false);
                         prompting(false);
                         result
                     },

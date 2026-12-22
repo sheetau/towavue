@@ -457,7 +457,7 @@ enum AppEvent {
     FileOperationSource(
         u64,
         Result<
-            towavue_runtime_windows::FileOperationSource,
+            Vec<towavue_runtime_windows::FileOperationSource>,
             towavue_runtime_windows::FileOperationError,
         >,
     ),
@@ -1266,6 +1266,7 @@ struct Application<N> {
     recent_folders: Vec<PathBuf>,
     local_pins: Arc<Vec<PathBuf>>,
     pending_window_launches: Vec<PathBuf>,
+    pending_selection_windows: Vec<Vec<PathBuf>>,
     recent_dates: BTreeMap<PathBuf, (u16, u16, u16)>,
     gallery_search: String,
     gallery_filter: Option<MediaKind>,
@@ -1614,6 +1615,7 @@ where
             recent_folders: Vec::new(),
             local_pins: Arc::default(),
             pending_window_launches: Vec::new(),
+            pending_selection_windows: Vec::new(),
             recent_dates: BTreeMap::new(),
             gallery_search: String::new(),
             gallery_filter: None,
@@ -8132,13 +8134,16 @@ where
                 if self.can_drag_filmstrip_file(&path, generation)
                     && self.native_file_drop.is_some()
                 {
-                    self.start_filmstrip_transfer(&path);
-                    self.drag_file(&path);
+                    let Some(paths) = self.filmstrip_files(&path) else {
+                        return;
+                    };
+                    self.start_filmstrip_transfer(&paths[0]);
+                    self.drag_files(paths);
                 }
             }
             UiAction::DragGalleryFile(path, revision) => {
                 if self.can_drag_gallery_file(&path, revision) {
-                    self.drag_file(&path);
+                    self.drag_files(vec![path]);
                 }
             }
             UiAction::OpenMedia(path, _) | UiAction::OpenGalleryBackground(path)
@@ -8295,14 +8300,7 @@ where
                     if self.current_source_deleted() && self.path.as_ref() == Some(&path) {
                         return;
                     }
-                    let added = self.tabs.open_new(path.clone(), kind);
-                    self.seed_tab_preferences(added);
-                    self.path_history.entry(added).or_default().visit(&path);
-                    self.begin_history_visit(added, &path);
-                    self.edits.entry(added).or_default();
-                    // Register only the path; activation loads it without interrupting this tab.
-                    self.tabs.activate(active);
-                    self.request_redraw();
+                    self.register_background_tab(active, path, kind);
                 } else if self.reference_active() {
                     self.close_filmstrip();
                     self.reference_paths(vec![path], None);
@@ -13033,6 +13031,7 @@ where
     }
 
     fn close_filmstrip(&mut self) {
+        self.filmstrip.clear_selection();
         self.park_reference_strip(false);
         if !self.reference_active() {
             self.filmstrip_browser.alternate = None;
@@ -13071,7 +13070,11 @@ where
             self.cancel_command_overlay();
             true
         } else if self.filmstrip_open {
-            self.close_filmstrip();
+            if self.filmstrip.clear_selection() {
+                self.request_redraw();
+            } else {
+                self.close_filmstrip();
+            }
             true
         } else if self.cancel_view_drag() || self.reference.cancel() {
             true
@@ -13453,7 +13456,8 @@ where
     }
 
     fn repeated_seek_command(&self, stroke: &KeyStroke) -> Option<CommandId> {
-        if (!self.animation_timeline_open()
+        if (!self.reference_active()
+            && !self.animation_timeline_open()
             && (!matches!(self.media_kind, Some(MediaKind::Audio | MediaKind::Video))
                 || !matches!(
                     self.state,
@@ -13471,12 +13475,17 @@ where
         {
             return None;
         }
-        // Only resolved standalone seek/frame commands repeat. A rebound toggle or
+        // Only standalone transport commands and Reference history repeat. A rebound toggle or
         // chord suffix must not acquire repeat semantics from its physical key.
         match self
             .shortcuts
             .resolve(std::slice::from_ref(stroke), self.command_context())
         {
+            ShortcutMatch::Command(command @ (CommandId::Undo | CommandId::Redo))
+                if self.reference_active() =>
+            {
+                Some(command)
+            }
             ShortcutMatch::Command(
                 command @ (CommandId::SeekBackward
                 | CommandId::SeekForward
@@ -14254,6 +14263,11 @@ where
                     );
                 }
                 self.file_drop.position = at;
+                if self.try_transfer(&events) {
+                    self.file_drop.hovering = false;
+                    self.file_drop.position = None;
+                    return;
+                }
                 for event in events {
                     self.window_event(event_loop, id, event);
                 }

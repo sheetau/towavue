@@ -488,7 +488,7 @@ fn canvas_orientation_keeps_edit_axes_screen_relative_through_history_and_reset(
     scene.change(RotateClockwise);
     scene.change(FlipHorizontal);
     let pose = scene.layers[0].pose;
-    assert_eq!(pose.center, pos2(60., 80.));
+    assert_eq!(pose.center, pos2(100., 40.));
     assert_eq!(pose.axes, [Vec2::Y, Vec2::X]);
     scene.selected.insert(1);
     scene.change(FlipHorizontal);
@@ -512,7 +512,7 @@ fn canvas_orientation_keeps_edit_axes_screen_relative_through_history_and_reset(
 }
 
 #[test]
-fn arrangement_justifies_unequal_images_and_selection_fills_the_view() {
+fn arrangement_preserves_unequal_images_and_selection_fills_the_view() {
     let mut scene = Scene::default();
     scene.add(
         vec![
@@ -525,14 +525,20 @@ fn arrangement_justifies_unequal_images_and_selection_fills_the_view() {
         view(),
         None,
     );
+    let sizes: Vec<_> = scene.layers.iter().map(|l| l.pose.axes).collect();
     scene.change(ArrangeReference);
     let bounds = scene.bounds(true);
-    let area = scene
-        .layers
-        .iter()
-        .map(|l| l.pose.bounds().area())
-        .sum::<f32>();
-    assert!((bounds.area() - area).abs() < 0.01);
+    for (l, axes) in scene.layers.iter().zip(sizes) {
+        assert_eq!(l.pose.axes, axes);
+    }
+    assert_eq!(
+        scene.layers[0].pose.bounds().right(),
+        scene.layers[1].pose.bounds().left()
+    );
+    assert_eq!(
+        scene.layers[1].pose.bounds().bottom(),
+        scene.layers[2].pose.bounds().top()
+    );
     scene.fit(view(), true);
     let ratio = bounds.size() * scene.camera.zoom / view().size();
     assert!((ratio.x.max(ratio.y) - 1.).abs() < 0.0001);
@@ -565,4 +571,39 @@ fn reference_defaults_do_not_take_over_video_or_image_shortcuts() {
             ShortcutMatch::Command(command)
         );
     }
+}
+
+#[test]
+fn first_double_click_fits_and_repeat_and_shifted_zero_reach_the_board() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "reference::tests::first_double_click_fits_and_repeat_and_shifted_zero_reach_the_board",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    app.dispatch(OpenReference);
+    app.reference_pixels(pixels(200, 100));
+    app.reference.scene.selected.clear();
+    let p = view().center();
+    frame(&mut app, vec![egui::Event::PointerMoved(p)]);
+    // The first layout fits the imported image to the actual viewport.
+    app.reference.scene.camera.zoom = 1.;
+    for n in 0..2 {
+        frame(&mut app, vec![button(p, true)]);
+        frame(&mut app, vec![button(p, false)]);
+        assert_eq!(app.reference.scene.selected.len(), 1);
+        assert_eq!(app.reference.scene.camera.zoom > 1., n == 1);
+    }
+    app.dispatch(RotateClockwise);
+    app.repeat_media_shortcut("Ctrl+Z".parse().expect("undo"));
+    assert_eq!(app.reference.scene.layers[0].pose.axes[0], Vec2::X);
+    app.repeat_media_shortcut("Ctrl+Shift+Z".parse().expect("redo"));
+    assert_eq!(app.reference.scene.layers[0].pose.axes[0], Vec2::Y);
+    app.modifiers = winit::keyboard::ModifiersState::SHIFT;
+    let key = app.key_stroke_for(
+        &crate::WinitKey::Character(")".into()),
+        winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Digit0),
+    );
+    assert_eq!(key, Some("Shift+0".parse().expect("reset")));
 }

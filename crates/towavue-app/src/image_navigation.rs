@@ -96,8 +96,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         physical: PhysicalKey,
         stroke: KeyStroke,
     ) -> KeyStroke {
-        if self.media_kind != Some(MediaKind::Image)
-            || !stroke.modifiers.control
+        if !(self.media_kind == Some(MediaKind::Image) && stroke.modifiers.control
+            || self.reference_active()
+            || self.keyboard_capture_active())
             || !stroke.modifiers.shift
             || stroke.modifiers.alt
             || stroke.modifiers.logo
@@ -139,6 +140,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             key: Key::Character(digit),
             modifiers: stroke.modifiers,
         };
+        if self.keyboard_capture_active() {
+            return numbered;
+        }
         if resolve(&numbered) { numbered } else { stroke }
     }
 }

@@ -6,6 +6,9 @@ use std::io;
 use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt, io::AsRawHandle};
 use std::path::{Path, PathBuf};
 use std::thread;
+mod batch;
+pub use batch::FileOperationBatch;
+pub(crate) use batch::{Conflicts, Decision};
 
 use thiserror::Error;
 use windows::Win32::Foundation::HANDLE;
@@ -30,6 +33,7 @@ pub enum FileOperationOutcome {
     Moved(PathBuf),
     Copied(PathBuf),
     Recycled,
+    Skipped,
     /// Windows can report a cross-volume move as successful even when deleting
     /// its source failed. Keep viewing the source and report both surviving files.
     CopiedButSourceRetained(PathBuf),
@@ -228,6 +232,22 @@ pub fn inspect_file_operation_source(
     notify: impl FnOnce(Result<FileOperationSource, FileOperationError>) + Send + 'static,
 ) -> io::Result<()> {
     worker(move || FileOperationSource::capture(&path), notify)
+}
+
+/// Freeze every selected source on one worker before any mutation is offered.
+pub fn inspect_file_operation_sources(
+    paths: Vec<PathBuf>,
+    notify: impl FnOnce(Result<Vec<FileOperationSource>, FileOperationError>) + Send + 'static,
+) -> io::Result<()> {
+    worker(
+        move || {
+            paths
+                .iter()
+                .map(|path| FileOperationSource::capture(path))
+                .collect()
+        },
+        notify,
+    )
 }
 
 /// Starts exactly one accepted mutation. The caller must keep its operation

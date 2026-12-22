@@ -36,11 +36,30 @@ pub(super) struct State {
     pub serial: u64,
     pub pending: Option<Pending>,
     pub ready: Option<(FileOperationSource, FileOperationAction)>,
+    // Snapshots belong to this serial only. A continuation re-enters all
+    // normal host checks, including dirty-file prompts and reader draining.
+    pub remaining: VecDeque<FileOperationSource>,
+    pub last_place: Option<DragPlace>,
+    pub continuation: bool,
+    pub batch_action: Option<FileOperationAction>,
+    pub batch: Option<towavue_runtime_windows::FileOperationBatch>,
+    pub skipped: usize,
     pub locked: bool,
     pub position: Option<MediaTime>,
 }
 
 impl State {
+    pub fn clear_request(&mut self) {
+        self.pending = None;
+        self.ready = None;
+        self.remaining.clear();
+        self.batch_action = None;
+        self.batch = None;
+        self.skipped = 0;
+        self.last_place = None;
+        self.continuation = false;
+    }
+
     pub fn busy(&self) -> bool {
         self.locked || self.pending.is_some()
     }
@@ -87,6 +106,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn begin_file_relocation_at(&mut self, kind: Kind, path: PathBuf) {
+        self.begin_file_selection(kind, vec![path]);
+    }
+
+    pub(super) fn begin_file_selection(&mut self, kind: Kind, paths: Vec<PathBuf>) {
+        let Some(path) = paths.first().cloned() else {
+            return;
+        };
+        if paths.len() > 1 && kind == Kind::Rename {
+            return;
+        }
         if self.filmstrip_gallery() {
             return;
         }
@@ -113,6 +142,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(origin_path) = tab.target.current_path().map(Path::to_owned) else {
             return;
         };
+        self.file_operations.clear_request();
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         let serial = self.file_operations.serial;
         self.file_operations.pending = Some(Pending {
@@ -130,14 +160,44 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.cancel_hold_speed();
         let notify = Arc::clone(&self.notify);
         if let Err(error) =
-            towavue_runtime_windows::inspect_file_operation_source(path, move |result| {
+            towavue_runtime_windows::inspect_file_operation_sources(paths, move |result| {
                 notify(AppEvent::FileOperationSource(serial, result));
             })
         {
-            self.file_operations.pending = None;
+            self.file_operations.clear_request();
             self.set_status(error.to_string());
         }
         self.request_redraw();
+    }
+
+    pub(super) fn continue_file_selection(&mut self, action: FileOperationAction) {
+        let Some(source) = self.file_operations.remaining.pop_front() else {
+            return;
+        };
+        let Some(tab) = self.tabs.active() else {
+            return;
+        };
+        let Some(origin) = tab.target.current_path() else {
+            return;
+        };
+        let Some(pending) = self
+            .file_operations
+            .pending
+            .as_mut()
+            .filter(|p| p.tab == tab.id)
+        else {
+            return;
+        };
+        self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
+        pending.serial = self.file_operations.serial;
+        pending.instance = self.media_generation;
+        pending.origin_path = origin.to_owned();
+        pending.path = source.path().to_owned();
+        if self.file_operations.remaining.is_empty() {
+            pending.place = self.file_operations.last_place.take();
+        }
+        self.file_operations.continuation = true;
+        self.file_operations.ready = Some((source, action));
     }
 
     pub(super) fn file_relocation_is_current(&self) -> bool {
@@ -156,7 +216,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn finish_file_source(
         &mut self,
         serial: u64,
-        result: Result<FileOperationSource, towavue_runtime_windows::FileOperationError>,
+        result: Result<Vec<FileOperationSource>, towavue_runtime_windows::FileOperationError>,
     ) {
         let display_language = self.language();
         if self
@@ -168,18 +228,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         if !self.file_relocation_is_current() {
-            self.file_operations.pending = None;
+            self.file_operations.clear_request();
             return;
         }
         match result {
-            Ok(source) => {
+            Ok(sources) => {
+                let mut sources = VecDeque::from(sources);
+                let Some(source) = sources.pop_front() else {
+                    self.file_operations.clear_request();
+                    return;
+                };
+                self.file_operations.remaining = sources;
                 if self
                     .file_operations
                     .pending
                     .as_ref()
                     .is_none_or(|pending| source.path() != pending.path)
                 {
-                    self.file_operations.pending = None;
+                    self.file_operations.clear_request();
                     self.set_status(
                         localization::Text::InspectedFileMismatch
                             .in_language(display_language)
@@ -208,11 +274,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 };
                 pending.source = Some(source);
                 if !self.begin_dialog(kind, DialogIntent::RelocateFile) {
-                    self.file_operations.pending = None;
+                    self.file_operations.clear_request();
                 }
             }
             Err(error) => {
-                self.file_operations.pending = None;
+                self.file_operations.clear_request();
                 self.set_status(error.message(display_language));
             }
         }
@@ -221,7 +287,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn finish_file_destination(&mut self, result: Result<Option<PathBuf>, DialogError>) {
         if !self.file_relocation_is_current() {
-            self.file_operations.pending = None;
+            self.file_operations.clear_request();
             self.set_status(
                 crate::localization::Text::MoveSourceChangedInDialog
                     .in_language(self.language())
@@ -244,7 +310,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .unwrap_or_default()
                             .eq_ignore_ascii_case(target.extension().unwrap_or_default())
                     {
-                        self.file_operations.pending = None;
+                        self.file_operations.clear_request();
                         self.set_status(
                             localization::Text::RenameKeepExtension
                                 .in_language(self.language())
@@ -261,10 +327,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
             Ok(None) => {
-                self.file_operations.pending = None;
+                self.file_operations.clear_request();
             }
             Err(error) => {
-                self.file_operations.pending = None;
+                self.file_operations.clear_request();
                 self.set_status(error.message(self.language()));
             }
         }

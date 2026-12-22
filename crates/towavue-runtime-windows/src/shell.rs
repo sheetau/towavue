@@ -1298,6 +1298,36 @@ pub(crate) fn natural_path_cmp(left: &Path, right: &Path) -> Ordering {
     }
 }
 
+/// Bind absolute identities together, including Gallery items from different
+/// directories. The returned data object stays on its caller's OLE STA.
+pub(crate) fn file_selection(
+    paths: &[PathBuf],
+) -> windows::core::Result<windows::Win32::System::Com::IDataObject> {
+    use windows::Win32::{
+        Foundation::E_INVALIDARG,
+        UI::Shell::{BHID_DataObject, SHCreateShellItemArrayFromIDLists},
+    };
+    if paths.is_empty() {
+        return Err(E_INVALIDARG.into());
+    }
+    let ids = paths
+        .iter()
+        .map(|path| {
+            if !path.is_absolute()
+                || path.as_os_str().encode_wide().any(|c| c == 0)
+                || !path.is_file()
+            {
+                return Err(E_INVALIDARG);
+            }
+            parse_path(path).ok_or(E_INVALIDARG)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let raw = ids.iter().map(OwnedPidl::as_ptr).collect::<Vec<_>>();
+    // SAFETY: each absolute PIDL lives through both calls. The array and
+    // data object acquire their own references before the inputs are freed.
+    unsafe { SHCreateShellItemArrayFromIDLists(&raw)?.BindToHandler(None, &BHID_DataObject) }
+}
+
 fn parse_path(path: &Path) -> Option<OwnedPidl> {
     let wide = wide_null(path.as_os_str());
     let mut pidl = std::ptr::null_mut();

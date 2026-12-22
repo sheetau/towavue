@@ -24,23 +24,14 @@ struct Scale {
     edge: SelectionDrag,
     original: Pos2,
     opposite: Vec2,
-    centered: bool,
     start: Pos2,
-    base_center: Pos2,
-    base_factor: f32,
     center: Pos2,
     factor: f32,
     limits: (f32, f32),
 }
 
 impl Scale {
-    fn new(
-        scene: &Scene,
-        edge: SelectionDrag,
-        opposite: Pos2,
-        start: Pos2,
-        centered: bool,
-    ) -> Self {
+    fn new(scene: &Scene, edge: SelectionDrag, opposite: Pos2, start: Pos2) -> Self {
         let center = scene.bounds(true).center();
         let mut limits = (0.001_f32, 1000_f32);
         for layer in &scene.layers {
@@ -54,34 +45,27 @@ impl Scale {
             edge,
             original: center,
             opposite: opposite - center,
-            centered,
             start,
-            base_center: center,
-            base_factor: 1.,
             center,
             factor: 1.,
             limits,
         }
     }
 
-    fn update(&mut self, last: Pos2, point: Pos2, shift: bool) {
-        // Shift always uses the pre-drag center. Releasing it fixes the
-        // opposite side of the current preview for the rest of the drag.
-        if shift != self.centered {
-            self.centered = shift;
-            self.start = last;
-            self.base_center = self.center;
-            self.base_factor = self.factor;
-        }
-        let offset = self.opposite * self.base_factor;
-        let arm = if shift { -offset } else { -offset * 2. };
-        let delta = point - self.start;
-        let ratio = 1. + delta.dot(arm) / arm.length_sq().max(1e-12);
-        self.factor = (self.base_factor * ratio).clamp(self.limits.0, self.limits.1);
+    fn update(&mut self, point: Pos2, shift: bool) {
+        // Both anchors are fixed at pointer-down. Changing Shift must give
+        // exactly the pose a fresh drag in that mode would produce.
+        let arm = if shift {
+            -self.opposite
+        } else {
+            -self.opposite * 2.
+        };
+        let ratio = 1. + (point - self.start).dot(arm) / arm.length_sq().max(1e-12);
+        self.factor = ratio.clamp(self.limits.0, self.limits.1);
         self.center = if shift {
             self.original
         } else {
-            self.base_center + self.opposite * (self.base_factor - self.factor)
+            self.original + self.opposite * (1. - self.factor)
         };
     }
 }
@@ -221,7 +205,9 @@ impl Surface {
     }
 
     fn rotation_direction(&self, scene: &Scene, point: Pos2) -> usize {
-        let center = scene.camera.screen(self.view, scene.bounds(true).center());
+        let center = scene
+            .camera
+            .screen(self.view, scene.bounds(!scene.selected.is_empty()).center());
         (((point - center).angle() / std::f32::consts::FRAC_PI_4).round() as i32).rem_euclid(8)
             as usize
     }
@@ -255,10 +241,10 @@ impl Surface {
             Gesture::Crop(crop::Drag { before, edge })
         } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
             Gesture::Opacity
-        } else if (!scene.selected.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
-            Gesture::Rotate(scene.bounds(true).center())
+        } else if (mods.alt && !scene.layers.is_empty()) || self.rotation_zone(scene, p) {
+            Gesture::Rotate(scene.bounds(!scene.selected.is_empty()).center())
         } else if let Some((anchor, edge)) = self.handle(scene, p) {
-            Gesture::Scale(Scale::new(scene, edge, anchor, world, mods.shift))
+            Gesture::Scale(Scale::new(scene, edge, anchor, world))
         } else if let Some(id) = scene.hit(world) {
             raise = Some(id);
             if !scene.selected.contains(&id) || mods.shift {
@@ -271,13 +257,9 @@ impl Surface {
                 scene.selected.clear();
                 scene.selected.insert(id);
             }
-            if mods.alt {
-                Gesture::Rotate(scene.bounds(true).center())
-            } else {
-                Gesture::Move {
-                    bounds: scene.bounds(true),
-                    toggle,
-                }
+            Gesture::Move {
+                bounds: scene.bounds(true),
+                toggle,
             }
         } else {
             scene.previous = None;
@@ -287,7 +269,9 @@ impl Surface {
             }
             Gesture::Marquee(old)
         };
-        let before = if matches!(
+        let before = if matches!(gesture, Gesture::Rotate(_)) && scene.selected.is_empty() {
+            scene.layers.iter().cloned().enumerate().collect()
+        } else if matches!(
             gesture,
             Gesture::Pan(_) | Gesture::Marquee(_) | Gesture::Crop(_)
         ) {
@@ -305,7 +289,6 @@ impl Surface {
     }
     fn update(&mut self, scene: &mut Scene, p: Pos2, shift: bool, release: bool) {
         let Some(drag) = &mut self.drag else { return };
-        let last = drag.current;
         drag.current = p;
         let delta = (p - drag.start) / scene.camera.zoom;
         let start = scene.camera.world(self.view, drag.start);
@@ -313,7 +296,7 @@ impl Surface {
         let moved = p.distance(drag.start) > 1.;
         match &mut drag.gesture {
             Gesture::Scale(scale) => {
-                scale.update(scene.camera.world(self.view, last), end, shift);
+                scale.update(end, shift);
                 for (index, item) in &drag.before {
                     let pose = &mut scene.layers[*index].pose;
                     *pose = item.pose;
@@ -388,6 +371,17 @@ impl Surface {
                     let step = 15_f32.to_radians();
                     angle = (angle / step).round() * step;
                 }
+                // Preview only live poses. Commit the same transformation
+                // to retained history once on release, independent of undo.
+                if release && scene.selected.is_empty() {
+                    for (index, item) in &drag.before {
+                        scene.layers[*index].pose = item.pose;
+                    }
+                    if moved {
+                        scene.rotate_canvas(*center, angle);
+                    }
+                    drag.before.clear();
+                }
                 let rotation = egui::emath::Rot2::from_angle(angle);
                 for (index, item) in &drag.before {
                     let pose = &mut scene.layers[*index].pose;
@@ -446,7 +440,7 @@ impl Surface {
                 }
             } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
                 ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-            } else if (!scene.selected.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
+            } else if (!scene.layers.is_empty() && mods.alt) || self.rotation_zone(scene, p) {
                 self.rotation_cursor = Some(self.rotation_direction(scene, p));
                 ui.ctx().set_cursor_icon(CursorIcon::Grab);
             } else if let Some((_, edge)) = self.handle(scene, p) {
@@ -499,7 +493,19 @@ impl Surface {
             }
             ui.ctx().set_cursor_icon(cursor);
         }
-        if response.double_clicked() && self.drag.is_none() && self.crop.is_none() {
+        // The first click can change selection and raise the hit layer.
+        // Recognize the pointer's click pair even when the newly focused
+        // canvas did not own egui's first widget click.
+        if self.drag.is_none()
+            && self.crop.is_none()
+            && (response.double_clicked()
+                || (response.contains_pointer()
+                    && !scene.selected.is_empty()
+                    && ui.input(|i| i.pointer.button_double_clicked(PointerButton::Primary))
+                    && scene
+                        .hit(scene.camera.world(self.view, p))
+                        .is_some_and(|id| scene.selected.contains(&id))))
+        {
             scene.fit(self.view, !scene.selected.is_empty());
             ui.ctx().request_repaint();
         }
@@ -702,27 +708,26 @@ mod tests {
                 edge: SelectionDrag::Right,
                 original: Pos2::ZERO,
                 opposite,
-                centered: false,
                 start,
-                base_center: Pos2::ZERO,
-                base_factor: 1.,
                 center: Pos2::ZERO,
                 factor: 1.,
                 limits: (0.01, 100.),
             };
             let first = start - opposite;
-            scale.update(start, first, false);
+            scale.update(first, false);
             assert_eq!(scale.center, Pos2::ZERO - opposite * 0.5);
             assert_eq!(scale.factor, 1.5);
             let second = first - opposite * 0.5;
-            scale.update(first, second, true);
+            scale.update(second, true);
             assert_eq!(scale.center, Pos2::ZERO);
-            assert_eq!(scale.factor, 2.);
-            scale.update(second, second, false);
+            assert_eq!(scale.factor, 2.5);
+            scale.update(second, false);
+            assert_eq!(scale.factor, 1.75);
             let anchor = scale.center + opposite * scale.factor;
-            scale.update(second, second + opposite, false);
+            scale.update(second + opposite, false);
             assert_eq!(scale.center + opposite * scale.factor, anchor);
-            assert_eq!(scale.factor, 1.5);
+            assert_eq!(anchor, Pos2::ZERO + opposite);
+            assert_eq!(scale.factor, 1.25);
         }
     }
 }
@@ -731,6 +736,34 @@ mod tests {
 mod gesture_tests {
     use super::*;
     use egui::{Modifiers, pos2};
+
+    #[test]
+    fn unselected_alt_drag_rotates_around_content_without_moving_the_camera() {
+        let mut scene = Scene::default();
+        let mut surface = Surface::default();
+        let center = pos2(100., 40.);
+        scene.add(
+            vec![super::super::tests::pixels(100, 80)],
+            Some(center),
+            surface.view,
+            None,
+        );
+        scene.selected.clear();
+        scene.camera.center = pos2(-10., 15.);
+        let p = scene.camera.screen(surface.view, center);
+        surface.start(&mut scene, p + vec2(100., 0.), false, Modifiers::ALT);
+        surface.update(&mut scene, p + vec2(80., 80.), false, true);
+        assert!(scene.selected.is_empty());
+        assert_eq!(scene.layers[0].pose.center, center);
+        assert!((scene.layers[0].pose.axes[0] - vec2(1., 1.).normalized()).length() < 0.001);
+        assert_eq!(scene.camera.center, pos2(-10., 15.));
+        let rotated = scene.layers[0].pose;
+        // Undo removes the imported layer. The camera orientation survives.
+        scene.history(false);
+        assert!(scene.layers.is_empty());
+        scene.history(true);
+        assert!(scene.layers[0].pose == rotated);
+    }
     #[test]
     fn outside_rotation_opacity_and_raise_do_not_lose_the_gesture_target() {
         let mut scene = Scene::default();

@@ -481,6 +481,7 @@ impl WindowHost {
                     && app.guide.is_none()
                     && app.pending_guard.is_none()
                     && app.pending_window_launches.is_empty()
+                    && app.pending_selection_windows.is_empty()
                     && app.update_close.as_ref().is_some_and(|close| {
                         close.token == token && close.approved.as_ref() == Some(&app.edits)
                     })

@@ -27,7 +27,7 @@ pub(super) fn copy(
     folder: &Path,
     protected: &[PathBuf],
     current: impl Fn() -> bool,
-    mut replace: impl FnMut(&Path, &Path) -> Result<bool>,
+    replace: impl FnOnce(&[(PathBuf, PathBuf)]) -> Result<bool>,
 ) -> Outcome {
     let files = match inspect(paths) {
         Ok(files) => files,
@@ -42,6 +42,10 @@ pub(super) fn copy(
     if !current() {
         return Outcome::Changed;
     }
+    use crate::file_operation::{Conflicts, Decision};
+    let Ok(conflicts) = Conflicts::review(&files, folder, protected, replace) else {
+        return Outcome::Failed;
+    };
     let mut report = Report::default();
     for (index, source) in files.iter().enumerate() {
         if !current() {
@@ -61,24 +65,16 @@ pub(super) fn copy(
             } else {
                 folder.join(path.file_name().ok_or(FileOperationError::InvalidName)?)
             };
-            let previous = if dest.try_exists()? {
-                let existing = FileOperationSource::capture(&dest)?;
-                // Protect open documents and other inputs in this same batch,
-                // even when Windows resolves two spellings to the same file.
-                if files.iter().any(|f| f.stamp() == existing.stamp())
-                    || protected
-                        .iter()
-                        .any(|p| existing.matches_file_at(p).unwrap_or(false))
-                {
+            let previous = match conflicts.get(path) {
+                Some(Decision::Protected) => {
                     report.protected += 1;
                     return Ok(None);
                 }
-                if !replace(path, &dest)? {
-                    return Ok(None);
-                }
-                Some(existing)
-            } else {
-                None
+                Some(Decision::Skip) => return Ok(None),
+                Some(Decision::Replace(existing)) if existing.path() == dest => Some(existing),
+                Some(Decision::Replace(_)) => return Err(FileOperationError::SourceChanged),
+                None if dest.try_exists()? => return Ok(None),
+                None => None,
             };
             if !current() || folder.canonicalize()? != root {
                 return Err(FileOperationError::SourceChanged);
@@ -89,7 +85,7 @@ pub(super) fn copy(
             {
                 return Err(FileOperationError::SourceChanged);
             }
-            stage.publish(&dest, previous.as_ref())?;
+            stage.publish(&dest, previous)?;
             Ok(Some(dest))
         })();
         match result {
@@ -99,6 +95,34 @@ pub(super) fn copy(
         }
     }
     Outcome::Pasted(report)
+}
+
+// Folder drags use the same staged publication as clipboard replacements.
+// A failed copy leaves the existing destination intact.
+pub(crate) fn replace_copy(
+    source: &Path,
+    previous: &FileOperationSource,
+    lease: &fs::File,
+) -> std::result::Result<(), FileOperationError> {
+    let dest = previous.path();
+    let stage = Stage::new(
+        dest.parent().ok_or(FileOperationError::InvalidName)?,
+        source,
+    )?;
+    let from = wide(source)?;
+    let to = wide(&stage.0)?;
+    // SAFETY: the verified lease and both terminated strings span CopyFileW.
+    unsafe {
+        windows::Win32::Storage::FileSystem::CopyFileW(
+            PCWSTR(from.as_ptr()),
+            PCWSTR(to.as_ptr()),
+            true,
+        )?;
+    }
+    if stage.0.metadata()?.len() != lease.metadata()?.len() {
+        return Err(FileOperationError::SourceChanged);
+    }
+    stage.publish(dest, Some(previous))
 }
 
 fn duplicate_name(folder: &Path, path: &Path) -> io::Result<PathBuf> {

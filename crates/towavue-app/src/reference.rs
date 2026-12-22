@@ -99,13 +99,19 @@ impl Board {
             return None;
         }
         let pos = selected.min - bounds.min;
-        Some(towavue_core::localization::formatted::selection_rectangle(
+        let mut label = towavue_core::localization::formatted::selection_rectangle(
             language,
             pos.x.round() as u32,
             pos.y.round() as u32,
             selected.width().ceil() as u32,
             selected.height().ceil() as u32,
-        ))
+        );
+        if let Some(orientation) = self.scene.selection_label()
+            && let Some(end) = label.rfind(')')
+        {
+            label.insert_str(end, &format!(" · {orientation}"));
+        }
+        Some(label)
     }
 
     pub fn cancel(&mut self) -> bool {

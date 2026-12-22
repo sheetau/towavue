@@ -88,6 +88,9 @@ pub(super) struct Layer {
     pub image: Arc<ReferenceImage>,
     pub pose: Pose,
     pub opacity: f32,
+    // The axes alone cannot distinguish a vertical flip from a horizontal
+    // flip followed by a half-turn. Keep the distinction through undo.
+    vertical: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -137,6 +140,19 @@ struct Orientation {
 }
 
 impl Orientation {
+    fn label(self) -> String {
+        let angle = self.degrees + if self.vertical { 180. } else { 0. };
+        let tenths = ((angle * 10.).round() as i32).rem_euclid(3600);
+        let mut label = format!("{}°", tenths as f32 / 10.);
+        if self.mirrored != self.vertical {
+            label.push_str(" H");
+        }
+        if self.vertical {
+            label.push_str(" V");
+        }
+        label
+    }
+
     fn map(self, v: Vec2) -> Vec2 {
         let v = if self.mirrored { vec2(-v.x, v.y) } else { v };
         match self.degrees.rem_euclid(360.) {
@@ -272,7 +288,11 @@ impl Scene {
         let after = self.slots();
         if before.len() == after.len()
             && before.iter().zip(&after).all(|((i, a), (j, b))| {
-                i == j && a.id == b.id && a.pose == b.pose && a.opacity == b.opacity
+                i == j
+                    && a.id == b.id
+                    && a.pose == b.pose
+                    && a.opacity == b.opacity
+                    && a.vertical == b.vertical
             })
         {
             return;
@@ -345,17 +365,34 @@ impl Scene {
     }
 
     pub fn canvas_label(&self, delta: f32) -> String {
-        let o = self.orientation;
-        let angle = o.degrees + delta + if o.vertical { 180. } else { 0. };
-        let tenths = ((angle * 10.).round() as i32).rem_euclid(3600);
-        let mut label = format!("{}°", tenths as f32 / 10.);
-        if o.mirrored != o.vertical {
-            label.push_str(" H");
+        Orientation {
+            degrees: self.orientation.degrees + delta,
+            ..self.orientation
         }
-        if o.vertical {
-            label.push_str(" V");
+        .label()
+    }
+
+    pub fn selection_label(&self) -> Option<String> {
+        if self.selected.len() != 1 {
+            return None;
         }
-        label
+        let layer = self.layers.iter().find(|l| self.selected.contains(&l.id))?;
+        // Project the source axes back into the canvas basis. View changes
+        // must not change the orientation reported for the selected image.
+        let [x, y] = layer.pose.axes;
+        let mirrored = (x.x * y.y < x.y * y.x) != self.orientation.mirrored;
+        let axis = vec2(
+            x.dot(self.orientation.map(Vec2::X)),
+            x.dot(self.orientation.map(Vec2::Y)),
+        );
+        Some(
+            Orientation {
+                degrees: axis.angle().to_degrees() - if mirrored { 180. } else { 0. },
+                mirrored,
+                vertical: layer.vertical,
+            }
+            .label(),
+        )
     }
 
     pub fn orient_canvas(&mut self, command: CommandId) {
@@ -428,62 +465,23 @@ impl Scene {
             ReferenceFront | ReferenceBack => self
                 .layers
                 .sort_by_key(|l| self.selected.contains(&l.id) == (command == ReferenceFront)),
-            ArrangeReference => super::arrange::pack(self, pivot),
+            ArrangeReference => super::arrange::pack(self, pivot, None),
             _ => {
                 for layer in &mut self.layers {
                     if !self.selected.contains(&layer.id) {
                         continue;
                     }
                     if command == ResetReferenceTransform {
+                        layer.vertical = false;
                         layer.pose.axes = [Vec2::X, Vec2::Y].map(|axis| self.orientation.map(axis));
                     } else if let Some(change) = Orientation::from_command(command) {
+                        layer.vertical ^= change.vertical;
                         change.transform(&mut layer.pose, pivot);
                     }
                 }
             }
         }
         self.record(before);
-    }
-
-    // Lay out rows using the actual rotated extents. Never reflow other layers.
-    fn arrange_import(&mut self, center: Pos2, aspect: f32) {
-        let sizes: Vec<_> = self
-            .layers
-            .iter()
-            .filter(|l| self.selected.contains(&l.id))
-            .map(|l| l.pose.bounds().size())
-            .collect();
-        if sizes.is_empty() {
-            return;
-        }
-        let area = sizes.iter().map(|s| s.x * s.y).sum::<f32>();
-        let gap = (area / sizes.len() as f32).sqrt() * 0.035;
-        let width = (area * aspect).sqrt();
-        let mut cursor = Vec2::ZERO;
-        let mut height = 0_f32;
-        let mut bounds = Rect::NOTHING;
-        for (layer, size) in self
-            .layers
-            .iter_mut()
-            .filter(|l| self.selected.contains(&l.id))
-            .zip(sizes)
-        {
-            if cursor.x > 0. && cursor.x + size.x > width {
-                cursor = vec2(0., cursor.y + height + gap);
-                height = 0.;
-            }
-            layer.pose.center = (cursor + size * 0.5).to_pos2();
-            bounds = bounds.union(layer.pose.bounds());
-            height = height.max(size.y);
-            cursor.x += size.x + gap;
-        }
-        for layer in self
-            .layers
-            .iter_mut()
-            .filter(|l| self.selected.contains(&l.id))
-        {
-            layer.pose.center += center - bounds.center();
-        }
     }
 
     #[cfg(test)]
@@ -541,15 +539,19 @@ impl Scene {
                 pose.axes = [vec2(x.x, y.x), vec2(x.y, y.y)];
                 pose.crop = Rect::from_points(&pixels);
             }
+            let vertical = pose.axes[0].x > 0. && pose.axes[1].y < 0.;
             pose.axes = pose.axes.map(|axis| self.orientation.map(axis));
             self.layers.push(Layer {
                 id: self.next_id,
                 image,
                 pose,
                 opacity: 1.,
+                vertical,
             });
         }
-        self.arrange_import(anchor, view.aspect_ratio().clamp(0.5, 3.));
+        if self.selected.len() > 1 {
+            super::arrange::pack(self, anchor, Some(view.aspect_ratio().clamp(0.5, 3.)));
+        }
         let size = self.bounds(true).size();
         let ratio = view.size() / (size * self.camera.zoom);
         let scale = (ratio.x.min(ratio.y) * 0.8).min(1.);

@@ -731,46 +731,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 egui::Sense::hover(),
                             );
                             let mut slot = slot;
-                            if let Some(label_width) = reference_width {
-                                let angle = self.reference.canvas_label();
-                                let extent = width(ui, &angle).min(slot.width());
+                            if let Some(label_width) = reference_width
+                                && let Some(folder) = self.reference_folder()
+                            {
+                                let name = folder_navigation::folder_name(folder);
+                                let extent = width(ui, &name).min(slot.width() * 0.55);
                                 let left = (slot.left() + label_width + chrome::ITEM_GAP)
                                     .min(slot.right() - extent);
-                                let indicator = slot.with_min_x(left).with_max_x(left + extent);
+                                let folder_rect = slot.with_min_x(left).with_max_x(left + extent);
+                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
                                 if item_at(
                                     ui,
-                                    indicator,
-                                    RichText::new(angle).size(chrome::TEXT_LG),
+                                    folder_rect,
+                                    RichText::new(name).size(chrome::TEXT_LG),
                                     true,
                                 )
-                                .help_text(
-                                    localization::Text::CommandResetReferenceTransform
-                                        .in_language(language),
-                                )
+                                .help_text(folder.display().to_string())
                                 .clicked()
                                 {
-                                    self.reference.reset_canvas();
-                                    ui.ctx().request_repaint();
-                                }
-                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
-                                // The folder link shares this row but never covers the reset target.
-                                if let Some(folder) = self.reference_folder() {
-                                    let name = folder_navigation::folder_name(folder);
-                                    let start = indicator.right() + chrome::ITEM_GAP;
-                                    let end =
-                                        (start + width(ui, &name)).min(slot.left() + path_width);
-                                    if end > start
-                                        && item_at(
-                                            ui,
-                                            slot.with_max_x(end).with_min_x(start),
-                                            RichText::new(name).size(chrome::TEXT_LG),
-                                            true,
-                                        )
-                                        .help_text(folder.display().to_string())
-                                        .clicked()
-                                    {
-                                        actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
-                                    }
+                                    actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
                                 }
                             }
                             let response =
@@ -891,6 +870,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         match action {
                                             Some(status_info::Action::Command(command)) => {
                                                 actions.push(UiAction::Command(*command))
+                                            }
+                                            Some(status_info::Action::ResetCanvas) => {
+                                                self.reference.reset_canvas();
+                                                ui.ctx().request_repaint();
                                             }
                                             Some(status_info::Action::Palette(query)) => {
                                                 actions.push(UiAction::StatusPalette(query))

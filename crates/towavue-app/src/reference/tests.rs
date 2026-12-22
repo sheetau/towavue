@@ -207,6 +207,10 @@ fn reference_pointer_gestures_commit_once_and_escape_restores_the_live_preview()
         Some(status_info::Action::Palette("selection"))
     ));
     assert!(status.fields[0].text.starts_with("Selection(XY:"));
+    assert_eq!(
+        status.fields[1].action,
+        Some(status_info::Action::ResetCanvas)
+    );
     assert!(status.fields.iter().any(|f| matches!(
         f.action,
         Some(status_info::Action::Command(ToggleImageInterpolation))
@@ -254,7 +258,7 @@ fn shift_move_snaps_nearby_edges_and_corners_with_a_zoom_independent_threshold()
         board
             .selection_status(localization::Language::English)
             .as_deref(),
-        Some("Selection(XY:200,0 · 100×100px)")
+        Some("Selection(XY:200,0 · 100×100px · 0°)")
     );
     board.scene.layers[1].pose.center.x -= 100.;
     assert_eq!(board.canvas_size(), Some((200, 100)));
@@ -526,6 +530,63 @@ fn canvas_orientation_keeps_edit_axes_screen_relative_through_history_and_reset(
     assert_eq!(scene.layers[0].pose.axes, [Vec2::X, Vec2::Y]);
     assert_eq!(scene.layers[0].pose.crop.max.x, 45.);
     assert_eq!(scene.layers[0].pose.center, pos2(100., 40.));
+}
+
+#[test]
+fn selection_reports_only_the_single_layer_transform_relative_to_the_canvas() {
+    let mut board = Board::default();
+    board.scene.add(vec![pixels(80, 40); 2], None, view(), None);
+    let label = |b: &Board| {
+        b.selection_status(localization::Language::English)
+            .expect("selection metrics")
+    };
+    assert!(!label(&board).contains('°'));
+    board.scene.selected.remove(&2);
+    board.scene.change(FlipVertical);
+    board.scene.change(RotateClockwise);
+    board.scene.orient_canvas(FlipHorizontal);
+    board.scene.orient_canvas(RotateFineClockwise);
+    assert_eq!(board.canvas_label(), "1° H");
+    assert!(label(&board).ends_with(" · 90° V)"));
+    board.reset_canvas();
+    assert!(label(&board).ends_with(" · 90° V)"));
+    board.scene.change(FlipHorizontal);
+    assert!(label(&board).ends_with(" · 270° H V)"));
+    board.scene.change(ResetReferenceTransform);
+    assert!(label(&board).ends_with(" · 0°)"));
+    board.scene.history(false);
+    assert!(label(&board).ends_with(" · 270° H V)"));
+}
+
+#[test]
+fn ordered_drop_closes_inner_gaps_without_moving_previous_layers() {
+    let mut scene = Scene::default();
+    scene.add(vec![pixels(30, 40)], Some(Pos2::ZERO), view(), None);
+    let first = scene.layers[0].pose;
+    let anchor = pos2(400., 300.);
+    scene.add(
+        vec![
+            pixels(100, 80),
+            pixels(100, 55),
+            pixels(100, 60),
+            pixels(100, 80),
+        ],
+        Some(anchor),
+        view(),
+        None,
+    );
+    assert!(scene.layers[0].pose == first);
+    assert!(scene.bounds(true).center().distance(anchor) < 0.001);
+    let rects: Vec<_> = scene.layers[1..].iter().map(|l| l.pose.bounds()).collect();
+    assert!(rects[0].right() < rects[1].left());
+    assert!(rects[2].right() < rects[3].left());
+    assert!((rects[0].bottom() - rects[1].bottom()).abs() < 0.001);
+    assert!((rects[2].top() - rects[3].top()).abs() < 0.001);
+    let gap = rects[2].top() - rects[0].bottom();
+    assert!(gap > 0. && gap < 1.);
+    scene.history(false);
+    assert_eq!(scene.layers.len(), 1);
+    assert!(scene.layers[0].pose == first);
 }
 
 #[test]

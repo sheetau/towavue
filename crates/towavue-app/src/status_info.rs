@@ -15,6 +15,7 @@ enum Group {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Action {
+    ResetCanvas,
     Command(CommandId),
     Rate,
     Palette(&'static str),
@@ -77,6 +78,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(selection) = selection {
             details.push(Group::Selection, &selection, &selection);
             details.action(Action::Palette("selection"));
+        }
+        if reference {
+            details.push(
+                Group::Display,
+                self.reference.canvas_label(),
+                Text::CommandResetReferenceTransform.in_language(language),
+            );
+            details.action(Action::ResetCanvas);
         }
         let held = self.image_handoff.as_ref();
         let image = held.map(|held| &held.image).or(self.image.as_ref());

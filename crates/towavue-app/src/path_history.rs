@@ -375,7 +375,7 @@ mod tests {
             path.clone(),
             tab_transfer::tests::decoded(false),
         );
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.push_visual_edit(EditOperation::RotateClockwise);
         let generation = app.media_generation;
         let settle = |app: &mut Application<fn(AppEvent)>| {
@@ -386,7 +386,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(2));
             }
         };
-        app.handle_ui_action(UiAction::FilmstripFolder(
+        app.handle_ui_action(UiAction::ThumbnailViewFolder(
             Some(owner),
             generation,
             empty,
@@ -401,7 +401,7 @@ mod tests {
                     .as_str()
             )
         );
-        app.handle_ui_action(UiAction::FilmstripFolder(
+        app.handle_ui_action(UiAction::ThumbnailViewFolder(
             Some(owner),
             generation,
             folder.clone(),
@@ -428,9 +428,9 @@ mod tests {
             app.path_history[&added].entries,
             [Target::Folder(folder.clone())]
         );
-        assert!(app.filmstrip_open);
+        assert!(app.thumbnail_view_open);
 
-        app.handle_ui_action(UiAction::FilmstripFolder(
+        app.handle_ui_action(UiAction::ThumbnailViewFolder(
             Some(owner),
             generation,
             folder.clone(),

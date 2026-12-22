@@ -651,7 +651,7 @@ impl WindowHost {
         }
     }
 
-    fn route_filmstrip_transfer(
+    fn route_thumbnail_view_transfer(
         &mut self,
         key: WindowKey,
         events: &[WindowEvent],
@@ -1035,7 +1035,7 @@ impl ApplicationHandler<Event> for WindowHost {
                 let AppEvent::NativeFileDrag(events, _) = &drag else {
                     unreachable!()
                 };
-                if !self.route_filmstrip_transfer(
+                if !self.route_thumbnail_view_transfer(
                     key,
                     events,
                     towavue_runtime_windows::FileDropTarget::local_drag_active(),

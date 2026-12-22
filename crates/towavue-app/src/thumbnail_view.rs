@@ -168,7 +168,7 @@ impl RecentGrid {
 
 mod marquee;
 
-pub struct Filmstrip {
+pub struct ThumbnailView {
     marquee: marquee::Selection,
     pub(crate) background: Option<crate::original_files::Background>,
     pub(crate) grid_mode: bool,
@@ -221,7 +221,7 @@ pub struct Filmstrip {
     swipe: swipe::State,
 }
 
-impl Filmstrip {
+impl ThumbnailView {
     pub fn selected_path(&self) -> Option<&Path> {
         self.selection.as_deref()
     }
@@ -248,7 +248,7 @@ impl Filmstrip {
             background: None,
             marquee: Default::default(),
             reference: false,
-            browse_scope: crate::thumbnail_menu::Scope::Filmstrip,
+            browse_scope: crate::thumbnail_menu::Scope::ThumbnailView,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
             generation: 0,
@@ -744,7 +744,7 @@ impl Filmstrip {
                 }
                 let texture = crate::image_color::load_thumbnail(
                     context,
-                    format!("filmstrip:{}", preview.path.display()),
+                    format!("thumbnail_view:{}", preview.path.display()),
                     crate::image_color::preview_color_image(&image),
                     MediaKind::from_path(&preview.path),
                 );
@@ -1307,7 +1307,7 @@ impl Filmstrip {
             }
         }
         let mut wanted = Vec::new();
-        egui::Area::new("filmstrip".into())
+        egui::Area::new("thumbnail_view".into())
             .order(egui::Order::Middle)
             .fade_in(false)
             .movable(false)
@@ -1316,11 +1316,11 @@ impl Filmstrip {
             .constrain(false)
             .show(context, |ui| {
                 if ui.is_sizing_pass() {
-                    context.request_discard("resolve filmstrip sizing before presentation");
+                    context.request_discard("resolve thumbnail_view sizing before presentation");
                 }
                 let menu_response = self.background.as_ref().map(|menu| {
                     let id = ui.make_persistent_id((
-                        "filmstrip-background",
+                        "thumbnail_view-background",
                         menu.owner.tab,
                         menu.owner.instance,
                     ));
@@ -1335,7 +1335,7 @@ impl Filmstrip {
                 // and filters are sibling sublayers, always above this dimming.
                 ui.painter()
                     .with_clip_rect(backdrop.intersect(context.content_rect()))
-                    .rect_filled(backdrop, 0.0, crate::chrome::FILMSTRIP_BACKDROP);
+                    .rect_filled(backdrop, 0.0, crate::chrome::THUMBNAIL_VIEW_BACKDROP);
                 ui.set_clip_rect(screen);
                 ui.set_min_size(screen.size());
                 ui.set_max_size(screen.size());
@@ -1396,8 +1396,11 @@ impl Filmstrip {
                 } else {
                     0.0
                 };
-                let background =
-                    ui.interact(screen, ui.id().with("filmstrip-swipe"), egui::Sense::drag());
+                let background = ui.interact(
+                    screen,
+                    ui.id().with("thumbnail_view-swipe"),
+                    egui::Sense::drag(),
+                );
                 let content_extent =
                     self.layout
                         .extent(if grid { inset.height() } else { inset.width() });
@@ -1405,7 +1408,7 @@ impl Filmstrip {
                     self.swipe.update_vertical(
                         &background,
                         ui.id()
-                            .with(("filmstrip-grid", &snapshot.folder_path, current)),
+                            .with(("thumbnail-grid", &snapshot.folder_path, current)),
                         &mut self.scroll_offset,
                         (content_extent - inset.height()).max(0.0),
                         recenter || self.focus_requested || tab_target.is_some(),
@@ -1422,7 +1425,7 @@ impl Filmstrip {
                 }
                 let mut scroll_ui = ui.new_child(egui::UiBuilder::new().max_rect(inset));
                 let ui = &mut scroll_ui;
-                let scroll_id = ui.make_persistent_id(egui::IdSalt::new("filmstrip-scroll"));
+                let scroll_id = ui.make_persistent_id(egui::IdSalt::new("thumbnail_view-scroll"));
                 if !snap
                     && !restore
                     && reflow.is_none()
@@ -1443,7 +1446,7 @@ impl Filmstrip {
                     }
                     state.store(
                         context,
-                        ui.make_persistent_id(egui::IdSalt::new("filmstrip-scroll")),
+                        ui.make_persistent_id(egui::IdSalt::new("thumbnail_view-scroll")),
                     );
                 }
                 let scroll = if grid {
@@ -1452,7 +1455,7 @@ impl Filmstrip {
                     egui::ScrollArea::horizontal()
                 }
                 .content_margin(egui::Margin::ZERO)
-                .id_salt("filmstrip-scroll")
+                .id_salt("thumbnail_view-scroll")
                 .scroll_source(egui::scroll_area::ScrollSource {
                     drag: egui::scroll_area::DragScroll::Never,
                     mouse_wheel: wheel_enabled,
@@ -1562,9 +1565,10 @@ impl Filmstrip {
                         (pointer_selection && ui.is_enabled() && focus_target.is_none())
                             .then(|| {
                                 range.clone().find(|index| {
-                                    let id = ui
-                                        .id()
-                                        .with(("filmstrip-item", &snapshot.items[*index].path));
+                                    let id = ui.id().with((
+                                        "thumbnail_view-item",
+                                        &snapshot.items[*index].path,
+                                    ));
                                     ui.rect_contains_pointer(context.read_response(id).map_or_else(
                                         || card_rect(*index),
                                         |response| response.rect,
@@ -1574,13 +1578,13 @@ impl Filmstrip {
                             .flatten()
                             .map(|index| {
                                 ui.id()
-                                    .with(("filmstrip-item", &snapshot.items[index].path))
+                                    .with(("thumbnail_view-item", &snapshot.items[index].path))
                             });
                     let requested_target = focus_target
                         .filter(|index| can_focus && ui.is_enabled() && indices.contains(index))
                         .map(|index| {
                             ui.id()
-                                .with(("filmstrip-item", &snapshot.items[index].path))
+                                .with(("thumbnail_view-item", &snapshot.items[index].path))
                         })
                         .or(pointer_target.filter(|_| can_focus));
                     if let Some(id) = requested_target {
@@ -1597,7 +1601,7 @@ impl Filmstrip {
                             wanted.push((item.path.clone(), item.kind));
                         }
                         let base = card_rect(index);
-                        let id = ui.id().with(("filmstrip-item", &item.path));
+                        let id = ui.id().with(("thumbnail_view-item", &item.path));
                         let presented_rect = context
                             .read_response(id)
                             .map_or(base, |response| response.rect);
@@ -1605,7 +1609,7 @@ impl Filmstrip {
                         let response = ui
                             .interact(
                                 rect,
-                                ui.id().with(("filmstrip-item", &item.path)),
+                                ui.id().with(("thumbnail_view-item", &item.path)),
                                 if deleted {
                                     egui::Sense::click()
                                 } else {
@@ -1627,7 +1631,7 @@ impl Filmstrip {
                         {
                             self.focus_requested = false;
                         }
-                        crate::tab_focus::observe(&response, ("filmstrip-item", &item.path));
+                        crate::tab_focus::observe(&response, ("thumbnail_view-item", &item.path));
                         if response.has_focus() {
                             self.selection_only = false;
                             focused_card = Some(response.id);
@@ -1648,7 +1652,7 @@ impl Filmstrip {
                             egui::WidgetInfo::labeled(
                                 egui::WidgetType::Button,
                                 ui.is_enabled(),
-                                filmstrip_label(&item.path, deleted, language),
+                                thumbnail_view_label(&item.path, deleted, language),
                             )
                         });
                         context.accesskit_node_builder(response.id, |node| {
@@ -1656,7 +1660,7 @@ impl Filmstrip {
                                 "{}{}",
                                 item.path.display(),
                                 if active {
-                                    Text::FilmstripCurrentSuffix.in_language(language)
+                                    Text::ThumbnailViewCurrentSuffix.in_language(language)
                                 } else {
                                     ""
                                 }
@@ -1770,13 +1774,13 @@ impl Filmstrip {
                         }
                         if response.clicked() {
                             actions.push(if !deleted && click_modifiers(&response).ctrl {
-                                UiAction::OpenFilmstripWindow(item.path.clone())
+                                UiAction::OpenThumbnailViewWindow(item.path.clone())
                             } else {
-                                UiAction::OpenFilmstripMedia(item.path.clone(), false)
+                                UiAction::OpenThumbnailViewMedia(item.path.clone(), false)
                             });
                         }
                         if !deleted && response.middle_clicked() {
-                            actions.push(UiAction::OpenFilmstripMedia(item.path.clone(), true));
+                            actions.push(UiAction::OpenThumbnailViewMedia(item.path.clone(), true));
                         }
                     }
                     if let Some(rect) = sweep {
@@ -1851,7 +1855,8 @@ impl Filmstrip {
                 }
             });
         if (editing
-            || (selected.is_none() && self.browse_scope != crate::thumbnail_menu::Scope::Filmstrip))
+            || (selected.is_none()
+                && self.browse_scope != crate::thumbnail_menu::Scope::ThumbnailView))
             && snapshot.is_some()
         {
             // Consume the opening reveal only after laying out the first listing.
@@ -1880,7 +1885,7 @@ impl Filmstrip {
             self.pause_preparation();
         }
         if let Some(action) = self.drag.finish(context) {
-            if let UiAction::DragFilmstripFile(path, _) = &action
+            if let UiAction::DragThumbnailViewFile(path, _) = &action
                 && !self.marquee.contains(path)
             {
                 self.clear_selection();
@@ -2287,7 +2292,7 @@ impl Filmstrip {
     }
 }
 
-fn filmstrip_label(path: &Path, deleted: bool, language: localization::Language) -> String {
+fn thumbnail_view_label(path: &Path, deleted: bool, language: localization::Language) -> String {
     if deleted {
         format!(
             "{}{}",
@@ -2391,7 +2396,7 @@ mod tests {
 
     use super::*;
 
-    fn assert_retention_budget(strip: &Filmstrip) {
+    fn assert_retention_budget(strip: &ThumbnailView) {
         assert!(strip.visible.len() <= VISIBLE_PREVIEW_LIMIT);
         let bytes: usize = strip
             .previews
@@ -2406,13 +2411,13 @@ mod tests {
     #[test]
     fn return_scroll_keeps_textures_beyond_request_limit_and_evicts_by_bytes() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::return_scroll_keeps_textures_beyond_request_limit_and_evicts_by_bytes",
+            "thumbnail_view::tests::return_scroll_keeps_textures_beyond_request_limit_and_evicts_by_bytes",
         ) else {
             return;
         };
         let context = crate::fonts::test_context();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         strip.retention_sampled = Some(std::time::Instant::now());
         let paths: Vec<_> = (0..192)
@@ -2473,7 +2478,7 @@ mod tests {
         use crate::audio_export::tests::frame;
         use std::os::windows::process::CommandExt;
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::gallery_progressively_warms_history_pauses_preserves_pixels_and_stops_at_capacity",
+            "thumbnail_view::tests::gallery_progressively_warms_history_pauses_preserves_pixels_and_stops_at_capacity",
         ) else {
             return;
         };
@@ -2545,46 +2550,46 @@ mod tests {
             let event = events
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("preview completion");
-            if matches!(event, crate::AppEvent::FilmstripReady) {
+            if matches!(event, crate::AppEvent::ThumbnailViewReady) {
                 app.handle_app_event(event);
             }
         };
         while app
-            .filmstrip
+            .thumbnail_view
             .visible
             .iter()
-            .any(|path| !app.filmstrip.previews.contains_key(path))
+            .any(|path| !app.thumbnail_view.previews.contains_key(path))
         {
             advance(&mut app);
         }
-        assert_eq!(app.filmstrip.previews.len(), VISIBLE_PREVIEW_LIMIT);
+        assert_eq!(app.thumbnail_view.previews.len(), VISIBLE_PREVIEW_LIMIT);
         assert_eq!(
-            app.filmstrip.warming.as_ref(),
+            app.thumbnail_view.warming.as_ref(),
             Some(&paths[64]),
             "newest unprepared history first"
         );
         let retained: Vec<_> = app
-            .filmstrip
+            .thumbnail_view
             .previews
             .iter()
             .map(|(path, preview)| (path.clone(), preview.as_ref().expect("ready").0.id()))
             .collect();
         let next = app
-            .filmstrip
+            .thumbnail_view
             .recent_preparation
             .as_ref()
             .expect("cursor")
             .next;
         app.image_loading = true;
         frame(&mut app, size, vec![]);
-        assert!(app.filmstrip.warming.is_none() && app.filmstrip.visible.is_empty());
+        assert!(app.thumbnail_view.warming.is_none() && app.thumbnail_view.visible.is_empty());
         while let Ok(event) = events.try_recv() {
-            if matches!(event, crate::AppEvent::FilmstripReady) {
+            if matches!(event, crate::AppEvent::ThumbnailViewReady) {
                 app.handle_app_event(event);
             }
         }
         assert_eq!(
-            app.filmstrip
+            app.thumbnail_view
                 .recent_preparation
                 .as_ref()
                 .expect("paused cursor")
@@ -2594,13 +2599,13 @@ mod tests {
         app.image_loading = false;
         frame(&mut app, size, vec![]);
         assert_eq!(
-            app.filmstrip.warming.as_ref(),
+            app.thumbnail_view.warming.as_ref(),
             Some(&paths[64]),
             "resume unfinished item"
         );
         let _ = context.tex_manager().write().take_delta();
         while app
-            .filmstrip
+            .thumbnail_view
             .recent_preparation
             .as_ref()
             .expect("cursor")
@@ -2608,17 +2613,17 @@ mod tests {
             < paths.len()
         {
             let before = app
-                .filmstrip
+                .thumbnail_view
                 .recent_preparation
                 .as_ref()
                 .expect("cursor")
                 .next;
-            if let Some(path) = &app.filmstrip.warming {
+            if let Some(path) = &app.thumbnail_view.warming {
                 assert_eq!(path, &paths[before]);
             }
             advance(&mut app);
             assert!(
-                !app.filmstrip
+                !app.thumbnail_view
                     .recent_preparation
                     .as_ref()
                     .expect("cursor")
@@ -2632,7 +2637,7 @@ mod tests {
         );
         for (path, id) in retained {
             assert_eq!(
-                app.filmstrip.previews[&path]
+                app.thumbnail_view.previews[&path]
                     .as_ref()
                     .expect("retained")
                     .0
@@ -2676,7 +2681,7 @@ mod tests {
             .expect("fill budget");
         frame(&mut app, size, vec![]);
         while !app
-            .filmstrip
+            .thumbnail_view
             .recent_preparation
             .as_ref()
             .expect("budget cursor")
@@ -2690,19 +2695,19 @@ mod tests {
         );
         assert!(fresh.cached_image(&paths[0]).expect("cache read").is_some());
         assert!(fresh.cached_image(&oldest).expect("cache read").is_none());
-        let generation = app.filmstrip.generation;
+        let generation = app.thumbnail_view.generation;
         for _ in 0..3 {
             app.prepare_gallery(&context);
         }
         assert_eq!(
-            app.filmstrip.generation, generation,
+            app.thumbnail_view.generation, generation,
             "budget stop does not poll or retry every frame"
         );
         std::fs::remove_file(filler).expect("release owned capacity fixture");
         app.gallery_search = "history-000".into();
         frame(&mut app, size, vec![]);
         while !app
-            .filmstrip
+            .thumbnail_view
             .previews
             .get(&oldest)
             .is_some_and(Result::is_ok)
@@ -2723,7 +2728,7 @@ mod tests {
         app.gallery_paths.clear();
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![]);
-        assert!(app.filmstrip.visible.is_empty() && app.filmstrip.warming.is_none());
+        assert!(app.thumbnail_view.visible.is_empty() && app.thumbnail_view.warming.is_none());
         let tail = root.join("after-bitmaps.png");
         std::fs::write(&tail, &bytes).expect("eligible tail");
         app.gallery_search.clear();
@@ -2734,13 +2739,13 @@ mod tests {
         app.gallery_listing.invalidate();
         frame(&mut app, size, vec![]);
         while app
-            .filmstrip
+            .thumbnail_view
             .recent_preparation
             .as_ref()
             .expect("eligible cursor")
             .next
             != 1
-            || app.filmstrip.warming.is_some()
+            || app.thumbnail_view.warming.is_some()
         {
             advance(&mut app);
         }
@@ -2749,7 +2754,7 @@ mod tests {
             "one eligible disk request beyond a long BMP-only prefix"
         );
         assert!(
-            !app.filmstrip.previews.contains_key(&tail),
+            !app.thumbnail_view.previews.contains_key(&tail),
             "offscreen result stays disk-only"
         );
         drop(app);
@@ -2758,7 +2763,7 @@ mod tests {
     #[test]
     fn gallery_held_pointer_delivers_and_paints_new_thumbnails() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::gallery_held_pointer_delivers_and_paints_new_thumbnails",
+            "thumbnail_view::tests::gallery_held_pointer_delivers_and_paints_new_thumbnails",
         ) else {
             return;
         };
@@ -2816,14 +2821,17 @@ mod tests {
                 },
             ],
         );
-        assert!(!app.filmstrip.visible.is_empty());
-        assert_eq!(app.filmstrip.visible.len(), app.filmstrip.foreground);
+        assert!(!app.thumbnail_view.visible.is_empty());
+        assert_eq!(
+            app.thumbnail_view.visible.len(),
+            app.thumbnail_view.foreground
+        );
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while app
-            .filmstrip
+            .thumbnail_view
             .visible
             .iter()
-            .any(|path| !app.filmstrip.previews.contains_key(path))
+            .any(|path| !app.thumbnail_view.previews.contains_key(path))
         {
             let event = events
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
@@ -2831,7 +2839,7 @@ mod tests {
             app.handle_app_event(event);
         }
         assert!(context.input(|input| input.pointer.primary_down()));
-        let texture = app.filmstrip.previews[&app.filmstrip.visible[0]]
+        let texture = app.thumbnail_view.previews[&app.thumbnail_view.visible[0]]
             .as_ref()
             .expect("valid pixels")
             .0
@@ -2845,7 +2853,7 @@ mod tests {
     #[test]
     fn gallery_policy_keeps_visible_cards_available_during_retained_playback() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::gallery_policy_keeps_visible_cards_available_during_retained_playback",
+            "thumbnail_view::tests::gallery_policy_keeps_visible_cards_available_during_retained_playback",
         ) else {
             return;
         };
@@ -2881,14 +2889,17 @@ mod tests {
             );
         };
         draw(&mut app);
-        assert!(app.filmstrip.foreground > 0 && app.filmstrip.foreground < VISIBLE_PREVIEW_LIMIT);
+        assert!(
+            app.thumbnail_view.foreground > 0
+                && app.thumbnail_view.foreground < VISIBLE_PREVIEW_LIMIT
+        );
         assert_eq!(
-            app.filmstrip.visible.len(),
-            app.filmstrip.foreground,
+            app.thumbnail_view.visible.len(),
+            app.thumbnail_view.foreground,
             "playing background owner allows only visible requests"
         );
         app.prepare_gallery(&context);
-        assert!(app.filmstrip.warming.is_none());
+        assert!(app.thumbnail_view.warming.is_none());
 
         app.retained_playback
             .get_mut(&audio)
@@ -2897,7 +2908,7 @@ mod tests {
         assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::All);
         draw(&mut app);
         assert_eq!(
-            app.filmstrip.visible.len(),
+            app.thumbnail_view.visible.len(),
             VISIBLE_PREVIEW_LIMIT,
             "pause permits bounded prefetch"
         );
@@ -2916,7 +2927,7 @@ mod tests {
         assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::Paused);
         draw(&mut app);
         assert!(
-            app.filmstrip.visible.is_empty(),
+            app.thumbnail_view.visible.is_empty(),
             "original-image demand retires preview requests"
         );
 
@@ -2950,7 +2961,7 @@ mod tests {
     #[test]
     fn idle_preparation_warms_beyond_retained_textures_and_resumes_after_pause() {
         warm_folder_trial(
-            "filmstrip::tests::idle_preparation_warms_beyond_retained_textures_and_resumes_after_pause",
+            "thumbnail_view::tests::idle_preparation_warms_beyond_retained_textures_and_resumes_after_pause",
             false,
         );
     }
@@ -2959,7 +2970,7 @@ mod tests {
     #[ignore = "generates 96 large PNGs and checks full-folder thumbnail preparation"]
     fn large_folder_preparation_retains_pixels_without_ui_uploads() {
         warm_folder_trial(
-            "filmstrip::tests::large_folder_preparation_retains_pixels_without_ui_uploads",
+            "thumbnail_view::tests::large_folder_preparation_retains_pixels_without_ui_uploads",
             true,
         );
     }
@@ -3039,7 +3050,7 @@ mod tests {
         app.ui_context = Some(context.clone());
         let preparation_started = std::time::Instant::now();
         let mut longest_handler = Duration::ZERO;
-        app.prepare_filmstrip(&context);
+        app.prepare_thumbnail_view(&context);
         let deadline =
             std::time::Instant::now() + Duration::from_secs(if large { 120 } else { 15 });
         let mut advance = |app: &mut crate::Application<_>| {
@@ -3050,18 +3061,23 @@ mod tests {
             app.handle_app_event(event);
             longest_handler = longest_handler.max(started.elapsed());
         };
-        while app.filmstrip.previews.len() < VISIBLE_PREVIEW_LIMIT {
+        while app.thumbnail_view.previews.len() < VISIBLE_PREVIEW_LIMIT {
             advance(&mut app);
         }
         let nearest_elapsed = preparation_started.elapsed();
         let retained: Vec<_> = app
-            .filmstrip
+            .thumbnail_view
             .previews
             .iter()
             .map(|(path, preview)| (path.clone(), preview.as_ref().expect("prepared PNG").0.id()))
             .collect();
-        assert!(app.filmstrip.warming.is_some());
-        let next = app.filmstrip.preparation.as_ref().expect("progress").next;
+        assert!(app.thumbnail_view.warming.is_some());
+        let next = app
+            .thumbnail_view
+            .preparation
+            .as_ref()
+            .expect("progress")
+            .next;
         for pointer in [false, true] {
             app.palette_open = !pointer;
             let _ = context.run_ui(
@@ -3080,11 +3096,11 @@ mod tests {
                 },
                 |_| {},
             );
-            app.prepare_filmstrip(&context);
-            assert!(app.filmstrip.warming.is_none());
-            app.filmstrip.finish(&context);
+            app.prepare_thumbnail_view(&context);
+            assert!(app.thumbnail_view.warming.is_none());
+            app.thumbnail_view.finish(&context);
             assert_eq!(
-                app.filmstrip
+                app.thumbnail_view
                     .preparation
                     .as_ref()
                     .expect("paused progress")
@@ -3104,16 +3120,22 @@ mod tests {
                 },
                 |_| {},
             );
-            app.prepare_filmstrip(&context);
+            app.prepare_thumbnail_view(&context);
         }
         let _ = context.tex_manager().write().take_delta();
-        while app.filmstrip.preparation.as_ref().expect("progress").next < paths.len()
-            || app.filmstrip.warming.is_some()
+        while app
+            .thumbnail_view
+            .preparation
+            .as_ref()
+            .expect("progress")
+            .next
+            < paths.len()
+            || app.thumbnail_view.warming.is_some()
         {
             advance(&mut app);
         }
         let preparation_elapsed = preparation_started.elapsed();
-        assert_eq!(app.filmstrip.previews.len(), VISIBLE_PREVIEW_LIMIT);
+        assert_eq!(app.thumbnail_view.previews.len(), VISIBLE_PREVIEW_LIMIT);
         let delta = context.tex_manager().write().take_delta();
         assert!(
             delta.set.is_empty() && delta.free.is_empty(),
@@ -3121,7 +3143,7 @@ mod tests {
         );
         for (path, id) in retained {
             assert_eq!(
-                app.filmstrip.previews[&path]
+                app.thumbnail_view.previews[&path]
                     .as_ref()
                     .expect("retained PNG")
                     .0
@@ -3129,10 +3151,10 @@ mod tests {
                 id
             );
         }
-        let generation = app.filmstrip.generation;
-        app.prepare_filmstrip(&context);
+        let generation = app.thumbnail_view.generation;
+        app.prepare_thumbnail_view(&context);
         assert_eq!(
-            app.filmstrip.generation, generation,
+            app.thumbnail_view.generation, generation,
             "idle completion must not start another pass"
         );
         // A fresh cache cannot borrow memory: every source must now have a reusable
@@ -3150,8 +3172,8 @@ mod tests {
         // The actual foreground entry must cancel preparation before any redraw,
         // not merely rely on a future frame noticing image_loading.
         app.request_image_paths(vec![paths[48].clone()], 0);
-        assert!(app.filmstrip.warming.is_none() && app.filmstrip.visible.is_empty());
-        assert_eq!(app.filmstrip.previews.len(), VISIBLE_PREVIEW_LIMIT);
+        assert!(app.thumbnail_view.warming.is_none() && app.thumbnail_view.visible.is_empty());
+        assert_eq!(app.thumbnail_view.previews.len(), VISIBLE_PREVIEW_LIMIT);
         let foreground_started = std::time::Instant::now();
         let original = loop {
             if let Some(result) = app.image_loader.take_completed() {
@@ -3189,14 +3211,16 @@ mod tests {
         let paths: Vec<_> = (0..40).map(|i| root.join(format!("{i:02}.png"))).collect();
         for density in [1.0, 1.5, 2.0] {
             for (width, columns) in [(240.0, 1), (420.0, 2)] {
-                let mut strip =
-                    Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-                        .expect("worker");
+                let mut strip = ThumbnailView::new(
+                    PreviewCache::new(root.join("cache")).expect("cache"),
+                    || {},
+                )
+                .expect("worker");
                 let context = crate::fonts::test_context();
                 context.set_pixels_per_point(density);
                 context.enable_accesskit();
                 let mut time = 0.0;
-                let mut frame = |strip: &mut Filmstrip, events| {
+                let mut frame = |strip: &mut ThumbnailView, events| {
                     time += 0.1;
                     let mut actions = Vec::new();
                     let mut bounds = Rect::NOTHING;
@@ -3345,14 +3369,15 @@ mod tests {
     #[test]
     fn recent_grid_prepares_all_recent_previews_and_blocks_background_actions() {
         let root = std::env::temp_dir().join(format!("towavue-recent-grid-{}", std::process::id()));
-        let mut filmstrip = Filmstrip::new(PreviewCache::new(root.clone()).expect("cache"), || {})
-            .expect("preview worker");
+        let mut thumbnail_view =
+            ThumbnailView::new(PreviewCache::new(root.clone()).expect("cache"), || {})
+                .expect("preview worker");
         let paths: Vec<_> = (0..40)
             .map(|index| root.join(format!("{index:02}-image.png")))
             .collect();
         let context = crate::fonts::test_context();
         context.enable_accesskit();
-        let frame = |filmstrip: &mut Filmstrip, enabled, events| {
+        let frame = |thumbnail_view: &mut ThumbnailView, enabled, events| {
             let mut actions = Vec::new();
             let output = context.run_ui(
                 egui::RawInput {
@@ -3372,7 +3397,7 @@ mod tests {
                         &paths,
                         enabled,
                         |ui, _, _, exclusions| {
-                            *exclusions = filmstrip
+                            *exclusions = thumbnail_view
                                 .show_recent(ui, &paths, 1, enabled, &mut actions)
                                 .thumbnails;
                             Vec::new()
@@ -3383,19 +3408,19 @@ mod tests {
             (output, actions)
         };
         for _ in 0..3 {
-            frame(&mut filmstrip, true, vec![]);
+            frame(&mut thumbnail_view, true, vec![]);
         }
-        assert_eq!(filmstrip.visible, paths);
+        assert_eq!(thumbnail_view.visible, paths);
         let texture = context.load_texture(
             "recent-fixture",
             egui::ColorImage::filled([2, 1], Color32::RED),
             egui::TextureOptions::LINEAR,
         );
         let texture_id = texture.id();
-        filmstrip
+        thumbnail_view
             .previews
             .insert(paths[0].clone(), Ok((texture, None)));
-        let (output, actions) = frame(&mut filmstrip, true, vec![]);
+        let (output, actions) = frame(&mut thumbnail_view, true, vec![]);
         assert!(actions.is_empty());
         assert!(output.shapes.iter().any(
             |shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture_id)
@@ -3439,7 +3464,7 @@ mod tests {
         for (step, enabled) in [true, false, true].into_iter().enumerate() {
             if step == 2 {
                 // egui hit testing uses the previous frame's disabled widget list.
-                let (output, actions) = frame(&mut filmstrip, true, vec![]);
+                let (output, actions) = frame(&mut thumbnail_view, true, vec![]);
                 assert!(actions.is_empty());
                 assert_eq!(
                     output.platform_output.cursor_icon,
@@ -3447,7 +3472,7 @@ mod tests {
                 );
             }
             let (output, actions) = frame(
-                &mut filmstrip,
+                &mut thumbnail_view,
                 enabled,
                 vec![egui::Event::PointerMoved(position)],
             );
@@ -3484,7 +3509,7 @@ mod tests {
         ] {
             for batched in [false, true] {
                 frame(
-                    &mut filmstrip,
+                    &mut thumbnail_view,
                     true,
                     vec![egui::Event::PointerMoved(position)],
                 );
@@ -3495,10 +3520,10 @@ mod tests {
                     modifiers,
                 };
                 let actions = if batched {
-                    frame(&mut filmstrip, true, vec![click(true), click(false)]).1
+                    frame(&mut thumbnail_view, true, vec![click(true), click(false)]).1
                 } else {
-                    frame(&mut filmstrip, true, vec![click(true)]);
-                    frame(&mut filmstrip, true, vec![click(false)]).1
+                    frame(&mut thumbnail_view, true, vec![click(true)]);
+                    frame(&mut thumbnail_view, true, vec![click(false)]).1
                 };
                 let expected = if modifiers.ctrl || modifiers.alt {
                     UiAction::Recent(crate::menu::RecentAction::Open(
@@ -3525,20 +3550,20 @@ mod tests {
             target_node: *node_id,
             data: None,
         });
-        let (_, actions) = frame(&mut filmstrip, true, vec![event.clone()]);
+        let (_, actions) = frame(&mut thumbnail_view, true, vec![event.clone()]);
         assert!(actions == [UiAction::OpenMedia(paths[0].clone(), true)]);
-        let (_, actions) = frame(&mut filmstrip, false, vec![event]);
+        let (_, actions) = frame(&mut thumbnail_view, false, vec![event]);
         assert!(actions.is_empty());
-        assert_eq!(filmstrip.visible, paths);
-        assert!(filmstrip.previews.contains_key(&paths[0]));
-        drop(filmstrip);
+        assert_eq!(thumbnail_view.visible, paths);
+        assert!(thumbnail_view.previews.contains_key(&paths[0]));
+        drop(thumbnail_view);
         std::fs::remove_dir(root).expect("remove empty owned cache");
     }
 
     #[test]
     fn gallery_overlays_keep_ready_thumbnail_geometry_color_and_requests() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::gallery_overlays_keep_ready_thumbnail_geometry_color_and_requests",
+            "thumbnail_view::tests::gallery_overlays_keep_ready_thumbnail_geometry_color_and_requests",
         ) else {
             return;
         };
@@ -3561,10 +3586,10 @@ mod tests {
                 egui::TextureOptions::LINEAR,
             );
             let texture_id = texture.id();
-            app.filmstrip
+            app.thumbnail_view
                 .previews
                 .insert(path.clone(), Ok((texture, None)));
-            let generation = app.filmstrip.generation;
+            let generation = app.thumbnail_view.generation;
             let mut bounds = None;
             for overlay in (0..4).filter(|&overlay| overlay != 2) {
                 app.palette_open = overlay == 1;
@@ -3592,15 +3617,15 @@ mod tests {
                         mesh.calc_bounds()
                     );
                     assert_eq!(
-                        app.filmstrip.generation,
+                        app.thumbnail_view.generation,
                         generation.wrapping_add(u64::from(overlay != 0)),
                         "pause once without repeatedly resubmitting work"
                     );
                     if overlay == 0 {
-                        assert_eq!(app.filmstrip.visible, std::slice::from_ref(&path));
+                        assert_eq!(app.thumbnail_view.visible, std::slice::from_ref(&path));
                     } else {
                         assert!(
-                            app.filmstrip.visible.is_empty(),
+                            app.thumbnail_view.visible.is_empty(),
                             "overlays pause requests without freeing pixels"
                         );
                     }
@@ -3627,8 +3652,8 @@ mod tests {
     fn recent_grid_preparation_is_bounded_unique_and_visible_first() {
         let root =
             std::env::temp_dir().join(format!("towavue-recent-limit-{}", std::process::id()));
-        let mut strip =
-            Filmstrip::new(PreviewCache::new(root.clone()).expect("cache"), || {}).expect("worker");
+        let mut strip = ThumbnailView::new(PreviewCache::new(root.clone()).expect("cache"), || {})
+            .expect("worker");
         let mut paths: Vec<_> = (0..100)
             .map(|index| root.join(format!("{index:03}.png")))
             .collect();
@@ -3683,8 +3708,8 @@ mod tests {
         let paths: Vec<_> = (0..10_000)
             .map(|index| root.join(format!("{index:05}.png")))
             .collect();
-        let mut strip =
-            Filmstrip::new(PreviewCache::new(root.clone()).expect("cache"), || {}).expect("worker");
+        let mut strip = ThumbnailView::new(PreviewCache::new(root.clone()).expect("cache"), || {})
+            .expect("worker");
         for density in [1.0, 1.5, 2.0] {
             for width in [240.0, 660.0] {
                 let context = crate::fonts::test_context();
@@ -3808,14 +3833,14 @@ mod tests {
     #[test]
     fn large_visible_sets_drain_multiple_batches_and_cancel_obsolete_rows() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::large_visible_sets_drain_multiple_batches_and_cancel_obsolete_rows",
+            "thumbnail_view::tests::large_visible_sets_drain_multiple_batches_and_cancel_obsolete_rows",
         ) else {
             return;
         };
         let paths = bitmap_paths(&root, VISIBLE_PREVIEW_LIMIT * 2 + 5);
         let context = crate::fonts::test_context();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         let request = |paths: &[PathBuf]| {
             paths
@@ -3845,7 +3870,7 @@ mod tests {
     fn gallery_pixels_survive_media_tabs_prefetch_and_revalidate_on_return() {
         use crate::audio_export::tests::frame;
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::gallery_pixels_survive_media_tabs_prefetch_and_revalidate_on_return",
+            "thumbnail_view::tests::gallery_pixels_survive_media_tabs_prefetch_and_revalidate_on_return",
         ) else {
             return;
         };
@@ -3873,28 +3898,28 @@ mod tests {
         }
         let wait = |app: &mut crate::Application<_>| {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
-            while app.filmstrip.visible.iter().any(|path| {
-                !app.filmstrip.previews.contains_key(path)
-                    || app.filmstrip.refreshing.contains(path)
+            while app.thumbnail_view.visible.iter().any(|path| {
+                !app.thumbnail_view.previews.contains_key(path)
+                    || app.thumbnail_view.refreshing.contains(path)
             }) {
                 let event = events
                     .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                     .expect("preview completion");
-                if matches!(event, crate::AppEvent::FilmstripReady) {
+                if matches!(event, crate::AppEvent::ThumbnailViewReady) {
                     app.handle_app_event(event);
                 }
             }
-            assert_retention_budget(&app.filmstrip);
+            assert_retention_budget(&app.thumbnail_view);
         };
         wait(&mut app);
         let retained: Vec<_> = app
-            .filmstrip
+            .thumbnail_view
             .gallery_viewport
             .iter()
             .map(|path| {
                 (
                     path.clone(),
-                    app.filmstrip.previews[path]
+                    app.thumbnail_view.previews[path]
                         .as_ref()
                         .expect("Gallery pixels")
                         .0
@@ -3932,16 +3957,16 @@ mod tests {
             assert!(std::time::Instant::now() < deadline);
             std::thread::sleep(Duration::from_millis(2));
         }
-        app.prepare_filmstrip(&context);
+        app.prepare_thumbnail_view(&context);
         assert_eq!(
-            app.filmstrip.visible.first(),
+            app.thumbnail_view.visible.first(),
             Some(&media[0]),
             "current media leads requests"
         );
         wait(&mut app);
         for (path, id) in &retained {
             assert_eq!(
-                app.filmstrip.previews[path]
+                app.thumbnail_view.previews[path]
                     .as_ref()
                     .expect("protected Gallery")
                     .0
@@ -3950,14 +3975,14 @@ mod tests {
             );
         }
         app.state = towavue_core::PlaybackState::Playing;
-        app.prepare_filmstrip(&context);
-        assert!(app.filmstrip.visible.is_empty() && app.filmstrip.warming.is_none());
+        app.prepare_thumbnail_view(&context);
+        assert!(app.thumbnail_view.visible.is_empty() && app.thumbnail_view.warming.is_none());
         app.state = towavue_core::PlaybackState::Paused;
         app.activate_tab(gallery);
         let output = frame(&mut app, size, vec![]);
         for (path, id) in &retained {
             assert_eq!(
-                app.filmstrip.previews[path]
+                app.thumbnail_view.previews[path]
                     .as_ref()
                     .expect("immediate return")
                     .0
@@ -3969,7 +3994,7 @@ mod tests {
         }
         wait(&mut app);
         let source = retained[0].0.clone();
-        let previous = app.filmstrip.previews[&source]
+        let previous = app.thumbnail_view.previews[&source]
             .as_ref()
             .expect("validated")
             .0
@@ -3997,7 +4022,7 @@ mod tests {
             "old pixels stay visible during revalidation"
         );
         wait(&mut app);
-        let replacement = app.filmstrip.previews[&source]
+        let replacement = app.thumbnail_view.previews[&source]
             .as_ref()
             .expect("new source")
             .0
@@ -4018,9 +4043,10 @@ mod tests {
                 .iter()
                 .all(|pixel| *pixel == Color32::from_rgb(255, 34, 12))
         );
-        app.filmstrip.clear_previews();
+        app.thumbnail_view.clear_previews();
         assert!(
-            app.filmstrip.previews.is_empty() && app.filmstrip.gallery_viewport.is_empty(),
+            app.thumbnail_view.previews.is_empty()
+                && app.thumbnail_view.gallery_viewport.is_empty(),
             "graphics recovery and source publication can still invalidate all previews"
         );
     }
@@ -4038,12 +4064,12 @@ mod tests {
         let cache = PreviewCache::new(root.join("cache")).expect("cache");
         let paths = bitmap_paths(&root, 100);
         let (sent, ready) = std::sync::mpsc::channel();
-        let mut strip = Filmstrip::new(cache, move || {
+        let mut strip = ThumbnailView::new(cache, move || {
             let _ = sent.send(());
         })
         .expect("worker");
         let context = crate::fonts::test_context();
-        let frame = |strip: &mut Filmstrip, offset| {
+        let frame = |strip: &mut ThumbnailView, offset| {
             let mut bottom = 0.0;
             let output = context.run_ui(
                 egui::RawInput {
@@ -4062,7 +4088,7 @@ mod tests {
             );
             (output, bottom)
         };
-        let finish = |strip: &mut Filmstrip| {
+        let finish = |strip: &mut ThumbnailView| {
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             while strip
                 .visible
@@ -4169,12 +4195,12 @@ mod tests {
         let cache = PreviewCache::new(root.join("cache")).expect("owned cache");
         let paths = bitmap_paths(&root, 40);
         let (notify, ready) = std::sync::mpsc::channel();
-        let mut strip = Filmstrip::new(cache, move || {
+        let mut strip = ThumbnailView::new(cache, move || {
             let _ = notify.send(());
         })
         .expect("worker");
         let context = crate::fonts::test_context();
-        let frame = |strip: &mut Filmstrip, offset| {
+        let frame = |strip: &mut ThumbnailView, offset| {
             let mut max_scroll = 0.0;
             let output = context.run_ui(
                 egui::RawInput {
@@ -4256,7 +4282,7 @@ mod tests {
         use winit::window::{Window, WindowId};
 
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::preview_completions_redraw_only_displayed_consumers",
+            "thumbnail_view::tests::preview_completions_redraw_only_displayed_consumers",
         ) else {
             return;
         };
@@ -4336,27 +4362,27 @@ mod tests {
             });
             for consumer in 0..4 {
                 app.path = (consumer != 3).then(|| requested.clone());
-                app.filmstrip_open = consumer == 1;
+                app.thumbnail_view_open = consumer == 1;
                 app.image_seek_preview_active = consumer == 2;
-                app.filmstrip.clear();
+                app.thumbnail_view.clear();
                 for _ in ready.try_iter() {}
-                app.filmstrip
+                app.thumbnail_view
                     .set_visible(vec![(requested.clone(), MediaKind::Image)]);
                 let deadline = std::time::Instant::now() + Duration::from_secs(10);
-                while !app.filmstrip.previews.contains_key(&requested) {
+                while !app.thumbnail_view.previews.contains_key(&requested) {
                     let event = ready
                         .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                         .expect("real preview completion");
                     app.handle_app_event(event);
                 }
-                assert_eq!(app.filmstrip.previews[&requested].is_err(), missing);
+                assert_eq!(app.thumbnail_view.previews[&requested].is_err(), missing);
                 let count = pump(&mut redraws);
                 if consumer == 0 {
                     assert_eq!(count, 0, "closed preparation needs no native redraw");
                 } else {
                     assert!(count > 0, "displayed consumer {consumer} updates");
                 }
-                app.handle_app_event(crate::AppEvent::FilmstripReady);
+                app.handle_app_event(crate::AppEvent::ThumbnailViewReady);
                 assert_eq!(
                     pump(&mut redraws),
                     0,
@@ -4364,8 +4390,8 @@ mod tests {
                 );
             }
         }
-        app.filmstrip.clear();
-        app.handle_app_event(crate::AppEvent::FilmstripReady);
+        app.thumbnail_view.clear();
+        app.handle_app_event(crate::AppEvent::ThumbnailViewReady);
         assert_eq!(
             pump(&mut redraws),
             0,
@@ -4377,29 +4403,29 @@ mod tests {
         let snapshot = app.folder_snapshot.as_mut().expect("folder");
         snapshot.items[0].path = path.clone();
         app.path = Some(path.clone());
-        app.filmstrip_open = false;
+        app.thumbnail_view_open = false;
         app.image_seek_preview_active = false;
         app.palette_open = true;
-        app.handle_app_event(crate::AppEvent::FilmstripReady);
-        assert!(app.filmstrip.visible.is_empty(), "overlay defers work");
+        app.handle_app_event(crate::AppEvent::ThumbnailViewReady);
+        assert!(app.thumbnail_view.visible.is_empty(), "overlay defers work");
         app.palette_open = false;
-        app.handle_app_event(crate::AppEvent::FilmstripReady);
-        assert_eq!(app.filmstrip.visible, vec![path.clone()]);
+        app.handle_app_event(crate::AppEvent::ThumbnailViewReady);
+        assert_eq!(app.thumbnail_view.visible, vec![path.clone()]);
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while !app.filmstrip.previews.contains_key(&path) {
+        while !app.thumbnail_view.previews.contains_key(&path) {
             let event = ready
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("idle wakeup starts preparation without a draw");
             app.handle_app_event(event);
         }
-        assert!(app.filmstrip.previews[&path].is_ok());
+        assert!(app.thumbnail_view.previews[&path].is_ok());
         assert_eq!(pump(&mut redraws), 0, "idle preparation does not render");
     }
 
     #[test]
-    fn closed_filmstrip_prepares_neighbors_and_reuses_them_on_first_open() {
+    fn closed_thumbnail_view_prepares_neighbors_and_reuses_them_on_first_open() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::tests::closed_filmstrip_prepares_neighbors_and_reuses_them_on_first_open",
+            "thumbnail_view::tests::closed_thumbnail_view_prepares_neighbors_and_reuses_them_on_first_open",
         ) else {
             return;
         };
@@ -4446,10 +4472,10 @@ mod tests {
             )
         };
         draw(&mut app);
-        assert!(!app.filmstrip_open);
-        assert_eq!(app.filmstrip.visible.len(), VISIBLE_PREVIEW_LIMIT);
+        assert!(!app.thumbnail_view_open);
+        assert_eq!(app.thumbnail_view.visible.len(), VISIBLE_PREVIEW_LIMIT);
         assert_eq!(
-            &app.filmstrip.visible[..5],
+            &app.thumbnail_view.visible[..5],
             &[
                 paths[40].clone(),
                 paths[39].clone(),
@@ -4458,20 +4484,20 @@ mod tests {
                 paths[42].clone()
             ]
         );
-        let generation = app.filmstrip.generation;
+        let generation = app.thumbnail_view.generation;
         draw(&mut app);
         assert_eq!(
-            app.filmstrip.generation, generation,
+            app.thumbnail_view.generation, generation,
             "idle draws do not restart preparation"
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
-        while app.filmstrip.previews.len() != VISIBLE_PREVIEW_LIMIT {
+        while app.thumbnail_view.previews.len() != VISIBLE_PREVIEW_LIMIT {
             ready
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("previews finish without opening the strip");
-            app.filmstrip.finish(&context);
+            app.thumbnail_view.finish(&context);
         }
-        let texture_id = app.filmstrip.previews[&current]
+        let texture_id = app.thumbnail_view.previews[&current]
             .as_ref()
             .expect("prepared current")
             .0
@@ -4479,7 +4505,7 @@ mod tests {
         // Publish the initial allocations before measuring redundant uploads.
         draw(&mut app);
         let prepared: Vec<_> = app
-            .filmstrip
+            .thumbnail_view
             .previews
             .iter()
             .map(|(path, preview)| {
@@ -4490,21 +4516,21 @@ mod tests {
             })
             .collect();
         for count in [1, 3, 9] {
-            app.filmstrip.set_visible(
+            app.thumbnail_view.set_visible(
                 paths[40..40 + count]
                     .iter()
                     .map(|path| (path.clone(), MediaKind::Image))
                     .collect(),
             );
             assert_eq!(
-                app.filmstrip.previews.len(),
+                app.thumbnail_view.previews.len(),
                 prepared.len(),
                 "a smaller strip or seek preview retains bounded prepared neighbors"
             );
             let resumed = draw(&mut app);
             for (path, id) in &prepared {
                 assert_eq!(
-                    app.filmstrip.previews[path]
+                    app.thumbnail_view.previews[path]
                         .as_ref()
                         .expect("retained preview")
                         .0
@@ -4536,17 +4562,20 @@ mod tests {
                     |_| {},
                 );
             }
-            app.prepare_filmstrip(&context);
-            assert!(app.filmstrip.visible.is_empty(), "overlay pauses new work");
+            app.prepare_thumbnail_view(&context);
+            assert!(
+                app.thumbnail_view.visible.is_empty(),
+                "overlay pauses new work"
+            );
             assert_eq!(
-                app.filmstrip.previews.len(),
+                app.thumbnail_view.previews.len(),
                 prepared.len(),
                 "overlay retains prepared textures"
             );
-            let paused = app.filmstrip.generation;
-            app.prepare_filmstrip(&context);
+            let paused = app.thumbnail_view.generation;
+            app.prepare_thumbnail_view(&context);
             assert_eq!(
-                app.filmstrip.generation, paused,
+                app.thumbnail_view.generation, paused,
                 "idle overlay does not cancel repeatedly"
             );
             app.palette_open = false;
@@ -4554,10 +4583,10 @@ mod tests {
             app.pending_guard = None;
             egui::Popup::close_all(&context);
             let resumed = draw(&mut app);
-            assert_eq!(app.filmstrip.visible.len(), VISIBLE_PREVIEW_LIMIT);
+            assert_eq!(app.thumbnail_view.visible.len(), VISIBLE_PREVIEW_LIMIT);
             for (path, id) in &prepared {
                 assert_eq!(
-                    app.filmstrip.previews[path]
+                    app.thumbnail_view.previews[path]
                         .as_ref()
                         .expect("retained preview")
                         .0
@@ -4574,18 +4603,18 @@ mod tests {
                 );
             }
         }
-        app.filmstrip.set_visible(
+        app.thumbnail_view.set_visible(
             paths[..VISIBLE_PREVIEW_LIMIT]
                 .iter()
                 .map(|path| (path.clone(), MediaKind::Image))
                 .collect(),
         );
         assert_eq!(
-            app.filmstrip.preview_order[..VISIBLE_PREVIEW_LIMIT],
+            app.thumbnail_view.preview_order[..VISIBLE_PREVIEW_LIMIT],
             paths[..VISIBLE_PREVIEW_LIMIT]
         );
         assert!(
-            app.filmstrip.previews.contains_key(&current),
+            app.thumbnail_view.previews.contains_key(&current),
             "new visible requests retain ready neighbors within the byte budget"
         );
         for return_to_neighbors in [false, true] {
@@ -4594,19 +4623,19 @@ mod tests {
             }
             let deadline = std::time::Instant::now() + Duration::from_secs(10);
             while app
-                .filmstrip
+                .thumbnail_view
                 .visible
                 .iter()
-                .any(|path| !app.filmstrip.previews.contains_key(path))
+                .any(|path| !app.thumbnail_view.previews.contains_key(path))
             {
                 ready
                     .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                     .expect("new working set finishes");
-                app.filmstrip.finish(&context);
-                assert_retention_budget(&app.filmstrip);
+                app.thumbnail_view.finish(&context);
+                assert_retention_budget(&app.thumbnail_view);
             }
             assert_eq!(
-                app.filmstrip.previews[&current]
+                app.thumbnail_view.previews[&current]
                     .as_ref()
                     .expect("retained current")
                     .0
@@ -4614,57 +4643,57 @@ mod tests {
                 texture_id
             );
         }
-        let retained_count = app.filmstrip.previews.len();
+        let retained_count = app.thumbnail_view.previews.len();
         app.pending_folder = Some((1, crate::FolderIntent::Refresh(current.clone())));
-        app.prepare_filmstrip(&context);
+        app.prepare_thumbnail_view(&context);
         assert!(
-            app.filmstrip.visible.is_empty(),
+            app.thumbnail_view.visible.is_empty(),
             "refresh pauses background work"
         );
-        assert_eq!(app.filmstrip.previews.len(), retained_count);
-        let paused_generation = app.filmstrip.generation;
-        app.prepare_filmstrip(&context);
+        assert_eq!(app.thumbnail_view.previews.len(), retained_count);
+        let paused_generation = app.thumbnail_view.generation;
+        app.prepare_thumbnail_view(&context);
         assert_eq!(
-            app.filmstrip.generation, paused_generation,
+            app.thumbnail_view.generation, paused_generation,
             "no cancellation churn"
         );
         app.pending_folder = None;
         app.apply_folder_snapshot(app.folder_snapshot.clone().expect("same listing"));
         assert_eq!(
-            app.filmstrip.previews.len(),
+            app.thumbnail_view.previews.len(),
             retained_count,
             "a refresh completing while closed must retain ready previews"
         );
         assert_eq!(
-            app.filmstrip.refreshing.len(),
+            app.thumbnail_view.refreshing.len(),
             retained_count,
             "retained previews still require source validation"
         );
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         let output = draw(&mut app);
         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
             egui::Shape::Mesh(mesh) if mesh.texture_id == texture_id)));
-        assert!(!app.filmstrip.refreshing.is_empty());
+        assert!(!app.thumbnail_view.refreshing.is_empty());
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while app
-            .filmstrip
+            .thumbnail_view
             .visible
             .iter()
-            .any(|path| app.filmstrip.refreshing.contains(path))
+            .any(|path| app.thumbnail_view.refreshing.contains(path))
         {
             ready
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("deferred source validation resumes on opening");
-            app.filmstrip.finish(&context);
+            app.thumbnail_view.finish(&context);
         }
         let mut retained: Vec<_> = app
-            .filmstrip
+            .thumbnail_view
             .visible
             .iter()
             .map(|path| {
                 (
                     path.clone(),
-                    app.filmstrip.previews[path]
+                    app.thumbnail_view.previews[path]
                         .as_ref()
                         .expect("prepared")
                         .0
@@ -4697,7 +4726,7 @@ mod tests {
         app.apply_folder_snapshot(snapshot);
         for (path, id) in &retained {
             assert_eq!(
-                app.filmstrip.previews[path]
+                app.thumbnail_view.previews[path]
                     .as_ref()
                     .expect("held preview")
                     .0
@@ -4706,50 +4735,50 @@ mod tests {
             );
         }
         // Pausing and then changing the viewport must resume source revalidation.
-        app.filmstrip.pause_preparation();
-        assert!(app.filmstrip.visible.is_empty());
-        assert!(!app.filmstrip.refreshing.is_empty());
+        app.thumbnail_view.pause_preparation();
+        assert!(app.thumbnail_view.visible.is_empty());
+        assert!(!app.thumbnail_view.refreshing.is_empty());
         let (offscreen, _) = retained.pop().expect("last visible neighbor");
-        app.filmstrip.set_visible(
+        app.thumbnail_view.set_visible(
             retained
                 .iter()
                 .map(|(path, _)| (path.clone(), MediaKind::Image))
                 .collect(),
         );
-        assert!(app.filmstrip.previews.contains_key(&offscreen));
+        assert!(app.thumbnail_view.previews.contains_key(&offscreen));
         assert!(
-            app.filmstrip.refreshing.contains(&offscreen),
+            app.thumbnail_view.refreshing.contains(&offscreen),
             "offscreen revalidation is deferred until use"
         );
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         while retained.iter().any(|(path, id)| {
-            app.filmstrip.previews[path]
+            app.thumbnail_view.previews[path]
                 .as_ref()
                 .is_ok_and(|preview| preview.0.id() == *id)
         }) {
             ready
                 .recv_timeout(deadline.saturating_duration_since(std::time::Instant::now()))
                 .expect("refreshed previews finish");
-            app.filmstrip.finish(&context);
-            assert_retention_budget(&app.filmstrip);
+            app.thumbnail_view.finish(&context);
+            assert_retention_budget(&app.thumbnail_view);
             assert!(
                 retained
                     .iter()
-                    .all(|(path, _)| app.filmstrip.previews.contains_key(path)),
+                    .all(|(path, _)| app.thumbnail_view.previews.contains_key(path)),
                 "no empty slots while refreshing"
             );
         }
         assert!(
-            app.filmstrip.previews[&removed].is_err(),
+            app.thumbnail_view.previews[&removed].is_err(),
             "missing source replaces stale preview"
         );
         assert!(
             retained
                 .iter()
-                .all(|(path, _)| !app.filmstrip.refreshing.contains(path))
+                .all(|(path, _)| !app.thumbnail_view.refreshing.contains(path))
         );
-        assert!(app.filmstrip.refreshing.contains(&offscreen));
-        let replacement = app.filmstrip.previews[&current]
+        assert!(app.thumbnail_view.refreshing.contains(&offscreen));
+        let replacement = app.thumbnail_view.previews[&current]
             .as_ref()
             .expect("changed source")
             .0
@@ -4774,18 +4803,18 @@ mod tests {
             egui::Shape::Mesh(mesh) if mesh.texture_id == replacement)));
         let mut reordered = app.folder_snapshot.clone().expect("snapshot");
         reordered.items.reverse();
-        app.filmstrip_open = false;
-        app.filmstrip.pause_preparation();
+        app.thumbnail_view_open = false;
+        app.thumbnail_view.pause_preparation();
         app.apply_folder_snapshot(reordered);
         assert!(
-            app.filmstrip.visible.is_empty() && !app.filmstrip.refreshing.is_empty(),
+            app.thumbnail_view.visible.is_empty() && !app.thumbnail_view.refreshing.is_empty(),
             "changed order resets requests and requires revalidation"
         );
         assert!(
             context.tex_manager().read().meta(replacement).is_some(),
             "reordering retains paused textures until validation"
         );
-        app.filmstrip_open = false;
+        app.thumbnail_view_open = false;
         for blocked in (0..7).filter(|&blocked| blocked != 3) {
             app.image_loading = blocked == 0;
             app.image_edit_pending = blocked == 1;
@@ -4801,20 +4830,23 @@ mod tests {
                     .steps
                     .push_back(crate::image_navigation::ImageStep::press(true));
             }
-            app.prepare_filmstrip(&context);
-            assert!(app.filmstrip.visible.is_empty(), "blocked case {blocked}");
+            app.prepare_thumbnail_view(&context);
             assert!(
-                app.filmstrip.previews.contains_key(&current),
+                app.thumbnail_view.visible.is_empty(),
+                "blocked case {blocked}"
+            );
+            assert!(
+                app.thumbnail_view.previews.contains_key(&current),
                 "foreground work pauses speculation without freeing ready pixels"
             );
             app.image_sequence.steps.clear();
         }
         app.pending_folder = None;
-        app.prepare_filmstrip(&context);
-        assert_eq!(app.filmstrip.visible.len(), VISIBLE_PREVIEW_LIMIT);
+        app.prepare_thumbnail_view(&context);
+        assert_eq!(app.thumbnail_view.visible.len(), VISIBLE_PREVIEW_LIMIT);
         app.request_image_paths(vec![paths[0].clone()], 0);
         assert!(
-            app.filmstrip.visible.is_empty(),
+            app.thumbnail_view.visible.is_empty(),
             "foreground request cancels immediately"
         );
     }
@@ -4822,7 +4854,7 @@ mod tests {
     #[test]
     fn keyboard_navigation_reveals_cards_beyond_the_initial_viewport() {
         let root = std::env::temp_dir().join(format!(
-            "towavue-filmstrip-keyboard-scroll-{}",
+            "towavue-thumbnail_view-keyboard-scroll-{}",
             std::process::id()
         ));
         let snapshot = FolderSnapshot {
@@ -4842,14 +4874,14 @@ mod tests {
         };
         for density in [1.0, 1.5, 2.0] {
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("worker");
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             context.enable_accesskit();
             let screen = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 240.0));
             let mut time = 0.0;
-            let mut frame = |strip: &mut Filmstrip, events: Vec<egui::Event>| {
+            let mut frame = |strip: &mut ThumbnailView, events: Vec<egui::Event>| {
                 let discard = events.iter().any(|event| {
                     matches!(
                         event,
@@ -4878,7 +4910,7 @@ mod tests {
                             &mut actions,
                         );
                         if discard && context.current_pass_index() == 0 {
-                            context.request_discard("filmstrip alias pass regression");
+                            context.request_discard("thumbnail_view alias pass regression");
                         }
                     },
                 );
@@ -4965,7 +4997,7 @@ mod tests {
                 assert_eq!(
                     context.memory(|memory| memory.focused()),
                     focus,
-                    "modified keys must not act as plain filmstrip aliases"
+                    "modified keys must not act as plain thumbnail_view aliases"
                 );
             }
             frame(
@@ -4992,10 +5024,12 @@ mod tests {
 
     #[test]
     fn keyboard_focus_request_reveals_current_once_and_waits_for_items() {
-        let root =
-            std::env::temp_dir().join(format!("towavue-filmstrip-focus-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!(
+            "towavue-thumbnail_view-focus-{}",
+            std::process::id()
+        ));
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("worker");
         let snapshot = FolderSnapshot {
             folder_identity: ShellIdentity::new(vec![]),
@@ -5014,7 +5048,7 @@ mod tests {
         };
         let context = Context::default();
         context.enable_accesskit();
-        let frame = |strip: &mut Filmstrip, snapshot, current, events| {
+        let frame = |strip: &mut ThumbnailView, snapshot, current, events| {
             let mut actions = Vec::new();
             let output = context.run_ui(
                 egui::RawInput {
@@ -5139,9 +5173,11 @@ mod tests {
     }
 
     #[test]
-    fn filmstrip_focused_filename_wraps_and_keeps_accessible_names() {
-        let root =
-            std::env::temp_dir().join(format!("towavue-filmstrip-title-{}", std::process::id()));
+    fn thumbnail_view_focused_filename_wraps_and_keeps_accessible_names() {
+        let root = std::env::temp_dir().join(format!(
+            "towavue-thumbnail_view-title-{}",
+            std::process::id()
+        ));
         let names = [
             "short.png",
             "A long image filename that should wrap across two lines without moving the thumbnail.png",
@@ -5169,7 +5205,7 @@ mod tests {
             context.enable_accesskit();
             context.global_style_mut(crate::chrome::style);
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("worker");
             for size in [egui::vec2(320.0, 240.0), egui::vec2(960.0, 576.0)] {
                 let mut thumbnail_y = None;
@@ -5283,11 +5319,11 @@ mod tests {
     #[test]
     fn accessible_items_follow_paths_and_current_item_dismisses_without_navigation() {
         let root = std::env::temp_dir().join(format!(
-            "towavue-filmstrip-accessibility-{}",
+            "towavue-thumbnail_view-accessibility-{}",
             std::process::id()
         ));
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("worker");
         let mut snapshot = FolderSnapshot {
             folder_identity: ShellIdentity::new(vec![]),
@@ -5346,7 +5382,7 @@ mod tests {
             .find(|(_, node)| {
                 node.role() == egui::accesskit::Role::Button && node.label() == Some("1.png")
             })
-            .expect("named filmstrip button");
+            .expect("named thumbnail_view button");
         assert_eq!(node.description(), Some(target.to_string_lossy().as_ref()));
         let id = *id;
         let bounds = node.bounds().expect("item bounds");
@@ -5426,12 +5462,12 @@ mod tests {
         assert_eq!(frame(&snapshot, &first, vec![]).0.focus, id);
         assert!(
             frame(&snapshot, &first, vec![click()]).1
-                == [UiAction::OpenFilmstripMedia(target.clone(), false)]
+                == [UiAction::OpenThumbnailViewMedia(target.clone(), false)]
         );
         frame(&snapshot, &target, vec![]);
         assert!(
             frame(&snapshot, &target, vec![click()]).1
-                == [UiAction::OpenFilmstripMedia(target.clone(), false)]
+                == [UiAction::OpenThumbnailViewMedia(target.clone(), false)]
         );
         snapshot.items.remove(0);
         frame(&snapshot, &first, vec![]);
@@ -5468,8 +5504,8 @@ mod tests {
             generation: 1,
             captured_at: SystemTime::now(),
         };
-        let mut strip =
-            Filmstrip::new(PreviewCache::new(root.clone()).expect("cache"), || {}).expect("worker");
+        let mut strip = ThumbnailView::new(PreviewCache::new(root.clone()).expect("cache"), || {})
+            .expect("worker");
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
             if language == localization::Language::Japanese {
@@ -5574,7 +5610,7 @@ mod tests {
                         assert_eq!(
                             text.iter().any(|text| text.contains("fixture.png")),
                             mode <= 1,
-                            "Filmstrip retains one selection; seek retains its caption: mode {mode}"
+                            "ThumbnailView retains one selection; seek retains its caption: mode {mode}"
                         );
                         assert_eq!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture.id())), state == 2);
                         if state == 0 && mode != 1 {
@@ -5622,7 +5658,7 @@ mod tests {
         let root =
             std::env::temp_dir().join(format!("towavue-seek-preview-{}", std::process::id()));
         let cache = PreviewCache::new(root.join("cache")).expect("cache");
-        let mut strip = Filmstrip::new(cache, || {}).expect("worker");
+        let mut strip = ThumbnailView::new(cache, || {}).expect("worker");
         let context = Context::default();
         context.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
         let first = root.join("first.png");
@@ -5642,7 +5678,7 @@ mod tests {
         }
         let track = Rect::from_min_max(egui::pos2(8.0, 260.0), egui::pos2(472.0, 272.0));
         let mut time = 0.0;
-        let mut draw = |strip: &mut Filmstrip, paths: &[PathBuf], axis, held: bool| {
+        let mut draw = |strip: &mut ThumbnailView, paths: &[PathBuf], axis, held: bool| {
             let mut output = egui::FullOutput::default();
             for _ in 0..5 {
                 time += 1.0;
@@ -5777,7 +5813,7 @@ mod tests {
                         }
                         _ => None,
                     })
-                    .expect("filmstrip card");
+                    .expect("thumbnail_view card");
                 assert!(
                     (rect.aspect_ratio() - ratio).abs() < 0.001,
                     "unpadded card must not stretch"
@@ -5807,7 +5843,7 @@ mod tests {
     #[test]
     fn large_folder_virtualizes_recenters_and_preserves_click_intents() {
         let root = std::env::temp_dir().join(format!(
-            "towavue-filmstrip-{}-{}",
+            "towavue-thumbnail_view-{}-{}",
             std::process::id(),
             SystemTime::now()
                 .duration_since(SystemTime::UNIX_EPOCH)
@@ -5815,7 +5851,7 @@ mod tests {
                 .as_nanos()
         ));
         let cache = PreviewCache::new(root.join("cache")).expect("test cache");
-        let mut filmstrip = Filmstrip::new(cache, || {}).expect("preview worker");
+        let mut thumbnail_view = ThumbnailView::new(cache, || {}).expect("preview worker");
         let snapshot = FolderSnapshot {
             folder_identity: ShellIdentity::new(Vec::new()),
             folder_path: root.clone(),
@@ -5833,7 +5869,7 @@ mod tests {
         };
         let context = Context::default();
         let mut time = 0.0;
-        let mut frame = |filmstrip: &mut Filmstrip, selected: usize, events| {
+        let mut frame = |thumbnail_view: &mut ThumbnailView, selected: usize, events| {
             let mut actions = Vec::new();
             let _ = context.run_ui(
                 egui::RawInput {
@@ -5846,7 +5882,7 @@ mod tests {
                     ..Default::default()
                 },
                 |_| {
-                    filmstrip.show_legacy_horizontal(
+                    thumbnail_view.show_legacy_horizontal(
                         &context,
                         context.content_rect(),
                         Some(&snapshot),
@@ -5861,10 +5897,14 @@ mod tests {
         };
         for selected in [25_000, 30_000] {
             for _ in 0..3 {
-                frame(&mut filmstrip, selected, Vec::new());
+                frame(&mut thumbnail_view, selected, Vec::new());
             }
-            assert!(filmstrip.visible.len() <= 9);
-            assert!(filmstrip.visible.contains(&snapshot.items[selected].path));
+            assert!(thumbnail_view.visible.len() <= 9);
+            assert!(
+                thumbnail_view
+                    .visible
+                    .contains(&snapshot.items[selected].path)
+            );
         }
         for (button, modifiers, x, index) in [
             (
@@ -5905,11 +5945,15 @@ mod tests {
             ),
         ] {
             let pos = egui::pos2(x, 293.0);
-            frame(&mut filmstrip, 30_000, vec![egui::Event::PointerMoved(pos)]);
+            frame(
+                &mut thumbnail_view,
+                30_000,
+                vec![egui::Event::PointerMoved(pos)],
+            );
             let mut actions = Vec::new();
             for pressed in [true, false] {
                 actions.extend(frame(
-                    &mut filmstrip,
+                    &mut thumbnail_view,
                     30_000,
                     vec![egui::Event::PointerButton {
                         pos,
@@ -5921,23 +5965,23 @@ mod tests {
             }
             let path = snapshot.items[index].path.clone();
             let expected = if button == egui::PointerButton::Middle {
-                UiAction::OpenFilmstripMedia(path, true)
+                UiAction::OpenThumbnailViewMedia(path, true)
             } else if modifiers.ctrl {
-                UiAction::OpenFilmstripWindow(path)
+                UiAction::OpenThumbnailViewWindow(path)
             } else {
-                UiAction::OpenFilmstripMedia(path, false)
+                UiAction::OpenThumbnailViewMedia(path, false)
             };
             assert!(actions == [expected]);
         }
-        let before_scroll = filmstrip.visible.clone();
+        let before_scroll = thumbnail_view.visible.clone();
         let above = egui::pos2(480.0, 80.0);
         frame(
-            &mut filmstrip,
+            &mut thumbnail_view,
             30_000,
             vec![egui::Event::PointerMoved(above)],
         );
         frame(
-            &mut filmstrip,
+            &mut thumbnail_view,
             30_000,
             vec![egui::Event::MouseWheel {
                 unit: egui::MouseWheelUnit::Point,
@@ -5947,35 +5991,38 @@ mod tests {
             }],
         );
         for _ in 0..20 {
-            frame(&mut filmstrip, 30_000, Vec::new());
+            frame(&mut thumbnail_view, 30_000, Vec::new());
         }
-        assert_ne!(filmstrip.visible, before_scroll);
-        assert_eq!(filmstrip.focus.as_ref(), Some(&snapshot.items[30_000].path));
-        let retained_visible = filmstrip.visible.clone();
-        let retained_offset = filmstrip.scroll_offset;
-        let retained_view = filmstrip.take_view();
-        frame(&mut filmstrip, 5000, Vec::new());
-        assert_ne!(filmstrip.scroll_offset, retained_offset);
-        filmstrip.restore_view(retained_view);
-        frame(&mut filmstrip, 30_000, Vec::new());
-        assert_eq!(filmstrip.scroll_offset, retained_offset);
-        assert_eq!(filmstrip.visible, retained_visible);
-        filmstrip.clear_previews();
-        frame(&mut filmstrip, 30_000, Vec::new());
-        assert_eq!(filmstrip.scroll_offset, retained_offset);
-        assert_eq!(filmstrip.visible, retained_visible);
-        filmstrip
+        assert_ne!(thumbnail_view.visible, before_scroll);
+        assert_eq!(
+            thumbnail_view.focus.as_ref(),
+            Some(&snapshot.items[30_000].path)
+        );
+        let retained_visible = thumbnail_view.visible.clone();
+        let retained_offset = thumbnail_view.scroll_offset;
+        let retained_view = thumbnail_view.take_view();
+        frame(&mut thumbnail_view, 5000, Vec::new());
+        assert_ne!(thumbnail_view.scroll_offset, retained_offset);
+        thumbnail_view.restore_view(retained_view);
+        frame(&mut thumbnail_view, 30_000, Vec::new());
+        assert_eq!(thumbnail_view.scroll_offset, retained_offset);
+        assert_eq!(thumbnail_view.visible, retained_visible);
+        thumbnail_view.clear_previews();
+        frame(&mut thumbnail_view, 30_000, Vec::new());
+        assert_eq!(thumbnail_view.scroll_offset, retained_offset);
+        assert_eq!(thumbnail_view.visible, retained_visible);
+        thumbnail_view
             .previews
             .insert(snapshot.items[30_000].path.clone(), Err("fixture".into()));
-        frame(&mut filmstrip, 40_000, Vec::new());
-        assert!(filmstrip.previews.is_empty());
-        filmstrip.clear();
-        assert!(filmstrip.visible.is_empty());
-        assert!(filmstrip.focus.is_none());
-        let generation = filmstrip.generation;
-        filmstrip.clear();
-        assert_eq!(filmstrip.generation, generation);
-        drop(filmstrip);
+        frame(&mut thumbnail_view, 40_000, Vec::new());
+        assert!(thumbnail_view.previews.is_empty());
+        thumbnail_view.clear();
+        assert!(thumbnail_view.visible.is_empty());
+        assert!(thumbnail_view.focus.is_none());
+        let generation = thumbnail_view.generation;
+        thumbnail_view.clear();
+        assert_eq!(thumbnail_view.generation, generation);
+        drop(thumbnail_view);
         std::fs::remove_dir_all(root).expect("remove test cache");
     }
 }
@@ -5986,7 +6033,7 @@ fn snapshot_comparison_reuse_preserves_sequence_and_preview_refresh_decisions() 
     use crate::{Application, image_navigation::ImageSequence};
     use towavue_core::{FolderMediaItem, FolderSnapshotSource, ShellIdentity};
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::snapshot_comparison_reuse_preserves_sequence_and_preview_refresh_decisions",
+        "thumbnail_view::snapshot_comparison_reuse_preserves_sequence_and_preview_refresh_decisions",
     ) else {
         return;
     };
@@ -6053,10 +6100,10 @@ fn snapshot_comparison_reuse_preserves_sequence_and_preview_refresh_decisions() 
                     .map(crate::image_navigation::ImageStep::press)
                     .collect(),
             };
-            app.filmstrip_open = open;
-            app.filmstrip.focus = Some(current.clone());
-            app.filmstrip.scroll_offset = 123.0;
-            app.filmstrip
+            app.thumbnail_view_open = open;
+            app.thumbnail_view.focus = Some(current.clone());
+            app.thumbnail_view.scroll_offset = 123.0;
+            app.thumbnail_view
                 .previews
                 .insert(current.clone(), Err("fixture".into()));
             app.apply_folder_snapshot(next);
@@ -6066,11 +6113,11 @@ fn snapshot_comparison_reuse_preserves_sequence_and_preview_refresh_decisions() 
                 "change {change}, open {open}"
             );
             assert_eq!(app.image_sequence.steps.is_empty(), cancel_sequence);
-            assert!(app.filmstrip.previews.contains_key(&current));
-            assert!(app.filmstrip.refreshing.contains(&current));
-            assert_eq!(app.filmstrip.focus.is_some(), retain_view);
+            assert!(app.thumbnail_view.previews.contains_key(&current));
+            assert!(app.thumbnail_view.refreshing.contains(&current));
+            assert_eq!(app.thumbnail_view.focus.is_some(), retain_view);
             assert_eq!(
-                app.filmstrip.scroll_offset,
+                app.thumbnail_view.scroll_offset,
                 if retain_view { 123.0 } else { 0.0 }
             );
             let installed = app.folder_snapshot.as_ref().expect("fresh snapshot");

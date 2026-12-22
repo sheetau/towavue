@@ -640,7 +640,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.duration_workers.remove(&retained.instance);
             retained.instance = instance;
             retained.path = Some(target.to_owned());
-            retained.filmstrip_view.relocate(source, target);
+            retained.thumbnail_view_view.relocate(source, target);
             retained.folder_snapshot = None;
             retained.previews.clear();
             if let Some(focus) = &mut retained.reading_focus
@@ -653,7 +653,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.duration_workers.remove(&retained.instance);
             retained.instance = instance;
             retained.path = target.to_owned();
-            retained.filmstrip_view.relocate(source, target);
+            retained.thumbnail_view_view.relocate(source, target);
             retained.folder_snapshot = None;
             retained.resume = None;
         }
@@ -674,7 +674,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             {
                 focus.path = target.to_owned();
             }
-            self.filmstrip.preserve_after_file_operation(
+            self.thumbnail_view.preserve_after_file_operation(
                 self.ui_context.as_ref(),
                 source,
                 Some(target),

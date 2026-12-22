@@ -389,7 +389,7 @@ impl TabPreview {
                 return;
             }
             let result = cache
-                .filmstrip(input.path(), target.kind)
+                .thumbnail_view(input.path(), target.kind)
                 .map(|media| media.image)
                 .map_err(|error| error.to_string());
             if !cancellation.is_cancelled() {
@@ -1794,7 +1794,7 @@ mod tests {
                 },
                 |ui| {
                     let mut actions = Vec::new();
-                    if app.filmstrip_open {
+                    if app.thumbnail_view_open {
                         app.draw_ui(ui, &mut actions);
                     } else {
                         app.draw_top_bar(ui, &mut actions);
@@ -1866,7 +1866,7 @@ mod tests {
             );
             assert!(app.tab_preview.target.is_some());
             app.palette_open = overlay == 0;
-            app.filmstrip_open = overlay == 2;
+            app.thumbnail_view_open = overlay == 2;
             frame(
                 &mut app,
                 egui::pos2(90.0, 16.0),
@@ -1876,7 +1876,7 @@ mod tests {
             if overlay == 2 {
                 assert!(
                     app.tab_preview.target.is_some(),
-                    "filmstrip permits hover cards"
+                    "thumbnail_view permits hover cards"
                 );
                 let output = frame(&mut app, egui::pos2(90.0, 16.0), 4.7, false);
                 assert!(
@@ -1884,15 +1884,15 @@ mod tests {
                         &shape.shape, egui::Shape::Text(text)
                         if text.pos.y >= 32.0 && text.galley.text().contains("preview-image.png")
                     )),
-                    "hover caption remains rendered above the filmstrip"
+                    "hover caption remains rendered above the thumbnail_view"
                 );
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
             } else {
                 assert!(app.tab_preview.target.is_none() && app.tab_preview.texture.is_none());
             }
             app.palette_open = false;
 
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
         }
     }
 }

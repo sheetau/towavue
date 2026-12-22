@@ -33,7 +33,7 @@ fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
 }
 
 fn frame(
-    strip: &mut Filmstrip,
+    strip: &mut ThumbnailView,
     context: &Context,
     snapshot: &FolderSnapshot,
     current: &Path,
@@ -85,9 +85,9 @@ fn card(output: &egui::FullOutput, name: &str) -> Rect {
 }
 
 #[test]
-fn filmstrip_navigation_eases_but_reopening_and_media_handoff_snap() {
+fn thumbnail_view_navigation_eases_but_reopening_and_media_handoff_snap() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_navigation_eases_but_reopening_and_media_handoff_snap",
+        "thumbnail_view::drag_tests::thumbnail_view_navigation_eases_but_reopening_and_media_handoff_snap",
     ) else {
         return;
     };
@@ -102,10 +102,10 @@ fn filmstrip_navigation_eases_but_reopening_and_media_handoff_snap() {
         context.set_pixels_per_point(density);
         context.enable_accesskit();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         let mut time = 0.0;
-        let mut render = |strip: &mut Filmstrip, current: usize, events, elapsed| {
+        let mut render = |strip: &mut ThumbnailView, current: usize, events, elapsed| {
             time += elapsed;
             let mut raw = input(events);
             raw.time = Some(time);
@@ -240,19 +240,20 @@ fn filmstrip_navigation_eases_but_reopening_and_media_handoff_snap() {
 }
 
 #[test]
-fn local_file_drag_keeps_filmstrip_focus_until_normal_pointer_motion_resumes() {
+fn local_file_drag_keeps_thumbnail_view_focus_until_normal_pointer_motion_resumes() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::local_file_drag_keeps_filmstrip_focus_until_normal_pointer_motion_resumes",
+        "thumbnail_view::drag_tests::local_file_drag_keeps_thumbnail_view_focus_until_normal_pointer_motion_resumes",
     ) else {
         return;
     };
     let snapshot = snapshot(&root);
     let context = crate::fonts::test_context();
     context.enable_accesskit();
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("strip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("strip");
     let mut pointer = crate::file_drop::DragPointer::default();
-    let mut render = |strip: &mut Filmstrip, events, local| {
+    let mut render = |strip: &mut ThumbnailView, events, local| {
         let mut raw = input(events);
         if local {
             raw.hovered_files.push(egui::HoveredFile::default());
@@ -292,9 +293,9 @@ fn local_file_drag_keeps_filmstrip_focus_until_normal_pointer_motion_resumes() {
 }
 
 #[test]
-fn filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom() {
+fn thumbnail_view_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom",
+        "thumbnail_view::drag_tests::thumbnail_view_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom",
     ) else {
         return;
     };
@@ -309,10 +310,10 @@ fn filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom() {
         context.set_pixels_per_point(density);
         context.enable_accesskit();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         let mut time = 0.0;
-        let mut render = |strip: &mut Filmstrip, events| {
+        let mut render = |strip: &mut ThumbnailView, events| {
             time += 1.0 / 60.0;
             let mut raw = input(events);
             raw.time = Some(time);
@@ -396,9 +397,9 @@ fn filmstrip_keyboard_motion_owns_selection_and_only_one_thumbnail_zoom() {
 }
 
 #[test]
-fn filmstrip_loading_keeps_fixed_columns_during_swipes_and_coasts() {
+fn thumbnail_view_loading_keeps_fixed_columns_during_swipes_and_coasts() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_loading_keeps_fixed_columns_during_swipes_and_coasts",
+        "thumbnail_view::drag_tests::thumbnail_view_loading_keeps_fixed_columns_during_swipes_and_coasts",
     ) else {
         return;
     };
@@ -411,11 +412,11 @@ fn filmstrip_loading_keeps_fixed_columns_during_swipes_and_coasts() {
     for coast in [false, true] {
         let contexts = [crate::fonts::test_context(), crate::fonts::test_context()];
         let mut strips = [0, 1].map(|_| {
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip")
         });
         let mut time = 0.0;
-        let mut render = |strips: &mut [Filmstrip; 2], events: Vec<egui::Event>| {
+        let mut render = |strips: &mut [ThumbnailView; 2], events: Vec<egui::Event>| {
             time += 1.0 / 60.0;
             for (strip, context) in strips.iter_mut().zip(&contexts) {
                 let mut raw = input(events.clone());
@@ -487,9 +488,9 @@ fn filmstrip_loading_keeps_fixed_columns_during_swipes_and_coasts() {
 }
 
 #[test]
-fn filmstrip_tab_views_restore_offsets_across_other_folder_previews() {
+fn thumbnail_view_tab_views_restore_offsets_across_other_folder_previews() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_tab_views_restore_offsets_across_other_folder_previews",
+        "thumbnail_view::drag_tests::thumbnail_view_tab_views_restore_offsets_across_other_folder_previews",
     ) else {
         return;
     };
@@ -508,8 +509,9 @@ fn filmstrip_tab_views_restore_offsets_across_other_folder_previews() {
     }
     let context = crate::fonts::test_context();
     context.enable_accesskit();
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("strip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("strip");
     let texture = context.load_texture(
         "portraits",
         egui::ColorImage::filled([10, 200], Color32::WHITE),
@@ -521,7 +523,7 @@ fn filmstrip_tab_views_restore_offsets_across_other_folder_previews() {
             .insert(item.path.clone(), Ok((texture.clone(), None)));
     }
     let mut time = 0.0;
-    let mut render = |strip: &mut Filmstrip, snapshot: &FolderSnapshot, events| {
+    let mut render = |strip: &mut ThumbnailView, snapshot: &FolderSnapshot, events| {
         time += 1.0 / 60.0;
         let mut raw = input(events);
         raw.time = Some(time);
@@ -579,9 +581,9 @@ fn filmstrip_tab_views_restore_offsets_across_other_folder_previews() {
 }
 
 #[test]
-fn filmstrip_scrollbar_drag_keeps_columns_fixed_through_loading_and_release() {
+fn thumbnail_view_scrollbar_drag_keeps_columns_fixed_through_loading_and_release() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_scrollbar_drag_keeps_columns_fixed_through_loading_and_release",
+        "thumbnail_view::drag_tests::thumbnail_view_scrollbar_drag_keeps_columns_fixed_through_loading_and_release",
     ) else {
         return;
     };
@@ -597,10 +599,10 @@ fn filmstrip_scrollbar_drag_keeps_columns_fixed_through_loading_and_release() {
         context.set_pixels_per_point(density);
         context.enable_accesskit();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         let mut time = 0.0;
-        let mut render = |strip: &mut Filmstrip, events| {
+        let mut render = |strip: &mut ThumbnailView, events| {
             time += 1.0 / 60.0;
             let mut raw = input(events);
             raw.time = Some(time);
@@ -683,9 +685,9 @@ fn filmstrip_scrollbar_drag_keeps_columns_fixed_through_loading_and_release() {
 }
 
 #[test]
-fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
+fn thumbnail_view_folder_updates_retain_focus_without_moving_the_viewport() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_folder_updates_retain_focus_without_moving_the_viewport",
+        "thumbnail_view::drag_tests::thumbnail_view_folder_updates_retain_focus_without_moving_the_viewport",
     ) else {
         return;
     };
@@ -695,8 +697,8 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             context.enable_accesskit();
-            app.filmstrip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            app.thumbnail_view =
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("strip");
             let mut snapshot = snapshot(&root);
             for index in 3..100 {
@@ -709,11 +711,11 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
             app.path = Some(current.clone());
             app.media_kind = Some(MediaKind::Image);
             app.folder_snapshot = Some(snapshot.clone());
-            app.filmstrip_open = true;
+            app.thumbnail_view_open = true;
             let draw = |app: &mut Application<_>, snapshot: &FolderSnapshot, events| {
                 let mut actions = Vec::new();
                 let output = context.run_ui(input(events), |_| {
-                    app.filmstrip.show_legacy_horizontal(
+                    app.thumbnail_view.show_legacy_horizontal(
                         &context,
                         context.content_rect(),
                         Some(snapshot),
@@ -722,7 +724,7 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
                         &mut actions,
                     );
                     if discard && context.current_pass_index() == 0 {
-                        context.request_discard("relocated filmstrip focus");
+                        context.request_discard("relocated thumbnail_view focus");
                     }
                 });
                 (output, actions)
@@ -738,7 +740,7 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
                     card(&output, "other.png").center(),
                 )],
             );
-            let offset = app.filmstrip.scroll_offset;
+            let offset = app.thumbnail_view.scroll_offset;
             for target in [99, 1] {
                 let index = snapshot
                     .items
@@ -760,9 +762,9 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
                         .expect("relocated focused card")
                         .1;
                     assert_eq!(node.label(), Some("other.png"));
-                    assert_eq!(app.filmstrip.scroll_offset, offset, "target {target}");
+                    assert_eq!(app.thumbnail_view.scroll_offset, offset, "target {target}");
                     assert!(
-                        app.filmstrip.card_paths.len() < 12,
+                        app.thumbnail_view.card_paths.len() < 12,
                         "keep virtualization bounded"
                     );
                 }
@@ -775,10 +777,10 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
                 };
                 assert!(
                     draw(&mut app, &snapshot, vec![enter]).1
-                        == vec![UiAction::OpenFilmstripMedia(focused.clone(), false)]
+                        == vec![UiAction::OpenThumbnailViewMedia(focused.clone(), false)]
                 );
             }
-            let before = app.filmstrip.scroll_offset;
+            let before = app.thumbnail_view.scroll_offset;
             draw(
                 &mut app,
                 &snapshot,
@@ -796,13 +798,13 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
                 draw(&mut app, &snapshot, vec![]);
             }
             assert!(
-                app.filmstrip.scroll_offset > before + 50.0,
+                app.thumbnail_view.scroll_offset > before + 50.0,
                 "manual scrolling must not recenter focus"
             );
             app.apply_folder_snapshot(snapshot.clone());
             draw(&mut app, &snapshot, vec![]);
             assert!(
-                app.filmstrip.scroll_offset > before + 50.0,
+                app.thumbnail_view.scroll_offset > before + 50.0,
                 "an unchanged refresh must not recenter focus"
             );
         }
@@ -810,9 +812,9 @@ fn filmstrip_folder_updates_retain_focus_without_moving_the_viewport() {
 }
 
 #[test]
-fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
+fn thumbnail_view_tab_navigation_uses_current_order_after_folder_updates() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_tab_navigation_uses_current_order_after_folder_updates",
+        "thumbnail_view::drag_tests::thumbnail_view_tab_navigation_uses_current_order_after_folder_updates",
     ) else {
         return;
     };
@@ -824,7 +826,7 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                     let context = crate::fonts::test_context();
                     context.set_pixels_per_point(density);
                     context.enable_accesskit();
-                    app.filmstrip = Filmstrip::new(
+                    app.thumbnail_view = ThumbnailView::new(
                         PreviewCache::new(root.join("cache")).expect("cache"),
                         || {},
                     )
@@ -835,10 +837,10 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                     app.path = Some(current.clone());
                     app.media_kind = Some(MediaKind::Image);
                     app.folder_snapshot = Some(snapshot.clone());
-                    app.filmstrip_open = true;
+                    app.thumbnail_view_open = true;
                     for _ in 0..3 {
                         frame(
-                            &mut app.filmstrip,
+                            &mut app.thumbnail_view,
                             &context,
                             &snapshot,
                             &current,
@@ -847,7 +849,7 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                         );
                     }
                     let output = frame(
-                        &mut app.filmstrip,
+                        &mut app.thumbnail_view,
                         &context,
                         &snapshot,
                         &current,
@@ -857,7 +859,7 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                     .0;
                     let position = card(&output, "other.png").center();
                     frame(
-                        &mut app.filmstrip,
+                        &mut app.thumbnail_view,
                         &context,
                         &snapshot,
                         &current,
@@ -886,12 +888,12 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                         Default::default(),
                     );
                     let texture_id = texture.id();
-                    app.filmstrip
+                    app.thumbnail_view
                         .previews
                         .insert(focused.clone(), Ok((texture, None)));
                     app.apply_folder_snapshot(snapshot.clone());
                     assert_eq!(
-                        app.filmstrip
+                        app.thumbnail_view
                             .previews
                             .get(&focused)
                             .and_then(|preview| preview.as_ref().ok())
@@ -926,7 +928,7 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                             },
                         )]),
                         |_| {
-                            app.filmstrip.show_legacy_horizontal(
+                            app.thumbnail_view.show_legacy_horizontal(
                                 &context,
                                 context.content_rect(),
                                 Some(&snapshot),
@@ -942,7 +944,7 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                     assert!(actions.is_empty());
                     if change == "remove_focus" {
                         assert!(
-                            !app.filmstrip.previews.contains_key(&focused),
+                            !app.thumbnail_view.previews.contains_key(&focused),
                             "removed cards must release their preview"
                         );
                     }
@@ -963,14 +965,14 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
                     }
                     assert!(
                         frame(
-                            &mut app.filmstrip,
+                            &mut app.thumbnail_view,
                             &context,
                             &snapshot,
                             &current,
                             true,
                             input(vec![key(egui::Key::Enter, egui::Modifiers::NONE)])
                         )
-                        .1 == vec![UiAction::OpenFilmstripMedia(expected.clone(), false)]
+                        .1 == vec![UiAction::OpenThumbnailViewMedia(expected.clone(), false)]
                     );
                 }
             }
@@ -979,9 +981,9 @@ fn filmstrip_tab_navigation_uses_current_order_after_folder_updates() {
 }
 
 #[test]
-fn filmstrip_tab_navigation_wraps_without_focusing_background_controls() {
+fn thumbnail_view_tab_navigation_wraps_without_focusing_background_controls() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_tab_navigation_wraps_without_focusing_background_controls",
+        "thumbnail_view::drag_tests::thumbnail_view_tab_navigation_wraps_without_focusing_background_controls",
     ) else {
         return;
     };
@@ -997,7 +999,7 @@ fn filmstrip_tab_navigation_wraps_without_focusing_background_controls() {
     app.displayed_tab = Some(tab);
     app.state = PlaybackState::Paused;
     app.folder_snapshot = Some(snapshot.clone());
-    app.dispatch(CommandId::ToggleFilmstrip);
+    app.dispatch(CommandId::ToggleFolderView);
     let discard = std::cell::Cell::new(false);
     let draw = |app: &mut Application<_>, events| {
         let mut actions = Vec::new();
@@ -1044,11 +1046,11 @@ fn filmstrip_tab_navigation_wraps_without_focusing_background_controls() {
                 assert_eq!(
                     focused.1.label(),
                     Some(display_name(&snapshot.items[index].path).as_str()),
-                    "Tab stays in filmstrip and follows folder order; shift={shift}"
+                    "Tab stays in thumbnail_view and follows folder order; shift={shift}"
                 );
                 assert_eq!(app.path.as_ref(), Some(&source));
                 assert_eq!(app.tabs.active().map(|tab| tab.id), Some(tab));
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
             }
         }
     }
@@ -1113,7 +1115,7 @@ fn filmstrip_tab_navigation_wraps_without_focusing_background_controls() {
     for _ in 0..40 {
         draw(&mut app, vec![]);
     }
-    assert!(app.filmstrip.scroll_target.is_none());
+    assert!(app.thumbnail_view.scroll_target.is_none());
     let tree = draw(&mut app, vec![]);
     let hovered = tree
         .nodes
@@ -1153,9 +1155,9 @@ fn filmstrip_tab_navigation_wraps_without_focusing_background_controls() {
 }
 
 #[test]
-fn filmstrip_open_and_image_handoff_keep_first_frame_geometry() {
+fn thumbnail_view_open_and_image_handoff_keep_first_frame_geometry() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_open_and_image_handoff_keep_first_frame_geometry",
+        "thumbnail_view::drag_tests::thumbnail_view_open_and_image_handoff_keep_first_frame_geometry",
     ) else {
         return;
     };
@@ -1210,7 +1212,7 @@ fn first_frame_trial(
                     egui::TextureOptions::LINEAR,
                 );
                 for item in &snapshot.items {
-                    app.filmstrip
+                    app.thumbnail_view
                         .previews
                         .insert(item.path.clone(), Ok((preview.clone(), None)));
                 }
@@ -1269,19 +1271,19 @@ fn first_frame_trial(
                 assert_eq!(context.pixels_per_point(), density);
                 assert_eq!(baseline.len(), if reading { 2 } else { 1 });
                 for _ in 0..3 {
-                    app.dispatch(CommandId::ToggleFilmstrip);
-                    assert!(app.filmstrip_open);
+                    app.dispatch(CommandId::ToggleFolderView);
+                    assert!(app.thumbnail_view_open);
                     let (first, first_pixels) = draw(&mut app);
                     if let Some(directory) = std::env::var_os("TOWAVUE_REFERENCE_RENDER_DIR") {
                         std::fs::write(
                             PathBuf::from(directory).join(format!(
-                                "filmstrip-{}x{}.rgba",
+                                "thumbnail_view-{}x{}.rgba",
                                 (960.0 * density) as usize,
                                 (576.0 * density) as usize,
                             )),
                             &first_pixels,
                         )
-                        .expect("Filmstrip GPU readback");
+                        .expect("ThumbnailView GPU readback");
                     }
                     let previews = meshes(&first, preview.id());
                     assert_eq!(
@@ -1294,12 +1296,12 @@ fn first_frame_trial(
                         assert_eq!(
                             bars(&output),
                             bars(&first),
-                            "scrollbars must not fade in after the filmstrip"
+                            "scrollbars must not fade in after the thumbnail_view"
                         );
                         assert_eq!(
                             meshes(&output, preview.id()),
                             previews,
-                            "filmstrip must not jump or fade after opening"
+                            "thumbnail_view must not jump or fade after opening"
                         );
                         assert_eq!(
                             meshes(&output, image_id),
@@ -1312,7 +1314,7 @@ fn first_frame_trial(
                             {
                                 std::fs::write(
                                     PathBuf::from(directory).join(format!(
-                                        "filmstrip-next-{}x{}.rgba",
+                                        "thumbnail_view-next-{}x{}.rgba",
                                         (960.0 * density) as usize,
                                         (576.0 * density) as usize
                                     )),
@@ -1364,12 +1366,15 @@ fn first_frame_trial(
                         }
                     }
                     assert_eq!(meshes(&first, image_id), baseline);
-                    app.close_filmstrip();
+                    app.close_thumbnail_view();
                     assert_eq!(meshes(&draw(&mut app).0, image_id), baseline);
                     assert!(app.pending_folder.is_some(), "refresh stays unresolved");
-                    assert!(app.filmstrip.visible.is_empty(), "background work stops");
+                    assert!(
+                        app.thumbnail_view.visible.is_empty(),
+                        "background work stops"
+                    );
                     assert_eq!(
-                        app.filmstrip.previews.len(),
+                        app.thumbnail_view.previews.len(),
                         3,
                         "reopening keeps ready previews"
                     );
@@ -1386,15 +1391,15 @@ fn first_frame_trial(
                 app.image_handoff = None;
                 assert_eq!(meshes(&draw(&mut app).0, image_id), baseline);
                 for item in &snapshot.items {
-                    app.filmstrip
+                    app.thumbnail_view
                         .previews
                         .insert(item.path.clone(), Ok((preview.clone(), None)));
                 }
-                app.filmstrip_open = true;
+                app.thumbnail_view_open = true;
                 assert_eq!(meshes(&draw(&mut app).0, preview.id()).len(), 3);
                 app.apply_folder_snapshot(snapshot.clone());
                 assert_eq!(
-                    app.filmstrip.previews.len(),
+                    app.thumbnail_view.previews.len(),
                     3,
                     "Shell refresh must retain previews until replacements arrive"
                 );
@@ -1423,10 +1428,10 @@ fn first_frame_trial(
 
 #[test]
 #[ignore = "requires hardware D3D11; generated image and previews only"]
-fn gpu_filmstrip_first_frame_matches_subsequent_presentations() {
+fn gpu_thumbnail_view_first_frame_matches_subsequent_presentations() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::gpu_filmstrip_first_frame_matches_subsequent_presentations",
+        "thumbnail_view::drag_tests::gpu_thumbnail_view_first_frame_matches_subsequent_presentations",
     ) else {
         return;
     };
@@ -1474,7 +1479,7 @@ fn gpu_filmstrip_first_frame_matches_subsequent_presentations() {
                 pixels
             });
             eprintln!(
-                "PASS filmstrip GPU: {frames} frames, 36 compared opens, 108 exact first/subsequent whole-surface comparisons, 12 held refreshes; hidden window, generated images, no physical input"
+                "PASS thumbnail_view GPU: {frames} frames, 36 compared opens, 108 exact first/subsequent whole-surface comparisons, 12 held refreshes; hidden window, generated images, no physical input"
             );
             event_loop.exit();
         }
@@ -1491,10 +1496,10 @@ fn gpu_filmstrip_first_frame_matches_subsequent_presentations() {
 
 #[test]
 #[ignore = "requires hardware D3D11; owned files and real preview/image workers"]
-fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
+fn gpu_thumbnail_view_refresh_completions_preserve_displayed_pixels() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::gpu_filmstrip_refresh_completions_preserve_displayed_pixels",
+        "thumbnail_view::drag_tests::gpu_thumbnail_view_refresh_completions_preserve_displayed_pixels",
     ) else {
         return;
     };
@@ -1553,7 +1558,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                     app.reading_mode = reading;
                     app.reading_settings.page_count = 2;
                     app.reading_settings.first_page_count = 2;
-                    app.filmstrip_open = true;
+                    app.thumbnail_view_open = true;
                     app.rebuild_reading_pages();
                     let mut frame_number = 0;
                     let media_bounds = std::cell::Cell::new(Rect::NOTHING);
@@ -1579,7 +1584,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                                     }
                                     _ => None,
                                 })
-                                .expect("filmstrip covers the media panel"),
+                                .expect("thumbnail_view covers the media panel"),
                         );
                         renderer
                             .resize_surface((960.0 * density) as u32, (576.0 * density) as u32)
@@ -1596,7 +1601,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                     draw(&mut app);
                     let deadline = Instant::now() + Duration::from_secs(10);
                     while app.image_loading
-                        || app.filmstrip.previews.len() != 3
+                        || app.thumbnail_view.previews.len() != 3
                         || app
                             .status_file_details
                             .get(app.status_file_source())
@@ -1630,7 +1635,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                             .items
                             .iter()
                             .map(|item| {
-                                app.filmstrip.previews[&item.path]
+                                app.thumbnail_view.previews[&item.path]
                                     .as_ref()
                                     .expect("preview")
                                     .0
@@ -1638,7 +1643,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                             })
                             .collect();
                         app.apply_folder_snapshot(self.snapshot.clone());
-                        assert_eq!(app.filmstrip.refreshing.len(), 3);
+                        assert_eq!(app.thumbnail_view.refreshing.len(), 3);
                         if reading {
                             assert!(app.image_loading && app.image_handoff.is_some());
                         }
@@ -1681,7 +1686,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                                 "refresh pixels: density={density}, reading={reading}, cycle={cycle}, bounds={bounds:?}"
                             );
                             compared += 1;
-                            if !app.image_loading && app.filmstrip.refreshing.is_empty() {
+                            if !app.image_loading && app.thumbnail_view.refreshing.is_empty() {
                                 assert!(
                                     pixels == baseline,
                                     "completed refresh must also restore chrome: density={density}, reading={reading}, cycle={cycle}"
@@ -1695,7 +1700,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                         }
                         for (item, old) in self.snapshot.items.iter().zip(old) {
                             assert_ne!(
-                                app.filmstrip.previews[&item.path]
+                                app.thumbnail_view.previews[&item.path]
                                     .as_ref()
                                     .expect("replacement")
                                     .0
@@ -1710,7 +1715,7 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
                 }
             }
             eprintln!(
-                "PASS filmstrip refresh: {compared} media-surface comparisons, 18 completed whole-surface comparisons, {replacements} real-worker texture replacements; 18 refreshes, normal/reading at 1/1.25/2x; hidden GPU, owned files, no physical-input claim"
+                "PASS thumbnail_view refresh: {compared} media-surface comparisons, 18 completed whole-surface comparisons, {replacements} real-worker texture replacements; 18 refreshes, normal/reading at 1/1.25/2x; hidden GPU, owned files, no physical-input claim"
             );
             event_loop.exit();
         }
@@ -1726,9 +1731,9 @@ fn gpu_filmstrip_refresh_completions_preserve_displayed_pixels() {
 }
 
 #[test]
-fn filmstrip_highlights_one_target_and_limits_names_to_two_lines_below_the_preview() {
+fn thumbnail_view_highlights_one_target_and_limits_names_to_two_lines_below_the_preview() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_highlights_one_target_and_limits_names_to_two_lines_below_the_preview",
+        "thumbnail_view::drag_tests::thumbnail_view_highlights_one_target_and_limits_names_to_two_lines_below_the_preview",
     ) else {
         return;
     };
@@ -1743,7 +1748,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     let context = crate::fonts::test_context();
     context.set_pixels_per_point(density);
     context.enable_accesskit();
-    let frame = |strip: &mut Filmstrip,
+    let frame = |strip: &mut ThumbnailView,
                  context: &Context,
                  snapshot: &FolderSnapshot,
                  current: &Path,
@@ -1760,7 +1765,7 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
                 &mut actions,
             );
             if discard && context.current_pass_index() == 0 {
-                context.request_discard("unified filmstrip target survives layout passes");
+                context.request_discard("unified thumbnail_view target survives layout passes");
             }
         });
         if discard {
@@ -1772,8 +1777,9 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     snapshot.items[1].path = root.join(format!("{}.png", "長いファイル名と詳細な説明-".repeat(6)));
     let current = &snapshot.items[0].path;
     let name = display_name(&snapshot.items[1].path);
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("filmstrip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("thumbnail_view");
     for _ in 0..3 {
         frame(
             &mut strip,
@@ -1882,11 +1888,11 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     let opened = |actions: Vec<UiAction>, expected: &Path| {
         assert_eq!(actions.len(), 1, "activation occurs once");
         assert!(
-            matches!(&actions[0], UiAction::OpenFilmstripMedia(path, false) if path == expected),
+            matches!(&actions[0], UiAction::OpenThumbnailViewMedia(path, false) if path == expected),
             "expected {}, received {:?}; density={density}, discard={discard}",
             expected.display(),
             match &actions[0] {
-                UiAction::OpenFilmstripMedia(path, _) => Some(path),
+                UiAction::OpenThumbnailViewMedia(path, _) => Some(path),
                 _ => None,
             }
         );
@@ -2102,9 +2108,9 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
 }
 
 #[test]
-fn filmstrip_allows_logo_menu_for_pointer_keyboard_and_accessibility() {
+fn thumbnail_view_allows_logo_menu_for_pointer_keyboard_and_accessibility() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_allows_logo_menu_for_pointer_keyboard_and_accessibility",
+        "thumbnail_view::drag_tests::thumbnail_view_allows_logo_menu_for_pointer_keyboard_and_accessibility",
     ) else {
         return;
     };
@@ -2128,7 +2134,7 @@ fn filmstrip_allows_logo_menu_for_pointer_keyboard_and_accessibility() {
             output
         };
         for open in [true, false] {
-            app.filmstrip_open = open;
+            app.thumbnail_view_open = open;
             for _ in 0..3 {
                 render(&mut app, vec![]);
             }
@@ -2169,17 +2175,17 @@ fn filmstrip_allows_logo_menu_for_pointer_keyboard_and_accessibility() {
             render(&mut app, vec![key(egui::Key::Escape)]);
             assert!(!node.is_disabled(), "accessible availability");
             assert_eq!(
-                app.filmstrip_open, open,
-                "menu input does not close filmstrip"
+                app.thumbnail_view_open, open,
+                "menu input does not close thumbnail_view"
             );
         }
     }
 }
 
 #[test]
-fn filmstrip_disables_underlying_seek_hover_and_input_until_closed() {
+fn thumbnail_view_disables_underlying_seek_hover_and_input_until_closed() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_disables_underlying_seek_hover_and_input_until_closed",
+        "thumbnail_view::drag_tests::thumbnail_view_disables_underlying_seek_hover_and_input_until_closed",
     ) else {
         return;
     };
@@ -2204,7 +2210,7 @@ fn filmstrip_disables_underlying_seek_hover_and_input_until_closed() {
     };
     let position = egui::pos2(900.0, 550.0);
     for open in [false, true, false] {
-        app.filmstrip_open = open;
+        app.thumbnail_view_open = open;
         for _ in 0..3 {
             render(&mut app, vec![egui::Event::PointerMoved(position)]);
         }
@@ -2212,7 +2218,7 @@ fn filmstrip_disables_underlying_seek_hover_and_input_until_closed() {
         assert_eq!(
             output.platform_output.cursor_icon == egui::CursorIcon::PointingHand,
             !open,
-            "seek hover cursor, filmstrip={open}"
+            "seek hover cursor, thumbnail_view={open}"
         );
         assert_eq!(
             output
@@ -2220,7 +2226,7 @@ fn filmstrip_disables_underlying_seek_hover_and_input_until_closed() {
                 .iter()
                 .any(|shape| matches!(shape.shape, egui::Shape::Circle(_))),
             !open,
-            "seek hover thumb, filmstrip={open}"
+            "seek hover thumb, thumbnail_view={open}"
         );
         let slider = output
             .platform_output
@@ -2248,19 +2254,23 @@ fn filmstrip_disables_underlying_seek_hover_and_input_until_closed() {
             assert_eq!(
                 actions.is_empty(),
                 open,
-                "accessible seek, filmstrip={open}"
+                "accessible seek, thumbnail_view={open}"
             );
         }
         render(&mut app, vec![pointer(position, true)]);
         let (_, actions) = render(&mut app, vec![pointer(position, false)]);
-        assert_eq!(actions.is_empty(), open, "pointer seek, filmstrip={open}");
+        assert_eq!(
+            actions.is_empty(),
+            open,
+            "pointer seek, thumbnail_view={open}"
+        );
     }
 }
 
 #[test]
-fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards() {
+fn thumbnail_view_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards",
+        "thumbnail_view::drag_tests::thumbnail_view_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards",
     ) else {
         return;
     };
@@ -2269,11 +2279,12 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
     context.enable_accesskit();
     let snapshot = snapshot(&root);
     let current = &snapshot.items[1].path;
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("filmstrip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("thumbnail_view");
     let media = Rect::from_min_max(egui::pos2(0.0, 40.0), egui::pos2(960.0, 536.0));
     let mut time = 0.0;
-    let mut render = |strip: &mut Filmstrip, enabled, events| {
+    let mut render = |strip: &mut ThumbnailView, enabled, events| {
         let mut actions = Vec::new();
         let output = context.run_ui(
             egui::RawInput {
@@ -2408,7 +2419,7 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
         app.path = Some(current.clone());
         app.media_kind = Some(kind);
         app.folder_snapshot = Some(snapshot.clone());
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         for fullscreen in [false, true] {
             app.fullscreen = fullscreen;
             for _ in 0..3 {
@@ -2427,7 +2438,7 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
                     // The fixed browser header and scrolling strip paint
                     // adjacent dim regions over the same media panel.
                     .reduce(Rect::union)
-                    .expect("filmstrip dim");
+                    .expect("thumbnail_view dim");
                 assert_eq!(bounds.left(), 0.0);
                 assert_eq!(bounds.right(), 960.0);
                 if fullscreen {
@@ -2449,9 +2460,9 @@ fn filmstrip_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_cards
 }
 
 #[test]
-fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
+fn thumbnail_view_clicks_dismiss_and_background_open_preserves_the_current_edit() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit",
+        "thumbnail_view::drag_tests::thumbnail_view_clicks_dismiss_and_background_open_preserves_the_current_edit",
     ) else {
         return;
     };
@@ -2476,7 +2487,7 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
         app.media_kind = Some(MediaKind::Image);
         app.displayed_tab = Some(tab);
         app.folder_snapshot = Some(snapshot.clone());
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.edits
             .entry(tab)
             .or_default()
@@ -2485,7 +2496,7 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
         let generation = app.media_generation;
         for _ in 0..3 {
             frame(
-                &mut app.filmstrip,
+                &mut app.thumbnail_view,
                 &context,
                 &snapshot,
                 source,
@@ -2494,7 +2505,7 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
             );
         }
         let output = frame(
-            &mut app.filmstrip,
+            &mut app.thumbnail_view,
             &context,
             &snapshot,
             source,
@@ -2503,14 +2514,14 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
         )
         .0;
         let point = card(&output, &display_name(target)).center();
-        let offset = app.filmstrip.scroll_offset;
-        let focus = app.filmstrip.focus.clone();
-        let visible = app.filmstrip.visible.clone();
-        let return_focus = Some((generation, egui::Id::new("filmstrip-origin")));
-        app.filmstrip_return_focus = return_focus;
+        let offset = app.thumbnail_view.scroll_offset;
+        let focus = app.thumbnail_view.focus.clone();
+        let visible = app.thumbnail_view.visible.clone();
+        let return_focus = Some((generation, egui::Id::new("thumbnail_view-origin")));
+        app.thumbnail_view_return_focus = return_focus;
         for pressed in [true, false] {
             let (_, actions) = frame(
-                &mut app.filmstrip,
+                &mut app.thumbnail_view,
                 &context,
                 &snapshot,
                 source,
@@ -2530,19 +2541,19 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
             }
         }
         assert_eq!(
-            app.filmstrip_open,
+            app.thumbnail_view_open,
             button == egui::PointerButton::Middle,
-            "primary clicks dismiss; background opening keeps filmstrip open"
+            "primary clicks dismiss; background opening keeps thumbnail_view open"
         );
         assert_eq!(app.tabs.active().expect("current tab").id, tab);
         assert_eq!(app.path.as_ref(), Some(source));
         assert_eq!(app.media_generation, generation);
         assert_eq!(app.edits[&tab], history);
         if button == egui::PointerButton::Middle {
-            assert_eq!(app.filmstrip.scroll_offset, offset);
-            assert_eq!(app.filmstrip.focus, focus);
-            assert_eq!(app.filmstrip.visible, visible);
-            assert_eq!(app.filmstrip_return_focus, return_focus);
+            assert_eq!(app.thumbnail_view.scroll_offset, offset);
+            assert_eq!(app.thumbnail_view.focus, focus);
+            assert_eq!(app.thumbnail_view.visible, visible);
+            assert_eq!(app.thumbnail_view_return_focus, return_focus);
             assert_eq!(app.tabs.tabs().len(), 2);
             let added = &app.tabs.tabs()[1];
             assert_eq!(
@@ -2559,15 +2570,15 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
                 let output = context.run_ui(input(vec![]), |ui| {
                     app.draw_ui(ui, &mut Vec::new());
                 });
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
                 assert!(
                     output.shapes.iter().any(|shape| matches!(&shape.shape,
                         egui::Shape::Rect(rect) if rect.fill == Color32::from_black_alpha(204)
                     )),
-                    "filmstrip remains drawn after background opening"
+                    "thumbnail_view remains drawn after background opening"
                 );
                 assert_eq!(app.tabs.active().expect("current tab").id, tab);
-                assert_eq!(app.filmstrip.scroll_offset, offset);
+                assert_eq!(app.thumbnail_view.scroll_offset, offset);
                 assert_eq!(app.edits[&tab], history);
             }
         } else {
@@ -2583,9 +2594,9 @@ fn filmstrip_clicks_dismiss_and_background_open_preserves_the_current_edit() {
 }
 
 #[test]
-fn filmstrip_empty_space_keeps_open_and_respects_disabled_loading_and_drag() {
+fn thumbnail_view_empty_space_keeps_open_and_respects_disabled_loading_and_drag() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_empty_space_keeps_open_and_respects_disabled_loading_and_drag",
+        "thumbnail_view::drag_tests::thumbnail_view_empty_space_keeps_open_and_respects_disabled_loading_and_drag",
     ) else {
         return;
     };
@@ -2601,8 +2612,8 @@ fn filmstrip_empty_space_keeps_open_and_respects_disabled_loading_and_drag() {
     ] {
         let context = crate::fonts::test_context();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-                .expect("filmstrip");
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                .expect("thumbnail_view");
         let mut render = |events| {
             let mut actions = Vec::new();
             let _ = context.run_ui(input(events), |_| {
@@ -2639,9 +2650,9 @@ fn filmstrip_empty_space_keeps_open_and_respects_disabled_loading_and_drag() {
 }
 
 #[test]
-fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
+fn thumbnail_view_drag_copies_the_owned_path_once_without_a_floating_preview() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview",
+        "thumbnail_view::drag_tests::thumbnail_view_drag_copies_the_owned_path_once_without_a_floating_preview",
     ) else {
         return;
     };
@@ -2653,7 +2664,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
         });
         context.enable_accesskit();
         let original = snapshot(&root);
-        let mut browser = crate::filmstrip_browser::Browser::default();
+        let mut browser = crate::thumbnail_header::Browser::default();
         browser.query = ".png".into();
         let snapshot = browser
             .project(Some(&original))
@@ -2663,7 +2674,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
         let source = &snapshot.items[0].path;
         let target = &snapshot.items[1].path;
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         for _ in 0..3 {
             frame(&mut strip, &context, &snapshot, source, true, input(vec![]));
@@ -2710,7 +2721,7 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
                 input(vec![egui::Event::PointerMoved(moved)]),
             );
             assert!(
-                matches!(actions.as_slice(), [UiAction::DragFilmstripFile(path,generation)]
+                matches!(actions.as_slice(), [UiAction::DragThumbnailViewFile(path,generation)]
                 if path == target && *generation == snapshot.generation)
             );
             let floating = Rect::from_min_size(moved - (origin - rect.min), rect.size());
@@ -2756,9 +2767,9 @@ fn filmstrip_drag_copies_the_owned_path_once_without_a_floating_preview() {
 }
 
 #[test]
-fn filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions() {
+fn thumbnail_view_file_drag_preserves_the_original_tab_and_rejects_stale_actions() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions",
+        "thumbnail_view::drag_tests::thumbnail_view_file_drag_preserves_the_original_tab_and_rejects_stale_actions",
     ) else {
         return;
     };
@@ -2776,19 +2787,19 @@ fn filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions() {
         .push(EditOperation::RotateClockwise, MediaKind::Image);
     app.export_paths.insert(tab, root.join("saved.png"));
     app.folder_snapshot = Some(snapshot);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let tabs = app.tabs.clone();
     let edits = app.edits.clone();
     let exports = app.export_paths.clone();
     let generation = app.media_generation;
-    assert!(!app.can_drag_filmstrip_file(&target, 41));
-    assert!(!app.can_drag_filmstrip_file(&root.join("absent.png"), 42));
+    assert!(!app.can_drag_thumbnail_view_file(&target, 41));
+    assert!(!app.can_drag_thumbnail_view_file(&root.join("absent.png"), 42));
     app.palette_open = true;
-    assert!(!app.can_drag_filmstrip_file(&target, 42));
+    assert!(!app.can_drag_thumbnail_view_file(&target, 42));
     app.palette_open = false;
-    assert!(app.can_drag_filmstrip_file(&target, 42));
-    app.handle_ui_action(UiAction::DragFilmstripFile(target, 42));
-    assert!(app.filmstrip_open);
+    assert!(app.can_drag_thumbnail_view_file(&target, 42));
+    app.handle_ui_action(UiAction::DragThumbnailViewFile(target, 42));
+    assert!(app.thumbnail_view_open);
     assert_eq!(app.tabs, tabs);
     assert_eq!(app.edits, edits);
     assert_eq!(app.export_paths, exports);
@@ -2811,9 +2822,9 @@ fn filmstrip_file_drag_preserves_the_original_tab_and_rejects_stale_actions() {
 }
 
 #[test]
-fn filmstrip_drag_cancels_on_context_changes_without_replaying_the_release() {
+fn thumbnail_view_drag_cancels_on_context_changes_without_replaying_the_release() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_drag_cancels_on_context_changes_without_replaying_the_release",
+        "thumbnail_view::drag_tests::thumbnail_view_drag_cancels_on_context_changes_without_replaying_the_release",
     ) else {
         return;
     };
@@ -2823,7 +2834,7 @@ fn filmstrip_drag_cancels_on_context_changes_without_replaying_the_release() {
         let mut snapshot = snapshot(&root);
         let source = snapshot.items[0].path.clone();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         for _ in 0..3 {
             frame(
@@ -2931,8 +2942,8 @@ pub(crate) fn hardware_drag_cancel<N: Fn(AppEvent) + Send + Sync + 'static>(
 ) {
     use crate::video_rotation::tests::frame as native_frame;
     let original_snapshot = app.folder_snapshot.clone();
-    let original_open = app.filmstrip_open;
-    let original_view = app.filmstrip.take_view();
+    let original_open = app.thumbnail_view_open;
+    let original_view = app.thumbnail_view.take_view();
     let path = app.path.clone().expect("source");
     let tabs = app.tabs.clone();
     let edits = app.edits.clone();
@@ -2942,17 +2953,17 @@ pub(crate) fn hardware_drag_cancel<N: Fn(AppEvent) + Send + Sync + 'static>(
     snapshot.items[0].path = path;
     let context = app.ui_context.clone().expect("context");
     let texture = context.load_texture(
-        "native filmstrip drag",
+        "native thumbnail_view drag",
         egui::ColorImage::filled([16, 8], Color32::GREEN),
         egui::TextureOptions::LINEAR,
     );
     for item in &snapshot.items {
-        app.filmstrip
+        app.thumbnail_view
             .previews
             .insert(item.path.clone(), Ok((texture.clone(), None)));
     }
     app.folder_snapshot = Some(snapshot);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     for _ in 0..3 {
         native_frame(app, vec![]);
     }
@@ -2987,8 +2998,8 @@ pub(crate) fn hardware_drag_cancel<N: Fn(AppEvent) + Send + Sync + 'static>(
     );
     native_frame(app, vec![pointer(moved, false)]);
     app.folder_snapshot = original_snapshot;
-    app.filmstrip_open = original_open;
-    app.filmstrip.restore_view(original_view);
+    app.thumbnail_view_open = original_open;
+    app.thumbnail_view.restore_view(original_view);
     native_frame(app, vec![]);
     assert_eq!(app.tabs, tabs);
     assert_eq!(app.edits, edits);
@@ -3003,14 +3014,14 @@ pub(crate) fn hardware_drag_cancel<N: Fn(AppEvent) + Send + Sync + 'static>(
         0
     );
     eprintln!(
-        "PASS hardware filmstrip drag: stationary preview draw/cancel; unchanged tabs/history/transport/generation and CPU transfers 0; no child launched"
+        "PASS hardware thumbnail_view drag: stationary preview draw/cancel; unchanged tabs/history/transport/generation and CPU transfers 0; no child launched"
     );
 }
 
 #[test]
-fn filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() {
+fn thumbnail_view_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum",
+        "thumbnail_view::drag_tests::thumbnail_view_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum",
     ) else {
         return;
     };
@@ -3024,9 +3035,11 @@ fn filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() 
                 context.set_pixels_per_point(density);
                 context.global_style_mut(chrome::style);
                 let mut app = Application::new(None, |_| {}).expect("app");
-                app.filmstrip =
-                    Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-                        .expect("strip");
+                app.thumbnail_view = ThumbnailView::new(
+                    PreviewCache::new(root.join("cache")).expect("cache"),
+                    || {},
+                )
+                .expect("strip");
                 let mut listing = snapshot(&media);
                 for index in 3..100 {
                     let mut item = listing.items[0].clone();
@@ -3038,7 +3051,7 @@ fn filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() 
                 app.path = Some(current.clone());
                 app.media_kind = Some(MediaKind::Image);
                 app.folder_snapshot = Some(listing.clone());
-                app.filmstrip_open = true;
+                app.thumbnail_view_open = true;
                 let origin = egui::pos2(20.0, 400.0);
                 let mut offsets = Vec::new();
                 for step in 0..32 {
@@ -3073,13 +3086,18 @@ fn filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() 
                     raw.time = Some(step as f64 / 60.0);
                     let mut actions = Vec::new();
                     let _ = context.run_ui(raw, |_| {
-                        app.draw_filmstrip(&context, context.content_rect(), None, &mut actions);
+                        app.draw_thumbnail_view(
+                            &context,
+                            context.content_rect(),
+                            None,
+                            &mut actions,
+                        );
                         if discard && context.current_pass_index() == 0 {
                             context.request_discard("Shell delivery during swipe");
                         }
                     });
                     assert!(actions.is_empty());
-                    offsets.push(app.filmstrip.scroll_offset);
+                    offsets.push(app.thumbnail_view.scroll_offset);
                 }
                 assert!(
                     (offsets[9] - offsets[4] - 100.0).abs() < 0.01,
@@ -3097,9 +3115,9 @@ fn filmstrip_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() 
 }
 
 #[test]
-fn filmstrip_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_momentum() {
+fn thumbnail_view_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_momentum() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_momentum",
+        "thumbnail_view::drag_tests::thumbnail_view_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_momentum",
     ) else {
         return;
     };
@@ -3115,10 +3133,10 @@ fn filmstrip_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_moment
             }
             let current = &snapshot.items[10].path;
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("strip");
             let mut time = 0.0;
-            let mut render = |strip: &mut Filmstrip, events: Vec<egui::Event>, enabled| {
+            let mut render = |strip: &mut ThumbnailView, events: Vec<egui::Event>, enabled| {
                 time += 1.0 / 60.0;
                 let mut raw = input(events);
                 raw.time = Some(time);
@@ -3284,9 +3302,9 @@ fn filmstrip_blank_swipe_tracks_pointer_with_velocity_sensitive_brakeable_moment
 }
 
 #[test]
-fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
+fn thumbnail_view_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum",
+        "thumbnail_view::drag_tests::thumbnail_view_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum",
     ) else {
         return;
     };
@@ -3302,10 +3320,10 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
             }
             let current = &snapshot.items[20].path;
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("strip");
             let mut time = 0.0;
-            let mut render = |strip: &mut Filmstrip, events: Vec<egui::Event>| {
+            let mut render = |strip: &mut ThumbnailView, events: Vec<egui::Event>| {
                 time += 1.0 / 60.0;
                 let mut raw = input(events);
                 raw.time = Some(time);
@@ -3329,8 +3347,8 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
             for _ in 0..4 {
                 render(&mut strip, vec![egui::Event::PointerMoved(origin)]);
             }
-            let flick = |strip: &mut Filmstrip,
-                         render: &mut dyn FnMut(&mut Filmstrip, Vec<egui::Event>),
+            let flick = |strip: &mut ThumbnailView,
+                         render: &mut dyn FnMut(&mut ThumbnailView, Vec<egui::Event>),
                          direction: f32| {
                 render(
                     strip,
@@ -3482,9 +3500,9 @@ fn filmstrip_repeated_swipes_accumulate_and_pointer_departure_keeps_momentum() {
 }
 
 #[test]
-fn filmstrip_card_drag_starts_inside_and_outside_the_row() {
+fn thumbnail_view_card_drag_starts_inside_and_outside_the_row() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_card_drag_starts_inside_and_outside_the_row",
+        "thumbnail_view::drag_tests::thumbnail_view_card_drag_starts_inside_and_outside_the_row",
     ) else {
         return;
     };
@@ -3495,7 +3513,7 @@ fn filmstrip_card_drag_starts_inside_and_outside_the_row() {
         let snapshot = snapshot(&root);
         let current = &snapshot.items[0].path;
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         for _ in 0..4 {
             frame(
@@ -3567,7 +3585,7 @@ fn filmstrip_card_drag_starts_inside_and_outside_the_row() {
             );
             assert!(
                 matches!(send(vec![egui::Event::PointerMoved(end)]).as_slice(),
-                [UiAction::DragFilmstripFile(path, generation)] if path == current && *generation == snapshot.generation)
+                [UiAction::DragThumbnailViewFile(path, generation)] if path == current && *generation == snapshot.generation)
             );
             assert!(send(vec![egui::Event::PointerMoved(outside)]).is_empty());
             assert!(send(vec![pointer(outside, false)]).is_empty());
@@ -3577,9 +3595,9 @@ fn filmstrip_card_drag_starts_inside_and_outside_the_row() {
 }
 
 #[test]
-fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order() {
+fn thumbnail_view_file_mutations_keep_the_open_view_through_pending_and_changed_order() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order",
+        "thumbnail_view::drag_tests::thumbnail_view_file_mutations_keep_the_open_view_through_pending_and_changed_order",
     ) else {
         return;
     };
@@ -3623,7 +3641,7 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
             Some(towavue_runtime_windows::FileOperationSource::capture(&current).expect("version")),
         );
         app.folder_snapshot = Some(listing.clone());
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         let draw = |app: &mut Application<_>, events| {
             let mut actions = Vec::new();
             // Start with the real viewport. A first-pass zoom change would use
@@ -3635,7 +3653,7 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
                 .or_default()
                 .native_pixels_per_point = Some(density);
             let output = context.run_ui(input, |_| {
-                app.draw_filmstrip(&context, context.content_rect(), None, &mut actions);
+                app.draw_thumbnail_view(&context, context.content_rect(), None, &mut actions);
                 if context.current_pass_index() == 0 {
                     context.request_discard("mutation layout control");
                 }
@@ -3653,7 +3671,7 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
                 card(&output, &display_name(&source)).center(),
             )],
         );
-        let offset = app.filmstrip.scroll_offset;
+        let offset = app.thumbnail_view.scroll_offset;
         assert!(offset > 500.0, "fixture has a nontrivial viewport");
         let original =
             towavue_runtime_windows::FileOperationSource::capture(&source).expect("source");
@@ -3680,7 +3698,7 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         assert!(app.pending_folder.is_some());
         draw(&mut app, vec![]);
         assert!(
-            (app.filmstrip.scroll_offset - offset).abs() < 1.0,
+            (app.thumbnail_view.scroll_offset - offset).abs() < 1.0,
             "pending rename retains offset"
         );
         let index = listing
@@ -3699,12 +3717,12 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
             draw(&mut app, vec![]);
         }
         assert!(
-            (app.filmstrip.scroll_offset - offset).abs() < 1.0,
+            (app.thumbnail_view.scroll_offset - offset).abs() < 1.0,
             "renamed card does not pull the viewport to its new index"
         );
-        assert!(app.filmstrip_open);
-        assert!(app.filmstrip_target(&renamed).is_some());
-        assert!(app.filmstrip_target(&source).is_none());
+        assert!(app.thumbnail_view_open);
+        assert!(app.thumbnail_view_target(&renamed).is_some());
+        assert!(app.thumbnail_view_target(&source).is_none());
         assert_eq!(
             app.path.as_ref(),
             Some(if active_source { &renamed } else { &current })
@@ -3732,7 +3750,7 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
             }),
         );
         draw(&mut app, vec![]);
-        assert!((app.filmstrip.scroll_offset - offset).abs() < 1.0);
+        assert!((app.thumbnail_view.scroll_offset - offset).abs() < 1.0);
         listing.items.retain(|item| item.path != renamed);
         if active_source {
             listing.folder_path = destination.clone();
@@ -3757,17 +3775,17 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
             draw(&mut app, vec![]);
         }
         assert!(
-            (app.filmstrip.scroll_offset - offset).abs() < 1.0,
+            (app.thumbnail_view.scroll_offset - offset).abs() < 1.0,
             "move keeps the viewport, including a new current folder"
         );
-        assert!(app.filmstrip_open);
+        assert!(app.thumbnail_view_open);
         assert_eq!(
             app.path.as_ref(),
             Some(if active_source { &moved } else { &current })
         );
         assert_eq!(app.tabs.active_id(), Some(id));
-        assert!(app.filmstrip_target(&renamed).is_none());
-        assert_eq!(app.filmstrip_target(&moved).is_some(), active_source);
+        assert!(app.thumbnail_view_target(&renamed).is_none());
+        assert_eq!(app.thumbnail_view_target(&moved).is_some(), active_source);
 
         let removed = if active_source {
             moved.clone()
@@ -3788,24 +3806,30 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
             assert!(Instant::now() < deadline, "preview readers drained");
             std::thread::sleep(Duration::from_millis(2));
         }
-        let preview_count = app.filmstrip.previews.len();
-        assert!(app.filmstrip.preparation.is_none() && app.filmstrip.recent_preparation.is_none());
+        let preview_count = app.thumbnail_view.previews.len();
         assert!(
-            app.filmstrip
+            app.thumbnail_view.preparation.is_none()
+                && app.thumbnail_view.recent_preparation.is_none()
+        );
+        assert!(
+            app.thumbnail_view
                 .previews
                 .keys()
-                .all(|path| app.filmstrip.refreshing.contains(path)),
+                .all(|path| app.thumbnail_view.refreshing.contains(path)),
             "held previews must be revalidated after publication, including Gallery reuse"
         );
         for _ in 0..3 {
             let held = draw(&mut app, vec![]);
-            assert!(held.shapes.len() > 20, "frozen Filmstrip remains painted");
-            assert_eq!(app.filmstrip.previews.len(), preview_count);
+            assert!(
+                held.shapes.len() > 20,
+                "frozen ThumbnailView remains painted"
+            );
+            assert_eq!(app.thumbnail_view.previews.len(), preview_count);
             assert!(
                 app.source_readers_idle(),
                 "frozen paints cannot restart preview readers"
             );
-            assert!((app.filmstrip.scroll_offset - offset).abs() < 1.0);
+            assert!((app.thumbnail_view.scroll_offset - offset).abs() < 1.0);
         }
         let retained = active_source.then(|| {
             towavue_runtime_windows::RetainedSource::capture(&expected).expect("held original")
@@ -3829,13 +3853,13 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         for _ in 0..3 {
             draw(&mut app, vec![]);
         }
-        assert!(app.filmstrip_open);
+        assert!(app.thumbnail_view_open);
         assert!(
-            (app.filmstrip.scroll_offset - offset).abs() < 1.0,
+            (app.thumbnail_view.scroll_offset - offset).abs() < 1.0,
             "deleted card must not reset the viewport"
         );
         assert_eq!(app.current_source_deleted(), active_source);
-        assert_eq!(app.filmstrip_target(&removed).is_some(), active_source);
+        assert_eq!(app.thumbnail_view_target(&removed).is_some(), active_source);
         assert!(
             app.folder_snapshot
                 .as_ref()
@@ -3846,15 +3870,15 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
         );
         if active_source {
             let deleted = &app.deleted_sources[&id];
-            let first = app.filmstrip.deleted_snapshot(deleted, Some(&listing));
-            let repeated = app.filmstrip.deleted_snapshot(deleted, Some(&listing));
+            let first = app.thumbnail_view.deleted_snapshot(deleted, Some(&listing));
+            let repeated = app.thumbnail_view.deleted_snapshot(deleted, Some(&listing));
             assert!(
                 std::sync::Arc::ptr_eq(&first, &repeated),
                 "idle paints reuse the merged held view"
             );
             listing.generation += 1;
             listing.items.reverse();
-            let refreshed = app.filmstrip.deleted_snapshot(deleted, Some(&listing));
+            let refreshed = app.thumbnail_view.deleted_snapshot(deleted, Some(&listing));
             assert!(!std::sync::Arc::ptr_eq(&first, &refreshed));
             assert_eq!(
                 refreshed
@@ -3880,25 +3904,27 @@ fn filmstrip_file_mutations_keep_the_open_view_through_pending_and_changed_order
                 "held view follows the newest real order"
             );
         }
-        app.filmstrip
+        app.thumbnail_view
             .preserve_after_file_operation(Some(&context), &removed, None);
-        assert!(app.filmstrip.preserve_refresh_view);
-        let view = app.filmstrip.take_view();
-        assert!(!app.filmstrip.preserve_refresh_view);
-        assert!(app.filmstrip.held_deleted.is_none() && app.filmstrip.held_snapshot.is_none());
-        app.filmstrip.restore_view(view);
+        assert!(app.thumbnail_view.preserve_refresh_view);
+        let view = app.thumbnail_view.take_view();
+        assert!(!app.thumbnail_view.preserve_refresh_view);
         assert!(
-            (app.filmstrip.scroll_offset - offset).abs() < 1.0,
+            app.thumbnail_view.held_deleted.is_none() && app.thumbnail_view.held_snapshot.is_none()
+        );
+        app.thumbnail_view.restore_view(view);
+        assert!(
+            (app.thumbnail_view.scroll_offset - offset).abs() < 1.0,
             "only the settled view survives tab transfer"
         );
-        assert!(!app.filmstrip.preserve_refresh_view);
+        assert!(!app.thumbnail_view.preserve_refresh_view);
     }
 }
 
 #[test]
-fn filmstrip_side_gutters_paint_and_hit_test_visible_card_pixels() {
+fn thumbnail_view_side_gutters_paint_and_hit_test_visible_card_pixels() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::drag_tests::filmstrip_side_gutters_paint_and_hit_test_visible_card_pixels",
+        "thumbnail_view::drag_tests::thumbnail_view_side_gutters_paint_and_hit_test_visible_card_pixels",
     ) else {
         return;
     };
@@ -3909,7 +3935,7 @@ fn filmstrip_side_gutters_paint_and_hit_test_visible_card_pixels() {
             context.global_style_mut(chrome::style);
             context.enable_accesskit();
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("strip");
             for item in &snapshot.items {
                 let texture = context.load_texture(
@@ -3921,7 +3947,7 @@ fn filmstrip_side_gutters_paint_and_hit_test_visible_card_pixels() {
                     .previews
                     .insert(item.path.clone(), Ok((texture, None)));
             }
-            let render = |strip: &mut Filmstrip, events| {
+            let render = |strip: &mut ThumbnailView, events| {
                 let mut raw = input(events);
                 raw.screen_rect = Some(Rect::from_min_size(
                     egui::Pos2::ZERO,
@@ -3968,7 +3994,7 @@ fn filmstrip_side_gutters_paint_and_hit_test_visible_card_pixels() {
             let (_, actions) = render(&mut strip, vec![pointer(position, false)]);
             assert!(
                 matches!(actions.as_slice(),
-                    [UiAction::OpenFilmstripMedia(path, false)] if path == &snapshot.items[index].path
+                    [UiAction::OpenThumbnailViewMedia(path, false)] if path == &snapshot.items[index].path
                 ),
                 "edge pixels must activate the card they display"
             );

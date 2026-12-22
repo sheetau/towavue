@@ -114,7 +114,7 @@ fn wic_existing_worker_reports_complete_preview_delivery() {
                 .iter()
                 .map(|source| {
                     let preview = seed
-                        .filmstrip(source, MediaKind::Image)
+                        .thumbnail_view(source, MediaKind::Image)
                         .expect("seed thumbnail");
                     let cached = seed
                         .cached_image(source)
@@ -321,10 +321,10 @@ fn native_duration_preserves_audio_metadata_errors_and_cancellation() {
 }
 
 #[test]
-#[ignore = "uncached filmstrip comparison; use Release without concurrent builds"]
-fn native_duration_probe_reduces_uncached_filmstrip_wait() -> Result<(), &'static str> {
+#[ignore = "uncached thumbnail_view comparison; use Release without concurrent builds"]
+fn native_duration_probe_reduces_uncached_thumbnail_view_wait() -> Result<(), &'static str> {
     if cfg!(debug_assertions) {
-        return Err("run optimized filmstrip comparison");
+        return Err("run optimized thumbnail_view comparison");
     }
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/generated/m1/h264-aac.mp4");
@@ -333,18 +333,18 @@ fn native_duration_probe_reduces_uncached_filmstrip_wait() -> Result<(), &'stati
         .expect("metadata")
         .modified()
         .expect("mtime");
-    let seed = cache("duration-filmstrip-seed");
+    let seed = cache("duration-thumbnail_view-seed");
     let expected = seed
-        .filmstrip(&source, MediaKind::Video)
+        .thumbnail_view(&source, MediaKind::Video)
         .expect("reference thumbnail");
     for native in [false, true, true, false] {
         NATIVE_DURATION_PROBE.set(native);
         let mut elapsed = Vec::new();
         for _ in 0..5 {
-            let store = cache("duration-filmstrip-trial");
+            let store = cache("duration-thumbnail_view-trial");
             let started = std::time::Instant::now();
             let preview = store
-                .filmstrip(&source, MediaKind::Video)
+                .thumbnail_view(&source, MediaKind::Video)
                 .expect("uncached thumbnail");
             elapsed.push(started.elapsed());
             assert_eq!(preview.duration, expected.duration);
@@ -356,7 +356,7 @@ fn native_duration_probe_reduces_uncached_filmstrip_wait() -> Result<(), &'stati
         }
         elapsed.sort();
         eprintln!(
-            "uncached filmstrip native_duration={native} median_ms={:.4}",
+            "uncached thumbnail_view native_duration={native} median_ms={:.4}",
             elapsed[2].as_secs_f64() * 1000.0
         );
     }
@@ -1221,7 +1221,7 @@ fn singleton_preview_queue_reports_populated_cache_cost() -> Result<(), &'static
     let bytes = png();
     fs::write(&source, &bytes).expect("source");
     let expected = store
-        .filmstrip(&source, MediaKind::Image)
+        .thumbnail_view(&source, MediaKind::Image)
         .expect("seed thumbnail")
         .image;
     let key = cache_key(&source, IMAGE_PREVIEW_VARIANT).expect("source identity");
@@ -1380,7 +1380,7 @@ fn animated_thumbnails_use_the_first_composited_frame_with_bounded_native_decodi
         let previews = PreviewCache::new(root.join("cache")).expect("cache");
         assert_eq!(
             previews
-                .filmstrip(&source, MediaKind::Image)
+                .thumbnail_view(&source, MediaKind::Image)
                 .expect("card")
                 .image,
             preview
@@ -1388,7 +1388,7 @@ fn animated_thumbnails_use_the_first_composited_frame_with_bounded_native_decodi
         assert_eq!(
             PreviewCache::new(root.join("cache"))
                 .expect("reopened cache")
-                .filmstrip(&source, MediaKind::Image)
+                .thumbnail_view(&source, MediaKind::Image)
                 .expect("persisted card")
                 .image,
             preview
@@ -1553,7 +1553,7 @@ fn large_image_preview_reuse_without_disk_reports_repeated_request_cost() {
                     *cache.memory.lock().expect("memory") = PreviewMemory::default();
                 }
                 let image = cache
-                    .filmstrip(&source, MediaKind::Image)
+                    .thumbnail_view(&source, MediaKind::Image)
                     .expect("preview")
                     .image;
                 if let Some(expected) = &expected {
@@ -1622,8 +1622,8 @@ fn avif_thumbnail_revision_leaves_other_format_cache_keys_unchanged() {
 }
 
 #[test]
-fn cached_filmstrip_uses_memory_only_and_preserves_duration_and_source_identity() {
-    let cache = cache("filmstrip-memory-priority");
+fn cached_thumbnail_view_uses_memory_only_and_preserves_duration_and_source_identity() {
+    let cache = cache("thumbnail_view-memory-priority");
     let image = decode_png(&png()).expect("fixture pixels");
     for (kind, variant) in [
         (MediaKind::Image, IMAGE_PREVIEW_VARIANT),
@@ -1636,7 +1636,7 @@ fn cached_filmstrip_uses_memory_only_and_preserves_duration_and_source_identity(
         fs::write(cache.root.join(format!("{key}.png")), png()).expect("disk cache");
         assert!(
             cache
-                .cached_filmstrip(&source, kind)
+                .cached_thumbnail_view(&source, kind)
                 .expect("no disk lookup")
                 .is_none()
         );
@@ -1650,7 +1650,7 @@ fn cached_filmstrip_uses_memory_only_and_preserves_duration_and_source_identity(
         } else {
             assert!(
                 cache
-                    .cached_filmstrip(&source, kind)
+                    .cached_thumbnail_view(&source, kind)
                     .expect("no media probe")
                     .is_none()
             );
@@ -1662,7 +1662,7 @@ fn cached_filmstrip_uses_memory_only_and_preserves_duration_and_source_identity(
         };
         let cached = cache
             .clone()
-            .cached_filmstrip(&source, kind)
+            .cached_thumbnail_view(&source, kind)
             .expect("shared memory lookup")
             .expect("cached card");
         assert_eq!(cached.image, image);
@@ -1672,13 +1672,13 @@ fn cached_filmstrip_uses_memory_only_and_preserves_duration_and_source_identity(
         assert!(matches!(
             cache
                 .cancellable(cancellation)
-                .cached_filmstrip(&source, kind),
+                .cached_thumbnail_view(&source, kind),
             Err(PreviewError::Cancelled)
         ));
         fs::write(&source, b"changed source identity and length").expect("replace fixture");
         assert!(
             cache
-                .cached_filmstrip(&source, kind)
+                .cached_thumbnail_view(&source, kind)
                 .expect("changed key")
                 .is_none()
         );
@@ -1695,10 +1695,10 @@ fn preview_loader_serves_memory_then_persisted_images_before_uncached_sources() 
         fs::write(source, &bytes).expect("owned source");
     }
     let expected = store
-        .filmstrip(&sources[1], MediaKind::Image)
+        .thumbnail_view(&sources[1], MediaKind::Image)
         .expect("persist");
     store
-        .filmstrip(&sources[2], MediaKind::Image)
+        .thumbnail_view(&sources[2], MediaKind::Image)
         .expect("persist");
     let fresh = PreviewCache::new(store.root.clone()).expect("fresh memory");
     fresh
@@ -1707,7 +1707,7 @@ fn preview_loader_serves_memory_then_persisted_images_before_uncached_sources() 
         .expect("persisted image");
     assert!(
         fresh
-            .cached_filmstrip(&sources[1], MediaKind::Image)
+            .cached_thumbnail_view(&sources[1], MediaKind::Image)
             .expect("memory only")
             .is_none()
     );
@@ -1748,7 +1748,7 @@ fn preview_loader_serves_memory_then_persisted_images_before_uncached_sources() 
         fs::write(source, &bytes).expect("new owned source");
     }
     store
-        .filmstrip(&later, MediaKind::Image)
+        .thumbnail_view(&later, MediaKind::Image)
         .expect("another consumer persists after the first sweep");
     loader.request(vec![
         (new_source.clone(), MediaKind::Image),
@@ -1814,7 +1814,7 @@ fn persisted_image_queue_reports_mixed_and_uncached_cost() -> Result<(), &'stati
             .iter()
             .map(|source| {
                 store
-                    .filmstrip(source, MediaKind::Image)
+                    .thumbnail_view(source, MediaKind::Image)
                     .expect("seed disk")
                     .image
             })
@@ -1976,7 +1976,7 @@ fn persisted_thumbnail_dimensions_reject_invalid_metadata_and_keep_legacy_pixels
         if mode == "legacy" {
             assert_eq!(
                 fresh
-                    .filmstrip(&source, MediaKind::Image)
+                    .thumbnail_view(&source, MediaKind::Image)
                     .expect("legacy thumbnail remains usable")
                     .image,
                 decode_png(&valid).expect("pixels")
@@ -2026,7 +2026,7 @@ fn persisted_thumbnail_geometry_uses_all_exif_orientations() {
             .write_image(pixels.as_raw(), 48, 32, image::ExtendedColorType::Rgba8)
             .expect("oriented source");
         let thumbnail = cache
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("thumbnail");
         let fresh = PreviewCache::new(cache.root.clone()).expect("fresh memory");
         let preview = fresh
@@ -2104,14 +2104,14 @@ fn direct_static_thumbnails_preserve_sampled_pixels_and_bound_original_bytes() {
         };
         assert!(
             cache
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("integrated thumbnail")
                 .image
                 == direct,
             "integrated thumbnail must use the format's prepared pixels"
         );
         let cached = cache
-            .cached_filmstrip(&path, MediaKind::Image)
+            .cached_thumbnail_view(&path, MediaKind::Image)
             .expect("memory lookup")
             .expect("warm image");
         assert_eq!(cached.image, direct);
@@ -2127,7 +2127,7 @@ fn direct_static_thumbnails_preserve_sampled_pixels_and_bound_original_bytes() {
         }
         assert_eq!(
             fresh
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("disk thumbnail")
                 .image,
             direct
@@ -2172,7 +2172,7 @@ fn direct_static_thumbnails_preserve_sampled_pixels_and_bound_original_bytes() {
             .all(|pixel| *pixel == first.rgba[..4])
     );
     let fallback = cache
-        .filmstrip(&gif, MediaKind::Image)
+        .thumbnail_view(&gif, MediaKind::Image)
         .expect("animation fallback");
     assert_eq!((fallback.image.width, fallback.image.height), (240, 120));
     assert!(
@@ -2187,7 +2187,7 @@ fn direct_static_thumbnails_preserve_sampled_pixels_and_bound_original_bytes() {
     let malformed = cache.root.join("bad.png");
     fs::write(&malformed, b"not an image").expect("owned malformed file");
     assert!(static_thumbnail_png(&malformed, STATIC_THUMBNAIL_BYTE_LIMIT, &|| true).is_none());
-    assert!(cache.filmstrip(&malformed, MediaKind::Image).is_err());
+    assert!(cache.thumbnail_view(&malformed, MediaKind::Image).is_err());
     fs::remove_dir_all(&cache.root).expect("remove owned fixtures");
 }
 
@@ -2212,7 +2212,7 @@ fn static_preview_fallback_does_not_seek_past_the_only_frame() {
             "nonzero animation positions still seek"
         );
         let first = cache
-            .filmstrip(&path, MediaKind::Image)
+            .thumbnail_view(&path, MediaKind::Image)
             .expect("small image fallback");
         assert_eq!((first.image.width, first.image.height), (240, 120));
         assert!(
@@ -2238,7 +2238,7 @@ fn static_preview_fallback_does_not_seek_past_the_only_frame() {
         let fresh = PreviewCache::new(cache.root.clone()).expect("fresh memory");
         assert_eq!(
             fresh
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("disk reuse")
                 .image,
             first.image
@@ -2248,14 +2248,16 @@ fn static_preview_fallback_does_not_seek_past_the_only_frame() {
 }
 
 #[test]
-fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
+fn unvisited_static_thumbnail_views_share_the_bounded_first_preview() {
     for extension in ["jpg", "bmp"] {
         let cache = cache("unvisited-static-preview");
         let path = cache.root.join(format!("source.{extension}"));
         image::RgbImage::from_pixel(2560, 1920, image::Rgb([12, 80, 190]))
             .save(&path)
             .expect("large owned image");
-        let first = cache.filmstrip(&path, MediaKind::Image).expect("filmstrip");
+        let first = cache
+            .thumbnail_view(&path, MediaKind::Image)
+            .expect("thumbnail_view");
         assert!(first.duration.is_none());
         let shared = cache
             .cached_image(&path)
@@ -2272,7 +2274,7 @@ fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
         }));
         assert_eq!(
             cache
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("warm thumbnail")
                 .image,
             first.image
@@ -2327,7 +2329,7 @@ fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
         let blocked = PreviewCache::new(occupied.clone()).expect("optional storage");
         assert_eq!(
             blocked
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("memory fallback")
                 .image,
             first.image
@@ -2340,7 +2342,7 @@ fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
         fs::create_dir(&occupied).expect("make storage available");
         assert_eq!(
             blocked
-                .filmstrip(&path, MediaKind::Image)
+                .thumbnail_view(&path, MediaKind::Image)
                 .expect("memory reuse")
                 .image,
             first.image
@@ -2363,7 +2365,7 @@ fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
         for _ in 0..2 {
             assert_eq!(
                 fresh
-                    .filmstrip(&path, MediaKind::Image)
+                    .thumbnail_view(&path, MediaKind::Image)
                     .expect("prefer disk, then memory, over reduced decoding")
                     .image,
                 stored
@@ -2376,12 +2378,14 @@ fn unvisited_static_filmstrips_share_the_bounded_first_preview() {
         let token = Cancellation::default();
         token.cancel();
         assert!(matches!(
-            cache.cancellable(token).filmstrip(&path, MediaKind::Image),
+            cache
+                .cancellable(token)
+                .thumbnail_view(&path, MediaKind::Image),
             Err(PreviewError::Cancelled)
         ));
         fs::write(&path, b"changed source").expect("replace owned fixture");
         assert!(cache.cached_image(&path).expect("new key").is_none());
-        assert!(cache.filmstrip(&path, MediaKind::Image).is_err());
+        assert!(cache.thumbnail_view(&path, MediaKind::Image).is_err());
         assert!(cache.in_flight.0.lock().expect("pending").is_empty());
         fs::remove_dir_all(&cache.root).expect("remove owned fixtures");
     }
@@ -2406,7 +2410,7 @@ fn medium_jpeg_thumbnail_persists_without_starting_a_speculative_preview() {
         .expect("reduced decoder")
         .expect("medium JPEG");
     let generated = store
-        .filmstrip(&source, MediaKind::Image)
+        .thumbnail_view(&source, MediaKind::Image)
         .expect("thumbnail");
     assert_eq!(generated.image, expected.image);
     let fresh = PreviewCache::new(store.root.clone()).expect("fresh cache");
@@ -2418,7 +2422,7 @@ fn medium_jpeg_thumbnail_persists_without_starting_a_speculative_preview() {
     assert_eq!(saved.image, expected.image);
     assert_eq!(
         fresh
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("reuse")
             .image,
         generated.image
@@ -2449,7 +2453,7 @@ fn medium_jpeg_thumbnail_reports_full_decode_comparison() -> Result<(), &'static
                 let started = std::time::Instant::now();
                 let image = if reduced {
                     store
-                        .filmstrip(&source, MediaKind::Image)
+                        .thumbnail_view(&source, MediaKind::Image)
                         .expect("reduced thumbnail")
                         .image
                 } else {
@@ -2499,7 +2503,7 @@ fn persisted_fast_preview_keeps_large_source_geometry_without_a_full_canvas() {
         .save(&path)
         .expect("owned grayscale JPEG");
     let preview = cache
-        .filmstrip(&path, MediaKind::Image)
+        .thumbnail_view(&path, MediaKind::Image)
         .expect("reduced JPEG")
         .image;
     assert_eq!((preview.width, preview.height), (213, 160));
@@ -2543,7 +2547,7 @@ fn fast_preview_persistence_reports_generation_and_reopen_cost() -> Result<(), &
                 let start = std::time::Instant::now();
                 let image = if card_request {
                     store
-                        .filmstrip(&source, MediaKind::Image)
+                        .thumbnail_view(&source, MediaKind::Image)
                         .expect("card preview")
                         .image
                 } else {
@@ -2558,7 +2562,7 @@ fn fast_preview_persistence_reports_generation_and_reopen_cost() -> Result<(), &
                     let fresh = PreviewCache::new(store.root.clone()).expect("new session memory");
                     let start = std::time::Instant::now();
                     let image = fresh
-                        .filmstrip(&source, MediaKind::Image)
+                        .thumbnail_view(&source, MediaKind::Image)
                         .expect("new-session preview");
                     reopen.push(start.elapsed().as_secs_f64() * 1000.0);
                     assert_eq!(image.image, expected);
@@ -2852,7 +2856,7 @@ fn warming_persists_pixels_without_changing_foreground_memory() {
         .collect();
     assert!(
         store
-            .warm_filmstrip(&source, MediaKind::Image)
+            .warm_thumbnail_view(&source, MediaKind::Image)
             .expect("warm")
     );
     let after: Vec<_> = store
@@ -2879,7 +2883,7 @@ fn warming_persists_pixels_without_changing_foreground_memory() {
     );
     assert!(
         store
-            .warm_filmstrip(&source, MediaKind::Image)
+            .warm_thumbnail_view(&source, MediaKind::Image)
             .expect("repeat hit")
     );
     assert_eq!(fs::read(&source).expect("original"), source_bytes);
@@ -2901,7 +2905,7 @@ fn warming_full_or_unavailable_storage_stops_before_source_access() {
     // If the source is accessed, this returns an error instead of the stop signal.
     assert!(
         !store
-            .warm_filmstrip(
+            .warm_thumbnail_view(
                 Path::new("nonexistent-warming-source.png"),
                 MediaKind::Image
             )
@@ -2919,7 +2923,7 @@ fn warming_full_or_unavailable_storage_stops_before_source_access() {
     let unavailable = PreviewCache::new(occupied.clone()).expect("optional cache");
     assert!(
         !unavailable
-            .warm_filmstrip(
+            .warm_thumbnail_view(
                 Path::new("nonexistent-warming-source.png"),
                 MediaKind::Image
             )
@@ -2984,7 +2988,7 @@ fn warming_publication_lock_does_not_block_foreground_pixels() {
     );
     assert!(
         !independent
-            .warm_filmstrip(
+            .warm_thumbnail_view(
                 Path::new("nonexistent-warming-source.png"),
                 MediaKind::Image
             )
@@ -3023,7 +3027,7 @@ fn warming_cancellation_and_memory_only_bmp_do_not_touch_storage() {
     store.root = root.join("must-not-create");
     assert!(
         store
-            .warm_filmstrip(Path::new("nonexistent.BMP"), MediaKind::Image)
+            .warm_thumbnail_view(Path::new("nonexistent.BMP"), MediaKind::Image)
             .expect("memory-only skip")
     );
     assert!(!store.root.exists());
@@ -3032,7 +3036,7 @@ fn warming_cancellation_and_memory_only_bmp_do_not_touch_storage() {
     let cancelled = store.cancellable(cancellation);
     for path in ["nonexistent.png", "nonexistent.BMP"] {
         assert!(matches!(
-            cancelled.warm_filmstrip(Path::new(path), MediaKind::Image),
+            cancelled.warm_thumbnail_view(Path::new(path), MediaKind::Image),
             Err(PreviewError::Cancelled)
         ));
     }

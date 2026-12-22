@@ -365,7 +365,7 @@ fn exercise_timeline<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applicat
             app.time_selection = None;
             app.playback_selection = None;
             app.timeline_open = true;
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             app.state = PlaybackState::Paused;
             app.seek_to(media_time(Duration::from_millis(200)));
             let deadline = Instant::now() + Duration::from_secs(5);

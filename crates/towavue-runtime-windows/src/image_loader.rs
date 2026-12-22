@@ -2581,8 +2581,8 @@ mod tests {
             assert!(loader.take_completed().is_none() && loader.take_preview().is_none());
             assert_eq!(
                 cache
-                    .filmstrip(&path, towavue_core::MediaKind::Image)
-                    .expect("shared filmstrip")
+                    .thumbnail_view(&path, towavue_core::MediaKind::Image)
+                    .expect("shared thumbnail_view")
                     .image,
                 preview.image
             );
@@ -2686,16 +2686,16 @@ mod tests {
             .entries[0]
             .2
             .clone();
-        let filmstrip = previews
-            .filmstrip(&path, towavue_core::MediaKind::Image)
-            .expect("shared filmstrip");
-        assert_eq!(filmstrip.image, first.image);
+        let thumbnail_view = previews
+            .thumbnail_view(&path, towavue_core::MediaKind::Image)
+            .expect("shared thumbnail_view");
+        assert_eq!(thumbnail_view.image, first.image);
         assert_eq!(
             std::fs::read_dir(root.join("cache"))
                 .expect("cache files")
                 .count(),
             0,
-            "seeded filmstrip does not generate a disk thumbnail"
+            "seeded thumbnail_view does not generate a disk thumbnail"
         );
 
         // A decoded hit can outlive its small preview. Replace only that optional
@@ -2737,7 +2737,7 @@ mod tests {
         let cache_root = root.join("cache");
         let seed = PreviewCache::new(cache_root.clone()).expect("seed cache");
         let expected = seed
-            .filmstrip(&path, towavue_core::MediaKind::Image)
+            .thumbnail_view(&path, towavue_core::MediaKind::Image)
             .expect("persist thumbnail")
             .image;
         drop(seed);

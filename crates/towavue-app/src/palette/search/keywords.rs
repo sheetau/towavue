@@ -86,14 +86,13 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         NextMedia => "next file|next item|skip file|次のファイル",
         PreviousSameKind => "previous same type|前の同じ種類",
         NextSameKind => "next same type|次の同じ種類",
-        FilmstripGrid => {
-            "filmstrip layout grid columns rows horizontal single row|フィルムストリップ グリッド 格子 横 一列 配置"
+        ThumbnailGrid => "thumbnail layout grid columns rows|サムネイル グリッド 格子 配置",
+        ThumbnailRow => {
+            "thumbnail layout horizontal single row filmstrip|フィルムストリップ 横 一列 配置"
         }
-        FilmstripRow => {
-            "filmstrip layout horizontal single row strip|フィルムストリップ 横 一列 配置"
-        }
-        ToggleFilmstrip => {
-            "thumbnails|thumbnail strip|folder overview|サムネイル一覧|画像一覧|миниатюры|лента кадров|miniaturas|tira de imágenes"
+        ToggleGalleryView => "gallery view|recent thumbnails|ギャラリー表示|最近開いた",
+        ToggleFolderView => {
+            "thumbnails|folder view|folder overview|サムネイル一覧|画像一覧|миниатюры|лента кадров|miniaturas|tira de imágenes"
         }
         ToggleCommandPalette => "commands|actions|コマンド検索|操作検索",
         OpenKeyboardSettings => {

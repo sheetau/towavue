@@ -116,7 +116,7 @@ impl RecentFiles {
                 towavue_core::MediaKind::from_path(path).is_some_and(|kind| {
                     cache
                         .cancellable(cancellation.clone())
-                        .filmstrip(path, kind)
+                        .thumbnail_view(path, kind)
                         .is_ok()
                 })
             },

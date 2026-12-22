@@ -3650,8 +3650,8 @@ mod tests {
                 );
             }
             let card = cache
-                .filmstrip(&path, towavue_core::MediaKind::Video)
-                .expect("GOP filmstrip");
+                .thumbnail_view(&path, towavue_core::MediaKind::Video)
+                .expect("GOP thumbnail_view");
             assert_eq!((card.image.width, card.image.height), (240, 160));
             let last = reference.last().expect("final TS frame");
             let thumbnail = cache

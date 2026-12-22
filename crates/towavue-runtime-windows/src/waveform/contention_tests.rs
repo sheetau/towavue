@@ -75,7 +75,7 @@ fn waveform_jobs_report_foreground_image_and_thumbnail_overlap() {
         .expect("plan");
     let control = PreviewCache::new(root.join("control")).expect("control cache");
     let expected_thumbnail = control
-        .filmstrip(&thumbnails[0], MediaKind::Image)
+        .thumbnail_view(&thumbnails[0], MediaKind::Image)
         .expect("thumbnail");
     let expected_overview = control.waveform(&audio, 640, 96).expect("overview");
     let expected_detail = super::timeline_waveform(

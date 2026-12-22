@@ -17,7 +17,7 @@ pub const SURFACE_HOVER: Color32 = SURFACE;
 
 pub const MODAL_BACKDROP: Color32 = Color32::from_black_alpha(102);
 pub const TRANSLUCENT_BLACK: Color32 = Color32::from_black_alpha(128);
-pub const FILMSTRIP_BACKDROP: Color32 = Color32::from_black_alpha(204);
+pub const THUMBNAIL_VIEW_BACKDROP: Color32 = Color32::from_black_alpha(204);
 
 pub const RADIUS_XS: u8 = 3;
 pub const RADIUS_SM: u8 = 6;

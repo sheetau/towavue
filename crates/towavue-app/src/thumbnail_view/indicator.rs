@@ -93,17 +93,17 @@ mod tests {
     #[test]
     fn tab_view_restores_its_indicator_without_interpolating_from_another_tab() {
         let Some(root) = crate::tests::isolated_test_root(
-            "filmstrip::indicator::tests::tab_view_restores_its_indicator_without_interpolating_from_another_tab",
+            "thumbnail_view::indicator::tests::tab_view_restores_its_indicator_without_interpolating_from_another_tab",
         ) else {
             return;
         };
         let context = crate::fonts::test_context();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("strip");
         let a = Rect::from_min_size(egui::pos2(50.0, 80.0), egui::vec2(120.0, 60.0));
         let b = Rect::from_min_size(egui::pos2(380.0, 60.0), egui::vec2(60.0, 120.0));
-        let paint = |strip: &mut Filmstrip, target, time| {
+        let paint = |strip: &mut ThumbnailView, target, time| {
             let mut drawn = Rect::NOTHING;
             let _ = context.run_ui(
                 egui::RawInput {
@@ -150,7 +150,7 @@ mod tests {
                 generation: 1,
                 captured_at: std::time::SystemTime::now(),
             };
-            let mut strip = Filmstrip::new(
+            let mut strip = ThumbnailView::new(
                 PreviewCache::new(root.join("cache")).expect("test value"),
                 || {},
             )
@@ -166,7 +166,7 @@ mod tests {
                     .insert(snapshot.items[index].path.clone(), Ok((texture, None)));
             }
             let mut time = 0.0;
-            let mut frame = |strip: &mut Filmstrip, events, focused| {
+            let mut frame = |strip: &mut ThumbnailView, events, focused| {
                 time += 1.0 / 60.0;
                 let output = context.run_ui(
                     egui::RawInput {

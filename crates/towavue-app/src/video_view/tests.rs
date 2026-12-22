@@ -113,9 +113,9 @@ fn video_right_drag_moves_selection_on_its_pixel_grid_without_panning() {
                         if mode == 2 {
                             frame(&mut app, vec![], false);
                         } else if mode == 3 {
-                            app.filmstrip_open = true;
+                            app.thumbnail_view_open = true;
                             frame(&mut app, vec![], true);
-                            app.filmstrip_open = false;
+                            app.thumbnail_view_open = false;
                         }
                         frame(&mut app, vec![button(end, false)], true);
                     }

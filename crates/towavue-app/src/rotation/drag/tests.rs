@@ -413,7 +413,7 @@ fn rotation_requires_an_owned_alt_press_in_the_viewport_and_keeps_ordinary_selec
             0 => origin = egui::pos2(-10.0, -10.0),
             1 => modifiers.ctrl = true,
             2 => app.palette_open = true,
-            4 => app.filmstrip_open = true,
+            4 => app.thumbnail_view_open = true,
             5 => app.image_error = Some("test error".into()),
             6 => {}
             _ => unreachable!(),

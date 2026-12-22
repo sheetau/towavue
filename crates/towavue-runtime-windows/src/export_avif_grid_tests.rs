@@ -328,7 +328,7 @@ fn generated_avif_color_alpha_grids_and_mixed_planes_preserve_pixels() {
                 let cache_path = root.join(format!("cache-{transforms}"));
                 crate::PreviewCache::new(cache_path.clone())
                     .expect("cache")
-                    .filmstrip(&source, MediaKind::Image)
+                    .thumbnail_view(&source, MediaKind::Image)
                     .expect("persist tile alpha");
                 let cached = crate::PreviewCache::new(cache_path)
                     .expect("fresh cache")

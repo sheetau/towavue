@@ -119,7 +119,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
                 "grid centers against the window, ignoring the rail: {row:?}"
             );
             assert!(
-                (first.x0 - f64::from(filmstrip::gallery_side_inset(size.x)) - inset).abs()
+                (first.x0 - f64::from(thumbnail_view::gallery_side_inset(size.x)) - inset).abs()
                     <= tolerance
             );
             assert!(first.x0 >= 80.0 - tolerance);
@@ -132,7 +132,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
                 assert!(
                     (pair[1].1.x0
                         - pair[0].1.x1
-                        - (f64::from(filmstrip::GALLERY_GAP) + 2.0 * inset))
+                        - (f64::from(thumbnail_view::GALLERY_GAP) + 2.0 * inset))
                         .abs()
                         <= tolerance,
                     "generous horizontal gap"
@@ -151,7 +151,7 @@ fn gallery_tiles_are_centered_with_open_spacing_and_status_tracks_the_visible_da
                 .expect("second row")
                 .1;
             assert!(
-                (next.y0 - first.y1 - (f64::from(filmstrip::GALLERY_GAP) + 2.0 * inset)).abs()
+                (next.y0 - first.y1 - (f64::from(thumbnail_view::GALLERY_GAP) + 2.0 * inset)).abs()
                     <= tolerance,
                 "matching vertical gap"
             );
@@ -1006,7 +1006,7 @@ fn gallery_retains_dirty_image_state_and_preserves_close_guards() {
     app.push_visual_edit(EditOperation::RotateClockwise);
     app.image_view.zoom = ZoomMode::Custom(3.0);
     app.image_view.pan = (20.0, 10.0);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let pixels = Arc::clone(&app.image.as_ref().expect("image").decoded);
     let texture = app.image.as_ref().expect("image").texture.id();
     let view = app.image_view;
@@ -1014,7 +1014,7 @@ fn gallery_retains_dirty_image_state_and_preserves_close_guards() {
     app.process_shortcut("Ctrl+E".parse().expect("Gallery shortcut"));
     assert_eq!(app.tabs.active_id(), Some(gallery));
     assert_eq!(app.gallery_search, "retained search");
-    assert!(app.path.is_none() && app.image.is_none() && !app.filmstrip_open);
+    assert!(app.path.is_none() && app.image.is_none() && !app.thumbnail_view_open);
     assert_eq!(app.edits[&image], edits);
     assert!(app.retained_images.contains_key(&image));
     assert_eq!(app.tabs.len(), 2);
@@ -1032,7 +1032,7 @@ fn gallery_retains_dirty_image_state_and_preserves_close_guards() {
         &pixels,
         &app.image.as_ref().expect("restored").decoded
     ));
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
     app.activate_tab(gallery);
     app.dispatch_tab_command(gallery, CommandId::CloseOtherTabs);
     assert!(

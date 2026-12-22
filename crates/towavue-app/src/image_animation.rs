@@ -324,7 +324,7 @@ where
     pub(super) fn draw_animation_timeline(&mut self, root: &mut egui::Ui) {
         let panel = self.timeline_panel_id();
         let enabled = !self.modal_input_blocked()
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !self.image_edit_pending
             && self.image_handoff.is_none();
         let mut height = self.timeline_height(true);

@@ -407,9 +407,9 @@ fn resize_preserves_cancellation_release_order_and_pointer_reentry() {
 }
 
 #[test]
-fn resize_moves_on_first_pixel_and_filmstrip_has_no_resize_target() {
+fn resize_moves_on_first_pixel_and_thumbnail_view_has_no_resize_target() {
     let Some(_) = crate::tests::isolated_test_root(
-        "timeline_edit::panel_tests::resize_moves_on_first_pixel_and_filmstrip_has_no_resize_target",
+        "timeline_edit::panel_tests::resize_moves_on_first_pixel_and_thumbnail_view_has_no_resize_target",
     ) else {
         return;
     };
@@ -446,7 +446,7 @@ fn resize_moves_on_first_pixel_and_filmstrip_has_no_resize_target() {
         rect(&app).height() <= 120.0,
         "maximum is at most 30% of the window"
     );
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let before = rect(&app);
     for _ in 0..3 {
         frame(&mut app, vec![], false);
@@ -601,9 +601,9 @@ fn timeline_resize_feedback_reaches_gpu_without_opacity_changes() {
 }
 
 #[test]
-fn filmstrip_preserves_the_combined_timeline_status_boundary() {
+fn thumbnail_view_preserves_the_combined_timeline_status_boundary() {
     let Some(_) = crate::tests::isolated_test_root(
-        "timeline_edit::panel_tests::filmstrip_preserves_the_combined_timeline_status_boundary",
+        "timeline_edit::panel_tests::thumbnail_view_preserves_the_combined_timeline_status_boundary",
     ) else {
         return;
     };
@@ -614,8 +614,8 @@ fn filmstrip_preserves_the_combined_timeline_status_boundary() {
             context.global_style_mut(chrome::style);
             for timeline in [true, false] {
                 app.timeline_open = timeline;
-                for filmstrip in [false, true] {
-                    app.filmstrip_open = filmstrip;
+                for thumbnail_view in [false, true] {
+                    app.thumbnail_view_open = thumbnail_view;
                     for _ in 0..3 {
                         let output = context.run_ui(
                             egui::RawInput {
@@ -642,7 +642,7 @@ fn filmstrip_preserves_the_combined_timeline_status_boundary() {
                         });
                         assert_eq!(
                             has_status_border, !timeline,
-                            "density={density}, kind={kind:?}, timeline={timeline}, filmstrip={filmstrip}"
+                            "density={density}, kind={kind:?}, timeline={timeline}, thumbnail_view={thumbnail_view}"
                         );
                     }
                 }

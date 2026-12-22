@@ -51,7 +51,7 @@ fn original_commands_require_current_targets_and_recheck_before_publication() {
     );
     let parent = root.parent().expect("test parent");
     assert!(app.paste_request(parent, 42).is_none());
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let pin = thumbnail_menu::Intent {
         owner: Some(thumbnail_menu::Owner {
             tab,
@@ -146,7 +146,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
     app.path = Some(path.clone());
     app.media_kind = Some(MediaKind::Image);
     app.displayed_tab = Some(tab);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.folder_snapshot = Some(listing(&root));
     app.original_files.sequence = Some(42);
     app.original_files.preview = Some(Outcome::Count(3));
@@ -160,7 +160,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
         context.global_style_mut(chrome::style);
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(960., 576.));
         let body = rect.shrink2(egui::vec2(0., 40.));
-        app.filmstrip.background = app.background_menu();
+        app.thumbnail_view.background = app.background_menu();
         let mut frame = |events| {
             let mut actions = Vec::new();
             let output = context.run_ui(
@@ -170,7 +170,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
                     ..Default::default()
                 },
                 |_| {
-                    app.filmstrip.show_legacy_horizontal(
+                    app.thumbnail_view.show_legacy_horizontal(
                         &context,
                         body,
                         Some(&snapshot),
@@ -243,7 +243,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
         frame(press(center, egui::PointerButton::Primary, true));
         let (_, actions) = frame(press(center, egui::PointerButton::Primary, false));
         assert!(
-            matches!(actions.as_slice(), [UiAction::FilmstripBackground(_)]),
+            matches!(actions.as_slice(), [UiAction::ThumbnailViewBackground(_)]),
             "paste dispatch"
         );
     }

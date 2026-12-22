@@ -634,6 +634,7 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        #[cfg(test)]
         Kind::ImageMultipleOff => vec![{
             let mut path = PathBuilder::new();
             path.move_to(12.3088, 13.0159);

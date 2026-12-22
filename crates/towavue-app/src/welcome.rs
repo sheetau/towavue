@@ -10,7 +10,7 @@ use towavue_core::localization::formatted;
 
 #[derive(Clone, Default)]
 struct GallerySwipe {
-    gesture: crate::filmstrip::swipe::State,
+    gesture: crate::thumbnail_view::swipe::State,
     maximum: f32,
     projection: Option<egui::Id>,
 }
@@ -156,7 +156,7 @@ pub fn show(
         ui.set_opacity(opacity);
     }
     // Center against the complete viewport, independently of the date rail.
-    let side = crate::filmstrip::gallery_side_inset(viewport.width());
+    let side = crate::thumbnail_view::gallery_side_inset(viewport.width());
     let width = (viewport.width() - 2.0 * side).max(0.0);
     counts.update(paths, query);
     crate::browser_controls::normalize_filter(&counts.values, filter);
@@ -240,7 +240,7 @@ pub fn show(
                 .max_rect(egui::Rect::from_min_size(
                     egui::pos2(
                         viewport.left() + side,
-                        ui.cursor().top() + crate::filmstrip::GALLERY_GAP,
+                        ui.cursor().top() + crate::thumbnail_view::GALLERY_GAP,
                     ),
                     egui::vec2(width, 0.0),
                 ))
@@ -498,7 +498,7 @@ mod tests {
 
             let idle_marker = marker(&idle);
             assert!(
-                (grid_clip.get().top() + crate::filmstrip::GALLERY_GAP - grid_top).abs()
+                (grid_clip.get().top() + crate::thumbnail_view::GALLERY_GAP - grid_top).abs()
                     <= 1.0 / density,
                 "initial clip {:?}, grid top {grid_top}, density {density}",
                 grid_clip.get()
@@ -545,7 +545,7 @@ mod tests {
                 }
                 let scrolled = marker(&frame(vec![]));
                 assert!(
-                    (grid_clip.get().top() + crate::filmstrip::GALLERY_GAP - grid_top).abs()
+                    (grid_clip.get().top() + crate::thumbnail_view::GALLERY_GAP - grid_top).abs()
                         <= 1.0 / density,
                     "scrolling retains the full viewport clip above the status bar"
                 );

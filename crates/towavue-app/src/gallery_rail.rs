@@ -97,7 +97,7 @@ pub(super) struct Month {
     pub offset: f32,
 }
 
-/// Filmstrip owns its keyboard/restore offset, but shares Gallery's rail motion.
+/// ThumbnailView owns its keyboard/restore offset, but shares Gallery's rail motion.
 pub(super) fn advance_offset(context: &egui::Context, scroll_id: egui::Id) -> Option<f32> {
     let axis = context
         .data(|data| data.get_temp::<Motion>(scroll_id.with("rail-motion")))?

@@ -30,14 +30,14 @@ fn related_folder_navigation_wraps_and_preserves_dirty_and_stale_owners() {
         tab_transfer::tests::install(&mut app, b.clone(), tab_transfer::tests::decoded(false));
     app.push_visual_edit(EditOperation::RotateClockwise);
     let edits = app.edits[&tab].clone();
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.shortcuts.set(
         CommandId::NextFolder,
         "Ctrl+J A".parse().expect("folder chord"),
     );
     let context = app.ui_context.as_ref().expect("context").clone();
     let _ = context.run_ui(egui::RawInput::default(), |ui| {
-        ui.button("Filmstrip control").request_focus();
+        ui.button("ThumbnailView control").request_focus();
     });
     for key in ["Ctrl+J", "A"] {
         let stroke = key.parse().expect("shortcut");
@@ -56,7 +56,7 @@ fn related_folder_navigation_wraps_and_preserves_dirty_and_stale_owners() {
         matches!(&app.pending_guard, Some(GuardedAction::NavigateFromFolder(path, _, _)) if path == &a)
     );
     app.resolve_guard(GuardDecision::Cancel);
-    assert!(app.filmstrip_open, "cancel retains Filmstrip");
+    assert!(app.thumbnail_view_open, "cancel retains ThumbnailView");
     assert_eq!(app.path.as_ref(), Some(&b));
     assert_eq!(app.edits[&tab], edits);
 
@@ -76,11 +76,14 @@ fn related_folder_navigation_wraps_and_preserves_dirty_and_stale_owners() {
     settle(&mut app);
     assert_eq!(app.path.as_ref(), Some(&a));
     assert_eq!(app.tabs.active_id(), Some(tab));
-    assert!(app.filmstrip_open, "folder replacement retains Filmstrip");
+    assert!(
+        app.thumbnail_view_open,
+        "folder replacement retains ThumbnailView"
+    );
     app.dispatch(CommandId::PreviousFolder);
     settle(&mut app);
     assert_eq!(app.path.as_ref(), Some(&b), "reverse traversal wraps too");
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
     app.dispatch(CommandId::ParentFolder);
     settle(&mut app);
     assert_eq!(app.path.as_ref(), Some(&b), "empty immediate parent stays");

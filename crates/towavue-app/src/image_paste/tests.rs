@@ -120,7 +120,9 @@ fn untitled_paste_edits_and_save_as_preserve_original_history_and_pathless_state
     assert!(!app.edits[&id].is_dirty());
     assert!(app.title().starts_with("image.png"));
     assert!(!app.title().contains(" *"));
-    assert!(app.folder_snapshot.is_none() && !app.filmstrip_open && app.source_versions.is_empty());
+    assert!(
+        app.folder_snapshot.is_none() && !app.thumbnail_view_open && app.source_versions.is_empty()
+    );
     assert!(app.image_copy_request().is_some());
     for command in [
         CommandId::CopyFilePath,
@@ -128,7 +130,7 @@ fn untitled_paste_edits_and_save_as_preserve_original_history_and_pathless_state
         CommandId::DeleteFile,
         CommandId::RenameFile,
         CommandId::MoveFile,
-        CommandId::ToggleFilmstrip,
+        CommandId::ToggleFolderView,
         CommandId::ToggleReadingMode,
     ] {
         assert!(

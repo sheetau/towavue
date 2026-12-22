@@ -105,14 +105,14 @@ fn concurrent_owners_merge_only_changed_keys_and_reject_delayed_older_values() {
 }
 
 #[test]
-fn retired_filmstrip_value_falls_back_without_resetting_other_preferences() {
+fn retired_thumbnail_view_value_falls_back_without_resetting_other_preferences() {
     let fixture = Fixture::new();
     let text = format!("{HEADER}\nfilmstrip-grid 1 2\nvolume-step 2 5\n");
     fs::write(fixture.path(), &text).expect("development profile");
     let store = ViewPreferences::open(fixture.path(), |error| panic!("{error}")).expect("open");
-    assert_eq!(store.value(ViewPreference::FilmstripGrid), 1);
+    assert_eq!(store.value(ViewPreference::ThumbnailGrid), 1);
     assert_eq!(store.value(ViewPreference::VolumeStep), 5);
-    assert!(store.remember(ViewPreference::FilmstripGrid, 2).is_err());
+    assert!(store.remember(ViewPreference::ThumbnailGrid, 2).is_err());
     drop(store);
     assert_eq!(fs::read_to_string(fixture.path()).expect("unchanged"), text);
 }

@@ -156,7 +156,7 @@ fn shared_device_trims_once_only_after_all_empty_frames_and_reopens() {
                         })
                     }
                     4 => app.palette_open = true,
-                    6 => app.filmstrip_open = true,
+                    6 => app.thumbnail_view_open = true,
                     _ => egui::Popup::open_id(
                         app.ui_context.as_ref().expect("context"),
                         "idle-menu".into(),
@@ -170,7 +170,7 @@ fn shared_device_trims_once_only_after_all_empty_frames_and_reopens() {
                 app.graphics_recovery_request = None;
                 app.palette_open = false;
 
-                app.filmstrip_open = false;
+                app.thumbnail_view_open = false;
                 egui::Popup::close_all(app.ui_context.as_ref().expect("context"));
                 assert_eq!(
                     host.trim_idle_graphics(now),

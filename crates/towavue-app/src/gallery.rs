@@ -24,7 +24,7 @@ type LocalDate = (u16, u16, u16);
 pub(super) struct Listing {
     revision: u64,
     source_valid: bool,
-    strip: Option<std::sync::Arc<towavue_core::FolderSnapshot>>,
+    view_snapshot: Option<std::sync::Arc<towavue_core::FolderSnapshot>>,
     filter_valid: bool,
     available: Vec<PathBuf>,
     counts: crate::browser_controls::Counts,
@@ -88,7 +88,7 @@ impl Listing {
 
     pub fn invalidate(&mut self) {
         self.source_valid = false;
-        self.strip = None;
+        self.view_snapshot = None;
         self.visible_dates = None;
         self.hovered = None;
     }
@@ -167,14 +167,14 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         // after leaving a visible Gallery, e.g. to delete files in Explorer.
         if !focused {
             self.gallery_folder.refresh_on_focus =
-                self.gallery_active() || self.filmstrip_gallery();
+                self.gallery_active() || self.gallery_view_active();
         } else if std::mem::take(&mut self.gallery_folder.refresh_on_focus) {
             self.refresh_gallery_source();
         }
     }
 
     pub(super) fn refresh_gallery_source(&mut self) {
-        if !self.gallery_active() && !self.filmstrip_gallery() {
+        if !self.gallery_active() && !self.gallery_view_active() {
             return;
         }
         if self.gallery_active() && self.gallery_folder.path.is_some() {
@@ -252,8 +252,8 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
     pub(super) fn gallery_preparation_policy(
         &self,
         context: &egui::Context,
-    ) -> crate::filmstrip::PreparationPolicy {
-        use crate::filmstrip::PreparationPolicy;
+    ) -> crate::thumbnail_view::PreparationPolicy {
+        use crate::thumbnail_view::PreparationPolicy;
         if self.image_loading
             || self.image_edit_pending
             || !self.image_sequence.steps.is_empty()
@@ -287,30 +287,33 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
 
     pub(super) fn prepare_gallery(&mut self, context: &egui::Context) {
         let listing = &self.gallery_listing;
-        if self.gallery_preparation_policy(context) == crate::filmstrip::PreparationPolicy::All
+        if self.gallery_preparation_policy(context) == crate::thumbnail_view::PreparationPolicy::All
             && listing.source_valid
             && listing.filter_valid
             && listing.query == self.gallery_search
             && listing.filter == self.gallery_filter
         {
-            self.filmstrip
-                .prepare_recent(&listing.filtered, &listing.warmable, listing.revision);
+            self.thumbnail_view.prepare_recent(
+                &listing.filtered,
+                &listing.warmable,
+                listing.revision,
+            );
         } else {
-            self.filmstrip.pause_warming();
+            self.thumbnail_view.pause_warming();
         }
     }
 
-    pub(super) fn filmstrip_gallery(&self) -> bool {
-        self.filmstrip_open && self.filmstrip_browser.gallery
+    pub(super) fn gallery_view_active(&self) -> bool {
+        self.thumbnail_view_open && self.thumbnail_header.gallery
     }
 
-    /// Filmstrip always peeks at history, independent of Gallery's pinned folder.
+    /// Gallery view always shows recent files, independent of the Gallery tab.
     /// Never install it as the document's Shell navigation or file target.
-    pub(super) fn gallery_strip(&mut self) -> std::sync::Arc<towavue_core::FolderSnapshot> {
+    pub(super) fn gallery_view_snapshot(&mut self) -> std::sync::Arc<towavue_core::FolderSnapshot> {
         use towavue_core::{FolderMediaItem, FolderSnapshot, FolderSnapshotSource, ShellIdentity};
         let listing = &mut self.gallery_listing;
         listing
-            .strip
+            .view_snapshot
             .get_or_insert_with(|| {
                 std::sync::Arc::new(FolderSnapshot {
                     folder_identity: ShellIdentity::new(Vec::new()),
@@ -535,7 +538,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                         .unwrap_or(Text::NoMatchingFiles),
                                 ));
                             }
-                            let mut grid = self.filmstrip.show_recent_with_policy(
+                            let mut grid = self.thumbnail_view.show_recent_with_policy(
                                 ui,
                                 filtered,
                                 (
@@ -574,7 +577,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                     offset: if index == 0 {
                                         0.0
                                     } else {
-                                        crate::filmstrip::GALLERY_GAP + grid.offset(index)
+                                        crate::thumbnail_view::GALLERY_GAP + grid.offset(index)
                                     },
                                 })
                                 .collect()
@@ -782,10 +785,11 @@ mod tests {
         let opened = frame(&mut app, window, vec![]);
         let context = app.ui_context.as_ref().expect("Gallery UI");
         assert!(
-            app.gallery_preparation_policy(context) == crate::filmstrip::PreparationPolicy::All
+            app.gallery_preparation_policy(context)
+                == crate::thumbnail_view::PreparationPolicy::All
         );
         assert!(
-            !app.filmstrip.recent_requests_paused(),
+            !app.thumbnail_view.recent_requests_paused(),
             "menu keeps visible requests active"
         );
         let nodes = opened

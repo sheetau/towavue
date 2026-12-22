@@ -47,8 +47,8 @@ pub(super) struct Board {
     pub folder: Option<FolderSnapshot>,
     // A browsing location only. Layers never depend on this directory.
     pub origin: Option<PathBuf>,
-    pub saved_strip: Option<Box<filmstrip::View>>,
-    pub reopen_strip: bool,
+    pub saved_browser: Option<Box<thumbnail_view::View>>,
+    pub reopen_browser: bool,
     pub media_folder: Option<PathBuf>,
     pub folder_mode: bool,
     pending_fit: bool,
@@ -148,6 +148,9 @@ impl Board {
     pub fn cancel(&mut self) -> bool {
         self.surface.cancel(&mut self.scene)
     }
+    pub fn loading(&self) -> bool {
+        self.busy
+    }
     pub fn pending(&self) -> bool {
         self.busy || self.dirty()
     }
@@ -159,13 +162,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
     // Reference has no retained media document. Park its live viewport before
     // the shared browser changes tab owners, including a switch to Gallery.
-    pub(super) fn park_reference_strip(&mut self, reopen: bool) {
-        if self.filmstrip_open
+    pub(super) fn park_reference_browser(&mut self, reopen: bool) {
+        if self.thumbnail_view_open
             && self.reference_id.is_some()
-            && self.filmstrip_browser.tab == self.reference_id
+            && self.thumbnail_header.tab == self.reference_id
         {
-            self.reference.saved_strip = Some(Box::new(self.filmstrip.take_view()));
-            self.reference.reopen_strip = reopen;
+            self.reference.saved_browser = Some(Box::new(self.thumbnail_view.take_view()));
+            self.reference.reopen_browser = reopen;
         }
     }
 
@@ -188,11 +191,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     // Explicit folder navigation reveals the folder, even when the strip
     // was closed or showing recent files. Reopening alone keeps its source.
     pub(super) fn reveal_reference_folder(&mut self) {
-        if !self.filmstrip_open {
-            self.restore_reference_strip();
+        if !self.thumbnail_view_open {
+            self.restore_reference_browser();
         }
-        if self.filmstrip_gallery() {
-            self.toggle_filmstrip_gallery();
+        if self.gallery_view_active() {
+            self.switch_thumbnail_source();
         }
     }
 
@@ -206,8 +209,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
-    pub(super) fn open_reference_strip(&mut self) {
-        self.restore_reference_strip();
+    pub(super) fn open_reference_browser(&mut self) {
+        self.restore_reference_browser();
         if let Some(folder) = self.reference_folder() {
             self.request_folder_open(
                 folder.to_owned(),
@@ -217,18 +220,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.refresh_gallery_source();
     }
 
-    fn restore_reference_strip(&mut self) {
-        self.filmstrip_browser
+    fn restore_reference_browser(&mut self) {
+        self.thumbnail_header
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
-        self.filmstrip_browser
+        self.thumbnail_header
             .set_gallery(!self.reference.folder_mode);
-        self.filmstrip_open = true;
-        self.reference.reopen_strip = false;
-        self.filmstrip.filter_changed();
-        if let Some(view) = self.reference.saved_strip.take() {
-            self.filmstrip.restore_view(*view);
+        self.thumbnail_view_open = true;
+        self.reference.reopen_browser = false;
+        self.thumbnail_view.filter_changed();
+        if let Some(view) = self.reference.saved_browser.take() {
+            self.thumbnail_view.restore_view(*view);
         } else {
-            self.filmstrip.focus_current();
+            self.thumbnail_view.focus_current();
         }
     }
     pub(super) fn board(&self, id: TabId) -> Option<&Board> {
@@ -527,7 +530,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             &mut self.image_texture_cache,
             sampling,
             enabled,
-            board.busy,
         );
         if board.title_dirty != board.dirty() {
             board.title_dirty = board.dirty();
@@ -536,8 +538,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
     pub(super) fn reference_notice(&self) -> Option<String> {
         let b = &self.reference;
-        if b.busy {
-            return Some(Text::LoadingImages.in_language(self.language()).into());
+        if b.scene.layers.is_empty() && !b.busy {
+            return Some(Text::ReferenceEmpty.in_language(self.language()).into());
         }
         if let Some(opacity) = b.surface.opacity(&b.scene) {
             return Some(format!(

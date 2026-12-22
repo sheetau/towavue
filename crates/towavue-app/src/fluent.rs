@@ -38,6 +38,7 @@ pub(crate) enum Kind {
     FolderOpen,
     Folder,
     Frame,
+    #[cfg(test)]
     ImageMultipleOff,
     ImageMultiple,
     Link,

@@ -117,8 +117,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         false
     }
 
-    pub(super) fn can_drag_filmstrip_file(&self, path: &Path, generation: u64) -> bool {
-        self.filmstrip_open
+    pub(super) fn can_drag_thumbnail_view_file(&self, path: &Path, generation: u64) -> bool {
+        self.thumbnail_view_open
             && !self.exit_requested
             && !(self.current_source_deleted() && self.path.as_deref() == Some(path))
             && !self.modal_input_blocked()
@@ -127,8 +127,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .ui_context
                 .as_ref()
                 .is_some_and(egui::Popup::is_any_open)
-            && (if self.filmstrip_gallery() || self.reference_active() {
-                self.filmstrip_browser.snapshot()
+            && (if self.gallery_view_active() || self.reference_active() {
+                self.thumbnail_header.snapshot()
             } else {
                 self.folder_snapshot.as_ref()
             })
@@ -270,9 +270,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(source) = self.file_drop.reference_source.take()
             && self.reference_active()
             && self.tabs.active_id() == Some(source)
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
         {
-            self.open_reference_strip();
+            self.open_reference_browser();
         }
     }
 
@@ -375,7 +375,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             // A mixed drop imports only explicitly dropped images. There is
             // one browsing location, so the first folder wins.
             let mut folder = None;
-            let images = paths
+            let images: Vec<_> = paths
                 .into_iter()
                 .filter(|path| {
                     if path.is_dir() {
@@ -389,7 +389,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             if let Some(folder) = folder {
                 self.open_folder_path(folder);
             } else {
-                self.close_filmstrip();
+                self.close_thumbnail_view();
+            }
+            if !images.is_empty() {
+                self.file_drop.reference_source = None;
             }
             self.reference_paths(images, point);
             self.restore_reference_source();
@@ -430,8 +433,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.tabs.take_gallery(gallery);
         }
         let active = self.tabs.active_id();
-        let restore_strip = self.filmstrip_open;
-        let gallery = self.filmstrip_gallery();
+        let restore_strip = self.thumbnail_view_open;
+        let gallery = self.gallery_view_active();
         for target in Self::selection_targets(paths, self.groups_dropped_images()) {
             match target {
                 DropTarget::Images(images) => self.open_dropped_images(images),
@@ -452,11 +455,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         if background && let Some(active) = active {
             self.activate_tab(active);
-            if restore_strip && !self.filmstrip_open {
-                self.dispatch(CommandId::ToggleFilmstrip);
+            if restore_strip && !self.thumbnail_view_open {
+                self.dispatch(CommandId::ToggleFolderView);
             }
-            if self.filmstrip_open && gallery != self.filmstrip_gallery() {
-                self.toggle_filmstrip_gallery();
+            if self.thumbnail_view_open && gallery != self.gallery_view_active() {
+                self.switch_thumbnail_source();
             }
         }
     }

@@ -431,7 +431,7 @@ fn named_navigation_keys_and_shifted_number_row_preserve_custom_symbols_and_cont
         "Ctrl+Shift+1"
     );
     app.shortcuts.set(
-        CommandId::ToggleFilmstrip,
+        CommandId::ToggleFolderView,
         "Ctrl+Shift+! F".parse().expect("custom symbol prefix"),
     );
     assert_eq!(

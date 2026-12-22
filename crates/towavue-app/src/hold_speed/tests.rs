@@ -524,7 +524,7 @@ fn run_session_trial(audio: bool, test: &str) {
                     ui_time += 1.0;
                     body_frame(&mut app, &context, ui_time, vec![]);
                     match blocked {
-                        0 => app.filmstrip_open = true,
+                        0 => app.thumbnail_view_open = true,
                         1 => app.palette_open = true,
                         3 => app.export_error = Some("injected modal".into()),
                         _ => {}
@@ -541,7 +541,7 @@ fn run_session_trial(audio: bool, test: &str) {
                     }
                     body_frame(&mut app, &context, ui_time + 0.2, vec![body_button(false)]);
                     assert_eq!(app.state, PlaybackState::Paused, "blocked click {blocked}");
-                    app.filmstrip_open = false;
+                    app.thumbnail_view_open = false;
                     app.palette_open = false;
 
                     app.export_error = None;

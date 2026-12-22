@@ -23,7 +23,7 @@ pub(super) struct Selection {
     folder: Option<PathBuf>,
 }
 
-impl Filmstrip {
+impl ThumbnailView {
     pub(crate) fn clear_selection(&mut self) -> bool {
         let active = self.marquee.anchor.is_some() || !self.marquee.paths.is_empty();
         self.marquee = Selection::default();

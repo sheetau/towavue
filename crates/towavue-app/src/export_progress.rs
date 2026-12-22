@@ -80,7 +80,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         context: &egui::Context,
     ) -> Option<(&'static str, f64)> {
         let language = localization::language(context);
-        let label = if self.media_kind == Some(MediaKind::Image) && self.image_loading {
+        let label = if (self.media_kind == Some(MediaKind::Image) && self.image_loading)
+            || (self.reference_active() && self.reference.loading())
+        {
             Some(Text::LoadingImages.in_language(language))
         } else if matches!(self.media_kind, Some(MediaKind::Audio | MediaKind::Video))
             && self.state == PlaybackState::Loading
@@ -101,10 +103,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .or_else(|| {
                 label.map(|label| {
                     (
-                        LoadingOwner::Media(
-                            self.tabs.active().map(|tab| tab.id),
-                            self.media_generation,
-                        ),
+                        LoadingOwner::Media(self.tabs.active_id(), self.media_generation),
                         label,
                     )
                 })

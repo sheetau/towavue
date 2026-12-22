@@ -158,7 +158,7 @@ fn new_tabs_inherit_last_listening_volume_across_windows_without_rewriting_exist
         assert_eq!(app.playback_volume(), 0.9);
         app.toggle_playback_mute();
         assert_eq!(app.playback_volume(), 0.0);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.folder_snapshot = Some(FolderSnapshot {
             folder_identity: towavue_core::ShellIdentity::new(vec![]),
             folder_path: root.clone(),
@@ -173,9 +173,9 @@ fn new_tabs_inherit_last_listening_volume_across_windows_without_rewriting_exist
             captured_at: std::time::SystemTime::now(),
         });
         let original = app.tabs.active().expect("original tab").id;
-        app.handle_ui_action(UiAction::OpenFilmstripMedia(paths[3].clone(), true));
+        app.handle_ui_action(UiAction::OpenThumbnailViewMedia(paths[3].clone(), true));
         assert!(
-            app.filmstrip_open,
+            app.thumbnail_view_open,
             "background creation preserves the source overlay"
         );
         let background = app.tabs.tabs().last().expect("background tab").id;
@@ -183,14 +183,17 @@ fn new_tabs_inherit_last_listening_volume_across_windows_without_rewriting_exist
         app.set_playback_volume(0.8);
         app.activate_tab(background);
         assert!(
-            !app.filmstrip_open,
+            !app.thumbnail_view_open,
             "fresh background tab starts without an overlay"
         );
         app.activate_tab(original);
-        assert!(app.filmstrip_open, "source tab restores its own overlay");
+        assert!(
+            app.thumbnail_view_open,
+            "source tab restores its own overlay"
+        );
         app.activate_tab(background);
         assert!(
-            !app.filmstrip_open,
+            !app.thumbnail_view_open,
             "destination retains its closed overlay"
         );
         assert_eq!(app.playback_volume(), 0.0, "new media remains muted");

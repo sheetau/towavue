@@ -14,7 +14,7 @@ pub(crate) struct Owner {
 pub(crate) enum Scope {
     Gallery,
     GalleryFolder,
-    Filmstrip,
+    ThumbnailView,
     Playlist,
     Status,
     Folder,
@@ -22,7 +22,10 @@ pub(crate) enum Scope {
 
 impl Scope {
     fn supports_original_file(self) -> bool {
-        matches!(self, Self::Gallery | Self::GalleryFolder | Self::Filmstrip)
+        matches!(
+            self,
+            Self::Gallery | Self::GalleryFolder | Self::ThumbnailView
+        )
     }
 }
 
@@ -166,7 +169,7 @@ pub(crate) fn show_context(
                         chosen = Some(Action::RemoveHistory);
                     }
                 }
-                Scope::Filmstrip | Scope::Playlist | Scope::Status => {
+                Scope::ThumbnailView | Scope::Playlist | Scope::Status => {
                     for (label, kind) in [
                         (
                             Text::CommandRenameFile.in_language(language),
@@ -221,7 +224,7 @@ pub(crate) fn show_context(
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
-    fn remove_filmstrip_history(&mut self, path: PathBuf) {
+    fn remove_thumbnail_view_history(&mut self, path: PathBuf) {
         if let Some(history) = &self.recent_files {
             history.remove(path.clone(), towavue_runtime_windows::RecentKind::File);
         }
@@ -234,13 +237,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
     }
 
-    pub(super) fn filmstrip_files(&self, hit: &Path) -> Option<Vec<PathBuf>> {
-        let Some(paths) = self.filmstrip.selected_files(hit) else {
+    pub(super) fn thumbnail_view_files(&self, hit: &Path) -> Option<Vec<PathBuf>> {
+        let Some(paths) = self.thumbnail_view.selected_files(hit) else {
             return Some(vec![hit.to_owned()]);
         };
         // Reject a stale group as a whole instead of acting on only a subset.
         if paths.iter().all(|path| {
-            self.filmstrip_target(path).is_some()
+            self.thumbnail_view_target(path).is_some()
                 && !(self.current_source_deleted() && self.path.as_ref() == Some(path))
         }) {
             Some(paths.to_vec())
@@ -265,17 +268,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         let path = intent.path;
-        let browsing = self.filmstrip_open && (self.filmstrip_gallery() || self.reference_active());
+        let browsing =
+            self.thumbnail_view_open && (self.gallery_view_active() || self.reference_active());
         match intent.scope {
             Scope::Gallery | Scope::GalleryFolder if browsing => {
-                let history = self.filmstrip_gallery();
+                let history = self.gallery_view_active();
                 if (intent.scope == Scope::Gallery) != history
-                    || self.filmstrip_target(&path).is_none()
+                    || self.thumbnail_view_target(&path).is_none()
                 {
                     return;
                 }
             }
-            Scope::Filmstrip if browsing => return,
+            Scope::ThumbnailView if browsing => return,
             Scope::Gallery | Scope::GalleryFolder => {
                 if (intent.scope == Scope::GalleryFolder) != self.gallery_folder.path.is_some()
                     || self.tabs.gallery() != Some(owner.tab)
@@ -301,7 +305,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             Scope::Playlist => {
                 if self.media_kind != Some(MediaKind::Audio)
-                    || self.filmstrip_open
+                    || self.thumbnail_view_open
                     || !self.folder_snapshot.as_ref().is_some_and(|snapshot| {
                         snapshot
                             .items
@@ -317,7 +321,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
             Scope::Folder => {
-                if !self.filmstrip_open
+                if !self.thumbnail_view_open
                     || !self
                         .browsing_folder()
                         .is_some_and(|folder| folder.ancestors().any(|ancestor| ancestor == path))
@@ -326,12 +330,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     return;
                 }
             }
-            Scope::Filmstrip if self.filmstrip_target(&path).is_none() => return,
-            Scope::Filmstrip => {}
+            Scope::ThumbnailView if self.thumbnail_view_target(&path).is_none() => return,
+            Scope::ThumbnailView => {}
         }
         if matches!(
             intent.scope,
-            Scope::Filmstrip | Scope::Playlist | Scope::Status
+            Scope::ThumbnailView | Scope::Playlist | Scope::Status
         ) && self.current_source_deleted()
             && self.path.as_ref() == Some(&path)
             && !matches!(intent.action, Action::Open | Action::Copy)
@@ -342,6 +346,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             if intent.scope == Scope::Gallery
                 && let Some(parent) = path.parent()
             {
+                if browsing && target == menu::OpenTarget::Replace {
+                    self.show_browser(false);
+                    self.handle_ui_action(UiAction::ThumbnailViewFolder(
+                        Some(owner.tab),
+                        owner.instance,
+                        parent.to_owned(),
+                        false,
+                    ));
+                    return;
+                }
                 self.handle_recent_action(menu::RecentAction::Open(
                     parent.to_owned(),
                     towavue_runtime_windows::RecentKind::Folder,
@@ -352,7 +366,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         if intent.scope == Scope::Folder {
             match intent.action {
-                Action::Open | Action::Tab => self.handle_ui_action(UiAction::FilmstripFolder(
+                Action::Open | Action::Tab => self.handle_ui_action(UiAction::ThumbnailViewFolder(
                     Some(owner.tab),
                     owner.instance,
                     path,
@@ -370,17 +384,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             return;
         }
-        if self.filmstrip_open
+        if self.thumbnail_view_open
             && matches!(
                 intent.scope,
-                Scope::Filmstrip | Scope::Gallery | Scope::GalleryFolder
+                Scope::ThumbnailView | Scope::Gallery | Scope::GalleryFolder
             )
             && !matches!(
                 intent.action,
                 Action::Open | Action::Reveal | Action::File(file_operations::Kind::Rename)
             )
         {
-            let Some(paths) = self.filmstrip_files(&path) else {
+            let Some(paths) = self.thumbnail_view_files(&path) else {
                 return;
             };
             if paths.len() > 1 {
@@ -409,12 +423,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     }
                     Action::Tab => self.open_selection_tabs(paths, true),
                     Action::Window => self.pending_selection_windows.push(paths),
-                    Action::File(kind) if intent.scope == Scope::Filmstrip => {
+                    Action::File(kind) if intent.scope == Scope::ThumbnailView => {
                         self.begin_file_selection(kind, paths)
                     }
                     Action::RemoveHistory if intent.scope == Scope::Gallery => {
                         for path in paths {
-                            self.remove_filmstrip_history(path);
+                            self.remove_thumbnail_view_history(path);
                         }
                     }
                     _ => {}
@@ -440,24 +454,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             Action::Reveal => self.reveal_path(path),
             Action::RemoveHistory if intent.scope == Scope::Gallery => {
-                self.remove_filmstrip_history(path);
+                self.remove_thumbnail_view_history(path);
             }
             Action::File(kind)
                 if matches!(
                     intent.scope,
-                    Scope::Filmstrip | Scope::Playlist | Scope::Status
+                    Scope::ThumbnailView | Scope::Playlist | Scope::Status
                 ) =>
             {
                 self.begin_file_relocation_at(kind, path)
             }
-            Action::Open if intent.scope == Scope::Filmstrip || browsing => {
-                self.handle_ui_action(UiAction::OpenFilmstripMedia(path, false))
+            Action::Open if intent.scope == Scope::ThumbnailView || browsing => {
+                self.handle_ui_action(UiAction::OpenThumbnailViewMedia(path, false))
             }
             Action::Tab => self.handle_ui_action(
                 if !browsing && matches!(intent.scope, Scope::Gallery | Scope::GalleryFolder) {
                     UiAction::OpenGalleryBackground(path)
                 } else {
-                    UiAction::OpenFilmstripMedia(path, true)
+                    UiAction::OpenThumbnailViewMedia(path, true)
                 },
             ),
             Action::Open | Action::Window => self.handle_recent_action(menu::RecentAction::Open(

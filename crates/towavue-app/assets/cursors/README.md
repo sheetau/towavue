@@ -18,6 +18,6 @@ uses nearest-neighbor scaling and proportionally scaled hotspots for window
 DPI, and keeps the native cursor objects until that DPI changes or the window
 closes. Text encoding avoids adding a runtime image decoder for two assets.
 
-Only ZoomIn and Grabbing use these images. Tab/filmstrip Move/NoDrop and
+Only ZoomIn and Grabbing use these images. Tab/thumbnail Move/NoDrop and
 native caption cursors remain unchanged. Source/provenance verification is
 separate from physical-input or native cursor appearance verification.

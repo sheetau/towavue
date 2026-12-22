@@ -159,7 +159,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let visible = self.image_animation_visible()
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open;
+            && !self.thumbnail_view_open;
         let active = self.tabs.active_id();
         // Mark/sweep keeps retirement linear in the number of live visits/tabs.
         for visit in self.viewed_media.visits.values_mut() {
@@ -536,9 +536,9 @@ mod tests {
         assert!(persisted.contains("background.wav") && persisted.contains("background.mp4"));
     }
     #[test]
-    fn gallery_and_filmstrip_opens_wait_for_presentation_or_interaction() {
+    fn gallery_and_thumbnail_view_opens_wait_for_presentation_or_interaction() {
         let Some(root) = crate::tests::isolated_test_root(
-            "recent_views::tests::gallery_and_filmstrip_opens_wait_for_presentation_or_interaction",
+            "recent_views::tests::gallery_and_thumbnail_view_opens_wait_for_presentation_or_interaction",
         ) else {
             return;
         };

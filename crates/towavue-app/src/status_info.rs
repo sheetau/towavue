@@ -290,7 +290,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         snapshot_source(language, snapshot.source)
                     ),
                 );
-                details.action(Action::Command(CommandId::ToggleFilmstrip));
+                details.action(Action::Command(CommandId::ToggleFolderView));
                 if self.media_kind == Some(MediaKind::Image) && !self.animation_timeline_visible() {
                     details.image_position = Some(if self.reading_mode {
                         let range = self.reading_settings.spread(index, count);

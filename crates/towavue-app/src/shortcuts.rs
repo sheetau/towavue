@@ -106,7 +106,8 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::HistoryForward, "Alt+Right"),
         (CommandId::PreviousMedia, "Shift+Tab"),
         (CommandId::NextMedia, "Tab"),
-        (CommandId::ToggleFilmstrip, "F"),
+        (CommandId::ToggleFolderView, "F"),
+        (CommandId::ToggleGalleryView, "G"),
         (CommandId::ToggleCommandPalette, "Ctrl+Shift+P"),
         (CommandId::OpenKeyboardSettings, "Ctrl+K Ctrl+S"),
         (CommandId::ZoomIn, "Plus"),
@@ -627,7 +628,8 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 || definition.id.as_str().starts_with("select_aspect_")
                 || matches!(
                     definition.id,
-                    CommandId::CycleAudioTrack
+                    CommandId::ToggleGalleryView
+                        | CommandId::CycleAudioTrack
                         | CommandId::WindowZoom25
                         | CommandId::ArrangeReference
                         | CommandId::ResetReferenceTransform
@@ -1040,6 +1042,25 @@ mod tests {
         }
     }
     #[test]
+    fn legacy_thumbnail_bindings_round_trip_under_current_names() {
+        let bindings = parse(
+            "toggle_filmstrip = Shift+F8\nfilmstrip_grid = Shift+F9\nfilmstrip_row = Shift+F10\n",
+            defaults(),
+        )
+        .expect("legacy");
+        for (id, key) in [
+            (CommandId::ToggleFolderView, "Shift+F8"),
+            (CommandId::ThumbnailGrid, "Shift+F9"),
+            (CommandId::ThumbnailRow, "Shift+F10"),
+        ] {
+            assert_eq!(bindings.get(id).expect("binding").to_string(), key);
+        }
+        let text = serialize(&bindings);
+        assert!(!text.contains("toggle_filmstrip"));
+        assert_eq!(parse(&text, defaults()).expect("current"), bindings);
+    }
+
+    #[test]
     fn retired_grid_binding_is_ignored_without_reclaiming_custom_g_or_other_keys() {
         assert!("toggle_grid_menu".parse::<CommandId>().is_err());
         for kind in [MediaKind::Image, MediaKind::Audio, MediaKind::Video] {
@@ -1050,7 +1071,7 @@ mod tests {
             let stroke = "G".parse::<towavue_core::KeyStroke>().expect("G");
             assert_eq!(
                 defaults().resolve(std::slice::from_ref(&stroke), context),
-                ShortcutMatch::None
+                ShortcutMatch::Command(CommandId::ToggleGalleryView)
             );
             for retired in ["G", "Ctrl+G", "invalid retired value"] {
                 let bindings = parse(
@@ -1297,12 +1318,12 @@ mod tests {
         }
         for custom in ["Ctrl+Shift+R", "Ctrl+Shift+R F"] {
             let bindings =
-                parse(&format!("toggle_filmstrip = {custom}\n"), defaults()).expect("custom");
+                parse(&format!("toggle_folder_view = {custom}\n"), defaults()).expect("custom");
             assert!(bindings.get(CommandId::FreeRotateImage).is_none());
             assert!(bindings.get(CommandId::FreeRotateVideo).is_none());
             assert_eq!(
                 bindings.resolve(custom.parse::<KeySequence>().expect("key").strokes(), image),
-                ShortcutMatch::Command(CommandId::ToggleFilmstrip)
+                ShortcutMatch::Command(CommandId::ToggleFolderView)
             );
             assert_eq!(
                 parse(&serialize(&bindings), defaults()).expect("round trip"),
@@ -1378,7 +1399,10 @@ mod tests {
             has_time_selection: true,
             ..Default::default()
         };
-        for (command, context) in [("toggle_filmstrip", image), ("keep_time_selection", video)] {
+        for (command, context) in [
+            ("toggle_folder_view", image),
+            ("keep_time_selection", video),
+        ] {
             for key in ["Ctrl+K", "Ctrl+K 1", "Ctrl+K 1 F"] {
                 let bindings = parse(&format!("{command} = {key}\n"), defaults()).expect("custom");
                 assert_eq!(
@@ -1595,7 +1619,7 @@ mod tests {
             ..Default::default()
         };
         for (key, command) in [
-            ("Ctrl+3", "toggle_filmstrip"),
+            ("Ctrl+3", "toggle_folder_view"),
             ("Ctrl+Shift+2", "apply_crop"),
             ("Ctrl+5", "undo"),
             ("Ctrl+Space", "toggle_command_palette"),
@@ -1645,7 +1669,7 @@ mod tests {
             "playable-only bindings do not disable image jumps"
         );
         let explicit = parse(
-            "toggle_filmstrip = Ctrl+3 F\njump_images_forward_3 = Ctrl+3\n",
+            "toggle_folder_view = Ctrl+3 F\njump_images_forward_3 = Ctrl+3\n",
             defaults(),
         )
         .expect("valid test binding");
@@ -1799,7 +1823,7 @@ mod tests {
             "Right"
         );
         bindings.set(
-            CommandId::ToggleFilmstrip,
+            CommandId::ToggleFolderView,
             "K F".parse().expect("custom prefix"),
         );
         assert_eq!(
@@ -1808,12 +1832,15 @@ mod tests {
         );
         assert_eq!(
             resolve(&bindings, "K F", video.media_kind, false),
-            ShortcutMatch::Command(CommandId::ToggleFilmstrip)
+            ShortcutMatch::Command(CommandId::ToggleFolderView)
         );
-        bindings.set(CommandId::ToggleFilmstrip, "J".parse().expect("custom key"));
+        bindings.set(
+            CommandId::ToggleFolderView,
+            "J".parse().expect("custom key"),
+        );
         assert_eq!(
             resolve(&bindings, "J", video.media_kind, false),
-            ShortcutMatch::Command(CommandId::ToggleFilmstrip)
+            ShortcutMatch::Command(CommandId::ToggleFolderView)
         );
         bindings.set(CommandId::TogglePause, "P".parse().expect("replacement"));
         assert_eq!(

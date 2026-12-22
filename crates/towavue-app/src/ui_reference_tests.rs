@@ -100,12 +100,12 @@ fn media_reference_layouts_reach_the_gpu() {
                     "image-files",
                     "image-options",
                     "image-languages",
-                    "image-filmstrip",
-                    "image-filmstrip-row",
-                    "image-filmstrip-search",
+                    "image-thumbnail_view",
+                    "image-thumbnail_view-row",
+                    "image-thumbnail_view-search",
                     "image-gallery",
                     "image-gallery-search",
-                    "image-filmstrip-menu",
+                    "image-thumbnail_view-menu",
                     "image-gallery-menu",
                     "image-modal-resize",
                     "image-modal-rotate",
@@ -132,7 +132,7 @@ fn media_reference_layouts_reach_the_gpu() {
                     );
                     if scene == "image-modal-color"
                         || menu_scene
-                        || scene.starts_with("image-filmstrip")
+                        || scene.starts_with("image-thumbnail_view")
                         || scene.starts_with("image-gallery")
                     {
                         context.enable_accesskit();
@@ -148,14 +148,15 @@ fn media_reference_layouts_reach_the_gpu() {
                             },
                         );
                     }
-                    let check_outline = matches!(scene, "image-filmstrip" | "image-filmstrip-row");
+                    let check_outline =
+                        matches!(scene, "image-thumbnail_view" | "image-thumbnail_view-row");
                     if check_outline {
-                        app.filmstrip
+                        app.thumbnail_view
                             .seed_outline_fixture(&context, app.path.as_deref().expect("current"));
                     }
-                    if scene.starts_with("image-filmstrip") {
-                        app.filmstrip_open = true;
-                        app.filmstrip_grid = scene != "image-filmstrip-row";
+                    if scene.starts_with("image-thumbnail_view") {
+                        app.thumbnail_view_open = true;
+                        app.thumbnail_grid = scene != "image-thumbnail_view-row";
                     } else if scene.starts_with("image-gallery") {
                         app.gallery_paths = app
                             .folder_snapshot
@@ -168,7 +169,10 @@ fn media_reference_layouts_reach_the_gpu() {
                         let gallery = app.tabs.gallery().expect("Gallery");
                         app.activate_tab(gallery);
                     }
-                    if matches!(scene, "image-filmstrip-search" | "image-gallery-search") {
+                    if matches!(
+                        scene,
+                        "image-thumbnail_view-search" | "image-gallery-search"
+                    ) {
                         browser_controls::request_search_focus(&context);
                     }
                     match scene {
@@ -542,7 +546,7 @@ fn media_reference_layouts_reach_the_gpu() {
                                 > 200,
                             "thumbnail menu text reaches the GPU"
                         );
-                    } else if scene.starts_with("image-filmstrip")
+                    } else if scene.starts_with("image-thumbnail_view")
                         || scene.starts_with("image-gallery")
                     {
                         let row_top = (678.0 * density) as usize;
@@ -668,7 +672,7 @@ fn media_reference_layouts_reach_the_gpu() {
             }
             self.complete = true;
             eprintln!(
-                "PASS reference layouts: image/deleted/languages/reading/export status/modals/thumbnail menus, compact/editing audio and compact/editing video at 100/125/200%; full-client GPU readbacks including Gallery/Filmstrip status and search, palettes, zoomed timeline and a day-long selection at maximum zoom. Generated state with native paused decoding; no native-caption or physical-input evidence."
+                "PASS reference layouts: image/deleted/languages/reading/export status/modals/thumbnail menus, compact/editing audio and compact/editing video at 100/125/200%; full-client GPU readbacks including Gallery/ThumbnailView status and search, palettes, zoomed timeline and a day-long selection at maximum zoom. Generated state with native paused decoding; no native-caption or physical-input evidence."
             );
             event_loop.exit();
         }

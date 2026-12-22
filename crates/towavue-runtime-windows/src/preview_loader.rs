@@ -92,7 +92,7 @@ impl PreviewLoader {
         let shared = Arc::new((Mutex::new(Mailbox::default()), Condvar::new()));
         let worker_shared = Arc::clone(&shared);
         thread::Builder::new()
-            .name("towavue-filmstrip".into())
+            .name("towavue-thumbnail_view".into())
             .spawn(move || {
                 let _wic = crate::image::jpeg_wic_preview::WorkerScope::new(wic);
                 let browser = persistent_browser
@@ -113,7 +113,7 @@ impl PreviewLoader {
                         let Some(browser) = &browser else {
                             let cache = cache.cancellable(cancellation.clone());
                             return if stage == PreviewStage::Memory {
-                                cache.cached_filmstrip(path, kind).ok().flatten()
+                                cache.cached_thumbnail_view(path, kind).ok().flatten()
                             } else if kind == MediaKind::Image {
                                 cache.cached_image(path).ok().flatten().map(|preview| {
                                     MediaPreview {
@@ -137,14 +137,14 @@ impl PreviewLoader {
                         } else {
                             cache
                                 .cancellable(cancellation.clone())
-                                .filmstrip(path, kind)
+                                .thumbnail_view(path, kind)
                                 .map_err(|error| error.to_string())
                         }
                     },
                     |path, kind, cancellation| {
                         cache
                             .cancellable(cancellation.clone())
-                            .warm_filmstrip(path, kind)
+                            .warm_thumbnail_view(path, kind)
                             .map_err(|error| error.to_string())
                     },
                 );

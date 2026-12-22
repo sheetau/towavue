@@ -16,7 +16,7 @@ mod prefetch;
 #[derive(Default)]
 pub(super) struct View {
     gallery: bool,
-    alternate: Option<Box<crate::filmstrip::View>>,
+    alternate: Option<Box<crate::thumbnail_view::View>>,
     folder: PathBuf,
     query: String,
     filter: Option<MediaKind>,
@@ -61,8 +61,9 @@ pub(super) enum Action {
 
 #[derive(Default)]
 pub(super) struct Browser {
+    pub switch_key: String,
     pub gallery: bool,
-    pub alternate: Option<Box<crate::filmstrip::View>>,
+    pub alternate: Option<Box<crate::thumbnail_view::View>>,
     projected_today: Option<towavue_core::SearchDate>,
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
@@ -301,7 +302,7 @@ impl Browser {
             ),
             egui::vec2(screen.width(), HEADER_HEIGHT.min(screen.height())),
         );
-        egui::Area::new("filmstrip-browser".into())
+        egui::Area::new("thumbnail_view-browser".into())
             .order(egui::Order::Middle)
             .fade_in(false)
             .movable(false)
@@ -309,7 +310,7 @@ impl Browser {
             .constrain(false)
             .show(context, |ui| {
                 context.set_sublayer(
-                    egui::LayerId::new(egui::Order::Middle, "filmstrip".into()),
+                    egui::LayerId::new(egui::Order::Middle, "thumbnail_view".into()),
                     ui.layer_id(),
                 );
                 ui.set_min_size(header.size());
@@ -325,6 +326,7 @@ impl Browser {
                 // A late change inside address_bar would elide ancestors for one frame.
                 if ui.is_enabled()
                     && self.menu_open.is_none()
+                    && !self.gallery
                     && !self.folder.as_os_str().is_empty()
                 {
                     let prepare = self.background_ready(ui);
@@ -398,17 +400,27 @@ impl Browser {
                 }
                 let toggle =
                     Rect::from_min_size(content.min + egui::vec2(52., 0.), Vec2::splat(24.));
-                let (icon, label) = if self.gallery {
-                    (crate::fluent::Kind::ImageMultiple, Text::HideGallery)
+                let (icon, label) = if self.gallery && !self.folder.as_os_str().is_empty() {
+                    (crate::fluent::Kind::FolderOpen, Text::ShowFolderView)
                 } else {
-                    (crate::fluent::Kind::ImageMultipleOff, Text::ShowGallery)
+                    (crate::fluent::Kind::ImageMultiple, Text::ShowGallery)
                 };
                 let toggle = crate::status_bar::icon_at(
                     ui,
                     toggle,
                     icon,
-                    self.gallery,
-                    localization::text(context, label),
+                    self.gallery && self.folder.as_os_str().is_empty(),
+                    &if self.folder.as_os_str().is_empty() {
+                        localization::text(context, Text::Gallery).to_owned()
+                    } else if self.switch_key.is_empty() {
+                        localization::text(context, label).to_owned()
+                    } else {
+                        format!(
+                            "{} ({})",
+                            localization::text(context, label),
+                            self.switch_key
+                        )
+                    },
                 );
                 if toggle.middle_clicked() {
                     target = Some(Action::OpenGallery);
@@ -422,7 +434,7 @@ impl Browser {
                         content.bottom(),
                     ),
                 );
-                let search_id = ui.id().with(("filmstrip-search", self.tab));
+                let search_id = ui.id().with(("thumbnail_view-search", self.tab));
                 self.search_id = Some(search_id);
                 if self.restore_search_focus && ui.is_enabled() {
                     ui.data_mut(|data| data.insert_temp(search_id.with("editing"), true));
@@ -456,7 +468,7 @@ impl Browser {
                             search.bottom(),
                         ),
                     );
-                    let end = if self.folder.as_os_str().is_empty() {
+                    let end = if self.gallery || self.folder.as_os_str().is_empty() {
                         left
                     } else {
                         self.address_bar(ui, address, labels, &mut target)
@@ -693,7 +705,7 @@ impl Browser {
                         arrow_response.enabled(),
                         format!(
                             "{}: {label}",
-                            Text::FilmstripSubfolders.in_language(language)
+                            Text::ThumbnailViewSubfolders.in_language(language)
                         ),
                     )
                 });
@@ -835,16 +847,19 @@ impl Browser {
             menu_message(
                 ui,
                 if self.worker_failed {
-                    Text::FilmstripFolderUnavailable
+                    Text::ThumbnailViewFolderUnavailable
                 } else {
-                    Text::FilmstripLoadingFolders
+                    Text::ThumbnailViewLoadingFolders
                 }
                 .in_language(language),
             );
             return;
         };
         if listing.unavailable {
-            menu_message(ui, Text::FilmstripFolderUnavailable.in_language(language));
+            menu_message(
+                ui,
+                Text::ThumbnailViewFolderUnavailable.in_language(language),
+            );
             return;
         }
         if listing.folders.is_empty() {
@@ -857,7 +872,7 @@ impl Browser {
             .iter()
             .any(|entry| entry.has_children.is_none())
         {
-            menu_message(ui, Text::FilmstripLoadingFolders.in_language(language));
+            menu_message(ui, Text::ThumbnailViewLoadingFolders.in_language(language));
             return;
         }
         let entries: Vec<_> = listing
@@ -874,7 +889,7 @@ impl Browser {
             .collect();
         self.folder_rows(ui, &entries, depth, target);
         if listing.truncated {
-            ui.label(Text::FilmstripFolderLimit.in_language(language));
+            ui.label(Text::ThumbnailViewFolderLimit.in_language(language));
         }
     }
 
@@ -985,7 +1000,7 @@ impl Browser {
                                     arrow.enabled(),
                                     format!(
                                         "{}: {label}",
-                                        Text::FilmstripSubfolders.in_language(language)
+                                        Text::ThumbnailViewSubfolders.in_language(language)
                                     ),
                                 )
                             });

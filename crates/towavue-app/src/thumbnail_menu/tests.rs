@@ -14,7 +14,7 @@ fn folder_window_open_rejects_stale_owners_and_reports_empty_media_without_launc
     let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
     app.path = Some(path);
     app.media_kind = Some(MediaKind::Image);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let owner = Owner {
         tab,
         instance: app.media_generation,
@@ -180,9 +180,9 @@ fn playlist_menu_routes_the_listed_file_without_switching_tracks() {
                 })
             }
             1 => candidate.path = root.join("unlisted.wav"),
-            2 => app.filmstrip_open = true,
+            2 => app.thumbnail_view_open = true,
             _ => {
-                app.filmstrip_open = false;
+                app.thumbnail_view_open = false;
                 app.folder_snapshot = None;
             }
         }
@@ -223,7 +223,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
     for scope in [
         Scope::Gallery,
         Scope::GalleryFolder,
-        Scope::Filmstrip,
+        Scope::ThumbnailView,
         Scope::Playlist,
     ] {
         let paths = if scope == Scope::Playlist {
@@ -243,7 +243,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
         }
         context.enable_accesskit();
         context.global_style_mut(chrome::style);
-        let mut strip = filmstrip::Filmstrip::new(
+        let mut strip = thumbnail_view::ThumbnailView::new(
             towavue_runtime_windows::PreviewCache::new(root.join(format!("{scope:?}")))
                 .expect("cache"),
             || {},
@@ -271,7 +271,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                             (1, scope),
                             true,
                             &mut actions,
-                            filmstrip::PreparationPolicy::All,
+                            thumbnail_view::PreparationPolicy::All,
                         );
                     }
                     Scope::Playlist => {
@@ -289,7 +289,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                             "context menu must not activate a row"
                         );
                     }
-                    Scope::Filmstrip => strip.show_legacy_horizontal(
+                    Scope::ThumbnailView => strip.show_legacy_horizontal(
                         ui.ctx(),
                         ui.max_rect(),
                         Some(&listing),
@@ -360,7 +360,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
         }
         if matches!(
             scope,
-            Scope::Gallery | Scope::GalleryFolder | Scope::Filmstrip
+            Scope::Gallery | Scope::GalleryFolder | Scope::ThumbnailView
         ) {
             choices.insert(
                 3,

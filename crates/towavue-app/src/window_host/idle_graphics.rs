@@ -20,7 +20,7 @@ impl WindowHost {
                     && app.active_export.is_none()
                     && !app.modal_input_blocked()
                     && !app.palette_open
-                    && !app.filmstrip_open
+                    && !app.thumbnail_view_open
                     && !app
                         .ui_context
                         .as_ref()

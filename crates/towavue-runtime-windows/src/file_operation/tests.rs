@@ -126,7 +126,7 @@ fn cross_volume_publication_retires_only_the_verified_source_after_success() {
 }
 
 #[test]
-fn filmstrip_copy_keeps_source_rejects_collisions_and_checks_identity() {
+fn thumbnail_view_copy_keeps_source_rejects_collisions_and_checks_identity() {
     let temp = Fixture::new();
     let path = temp.0.join("sample.jpg");
     let folder = temp.0.join("destination");

@@ -203,7 +203,8 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
             Text::GuideTools,
             vec![
                 line(OpenGallery, Text::GuideGallery),
-                line(ToggleFilmstrip, Text::GuideFilmstrip),
+                line(ToggleFolderView, Text::GuideFolderView),
+                line(ToggleGalleryView, Text::GuideGalleryView),
                 line(ToggleReadingMode, Text::GuideReading),
                 line(ToggleTimeline, Text::GuideTimeline),
                 Row::text(t(video)),
@@ -430,7 +431,7 @@ mod tests {
         assert!(guide[0].1.starts_with("F8"));
         assert!(!guide[3].1.contains("Space"));
         bindings.remove(CommandId::OpenFile);
-        bindings.remove(CommandId::ToggleFilmstrip);
+        bindings.remove(CommandId::ToggleFolderView);
         let guide = page_text(Language::English, &bindings);
         assert!(!guide[2].1.contains("speed boost"));
         assert_eq!(guide[1].1.lines().next(), Some("File > Open file"));

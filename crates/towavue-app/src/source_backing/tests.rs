@@ -401,9 +401,9 @@ fn deleted_navigation_uses_surviving_shell_neighbors_and_releases_the_old_docume
 }
 
 #[test]
-fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
+fn deleted_thumbnail_view_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
     let Some(root) = crate::tests::isolated_test_root(
-        "source_backing::tests::deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media",
+        "source_backing::tests::deleted_thumbnail_view_keeps_a_local_held_entry_and_can_navigate_to_real_media",
     ) else {
         return;
     };
@@ -420,7 +420,7 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
     app.apply_folder_snapshot(before.clone());
     let context = app.ui_context.clone().expect("context");
     context.enable_accesskit();
-    app.dispatch(CommandId::ToggleFilmstrip);
+    app.dispatch(CommandId::ToggleFolderView);
     let draw = |app: &mut App, events| {
         let mut actions = Vec::new();
         let output = context.run_ui(
@@ -432,7 +432,7 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
                 events,
                 ..Default::default()
             },
-            |_| app.draw_filmstrip(&context, context.content_rect(), None, &mut actions),
+            |_| app.draw_thumbnail_view(&context, context.content_rect(), None, &mut actions),
         );
         (output, actions)
     };
@@ -459,7 +459,7 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
     app.thaw_source_save(&source);
     app.folder_order.request(None);
     app.pending_folder = None;
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
     assert!(
         app.folder_snapshot
             .as_ref()
@@ -488,7 +488,7 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
             let description = format!(
                 "{}{}",
                 source.display(),
-                localization::Text::FilmstripCurrentSuffix.in_language(language)
+                localization::Text::ThumbnailViewCurrentSuffix.in_language(language)
             );
             assert_eq!(
                 app.deleted_path_prefix(),
@@ -514,19 +514,19 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
     }
     localization::set_language(&context, localization::Language::English);
     let count = app.tabs.tabs().len();
-    app.handle_ui_action(UiAction::OpenFilmstripMedia(source.clone(), true));
-    app.handle_ui_action(UiAction::OpenFilmstripWindow(source.clone()));
+    app.handle_ui_action(UiAction::OpenThumbnailViewMedia(source.clone(), true));
+    app.handle_ui_action(UiAction::OpenThumbnailViewWindow(source.clone()));
     assert_eq!(
         app.tabs.tabs().len(),
         count,
         "held path cannot open a new file-backed tab"
     );
     assert!(app.pending_window_launches.is_empty());
-    app.handle_ui_action(UiAction::OpenFilmstripMedia(source.clone(), false));
-    assert!(!app.filmstrip_open);
+    app.handle_ui_action(UiAction::OpenThumbnailViewMedia(source.clone(), false));
+    assert!(!app.thumbnail_view_open);
     assert!(app.current_source_deleted());
     assert_eq!(app.path.as_ref(), Some(&source));
-    app.dispatch(CommandId::ToggleFilmstrip);
+    app.dispatch(CommandId::ToggleFolderView);
     for _ in 0..3 {
         draw(&mut app, vec![]);
     }
@@ -551,11 +551,9 @@ fn deleted_filmstrip_keeps_a_local_held_entry_and_can_navigate_to_real_media() {
             },
         )],
     );
-    assert!(
-        actions.iter().any(
-            |action| matches!(action, UiAction::OpenFilmstripMedia(path, false) if path==&next)
-        )
-    );
+    assert!(actions.iter().any(
+        |action| matches!(action, UiAction::OpenThumbnailViewMedia(path, false) if path==&next)
+    ));
     for action in actions {
         app.handle_ui_action(action);
     }

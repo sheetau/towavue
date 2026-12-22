@@ -28,8 +28,6 @@ mod export_progress;
 mod external_open;
 mod file_drop;
 mod file_operations;
-mod filmstrip;
-mod filmstrip_browser;
 mod fluent;
 mod folder_navigation;
 mod fonts;
@@ -119,7 +117,9 @@ mod tab_menu;
 mod tab_preview;
 mod tab_transfer;
 mod taskbar;
+mod thumbnail_header;
 mod thumbnail_menu;
+mod thumbnail_view;
 mod time_selection;
 #[cfg(feature = "presentation-verification")]
 mod timeline_cpu_verification;
@@ -407,15 +407,15 @@ enum UiAction {
     ScrubImage(PathBuf, u64, egui::Id),
     OpenGalleryBackground(PathBuf),
     ThumbnailMenu(thumbnail_menu::Intent),
-    FilmstripBackground(original_files::Intent),
+    ThumbnailViewBackground(original_files::Intent),
     TimelineMenu(timeline_menu::Intent),
     Recent(menu::RecentAction),
-    OpenFilmstripMedia(PathBuf, bool),
-    FilmstripFolder(Option<TabId>, u64, PathBuf, bool),
+    OpenThumbnailViewMedia(PathBuf, bool),
+    ThumbnailViewFolder(Option<TabId>, u64, PathBuf, bool),
     PinnedFolder(Option<TabId>, u64, menu::pins::Action),
-    OpenFilmstripWindow(PathBuf),
+    OpenThumbnailViewWindow(PathBuf),
     SetListingOrder(bool, towavue_core::ListingOrder),
-    DragFilmstripFile(PathBuf, u64),
+    DragThumbnailViewFile(PathBuf, u64),
     DragGalleryFile(PathBuf, u64),
     Seek(MediaTime),
     CommitVideoScrub(MediaTime),
@@ -520,7 +520,7 @@ enum AppEvent {
         Result<Duration, towavue_runtime_windows::PreviewError>,
         Option<towavue_runtime_windows::VideoResumeSource>,
     ),
-    FilmstripReady,
+    ThumbnailViewReady,
     PickerPreviewReady,
     PlaylistDuration(playlist::DurationRequest, u64, Option<Duration>),
     StatusFileDetails(u64, Option<towavue_runtime_windows::FileDetails>),
@@ -755,8 +755,8 @@ struct RetainedImageTab {
     reading_settings: ReadingSettings,
     // Reading navigation is independent of the retained edit document.
     reading_focus: Option<towavue_core::FolderMediaItem>,
-    filmstrip_open: bool,
-    filmstrip_view: filmstrip::View,
+    thumbnail_view_open: bool,
+    thumbnail_view_view: thumbnail_view::View,
     timeline_open: bool,
     image: Option<ImagePresentation>,
     reading_pages: Vec<Result<ImagePresentation, String>>,
@@ -1248,7 +1248,7 @@ struct Application<N> {
     media_order: towavue_core::ListingOrder,
     directory_order: towavue_core::ListingOrder,
     group_dropped_images: bool,
-    filmstrip_grid: bool,
+    thumbnail_grid: bool,
     graphics_epoch: u64,
     idle_graphics_frame: Option<(u64, u64)>,
     restored_reading_pages: bool,
@@ -1434,10 +1434,10 @@ struct Application<N> {
     entered_shortcut: Vec<KeyStroke>,
     prefix_started: Option<Instant>,
     modifiers: ModifiersState,
-    filmstrip_open: bool,
-    filmstrip_return_focus: Option<(u64, egui::Id)>,
-    filmstrip: filmstrip::Filmstrip,
-    filmstrip_browser: filmstrip_browser::Browser,
+    thumbnail_view_open: bool,
+    thumbnail_view_return_focus: Option<(u64, egui::Id)>,
+    thumbnail_view: thumbnail_view::ThumbnailView,
+    thumbnail_header: thumbnail_header::Browser,
     tab_preview: tab_preview::TabPreview,
     playlist: playlist::Playlist,
     image_seek_preview_active: bool,
@@ -1503,19 +1503,20 @@ where
         let image_loader = ImageLoader::with_idle_notify(
             preview_cache.clone(),
             move || image_notify(AppEvent::ImagesReady),
-            move || image_idle_notify(AppEvent::FilmstripReady),
+            move || image_idle_notify(AppEvent::ThumbnailViewReady),
         )?;
         let folder_notify = Arc::clone(&notify);
         let folder_order =
             FolderOrderProvider::with_notify(move || folder_notify(AppEvent::FolderReady))?;
-        let filmstrip_notify = Arc::clone(&notify);
+        let thumbnail_view_notify = Arc::clone(&notify);
         let search_notify = Arc::clone(&notify);
         let file_search = towavue_runtime_windows::FileSearch::new(move || {
             search_notify(AppEvent::FileSearchReady)
         })?;
-        let filmstrip = filmstrip::Filmstrip::new(preview_cache.clone(), move || {
-            filmstrip_notify(AppEvent::FilmstripReady)
-        })?;
+        let thumbnail_view =
+            thumbnail_view::ThumbnailView::new(preview_cache.clone(), move || {
+                thumbnail_view_notify(AppEvent::ThumbnailViewReady)
+            })?;
         let picker_notify = Arc::clone(&notify);
         let palette = palette::CommandPalette::with_previews(preview_cache.clone(), move || {
             picker_notify(AppEvent::PickerPreviewReady)
@@ -1602,7 +1603,7 @@ where
             media_order: Default::default(),
             directory_order: Default::default(),
             group_dropped_images: true,
-            filmstrip_grid: true,
+            thumbnail_grid: true,
             graphics_epoch: 0,
             idle_graphics_frame: None,
             restored_reading_pages: false,
@@ -1792,10 +1793,10 @@ where
             entered_shortcut: Vec::new(),
             prefix_started: None,
             modifiers: ModifiersState::default(),
-            filmstrip_open: false,
-            filmstrip_return_focus: None,
-            filmstrip,
-            filmstrip_browser: Default::default(),
+            thumbnail_view_open: false,
+            thumbnail_view_return_focus: None,
+            thumbnail_view,
+            thumbnail_header: Default::default(),
             tab_preview: tab_preview::TabPreview::new()?,
             playlist: playlist::Playlist::default(),
             image_seek_preview_active: false,
@@ -2257,7 +2258,7 @@ where
                     if kind == towavue_runtime_windows::RecentKind::Folder {
                         self.open_folder_path(path);
                     } else {
-                        self.close_filmstrip();
+                        self.close_thumbnail_view();
                         self.reference_paths(vec![path], None);
                     }
                     return;
@@ -2370,8 +2371,8 @@ where
             reading_mode: self.reading_mode,
             reading_settings: self.reading_settings,
             reading_focus: self.reading_focus.take(),
-            filmstrip_open: self.filmstrip_open,
-            filmstrip_view: self.filmstrip.take_view(),
+            thumbnail_view_open: self.thumbnail_view_open,
+            thumbnail_view_view: self.thumbnail_view.take_view(),
             timeline_open: self.timeline_open,
             image: self.image.take(),
             reading_pages: std::mem::take(&mut self.reading_pages),
@@ -2403,8 +2404,8 @@ where
             self.reading_settings = saved.reading_settings;
             self.reading_focus = saved.reading_focus;
         }
-        self.filmstrip_open = saved.filmstrip_open;
-        self.filmstrip.restore_view(saved.filmstrip_view);
+        self.thumbnail_view_open = saved.thumbnail_view_open;
+        self.thumbnail_view.restore_view(saved.thumbnail_view_view);
         self.timeline_open = saved.timeline_open;
         self.image = saved.image;
         self.reading_pages = saved.reading_pages;
@@ -2514,8 +2515,8 @@ where
             time_selection: self.time_selection,
             playback_selection: self.playback_selection,
             video_repeat: std::mem::take(&mut self.video_repeat),
-            filmstrip_open: self.filmstrip_open,
-            filmstrip_view: self.filmstrip.take_view(),
+            thumbnail_view_open: self.thumbnail_view_open,
+            thumbnail_view_view: self.thumbnail_view.take_view(),
             playlist: std::mem::take(&mut self.playlist),
             folder_snapshot: self.folder_snapshot.take(),
             error: self.playback_error.take(),
@@ -2574,9 +2575,9 @@ where
         self.time_selection = saved.time_selection;
         self.playback_selection = saved.playback_selection;
         self.video_repeat = saved.video_repeat;
-        self.filmstrip_open = saved.filmstrip_open;
+        self.thumbnail_view_open = saved.thumbnail_view_open;
         self.playlist = saved.playlist;
-        self.filmstrip.restore_view(saved.filmstrip_view);
+        self.thumbnail_view.restore_view(saved.thumbnail_view_view);
         self.folder_snapshot = saved.folder_snapshot;
         self.playback_error = saved.error;
         self.status_message = saved.status;
@@ -2617,9 +2618,9 @@ where
         transferred: bool,
         handoff: Option<image_handoff::ImageHandoff>,
     ) {
-        self.park_reference_strip(true);
-        let reopen_filmstrip = self
-            .filmstrip_browser
+        self.park_reference_browser(true);
+        let reopen_thumbnail_view = self
+            .thumbnail_header
             .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
         if let Some(id) = self.tabs.active_id() {
             if Some(id) != self.displayed_tab {
@@ -2663,10 +2664,10 @@ where
             {
                 self.folder_snapshot = None;
             }
-            // A fresh destination starts closed except when a Filmstrip move
+            // A fresh destination starts closed except when a thumbnail move
             // replaced the sender's document while another tab was active.
-            self.filmstrip_open = reopen_filmstrip;
-            self.filmstrip_return_focus = None;
+            self.thumbnail_view_open = reopen_thumbnail_view;
+            self.thumbnail_view_return_focus = None;
             self.reading_mode = false;
         }
         if !self
@@ -2794,13 +2795,13 @@ where
             self.restore_update_view(view);
         }
         if let Some(mut saved) = saved_playback {
-            saved.filmstrip_open |= reopen_filmstrip;
+            saved.thumbnail_view_open |= reopen_thumbnail_view;
             self.restore_playback_tab(saved, transferred);
             return;
         }
         if kind == MediaKind::Image {
             if let Some(mut saved) = saved {
-                saved.filmstrip_open |= reopen_filmstrip;
+                saved.thumbnail_view_open |= reopen_thumbnail_view;
                 self.restore_image_tab(saved);
                 return;
             }
@@ -2843,12 +2844,12 @@ where
         let notify = Arc::clone(&self.notify);
         let media_generation = self.media_generation;
         self.playback_origin = self.window_key.map(|key| (key, media_generation));
-        // Navigation keeps Filmstrip visible; prime the new session paused so
+        // Navigation keeps ThumbnailView visible; prime the new session paused so
         // neither audio nor the playback clock advances behind the browser.
         let restart = self
             .displayed_tab
             .and_then(|id| self.restart_positions.remove(&id));
-        let paused = self.filmstrip_open || restart.is_some_and(|(_, playing)| !playing);
+        let paused = self.thumbnail_view_open || restart.is_some_and(|(_, playing)| !playing);
         match PlaybackSession::open_input_with_tracks(
             self.media_input(&path),
             graphics_device,
@@ -3108,11 +3109,11 @@ where
                 .is_none_or(|f| f.folder_path != snapshot.folder_path);
             let first_folder = self.reference_folder().is_none();
             self.reference.folder = Some(snapshot);
-            if first_folder && self.filmstrip_open && self.filmstrip_gallery() {
-                self.toggle_filmstrip_gallery();
+            if first_folder && self.thumbnail_view_open && self.gallery_view_active() {
+                self.switch_thumbnail_source();
             }
-            if changed && !self.filmstrip_gallery() {
-                self.filmstrip.focus_current();
+            if changed && !self.gallery_view_active() {
+                self.thumbnail_view.focus_current();
             }
             self.request_redraw();
             return;
@@ -3289,16 +3290,17 @@ where
             .flatten();
         #[cfg(feature = "presentation-verification")]
         self.trace_burst(towavue_runtime_windows::BurstEvent::FolderApplyPhase, 2);
-        let preserve_filmstrip = self.filmstrip.take_preserved_refresh() && self.filmstrip_open;
-        if preserve_filmstrip || (same_folder && (same_items || self.filmstrip_open)) {
+        let preserve_thumbnail_view =
+            self.thumbnail_view.take_preserved_refresh() && self.thumbnail_view_open;
+        if preserve_thumbnail_view || (same_folder && (same_items || self.thumbnail_view_open)) {
             if !same_folder {
-                self.filmstrip.cancel_drag();
+                self.thumbnail_view.cancel_drag();
             }
-            self.filmstrip
-                .refresh_previews(&snapshot, self.filmstrip_open);
+            self.thumbnail_view
+                .refresh_previews(&snapshot, self.thumbnail_view_open);
         } else {
-            self.filmstrip.suspend_view();
-            self.filmstrip.refresh_previews(&snapshot, false);
+            self.thumbnail_view.suspend_view();
+            self.thumbnail_view.refresh_previews(&snapshot, false);
         }
         #[cfg(feature = "presentation-verification")]
         self.trace_burst(towavue_runtime_windows::BurstEvent::FolderApplyPhase, 3);
@@ -3468,8 +3470,8 @@ where
             self.request_redraw();
             return;
         }
-        if !self.filmstrip_open {
-            self.filmstrip.pause_preparation();
+        if !self.thumbnail_view_open {
+            self.thumbnail_view.pause_preparation();
         }
         self.image_request_offset = offset;
         self.image_loading = !paths.is_empty();
@@ -3973,24 +3975,24 @@ where
                 self.finish_audio_folder_loads();
                 self.finish_image_tab_preparation();
             }
-            AppEvent::FilmstripReady => {
+            AppEvent::ThumbnailViewReady => {
                 if let Some(context) = self.ui_context.clone() {
-                    let changed = self.filmstrip.finish(&context);
+                    let changed = self.thumbnail_view.finish(&context);
                     if self.gallery_active() {
-                        let resume_visible = self.filmstrip.recent_requests_paused()
+                        let resume_visible = self.thumbnail_view.recent_requests_paused()
                             && self.gallery_preparation_policy(&context)
-                                != filmstrip::PreparationPolicy::Paused;
+                                != thumbnail_view::PreparationPolicy::Paused;
                         self.prepare_gallery(&context);
                         if changed || resume_visible {
                             self.request_redraw();
                         }
-                    } else if !self.filmstrip_open
+                    } else if !self.thumbnail_view_open
                         && !self.image_seek_preview_active
                         && self.path.is_some()
                     {
                         // This also wakes preparation after original-image work retires.
                         // Closed-strip completions retain textures without rendering.
-                        self.prepare_filmstrip(&context);
+                        self.prepare_thumbnail_view(&context);
                     } else if changed {
                         self.request_redraw();
                     }
@@ -4796,7 +4798,7 @@ where
         if !self.reference_active() {
             self.reference.release_display();
         }
-        self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
+        self.thumbnail_view.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
             tab,
             instance: self.media_generation,
         });
@@ -4837,7 +4839,7 @@ where
             &context,
             modal_blocked
                 || self.palette_open
-                || self.filmstrip_open
+                || self.thumbnail_view_open
                 || self.native_ime_composing
                 || self.prefix_started.is_some(),
         );
@@ -4853,7 +4855,7 @@ where
         );
         if modal_blocked
             || self.palette_open
-            || self.filmstrip_open && !media_preview::tab_owns_seek(&context)
+            || self.thumbnail_view_open && !media_preview::tab_owns_seek(&context)
             || egui::Popup::is_any_open(&context)
         {
             self.cancel_hold_speed();
@@ -4986,7 +4988,7 @@ where
                     }
                     if !modal_blocked
                         && !self.palette_open
-                        && !self.filmstrip_open
+                        && !self.thumbnail_view_open
                         && !egui::Popup::is_any_open(&context)
                     {
                         let owner = self
@@ -5040,14 +5042,18 @@ where
                 .active_export
                 .as_ref()
                 .is_some_and(|export| export.continuation.is_some());
-        let show_filmstrip = self.filmstrip_open && (self.source_save.frozen || !reviewing_edits);
-        if !show_filmstrip || self.palette_open {
-            self.filmstrip_browser.hide(Some(&context));
+        let show_thumbnail_view =
+            self.thumbnail_view_open && (self.source_save.frozen || !reviewing_edits);
+        if !show_thumbnail_view || self.palette_open {
+            self.thumbnail_header.hide(Some(&context));
         }
-        if show_filmstrip {
-            self.draw_filmstrip(&context, media_panel.response.rect, status_rect, actions);
-        } else if !self.filmstrip_open && !self.image_seek_preview_active && self.path.is_some() {
-            self.prepare_filmstrip(&context);
+        if show_thumbnail_view {
+            self.draw_thumbnail_view(&context, media_panel.response.rect, status_rect, actions);
+        } else if !self.thumbnail_view_open
+            && !self.image_seek_preview_active
+            && self.path.is_some()
+        {
+            self.prepare_thumbnail_view(&context);
         }
         if self.save_picker.is_some() {
             self.draw_save_picker(&context, media_panel.response.rect.top(), actions);
@@ -5527,7 +5533,7 @@ where
     fn status_wheel_available(&self, context: &egui::Context) -> bool {
         if !matches!(self.media_kind, Some(MediaKind::Video | MediaKind::Audio))
             || self.modal_input_blocked()
-            || self.filmstrip_open
+            || self.thumbnail_view_open
         {
             return false;
         }
@@ -5583,7 +5589,7 @@ where
             || self.window.is_none()
             || self.modal_input_blocked()
             || self.palette_open
-            || self.filmstrip_open
+            || self.thumbnail_view_open
             || self
                 .ui_context
                 .as_ref()
@@ -5660,13 +5666,13 @@ where
 
     fn view_wheel_allowed(&self, context: &egui::Context) -> bool {
         !self.modal_input_blocked()
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && context.memory(|memory| memory.top_modal_layer().is_none())
     }
 
     fn view_drag_allowed(&mut self, context: &egui::Context) -> bool {
         if !context.input(|input| input.focused) || !self.view_input_allowed(context) {
-            if !self.filmstrip_open || !media_preview::tab_owns_seek(context) {
+            if !self.thumbnail_view_open || !media_preview::tab_owns_seek(context) {
                 self.cancel_view_drag();
             }
             return false;
@@ -6161,7 +6167,7 @@ where
                             folder_pinned,
                             transparency_background: show_transparency_background,
                             group_dropped_images,
-                            filmstrip_grid: self.filmstrip_is_grid(),
+                            thumbnail_grid: self.thumbnail_view_is_grid(),
                             nearest_images: self.nearest_images,
                             high_quality_minification: self.high_quality_minification,
                         },
@@ -6790,7 +6796,7 @@ where
                                         {
                                             self.image_seek_preview_active = true;
                                             retained_image =
-                                                Some(self.filmstrip.image_tab_preview(
+                                                Some(self.thumbnail_view.image_tab_preview(
                                                     &paths,
                                                     folder.reading.expect("reading settings"),
                                                 ));
@@ -7032,7 +7038,7 @@ where
         let eligible = self.fullscreen
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !egui::Popup::is_any_open(context)
             && self.view_drag.is_none();
         let controls_have_focus = || {
@@ -7171,7 +7177,7 @@ where
         parent: Option<egui::LayerId>,
         actions: &mut Vec<UiAction>,
     ) {
-        if self.animation_timeline_visible() || self.filmstrip_open {
+        if self.animation_timeline_visible() || self.thumbnail_view_open {
             return;
         }
         let language = self.language();
@@ -7220,7 +7226,7 @@ where
                     seekbar::directed_ratio(response.rect, pointer.x, reversed),
                     images.len(),
                 );
-                if !self.filmstrip_open && !self.palette_open && !self.modal_input_blocked() {
+                if !self.thumbnail_view_open && !self.palette_open && !self.modal_input_blocked() {
                     let paths: Vec<_> = if self.reading_mode {
                         snapshot
                             .reading_items(&images[target].path, self.reading_settings)
@@ -7249,7 +7255,7 @@ where
                                 .zip(self.image.as_ref().map(|image| &image.texture))
                         })
                         .flatten();
-                    self.filmstrip.show_seek_preview(
+                    self.thumbnail_view.show_seek_preview(
                         &response,
                         seekbar::compact_ratio(response.rect, pointer.x),
                         &paths,
@@ -7466,7 +7472,7 @@ where
             return;
         }
         let panel = self.timeline_panel_id();
-        let enabled = !self.modal_input_blocked() && !self.filmstrip_open;
+        let enabled = !self.modal_input_blocked() && !self.thumbnail_view_open;
         let mut height = self.timeline_height(false);
         timeline_edit::show_panel(
             root,
@@ -7555,7 +7561,7 @@ where
                     enabled,
                     grid_layout,
                 );
-                if self.filmstrip_open {
+                if self.thumbnail_view_open {
                     grid_layout.suppress_hover(ui.ctx());
                 }
                 timeline_view::paint(
@@ -7681,7 +7687,7 @@ where
     }
 
     fn draw_audio_playlist(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
-        let enabled = !self.modal_input_blocked() && !self.filmstrip_open;
+        let enabled = !self.modal_input_blocked() && !self.thumbnail_view_open;
         if !enabled {
             let opacity = ui.opacity();
             ui.disable();
@@ -7931,8 +7937,8 @@ where
         self.request_redraw();
     }
 
-    fn filmstrip_target(&self, path: &Path) -> Option<(TabId, MediaKind)> {
-        if !self.filmstrip_open
+    fn thumbnail_view_target(&self, path: &Path) -> Option<(TabId, MediaKind)> {
+        if !self.thumbnail_view_open
             || self.palette_open
             || self
                 .ui_context
@@ -7941,10 +7947,10 @@ where
         {
             return None;
         }
-        if self.filmstrip_gallery() || self.reference_active() {
-            let snapshot = self.filmstrip_browser.snapshot()?;
+        if self.gallery_view_active() || self.reference_active() {
+            let snapshot = self.thumbnail_header.snapshot()?;
             let item = snapshot.items.get(snapshot.item_index(path)?)?;
-            if self.filmstrip_gallery()
+            if self.gallery_view_active()
                 && (!self.gallery_paths.iter().any(|p| p == path)
                     || self.gallery_missing_files.iter().any(|p| p == path))
             {
@@ -8186,14 +8192,14 @@ where
             }
             UiAction::DropTab(id, point, anchor) => self.request_tab_drop(id, point, anchor),
             UiAction::SetListingOrder(folders, order) => self.set_listing_order(folders, order),
-            UiAction::DragFilmstripFile(path, generation) => {
-                if self.can_drag_filmstrip_file(&path, generation)
+            UiAction::DragThumbnailViewFile(path, generation) => {
+                if self.can_drag_thumbnail_view_file(&path, generation)
                     && self.native_file_drop.is_some()
                 {
-                    let Some(paths) = self.filmstrip_files(&path) else {
+                    let Some(paths) = self.thumbnail_view_files(&path) else {
                         return;
                     };
-                    self.start_filmstrip_transfer(&paths[0]);
+                    self.start_thumbnail_view_transfer(&paths[0]);
                     self.drag_files(paths);
                 }
             }
@@ -8209,7 +8215,7 @@ where
                     if path.is_dir() {
                         self.open_folder_path(path);
                     } else {
-                        self.close_filmstrip();
+                        self.close_thumbnail_view();
                         self.reference_paths(vec![path], None);
                     }
                 }
@@ -8256,7 +8262,7 @@ where
                 }
             }
             UiAction::Recent(action) => self.handle_recent_action(action),
-            UiAction::FilmstripBackground(intent) => self.background_action(intent),
+            UiAction::ThumbnailViewBackground(intent) => self.background_action(intent),
             UiAction::ThumbnailMenu(intent) => self.handle_thumbnail_menu(intent),
             UiAction::TimelineMenu(intent) => self.handle_timeline_menu(intent),
             UiAction::RevealExport(shown) => {
@@ -8290,7 +8296,7 @@ where
                 let Some(kind) = MediaKind::from_path(&path) else {
                     return;
                 };
-                // Match filmstrip middle-click: register a fresh tab, without loading
+                // Match thumbnail view middle-click: register a fresh tab, without loading
                 // or activating media and without changing Gallery's view or focus.
                 let added = self.tabs.open_new(path.clone(), kind);
                 self.seed_tab_preferences(added);
@@ -8300,8 +8306,8 @@ where
                 self.tabs.activate(gallery);
                 self.request_redraw();
             }
-            UiAction::OpenFilmstripWindow(path) => {
-                if self.filmstrip_target(&path).is_some()
+            UiAction::OpenThumbnailViewWindow(path) => {
+                if self.thumbnail_view_target(&path).is_some()
                     && !(self.current_source_deleted() && self.path.as_ref() == Some(&path))
                 {
                     self.handle_recent_action(menu::RecentAction::Open(
@@ -8316,11 +8322,11 @@ where
                     self.use_pinned_folder(action);
                 }
             }
-            UiAction::FilmstripFolder(tab, generation, folder, background) => {
+            UiAction::ThumbnailViewFolder(tab, generation, folder, background) => {
                 if self.reference_active()
                     && tab == self.tabs.active_id()
                     && generation == self.media_generation
-                    && self.filmstrip_open
+                    && self.thumbnail_view_open
                     && !self.modal_input_blocked()
                 {
                     if background {
@@ -8330,7 +8336,7 @@ where
                     }
                     return;
                 }
-                if self.filmstrip_open
+                if self.thumbnail_view_open
                     && !self.modal_input_blocked()
                     && tab == self.tabs.active_id()
                     && generation == self.media_generation
@@ -8348,8 +8354,8 @@ where
                     }
                 }
             }
-            UiAction::OpenFilmstripMedia(path, background) => {
-                let Some((active, kind)) = self.filmstrip_target(&path) else {
+            UiAction::OpenThumbnailViewMedia(path, background) => {
+                let Some((active, kind)) = self.thumbnail_view_target(&path) else {
                     return;
                 };
                 if background {
@@ -8358,10 +8364,10 @@ where
                     }
                     self.register_background_tab(active, path, kind);
                 } else if self.reference_active() {
-                    self.close_filmstrip();
+                    self.close_thumbnail_view();
                     self.reference_paths(vec![path], None);
                 } else {
-                    self.close_filmstrip();
+                    self.close_thumbnail_view();
                     if self.path.as_ref() != Some(&path) {
                         self.request_guarded(GuardedAction::View(path));
                     } else {
@@ -8463,8 +8469,8 @@ where
             return;
         }
         // Reveal the media surface before applying an edit or opening its editor.
-        // Navigation, tab controls and command overlays can coexist with filmstrip.
-        if self.filmstrip_open
+        // Navigation, tab controls and command overlays can coexist with the thumbnail view.
+        if self.thumbnail_view_open
             && matches!(
                 command,
                 CommandId::Undo
@@ -8513,11 +8519,13 @@ where
                     | CommandId::ToggleTimeline
             )
         {
-            self.close_filmstrip();
+            self.close_thumbnail_view();
         }
-        if matches!(command, CommandId::ToggleFilmstrip | CommandId::FocusSearch)
-            && self.media_kind.is_some()
-            && !self.filmstrip_open
+        if matches!(
+            command,
+            CommandId::ToggleFolderView | CommandId::ToggleGalleryView | CommandId::FocusSearch
+        ) && self.media_kind.is_some()
+            && !self.thumbnail_view_open
         {
             let focus = if self.palette_open {
                 self.command_overlay_return_focus
@@ -8526,7 +8534,7 @@ where
                     .as_ref()
                     .and_then(|context| context.memory(egui::Memory::focused))
             };
-            self.filmstrip_return_focus = focus.map(|id| (self.media_generation, id));
+            self.thumbnail_view_return_focus = focus.map(|id| (self.media_generation, id));
             if let Some(context) = &self.ui_context {
                 // A context menu belongs to the view it was opened from.
                 egui::Popup::close_all(context);
@@ -8623,12 +8631,10 @@ where
                 if self.keyboard_settings_active() {
                     self.keyboard_settings.request_search_focus();
                 } else {
-                    if self.reference_active() && !self.filmstrip_open {
-                        self.open_reference_strip();
-                    } else if self.media_kind.is_some() && !self.filmstrip_open {
-                        self.refresh_folder_snapshot();
-                        self.filmstrip.focus_current();
-                        self.filmstrip_open = true;
+                    if !self.thumbnail_view_open
+                        && (self.reference_active() || self.media_kind.is_some())
+                    {
+                        self.show_browser(false);
                     }
                     if let Some(context) = &self.ui_context {
                         browser_controls::request_search_focus(context);
@@ -8756,8 +8762,8 @@ where
                 self.set_audio_repeat(towavue_core::RepeatMode::StopAfterTrack)
             }
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
-            CommandId::FilmstripGrid | CommandId::FilmstripRow => {
-                self.filmstrip_grid = command == CommandId::FilmstripGrid;
+            CommandId::ThumbnailGrid | CommandId::ThumbnailRow => {
+                self.thumbnail_grid = command == CommandId::ThumbnailGrid;
                 self.request_redraw();
             }
             CommandId::ToggleGroupDroppedImages => {
@@ -8825,19 +8831,14 @@ where
             CommandId::NextImage => self.navigate_image(true),
             CommandId::FirstImage => self.navigate_image_boundary(false),
             CommandId::LastImage => self.navigate_image_boundary(true),
-            CommandId::ToggleFilmstrip => {
-                if !self.filmstrip_open {
-                    if self.reference_active() {
-                        self.open_reference_strip();
-                    } else {
-                        self.refresh_folder_snapshot();
-                        self.filmstrip.focus_current();
-                        self.filmstrip_open = true;
-                    }
+            CommandId::ToggleFolderView | CommandId::ToggleGalleryView => {
+                let gallery = command == CommandId::ToggleGalleryView
+                    || (self.reference_active() && self.reference_folder().is_none());
+                if self.thumbnail_view_open && gallery == self.gallery_view_active() {
+                    self.close_thumbnail_view();
                 } else {
-                    self.close_filmstrip();
+                    self.show_browser(gallery);
                 }
-                self.request_redraw();
             }
             CommandId::ToggleCommandPalette => {
                 self.palette_open = !self.palette_open;
@@ -10072,7 +10073,7 @@ where
                         self.open_folder_path(path)
                     }
                     Ok(Some(path)) => {
-                        self.close_filmstrip();
+                        self.close_thumbnail_view();
                         self.reference_paths(vec![path], None);
                     }
                     Ok(None) => {}
@@ -11053,7 +11054,7 @@ where
                 self.remember_closed_tab(closed_tabs::ClosedTab::Media(path, position));
             }
             self.tabs.take_reference(id);
-            self.filmstrip_browser
+            self.thumbnail_header
                 .remove_tab(id, self.ui_context.as_ref());
             if self.tabs.is_empty() {
                 self.tabs.open_gallery();
@@ -11173,7 +11174,7 @@ where
         self.tab_preview.clear();
         self.edits.remove(&id);
         self.path_history.remove(&id);
-        self.filmstrip_browser
+        self.thumbnail_header
             .remove_tab(id, self.ui_context.as_ref());
         self.restart_views.remove(&id);
         self.restart_positions.remove(&id);
@@ -11226,17 +11227,17 @@ where
     }
 
     fn clear_active_media(&mut self) {
-        self.park_reference_strip(true);
+        self.park_reference_browser(true);
         self.select_reference();
         self.fullscreen_seek_until = None;
-        self.filmstrip_browser
+        self.thumbnail_header
             .switch_tab(None, self.ui_context.as_ref());
         self.keyboard_settings.cancel_capture();
         resume::record(self, true);
         self.resume_open = None;
         self.resume_owner = None;
         self.relative_seek_notice = None;
-        self.close_filmstrip();
+        self.close_thumbnail_view();
         self.reading_mode = false;
         self.reading_focus = None;
         self.session.take();
@@ -11292,8 +11293,8 @@ where
         self.drift_samples.clear();
         self.status_message = None;
         self.state = PlaybackState::Paused;
-        if self.reference_active() && self.reference.reopen_strip {
-            self.open_reference_strip();
+        if self.reference_active() && self.reference.reopen_browser {
+            self.open_reference_browser();
         }
         self.refresh_title();
         self.request_redraw();
@@ -11446,7 +11447,7 @@ where
             || self.command_context().has_unsaved_edits
             || self.modal_input_blocked()
             || self.palette_open
-            || self.filmstrip_open
+            || self.thumbnail_view_open
             || self
                 .ui_context
                 .as_ref()
@@ -12250,7 +12251,7 @@ where
             self.playback_error = None;
         }
         self.refresh_title();
-        self.filmstrip.clear_previews();
+        self.thumbnail_view.clear_previews();
         self.palette.clear_preview();
         self.waveform = None;
         self.hover_thumbnail = None;
@@ -12768,7 +12769,7 @@ where
             palette_open: self.palette_open,
             has_recent_paths: !self.recent_paths.is_empty() || !self.recent_folders.is_empty(),
             language_saving: self.language_settings.saving,
-            filmstrip_open: self.filmstrip_open,
+            thumbnail_view_open: self.thumbnail_view_open,
             reading_mode: self.reading_mode,
             save_options_changed: self.tabs.active().is_some_and(|tab| {
                 tab.target.current_path().is_some_and(|path| {
@@ -12931,27 +12932,44 @@ where
         }
     }
 
-    fn toggle_filmstrip_gallery(&mut self) {
+    fn show_browser(&mut self, gallery: bool) {
+        let gallery = gallery || (self.reference_active() && self.reference_folder().is_none());
+        if !self.thumbnail_view_open {
+            if self.reference_active() {
+                self.open_reference_browser();
+            } else {
+                self.refresh_folder_snapshot();
+                self.thumbnail_view_open = true;
+                if !gallery {
+                    self.thumbnail_view.focus_current();
+                }
+            }
+        }
+        if self.gallery_view_active() != gallery {
+            self.switch_thumbnail_source();
+        }
+        self.request_redraw();
+    }
+
+    fn switch_thumbnail_source(&mut self) {
         if self.reference_active() && self.reference_folder().is_none() {
             return;
         }
-        let gallery = !self.filmstrip_browser.gallery;
+        let gallery = !self.thumbnail_header.gallery;
         let reference = self.reference_active();
-        self.filmstrip
+        self.thumbnail_view
             .surrender_card_focus(self.ui_context.as_ref());
-        let restore = self.filmstrip_browser.alternate.take();
-        if gallery || reference {
-            self.filmstrip_browser.alternate = Some(Box::new(self.filmstrip.take_view()));
-        }
-        self.filmstrip_browser.set_gallery(gallery);
+        let restore = self.thumbnail_header.alternate.take();
+        self.thumbnail_header.alternate = Some(Box::new(self.thumbnail_view.take_view()));
+        self.thumbnail_header.set_gallery(gallery);
         if reference {
             self.reference.folder_mode = !gallery;
         }
-        self.filmstrip.filter_changed();
+        self.thumbnail_view.filter_changed();
         if let Some(view) = restore {
-            self.filmstrip.restore_view(*view);
+            self.thumbnail_view.restore_view(*view);
         } else {
-            self.filmstrip.focus_current();
+            self.thumbnail_view.focus_current();
         }
         if gallery {
             self.refresh_gallery_source();
@@ -12959,7 +12977,7 @@ where
         self.request_redraw();
     }
 
-    fn draw_filmstrip(
+    fn draw_thumbnail_view(
         &mut self,
         context: &egui::Context,
         rect: egui::Rect,
@@ -12967,30 +12985,30 @@ where
         actions: &mut Vec<UiAction>,
     ) {
         let enabled = !self.palette_open && !self.modal_input_blocked();
-        let gallery = self.filmstrip_gallery();
+        let gallery = self.gallery_view_active();
         let reference = self.reference_active();
-        let listing = gallery.then(|| self.gallery_strip());
+        let listing = gallery.then(|| self.gallery_view_snapshot());
         let gallery_data = gallery.then_some(&self.recent_dates);
-        self.filmstrip.browse_scope = if gallery {
+        self.thumbnail_view.browse_scope = if gallery {
             thumbnail_menu::Scope::Gallery
         } else if reference {
             thumbnail_menu::Scope::GalleryFolder
         } else {
-            thumbnail_menu::Scope::Filmstrip
+            thumbnail_menu::Scope::ThumbnailView
         };
         let deleted = self
             .displayed_tab
             .filter(|_| !gallery)
             .and_then(|id| self.deleted_sources.get(&id));
-        self.filmstrip.background = (enabled && !gallery && !reference)
+        self.thumbnail_view.background = (enabled && !gallery)
             .then(|| self.background_menu())
             .flatten();
         let held = deleted.map(|deleted| {
-            self.filmstrip
+            self.thumbnail_view
                 .deleted_snapshot(deleted, self.folder_snapshot.as_ref())
         });
         if deleted.is_none() {
-            self.filmstrip.set_held_deleted(None);
+            self.thumbnail_view.set_held_deleted(None);
         }
         let folder_source = if reference {
             self.reference.folder.as_ref()
@@ -13022,7 +13040,7 @@ where
             status
         });
         if let Some(folder) = folder {
-            self.filmstrip_browser.navigation = if reference {
+            self.thumbnail_header.navigation = if reference {
                 [
                     self.reference.history.index(false).is_some(),
                     self.reference.history.index(true).is_some(),
@@ -13030,67 +13048,72 @@ where
             } else {
                 [self.history_available(false), self.history_available(true)]
             };
-            self.filmstrip_browser.owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
+            self.thumbnail_header.owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
                 tab,
                 instance: self.media_generation,
             });
-            self.filmstrip_browser.sync_folder(folder, context);
-            self.filmstrip_browser.pins = self.pinned_folders();
-            self.filmstrip_browser.current_path = self.path.clone();
-            self.filmstrip_browser.notice = self.status_notice();
-            projection_changed = self
-                .filmstrip_browser
-                .project_source(source, gallery_data)
-                .1;
-            if let Some(target) = self.filmstrip_browser.show(
+            self.thumbnail_header.switch_key = self.shortcuts.label(
+                if gallery {
+                    CommandId::ToggleFolderView
+                } else {
+                    CommandId::ToggleGalleryView
+                },
+                self.command_context(),
+            );
+            self.thumbnail_header.sync_folder(folder, context);
+            self.thumbnail_header.pins = self.pinned_folders();
+            self.thumbnail_header.current_path = self.path.clone();
+            self.thumbnail_header.notice = self.status_notice();
+            projection_changed = self.thumbnail_header.project_source(source, gallery_data).1;
+            if let Some(target) = self.thumbnail_header.show(
                 context,
                 status,
                 self.status_separator_visible(),
                 enabled,
-                self.filmstrip
+                self.thumbnail_view
                     .background
                     .as_ref()
                     .map(|menu| &menu.labels)
                     .or(reference_labels.as_ref()),
             ) {
                 match target {
-                    filmstrip_browser::Action::Menu(intent) => {
+                    thumbnail_header::Action::Menu(intent) => {
                         actions.push(UiAction::ThumbnailMenu(intent))
                     }
-                    filmstrip_browser::Action::Folder(folder, background) => {
-                        actions.push(UiAction::FilmstripFolder(
+                    thumbnail_header::Action::Folder(folder, background) => {
+                        actions.push(UiAction::ThumbnailViewFolder(
                             self.tabs.active_id(),
                             self.media_generation,
                             folder,
                             background,
                         ))
                     }
-                    filmstrip_browser::Action::Pinned(action) => {
+                    thumbnail_header::Action::Pinned(action) => {
                         actions.push(UiAction::PinnedFolder(
                             self.tabs.active_id(),
                             self.media_generation,
                             action,
                         ));
                     }
-                    filmstrip_browser::Action::OpenGallery => {
+                    thumbnail_header::Action::OpenGallery => {
                         actions.push(UiAction::Command(CommandId::OpenGallery));
                     }
-                    filmstrip_browser::Action::ToggleGallery => {
-                        self.toggle_filmstrip_gallery();
-                        context.request_discard("Switch Filmstrip source");
+                    thumbnail_header::Action::ToggleGallery => {
+                        self.switch_thumbnail_source();
+                        context.request_discard("Switch ThumbnailView source");
                         return;
                     }
-                    filmstrip_browser::Action::FocusCurrent => {
+                    thumbnail_header::Action::FocusCurrent => {
                         // A type filter must not hide the target of this explicit reveal.
-                        if self.filmstrip_browser.filter.is_some()
-                            && self.filmstrip_browser.filter != self.media_kind
+                        if self.thumbnail_header.filter.is_some()
+                            && self.thumbnail_header.filter != self.media_kind
                         {
-                            self.filmstrip_browser.filter = None;
+                            self.thumbnail_header.filter = None;
                         }
-                        self.filmstrip.reveal_current();
+                        self.thumbnail_view.reveal_current();
                         self.request_redraw();
                     }
-                    filmstrip_browser::Action::History(forward) => {
+                    thumbnail_header::Action::History(forward) => {
                         actions.push(UiAction::Command(if forward {
                             CommandId::HistoryForward
                         } else {
@@ -13100,16 +13123,16 @@ where
                 }
             }
         }
-        let (projected, changed) = self.filmstrip_browser.project_source(source, gallery_data);
+        let (projected, changed) = self.thumbnail_header.project_source(source, gallery_data);
         if changed || projection_changed {
-            self.filmstrip.filter_changed();
+            self.thumbnail_view.filter_changed();
         }
         if !gallery && !reference {
             self.transfer_body(context, body);
         }
-        self.filmstrip.grid_mode = self.filmstrip_is_grid();
-        self.filmstrip.reference = reference;
-        self.filmstrip.show_with_header(
+        self.thumbnail_view.grid_mode = self.thumbnail_view_is_grid();
+        self.thumbnail_view.reference = reference;
+        self.thumbnail_view.show_with_header(
             context,
             body,
             projected.as_deref(),
@@ -13125,7 +13148,7 @@ where
         );
     }
 
-    fn prepare_filmstrip(&mut self, context: &egui::Context) {
+    fn prepare_thumbnail_view(&mut self, context: &egui::Context) {
         if matches!(self.state, PlaybackState::Paused | PlaybackState::Ended)
             && !self.image_loading
             && !self.image_edit_pending
@@ -13142,28 +13165,28 @@ where
                     .input(|input| input.pointer.any_down() || !input.raw.hovered_files.is_empty())
             {
                 // Overlays and held pointer buttons suspend work, not prepared pixels.
-                self.filmstrip.pause_preparation();
+                self.thumbnail_view.pause_preparation();
             } else {
-                self.filmstrip
+                self.thumbnail_view
                     .prepare_neighbors(self.folder_snapshot.as_ref(), self.path.as_deref());
             }
         } else {
-            self.filmstrip.pause_preparation();
+            self.thumbnail_view.pause_preparation();
         }
     }
 
-    fn close_filmstrip(&mut self) {
-        self.filmstrip.clear_selection();
-        self.park_reference_strip(false);
-        if !self.reference_active() {
-            self.filmstrip_browser.alternate = None;
+    fn close_thumbnail_view(&mut self) {
+        self.thumbnail_view.clear_selection();
+        self.park_reference_browser(false);
+        if !self.reference_active() && self.gallery_view_active() {
+            self.switch_thumbnail_source();
         }
-        self.filmstrip_open = false;
-        self.filmstrip_browser.set_gallery(false);
-        self.filmstrip_browser.hide(self.ui_context.as_ref());
-        self.filmstrip.cancel_drag();
+        self.thumbnail_view_open = false;
+        self.thumbnail_header.set_gallery(false);
+        self.thumbnail_header.hide(self.ui_context.as_ref());
+        self.thumbnail_view.cancel_drag();
         let origin = self
-            .filmstrip_return_focus
+            .thumbnail_view_return_focus
             .take()
             .filter(|(generation, _)| *generation == self.media_generation);
         if let Some(context) = &self.ui_context {
@@ -13191,11 +13214,11 @@ where
         if self.palette_open {
             self.cancel_command_overlay();
             true
-        } else if self.filmstrip_open {
-            if self.filmstrip.clear_selection() {
+        } else if self.thumbnail_view_open {
+            if self.thumbnail_view.clear_selection() {
                 self.request_redraw();
             } else {
-                self.close_filmstrip();
+                self.close_thumbnail_view();
             }
             true
         } else if self.cancel_view_drag() || self.reference.cancel() {
@@ -13208,9 +13231,9 @@ where
         }
     }
 
-    /// Filmstrip traversal belongs to egui even before its first card gains focus.
-    fn filmstrip_owns_key(&self, stroke: &KeyStroke) -> bool {
-        self.filmstrip_open
+    /// ThumbnailView traversal belongs to egui even before its first card gains focus.
+    fn thumbnail_view_owns_key(&self, stroke: &KeyStroke) -> bool {
+        self.thumbnail_view_open
             && self.prefix_started.is_none()
             && !self.palette_open
             && !self.modal_input_blocked()
@@ -13230,7 +13253,7 @@ where
                     | Key::PageUp
                     | Key::PageDown
                     | Key::Character('A' | 'D' | 'a' | 'd')
-            ) || (self.filmstrip_is_grid()
+            ) || (self.thumbnail_view_is_grid()
                 && matches!(stroke.key, Key::Character('W' | 'w' | 'S' | 's'))))
     }
 
@@ -13246,7 +13269,7 @@ where
             return false;
         }
         let modified = stroke.modifiers.control || stroke.modifiers.alt || stroke.modifiers.logo;
-        if self.filmstrip_open && !modified {
+        if self.thumbnail_view_open && !modified {
             return true;
         }
         if !modified
@@ -13267,8 +13290,8 @@ where
                 != ShortcutMatch::None
     }
 
-    fn navigate_filmstrip_tab(&mut self, stroke: &KeyStroke) -> bool {
-        if !self.filmstrip_open
+    fn navigate_thumbnail_view_tab(&mut self, stroke: &KeyStroke) -> bool {
+        if !self.thumbnail_view_open
             || stroke.key != Key::Tab
             || stroke.modifiers.control
             || stroke.modifiers.alt
@@ -13281,12 +13304,12 @@ where
             // Leave traversal to the grid. Only an explicit activation adds a layer.
             return false;
         }
-        if self.filmstrip_gallery()
-            || self.filmstrip_browser.filter.is_some()
-            || !self.filmstrip_browser.query.is_empty()
+        if self.gallery_view_active()
+            || self.thumbnail_header.filter.is_some()
+            || !self.thumbnail_header.query.is_empty()
         {
-            if let Some(snapshot) = self.filmstrip_browser.snapshot().filter(|snapshot| {
-                self.filmstrip_gallery()
+            if let Some(snapshot) = self.thumbnail_header.snapshot().filter(|snapshot| {
+                self.gallery_view_active()
                     || snapshot.is_image_selection()
                     || self.path.as_deref().and_then(Path::parent)
                         == Some(snapshot.folder_path.as_path())
@@ -13317,8 +13340,8 @@ where
                     if self.media_kind == Some(MediaKind::Image) {
                         self.image_navigation_forward = !stroke.modifiers.shift;
                     }
-                    if self.filmstrip_gallery() {
-                        self.handle_ui_action(UiAction::OpenFilmstripMedia(path, false));
+                    if self.gallery_view_active() {
+                        self.handle_ui_action(UiAction::OpenThumbnailViewMedia(path, false));
                         return true;
                     }
                     self.request_guarded(GuardedAction::Navigate(path));
@@ -13327,13 +13350,13 @@ where
         } else {
             self.navigate(!stroke.modifiers.shift, false);
         }
-        self.filmstrip.focus_current();
+        self.thumbnail_view.focus_current();
         true
     }
 
     fn owns_seek_shortcut(&self, stroke: &KeyStroke) -> bool {
         !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !self.modal_input_blocked()
             && self.ui_context.as_ref().is_some_and(|context| {
                 (seekbar::has_value_focus(context) || selection::has_focus(context))
@@ -13353,7 +13376,7 @@ where
     }
 
     fn owns_focused_shortcut(&self, stroke: &KeyStroke) -> bool {
-        if self.native_ime_composing || self.filmstrip_owns_key(stroke) {
+        if self.native_ime_composing || self.thumbnail_view_owns_key(stroke) {
             return false;
         }
         if self.owns_seek_shortcut(stroke)
@@ -13442,12 +13465,15 @@ where
         {
             return false;
         }
-        (self.filmstrip_open
-            && self
-                .shortcuts
-                .all(CommandId::ToggleFilmstrip)
-                .iter()
-                .any(|binding| binding.strokes().starts_with(std::slice::from_ref(stroke))))
+        (self.thumbnail_view_open
+            && [CommandId::ToggleFolderView, CommandId::ToggleGalleryView]
+                .into_iter()
+                .any(|id| {
+                    self.shortcuts
+                        .all(id)
+                        .iter()
+                        .any(|binding| binding.strokes().starts_with(std::slice::from_ref(stroke)))
+                }))
             || self.prefix_started.is_some()
             || ((stroke.modifiers.control
                 || stroke.modifiers.alt
@@ -13482,7 +13508,7 @@ where
             && !self.native_ime_composing
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && ((self.tabs.gallery().is_some() && self.tabs.active_id() == self.tabs.gallery())
                 || self.keyboard_settings_active()
                 || self.media_kind == Some(MediaKind::Audio))
@@ -13508,7 +13534,7 @@ where
         // Native Tab traverses media while the strip stays open. Handle both
         // the initial press and OS repeats before generic held-key dispatch.
         if let Some(stroke) = self.key_stroke(event)
-            && self.navigate_filmstrip_tab(&stroke)
+            && self.navigate_thumbnail_view_tab(&stroke)
         {
             return;
         }
@@ -13536,7 +13562,7 @@ where
     }
 
     fn repeat_media_shortcut(&mut self, stroke: KeyStroke) {
-        if self.filmstrip_owns_key(&stroke) {
+        if self.thumbnail_view_owns_key(&stroke) {
             self.request_redraw();
             return;
         }
@@ -13588,7 +13614,7 @@ where
             || self.native_ime_composing
             || self.modal_input_blocked()
             || self.palette_open
-            || self.filmstrip_open
+            || self.thumbnail_view_open
             || !self.entered_shortcut.is_empty()
             || self.ui_context.as_ref().is_some_and(|context| {
                 egui::Popup::is_any_open(context)
@@ -13624,7 +13650,7 @@ where
     }
 
     fn process_shortcut(&mut self, stroke: KeyStroke) {
-        if self.filmstrip_owns_key(&stroke) {
+        if self.thumbnail_view_owns_key(&stroke) {
             self.request_redraw();
             return;
         }
@@ -13995,7 +14021,7 @@ where
             && self.state != PlaybackState::Faulted
             && (self.viewing_cursor.hidden || self.state != PlaybackState::Loading)
             && self.view_drag.is_none()
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !self.palette_open
             && self.active_export.is_none()
             && !self.modal_input_blocked()
@@ -14577,9 +14603,9 @@ where
                 )
             {
                 let tab_cancelled = tab_drag::cancel(context);
-                let filmstrip_cancelled = self.filmstrip.cancel_native_drag(context);
+                let thumbnail_view_cancelled = self.thumbnail_view.cancel_native_drag(context);
                 let menu_cancelled = logo_menu::cancel(context);
-                if tab_cancelled || filmstrip_cancelled || menu_cancelled {
+                if tab_cancelled || thumbnail_view_cancelled || menu_cancelled {
                     self.request_redraw();
                     if escape {
                         return;
@@ -14648,7 +14674,7 @@ where
             self.viewing_cursor.activity();
         }
         if (self.fullscreen
-            || (self.filmstrip_open
+            || (self.thumbnail_view_open
                 && !self
                     .ui_context
                     .as_ref()
@@ -14662,7 +14688,7 @@ where
             }))
             && !self.palette_open
             && !self.modal_input_blocked()
-            && !(self.filmstrip_open
+            && !(self.thumbnail_view_open
                 && self.ui_context.as_ref().is_some_and(|context| {
                     context.text_edit_focused() || egui::Popup::is_any_open(context)
                 }))
@@ -14700,7 +14726,7 @@ where
         {
             self.expire_shortcut_prefix();
             if self.key_stroke(event).is_some_and(|stroke| {
-                !self.filmstrip_owns_key(&stroke)
+                !self.thumbnail_view_owns_key(&stroke)
                     && (self.owns_tab_key(&stroke)
                         || (!is_synthetic
                             && (self.owns_paste_shortcut(&stroke)
@@ -14815,7 +14841,7 @@ where
             }
             WindowEvent::KeyboardInput { event, .. } if !consumed => {
                 if self.key_stroke(&event).is_some_and(|stroke| {
-                    self.list_owns_key(&stroke) || self.filmstrip_owns_key(&stroke)
+                    self.list_owns_key(&stroke) || self.thumbnail_view_owns_key(&stroke)
                 }) {
                     self.request_redraw();
                 } else {
@@ -15156,7 +15182,7 @@ mod tests {
             })
         };
         for overlay in (0..5).filter(|&overlay| overlay != 2) {
-            app.filmstrip_open = overlay == 0;
+            app.thumbnail_view_open = overlay == 0;
             app.palette_open = overlay == 1;
             app.pending_guard = (overlay == 3).then_some(GuardedAction::Exit);
             popup_active.set(overlay == 4);
@@ -15218,7 +15244,7 @@ mod tests {
                     blocked || pressed
                 );
             }
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             app.palette_open = false;
 
             app.pending_guard = None;
@@ -16061,7 +16087,7 @@ mod tests {
         for overlay in (0..5).filter(|&overlay| overlay != 2) {
             app.pending_guard = (overlay == 0).then_some(GuardedAction::Exit);
             app.palette_open = overlay == 1;
-            app.filmstrip_open = overlay == 3;
+            app.thumbnail_view_open = overlay == 3;
             if overlay == 4 {
                 egui::Popup::open_id(&context, "selection-test-popup".into());
             }
@@ -16079,7 +16105,7 @@ mod tests {
             app.pending_guard = None;
             app.palette_open = false;
 
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             egui::Popup::close_all(&context);
         }
         frame(&mut app, vec![request(0, 100.0)]);
@@ -17943,7 +17969,7 @@ mod tests {
                 1 => app.image_loading = true,
                 2 => app.image_error = Some("fixture failure".into()),
                 3 => app.state = PlaybackState::Faulted,
-                4 => app.filmstrip_open = true,
+                4 => app.thumbnail_view_open = true,
                 5 => app.palette_open = true,
                 7 => app.pending_dialog = Some(DialogIntent::OpenFile),
                 8 => app.pending_guard = Some(GuardedAction::Exit),
@@ -17968,7 +17994,7 @@ mod tests {
             app.image_loading = false;
             app.image_error = None;
             app.state = PlaybackState::Paused;
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             app.palette_open = false;
 
             app.pending_dialog = None;
@@ -18583,10 +18609,10 @@ mod tests {
         }
         for overlay in (0..3).filter(|&overlay| overlay != 2) {
             app.palette_open = overlay == 0;
-            app.filmstrip_open = overlay == 1;
+            app.thumbnail_view_open = overlay == 1;
             assert!(app.dismiss_overlay_or_fullscreen());
             assert!(app.fullscreen);
-            assert!(!app.palette_open && !app.filmstrip_open);
+            assert!(!app.palette_open && !app.thumbnail_view_open);
         }
         assert!(app.dismiss_overlay_or_fullscreen());
         assert!(!app.fullscreen);
@@ -19859,7 +19885,7 @@ mod tests {
         context.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
         let mut time = 0.0;
         let mut draw = |app: &mut Application<_>, events| {
-            app.filmstrip.finish(&context);
+            app.thumbnail_view.finish(&context);
             time += 0.1;
             let mut actions = Vec::new();
             let output = context.run_ui(
@@ -19919,7 +19945,7 @@ mod tests {
         assert!(!app.image_seek_preview_active);
         for overlay in (0..4).filter(|&overlay| overlay != 1) {
             app.palette_open = overlay == 0;
-            app.filmstrip_open = overlay == 2;
+            app.thumbnail_view_open = overlay == 2;
             app.pending_guard = (overlay == 3).then_some(GuardedAction::Exit);
             draw(
                 &mut app,
@@ -20754,7 +20780,7 @@ mod tests {
             } else {
                 MediaKind::Audio
             });
-            app.filmstrip_open = blocked == 1;
+            app.thumbnail_view_open = blocked == 1;
             app.palette_open = blocked == 2;
             app.pending_guard = (blocked == 4).then_some(GuardedAction::Exit);
             app.pending_dialog = (blocked == 5).then_some(DialogIntent::OpenFile);
@@ -22544,7 +22570,7 @@ mod tests {
         assert!(!app.fullscreen_controls_visible);
         for blocked in (0..6).filter(|&blocked| blocked != 1) {
             app.palette_open = blocked == 0;
-            app.filmstrip_open = blocked == 2;
+            app.thumbnail_view_open = blocked == 2;
             app.pending_guard = (blocked == 3).then_some(GuardedAction::Exit);
             app.view_drag = (blocked == 4).then_some(ViewDrag::Selection {
                 mode: SelectionDrag::Left,
@@ -22645,32 +22671,32 @@ mod tests {
         assert!(app.owns_focused_shortcut(&stroke("Ctrl+Alt+9")));
         app.cancel_shortcut_prefix();
         assert!(!app.owns_focused_shortcut(&stroke("Space")));
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         assert!(
             app.owns_focused_shortcut(&stroke("F")),
-            "focused filmstrip must retain its close shortcut"
+            "focused thumbnail_view must retain its close shortcut"
         );
         app.process_shortcut(stroke("F"));
-        assert!(!app.filmstrip_open);
+        assert!(!app.thumbnail_view_open);
         app.shortcuts.remove(CommandId::SearchCurrentFiles);
         app.shortcuts.set(
-            CommandId::ToggleFilmstrip,
-            "Ctrl+G Space".parse().expect("custom filmstrip chord"),
+            CommandId::ToggleFolderView,
+            "Ctrl+G Space".parse().expect("custom thumbnail_view chord"),
         );
         for fullscreen in [false, true] {
             app.fullscreen = fullscreen;
-            app.filmstrip_open = true;
+            app.thumbnail_view_open = true;
             focus_button();
             for key in ["F", "R", "A", "D", "Space", "Enter", "Tab"] {
                 assert!(
                     !app.owns_focused_shortcut(&stroke(key)),
-                    "unbound and UI keys remain with filmstrip: {key}"
+                    "unbound and UI keys remain with thumbnail_view: {key}"
                 );
             }
             for key in ["Ctrl+W", "Ctrl+T", "Ctrl+O", "Ctrl+Alt+Up", "K"] {
                 assert!(
                     app.owns_focused_shortcut(&stroke(key)),
-                    "Filmstrip allows {key}"
+                    "ThumbnailView allows {key}"
                 );
             }
             app.native_ime_composing = true;
@@ -22678,15 +22704,15 @@ mod tests {
             app.native_ime_composing = false;
             assert!(app.owns_focused_shortcut(&stroke("Ctrl+G")));
             app.process_shortcut(stroke("Ctrl+G"));
-            assert!(app.filmstrip_open);
+            assert!(app.thumbnail_view_open);
             assert!(app.owns_focused_shortcut(&stroke("Space")));
             app.process_shortcut(stroke("Space"));
-            assert!(!app.filmstrip_open);
+            assert!(!app.thumbnail_view_open);
         }
         app.fullscreen = false;
         for blocked in (0..5).filter(|&blocked| blocked != 1 && blocked != 2) {
             app.palette_open = blocked == 0;
-            app.filmstrip_open = blocked == 2;
+            app.thumbnail_view_open = blocked == 2;
             app.pending_guard = (blocked == 3).then_some(GuardedAction::Exit);
             if blocked == 4 {
                 egui::Popup::open_id(&context, "shortcut-test-popup".into());
@@ -22695,7 +22721,7 @@ mod tests {
             assert!(!app.owns_focused_shortcut(&stroke("Enter")));
             app.palette_open = false;
 
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             app.pending_guard = None;
             egui::Popup::close_all(&context);
         }
@@ -22758,9 +22784,9 @@ mod tests {
     }
 
     #[test]
-    fn filmstrip_direction_keys_stay_in_the_overlay_without_widget_focus() {
+    fn thumbnail_view_direction_keys_stay_in_the_overlay_without_widget_focus() {
         let Some(root) = isolated_test_root(
-            "tests::filmstrip_direction_keys_stay_in_the_overlay_without_widget_focus",
+            "tests::thumbnail_view_direction_keys_stay_in_the_overlay_without_widget_focus",
         ) else {
             return;
         };
@@ -22769,7 +22795,7 @@ mod tests {
         let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
         app.path = Some(path.clone());
         app.media_kind = Some(MediaKind::Image);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.ui_context = Some(fonts::test_context());
         app.edits
             .entry(tab)
@@ -22799,7 +22825,7 @@ mod tests {
             "A", "D", "W", "S", "Left", "Right", "Up", "Down", "PageUp", "PageDown",
         ] {
             let stroke: KeyStroke = key.parse().expect("direction");
-            assert!(app.filmstrip_owns_key(&stroke));
+            assert!(app.thumbnail_view_owns_key(&stroke));
             app.process_shortcut(stroke.clone());
             app.repeat_media_shortcut(stroke);
             assert_eq!(app.path.as_ref(), Some(&path));
@@ -22810,22 +22836,22 @@ mod tests {
             assert!(app.entered_shortcut.is_empty());
         }
         for key in ["Tab", "Shift+Tab", "Ctrl+A", "Shift+D", "Alt+Left"] {
-            assert!(!app.filmstrip_owns_key(&key.parse().expect("other key")));
+            assert!(!app.thumbnail_view_owns_key(&key.parse().expect("other key")));
         }
         for key in ["Tab", "Shift+Tab"] {
             assert!(app.owns_tab_key(&key.parse().expect("media traversal")));
         }
         app.palette_open = true;
-        assert!(!app.filmstrip_owns_key(&"D".parse().expect("D")));
+        assert!(!app.thumbnail_view_owns_key(&"D".parse().expect("D")));
         app.palette_open = false;
         egui::Popup::open_id(app.ui_context.as_ref().expect("context"), "menu".into());
-        assert!(!app.filmstrip_owns_key(&"A".parse().expect("A")));
+        assert!(!app.thumbnail_view_owns_key(&"A".parse().expect("A")));
     }
 
     #[test]
-    fn filmstrip_tab_repeats_keep_media_navigation_and_unsaved_guards() {
+    fn thumbnail_view_tab_repeats_keep_media_navigation_and_unsaved_guards() {
         let Some(root) = isolated_test_root(
-            "tests::filmstrip_tab_repeats_keep_media_navigation_and_unsaved_guards",
+            "tests::thumbnail_view_tab_repeats_keep_media_navigation_and_unsaved_guards",
         ) else {
             return;
         };
@@ -22850,7 +22876,7 @@ mod tests {
         app.displayed_tab = Some(tab);
         app.path = Some(paths[0].clone());
         app.media_kind = Some(MediaKind::Image);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.folder_navigation_loop = true;
         app.folder_snapshot = Some(FolderSnapshot {
             folder_identity: towavue_core::ShellIdentity::new(vec![]),
@@ -22871,21 +22897,21 @@ mod tests {
         for (key, indices) in [("Tab", [1, 2, 3, 0]), ("Shift+Tab", [3, 2, 1, 0])] {
             let stroke = key.parse().expect("Tab");
             for index in indices {
-                assert!(app.navigate_filmstrip_tab(&stroke));
+                assert!(app.navigate_thumbnail_view_tab(&stroke));
                 assert_eq!(app.path.as_ref(), Some(&paths[index]));
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
             }
         }
         app.edits
             .entry(tab)
             .or_default()
             .push(EditOperation::RotateClockwise, MediaKind::Image);
-        assert!(app.navigate_filmstrip_tab(&"Tab".parse().expect("Tab")));
+        assert!(app.navigate_thumbnail_view_tab(&"Tab".parse().expect("Tab")));
         assert!(
             matches!(&app.pending_guard, Some(GuardedAction::Navigate(path)) if path == &paths[1])
         );
         assert!(
-            !app.navigate_filmstrip_tab(&"Tab".parse().expect("Tab")),
+            !app.navigate_thumbnail_view_tab(&"Tab".parse().expect("Tab")),
             "repeats stop at the unsaved prompt"
         );
         assert_eq!(app.path.as_ref(), Some(&paths[0]));
@@ -22900,13 +22926,13 @@ mod tests {
         };
         let mut app = Application::new(None, |_| {}).expect("headless app");
         let stroke = |key: &str| key.parse::<KeyStroke>().expect("Tab shortcut");
-        for filmstrip in [false, true] {
-            app.filmstrip_open = filmstrip;
+        for thumbnail_view in [false, true] {
+            app.thumbnail_view_open = thumbnail_view;
             for key in ["Ctrl+Tab", "Ctrl+Shift+Tab"] {
                 assert!(app.owns_tab_key(&stroke(key)), "app owns {key}");
             }
             for key in ["Tab", "Shift+Tab"] {
-                assert_eq!(app.owns_tab_key(&stroke(key)), filmstrip);
+                assert_eq!(app.owns_tab_key(&stroke(key)), thumbnail_view);
             }
             assert!(!app.owns_tab_key(&stroke("Alt+Tab")));
             app.palette_open = true;
@@ -22917,7 +22943,7 @@ mod tests {
             assert!(!app.owns_tab_key(&stroke("Ctrl+Tab")));
             app.pending_guard = None;
         }
-        app.filmstrip_open = false;
+        app.thumbnail_view_open = false;
         let context = fonts::test_context();
         context.memory_mut(|memory| memory.request_focus(egui::Id::new("focused control")));
         app.ui_context = Some(context);
@@ -23083,9 +23109,9 @@ mod tests {
     }
 
     #[test]
-    fn covered_filmstrip_rejects_cached_actions_and_resumes_after_overlays() {
+    fn covered_thumbnail_view_rejects_cached_actions_and_resumes_after_overlays() {
         let Some(root) = isolated_test_root(
-            "tests::covered_filmstrip_rejects_cached_actions_and_resumes_after_overlays",
+            "tests::covered_thumbnail_view_rejects_cached_actions_and_resumes_after_overlays",
         ) else {
             return;
         };
@@ -23095,7 +23121,7 @@ mod tests {
         app.tabs.open_new(first.clone(), MediaKind::Audio);
         app.path = Some(first.clone());
         app.media_kind = Some(MediaKind::Audio);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.folder_snapshot = Some(FolderSnapshot {
             folder_identity: towavue_core::ShellIdentity::new(vec![]),
             folder_path: root.clone(),
@@ -23118,7 +23144,7 @@ mod tests {
         let popup = std::cell::Cell::new(false);
         let frame = |app: &mut Application<_>, events| {
             if popup.get() {
-                egui::Popup::open_id(&context, "covered-filmstrip-menu".into());
+                egui::Popup::open_id(&context, "covered-thumbnail_view-menu".into());
             }
             let mut actions = Vec::new();
             let output = context.run_ui(
@@ -23145,7 +23171,7 @@ mod tests {
             .find(|(_, node)| {
                 node.label() == Some("second.wav") && node.role() == egui::accesskit::Role::Button
             })
-            .expect("filmstrip second item")
+            .expect("thumbnail_view second item")
             .0;
         let request = |action| {
             egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
@@ -23162,7 +23188,7 @@ mod tests {
             let (tree, actions) = frame(&mut app, vec![request(egui::accesskit::Action::Click)]);
             assert!(
                 actions.is_empty(),
-                "covered filmstrip action must not select media"
+                "covered thumbnail_view action must not select media"
             );
             assert!(
                 tree.nodes
@@ -23178,7 +23204,10 @@ mod tests {
             assert_eq!(app.path.as_ref(), Some(&first));
             if overlay < 2 {
                 assert!(app.dismiss_overlay_or_fullscreen());
-                assert!(app.filmstrip_open, "close only the top command overlay");
+                assert!(
+                    app.thumbnail_view_open,
+                    "close only the top command overlay"
+                );
             }
             app.palette_open = false;
 
@@ -23196,15 +23225,15 @@ mod tests {
                     .is_disabled()
             );
             assert!(
-                matches!(actions.as_slice(), [UiAction::OpenFilmstripMedia(path, false)] if path == &second)
+                matches!(actions.as_slice(), [UiAction::OpenThumbnailViewMedia(path, false)] if path == &second)
             );
         }
     }
 
     #[test]
-    fn filmstrip_restores_existing_focus_without_creating_a_tab_highlight() {
+    fn thumbnail_view_restores_existing_focus_without_creating_a_tab_highlight() {
         let Some(root) = isolated_test_root(
-            "tests::filmstrip_restores_existing_focus_without_creating_a_tab_highlight",
+            "tests::thumbnail_view_restores_existing_focus_without_creating_a_tab_highlight",
         ) else {
             return;
         };
@@ -23265,13 +23294,13 @@ mod tests {
             .0;
         for close_with_toggle in [true, false, true] {
             assert!(context.memory(egui::Memory::focused).is_none());
-            app.dispatch(CommandId::ToggleFilmstrip);
+            app.dispatch(CommandId::ToggleFolderView);
             for _ in 0..3 {
                 frame(&mut app, vec![]);
             }
             assert!(context.memory(egui::Memory::focused).is_some());
             if close_with_toggle {
-                app.dispatch(CommandId::ToggleFilmstrip);
+                app.dispatch(CommandId::ToggleFolderView);
             } else {
                 assert!(app.dismiss_overlay_or_fullscreen());
             }
@@ -23287,7 +23316,7 @@ mod tests {
                 app.dispatch(CommandId::ToggleCommandPalette);
                 frame(&mut app, vec![]);
             }
-            app.dispatch(CommandId::ToggleFilmstrip);
+            app.dispatch(CommandId::ToggleFolderView);
             frame(&mut app, vec![]);
             let tree = frame(&mut app, vec![]);
             let item = tree
@@ -23297,7 +23326,7 @@ mod tests {
                     node.description()
                         .is_some_and(|text| text.ends_with("(current item)"))
                 })
-                .expect("current filmstrip item")
+                .expect("current thumbnail_view item")
                 .0;
             assert_eq!(tree.focus, item, "opening focuses the current item");
             if via_palette {
@@ -23309,7 +23338,7 @@ mod tests {
                 for _ in 0..3 {
                     frame(&mut app, vec![]);
                 }
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
                 assert_eq!(frame(&mut app, vec![]).focus, item);
             }
             assert!(app.dismiss_overlay_or_fullscreen());
@@ -23318,7 +23347,7 @@ mod tests {
                 app.dispatch(CommandId::Undo);
             }
         }
-        app.dispatch(CommandId::ToggleFilmstrip);
+        app.dispatch(CommandId::ToggleFolderView);
         frame(&mut app, vec![]);
         let next = root.join("second.png");
         app.tabs.open_new(next.clone(), MediaKind::Image);
@@ -23334,7 +23363,7 @@ mod tests {
         frame(&mut app, vec![focus(origin)]);
         assert_eq!(frame(&mut app, vec![]).focus, origin, "return is one-shot");
         app.fullscreen = true;
-        app.dispatch(CommandId::ToggleFilmstrip);
+        app.dispatch(CommandId::ToggleFolderView);
         app.media_generation += 1;
         assert!(app.dismiss_overlay_or_fullscreen());
         for _ in 0..3 {
@@ -23344,7 +23373,7 @@ mod tests {
         assert!(app.fullscreen);
         assert_eq!(tree.focus, tree.tree.expect("root tree").root);
         app.fullscreen = false;
-        app.dispatch(CommandId::ToggleFilmstrip);
+        app.dispatch(CommandId::ToggleFolderView);
         while let Some(tab) = app.tabs.active().map(|tab| tab.id) {
             app.tabs.close(tab);
         }
@@ -23594,7 +23623,7 @@ mod tests {
             app.time_selection =
                 towavue_core::TimeRange::new(MediaTime::ZERO, media_time(Duration::from_secs(1)));
             app.playback_selection = app.time_selection;
-            app.filmstrip_open = true;
+            app.thumbnail_view_open = true;
             let generation = app.media_generation;
             app.open_external(path.clone(), false);
             assert_eq!(app.tabs.active().expect("same tab").id, id);
@@ -23609,7 +23638,7 @@ mod tests {
             );
             assert!(app.time_selection.is_some());
             assert_eq!(app.playback_selection, app.time_selection);
-            assert!(app.filmstrip_open);
+            assert!(app.thumbnail_view_open);
         }
         app.state = PlaybackState::Faulted;
         let generation = app.media_generation;
@@ -26886,7 +26915,7 @@ mod tests {
         app.image_view.zoom = ZoomMode::Custom(7.0);
         app.image_view.pan = (12.0, -9.0);
         app.image_view.selection = Some(UnitRect::FULL);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         app.reading_settings.page_count = 4;
         let first_view = app.image_view;
         let first_edits = app.edits[&first].clone();
@@ -26896,7 +26925,7 @@ mod tests {
         let second = app.tabs.active().expect("second tab").id;
         let second_texture = app.image.as_ref().expect("second image").texture.id();
         app.image_view.zoom = ZoomMode::Custom(2.0);
-        app.filmstrip_open = false;
+        app.thumbnail_view_open = false;
         app.reading_settings.page_count = 2;
         let second_view = app.image_view;
         app.set_status("Second image status".into());
@@ -26919,7 +26948,7 @@ mod tests {
             app.status_message.as_ref().expect("first status").0,
             "First image status"
         );
-        assert!(app.filmstrip_open);
+        assert!(app.thumbnail_view_open);
         assert_eq!(app.reading_settings.page_count, 4);
         assert!(context.tex_manager().write().take_delta().set.is_empty());
         app.activate_tab(second);
@@ -26932,7 +26961,7 @@ mod tests {
             second_texture
         );
         assert_eq!(app.image_view, second_view);
-        assert!(!app.filmstrip_open);
+        assert!(!app.thumbnail_view_open);
         assert_eq!(app.reading_settings.page_count, 2);
         app.remove_tab(first, false);
         assert!(!app.retained_images.contains_key(&first));
@@ -28668,7 +28697,7 @@ mod tests {
                 0 => {}
                 1 => app.pending_guard = Some(GuardedAction::Exit),
                 2 => app.palette_open = true,
-                4 => app.filmstrip_open = true,
+                4 => app.thumbnail_view_open = true,
                 5 => app.pending_dialog = Some(DialogIntent::OpenFile),
                 6 => {
                     app.fullscreen = true;
@@ -28687,7 +28716,7 @@ mod tests {
             app.pending_dialog = None;
             app.palette_open = false;
 
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             app.fullscreen = false;
             egui::Popup::close_id(&context, "interrupt-drag".into());
             frame(

@@ -22,7 +22,11 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                 ToggleTransparencyBackground,
                 self.shows_transparency_background(),
             ),
-            (ToggleFilmstrip, self.filmstrip_open),
+            (
+                ToggleFolderView,
+                self.thumbnail_view_open && !self.gallery_view_active(),
+            ),
+            (ToggleGalleryView, self.gallery_view_active()),
             (ToggleReadingMode, self.reading_mode),
             (ReverseReadingOrder, self.reading_settings.reversed),
             (ToggleTimeline, self.timeline_is_visible()),

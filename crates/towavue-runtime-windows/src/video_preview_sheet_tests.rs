@@ -1,7 +1,7 @@
 use super::*;
 use std::time::UNIX_EPOCH;
 
-const FILMSTRIP_FILTER: &str = "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0";
+const THUMBNAIL_VIEW_FILTER: &str = "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0";
 
 const THUMB_FILTER: &str =
     "scale=240:240:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba";
@@ -292,12 +292,12 @@ fn compare(source: &Path, targets: &[Duration]) {
         );
     }
     let card = cache
-        .filmstrip(source, towavue_core::MediaKind::Video)
+        .thumbnail_view(source, towavue_core::MediaKind::Video)
         .expect("video card");
     let expected = filtered_reference(
         source,
         card.duration.expect("duration").mul_f64(0.1),
-        FILMSTRIP_FILTER,
+        THUMBNAIL_VIEW_FILTER,
     );
     assert_eq!(
         (card.image.width, card.image.height),
@@ -630,11 +630,11 @@ fn shared_sheet_unsupported_matrix_keeps_the_existing_frame_fallback() {
         filtered_reference(&source, Duration::ZERO, THUMB_FILTER)
     );
     let card = cache
-        .filmstrip(&source, towavue_core::MediaKind::Video)
+        .thumbnail_view(&source, towavue_core::MediaKind::Video)
         .expect("card fallback");
     assert_eq!(
         card.image,
-        filtered_reference(&source, duration.mul_f64(0.1), FILMSTRIP_FILTER)
+        filtered_reference(&source, duration.mul_f64(0.1), THUMBNAIL_VIEW_FILTER)
     );
     fs::remove_dir_all(root).expect("remove owned fallback fixture");
 }
@@ -743,7 +743,7 @@ fn single_video_preview_bounds_portrait_sar_rotation_and_reuses_cache() {
         Err(PreviewError::Cancelled)
     ));
     assert!(matches!(
-        cancelled.filmstrip(&source, towavue_core::MediaKind::Video),
+        cancelled.thumbnail_view(&source, towavue_core::MediaKind::Video),
         Err(PreviewError::Cancelled)
     ));
     assert!(

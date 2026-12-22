@@ -30,7 +30,7 @@ Browse images, watch videos, and listen to music in a single, fluid workspace. B
 
 - **Images, video, and audio, together.** Keep your media in tabs, or move tabs between windows with edits and playback state intact.
 - **Built for maximum viewing speed.** GPU rendering powers the interface and media display. Supported hardware-decoded video stays on the GPU through presentation, avoiding frame copies back to the CPU.
-- **Browse in the order you expect.** Follow Explorer's folder order, jump through thumbnail filmstrips, and switch the gallery between recent files and folders you pin. Drop multiple images to browse just those images in order.
+- **Browse in the order you expect.** Follow Explorer's folder order, browse the current folder in Folder view or recent files in Gallery view, and pin folders in the Gallery tab. Drop multiple images to browse just those images in order.
 - **A comfortable reading view.** Connect images into pages, choose the layout and reading direction, and settle into fullscreen.
 - **Edit without leaving the viewer.** Crop, rotate, and resize images, or adjust tone curves and saturation in SDR still images. Trim video and audio, adjust speed and gain, or save a video frame. Work non-destructively, with undo available even after saving.
 
@@ -68,7 +68,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 | ---------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | Show command palette / search files and folders / search folders       | Ctrl+Shift+P / Ctrl+P or Ctrl+T / Ctrl+Shift+F                            |
 | Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
-| Toggle filmstrip / reading mode / timeline                             | F / B / T                                                                 |
+| Toggle Folder view / Gallery view / reading mode / timeline            | F / G / B / T                                                             |
 | Open gallery                                                           | Ctrl+E                                                                    |
 | Resize window and media to 25%, 50%, 100% or 200% / fit current zoom   | Alt+1 through Alt+4 / Alt+5                                               |
 | Previous / next file in the folder, across media types                 | Shift+Tab / Tab                                                           |
@@ -84,9 +84,11 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Right-drag across Filmstrip thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image.
+Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab.
 
-Gallery, Filmstrip and the file picker support [file search expressions](docs/SEARCH.md), including OR, NOT, quoted phrases, wildcards, extension/type filters and Gallery visit dates.
+Right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image.
+
+The Gallery tab, both thumbnail views and the file picker support [file search expressions](docs/SEARCH.md), including OR, NOT, quoted phrases, wildcards, extension/type filters and Gallery visit dates.
 
 ## License and source
 

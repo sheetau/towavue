@@ -1,9 +1,9 @@
 # File search
 
-Gallery, Filmstrip and the file picker share an expression syntax based on
+The Gallery tab, Folder view, Gallery view and the file picker share an expression syntax based on
 [Everything](https://www.voidtools.com/support/everything/search_syntax/).
 Search filters the current surface; it does not add folders to the library or
-change the filesystem. Gallery searches recorded visits or the selected folder. Filmstrip searches the
+change the filesystem. The Gallery tab searches recorded visits or its selected folder. Gallery view (G) searches recorded visits. Folder view (F) searches the
 current folder or the images grouped in the current tab.
 
 ## Search files and folders
@@ -30,7 +30,7 @@ With `@`, files and folders each follow their fixed sort setting. Stronger
 matches come first, with the chosen order breaking ties. For example,
 `@ ext:png` lists PNG files in the selected media order. When the setting is
 Shell order, the picker breaks ties alphabetically by normalized path without
-waiting for Explorer. Gallery and Filmstrip keep the order of the list being
+waiting for Explorer. The Gallery tab and both thumbnail views keep the order of the list being
 filtered, including Gallery history and manually grouped images.
 
 ## Search Everything
@@ -62,18 +62,18 @@ and boolean operators; wildcards remain available in quoted filename patterns.
 `*` and `?` do not cross path separators; `**` can cross them.
 
 Matching is case insensitive and accepts either path separator. Plain terms
-search names in Filmstrip and the file picker; including a slash or drive prefix
+search names in Folder view and the file picker; including a slash or drive prefix
 searches paths. Gallery retains its existing full-path matching. Wildcards match
 whole filenames unless the pattern includes a path or uses `path:`. The file
 picker retains fuzzy ranking for a single unquoted plain term; expressions and
-quoted phrases use strict matching. Gallery and Filmstrip retain their display
+quoted phrases use strict matching. The Gallery tab and both thumbnail views retain their display
 order instead of ranking results.
 
 An attached value such as `folder:beach` filters entries by their parent path.
 The standalone `folder:` picker prefix selects directories. A full folder path respects
 directory boundaries (`C:/Media` does not include `C:/Media2`). A folder-name
-fragment searches parent paths. No filesystem traversal is added to Gallery or
-Filmstrip by this function.
+fragment searches parent paths. No filesystem traversal is added to the Gallery tab or either
+thumbnail view by this function.
 
 ## Gallery dates
 

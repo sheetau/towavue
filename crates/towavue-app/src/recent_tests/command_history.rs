@@ -70,7 +70,7 @@ fn palette_use_and_remove_persist_but_direct_dispatch_does_not() {
     let (id, _) = tree
         .nodes
         .iter()
-        .find(|(_, node)| node.label() == Some("Remove Open Gallery from Recently Used"))
+        .find(|(_, node)| node.label() == Some("Remove Open Gallery tab from Recently Used"))
         .expect("remove button");
     frame(
         &mut app,

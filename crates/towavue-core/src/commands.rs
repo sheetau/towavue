@@ -68,9 +68,10 @@ pub enum CommandId {
     NextMedia,
     PreviousSameKind,
     NextSameKind,
-    ToggleFilmstrip,
-    FilmstripGrid,
-    FilmstripRow,
+    ToggleFolderView,
+    ToggleGalleryView,
+    ThumbnailGrid,
+    ThumbnailRow,
     ToggleCommandPalette,
     OpenKeyboardSettings,
     ReloadShortcuts,
@@ -313,9 +314,10 @@ impl CommandId {
             Self::NextMedia => "next_media",
             Self::PreviousSameKind => "previous_same_kind",
             Self::NextSameKind => "next_same_kind",
-            Self::ToggleFilmstrip => "toggle_filmstrip",
-            Self::FilmstripGrid => "filmstrip_grid",
-            Self::FilmstripRow => "filmstrip_row",
+            Self::ToggleGalleryView => "toggle_gallery_view",
+            Self::ToggleFolderView => "toggle_folder_view",
+            Self::ThumbnailGrid => "thumbnail_grid",
+            Self::ThumbnailRow => "thumbnail_row",
             Self::ToggleCommandPalette => "toggle_command_palette",
             Self::OpenKeyboardSettings => "open_keyboard_settings",
             Self::ReloadShortcuts => "reload_shortcuts",
@@ -461,6 +463,13 @@ impl FromStr for CommandId {
     type Err = ();
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
+        // Accept existing shortcut and command-history records across the rename.
+        match value {
+            "toggle_filmstrip" => return Ok(Self::ToggleFolderView),
+            "filmstrip_grid" => return Ok(Self::ThumbnailGrid),
+            "filmstrip_row" => return Ok(Self::ThumbnailRow),
+            _ => {}
+        }
         if value == "toggle_crop_preview" {
             return Ok(Self::ZoomSelection);
         }
@@ -662,7 +671,7 @@ pub struct CommandContext {
     pub palette_open: bool,
     pub has_recent_paths: bool,
     pub language_saving: bool,
-    pub filmstrip_open: bool,
+    pub thumbnail_view_open: bool,
     pub reading_mode: bool,
     pub has_unsaved_edits: bool,
     pub save_options_changed: bool,
@@ -693,7 +702,7 @@ impl CommandDefinition {
             ArrangeReference => return context.reference && context.reference_selection > 1,
             FitReferenceSelection => return context.reference && context.reference_selection > 0,
             ResetReferenceTransform => return context.reference && context.reference_images,
-            RemoveReference if context.filmstrip_open => return false,
+            RemoveReference if context.thumbnail_view_open => return false,
             ReferenceFront | ReferenceBack | RemoveReference => {
                 return context.reference && context.reference_selection > 0;
             }
@@ -701,7 +710,8 @@ impl CommandDefinition {
         }
         if context.reference {
             match self.id {
-                ToggleFilmstrip
+                ToggleGalleryView
+                | ToggleFolderView
                 | ZoomIn
                 | ZoomOut
                 | ActualSize
@@ -835,7 +845,8 @@ impl CommandDefinition {
                     | CommandId::RenameFile
                     | CommandId::MoveFile
                     | CommandId::DeleteFile
-                    | CommandId::ToggleFilmstrip
+                    | CommandId::ToggleGalleryView
+                    | CommandId::ToggleFolderView
                     | CommandId::ReloadFolderOrder
                     | CommandId::GoToFile
                     | CommandId::FocusSearch
@@ -1150,9 +1161,10 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::NextMedia, ANY_MEDIA),
     command(CommandId::PreviousSameKind, ANY_MEDIA),
     command(CommandId::NextSameKind, ANY_MEDIA),
-    command(CommandId::ToggleFilmstrip, ANY_MEDIA),
-    command(CommandId::FilmstripGrid, &[]),
-    command(CommandId::FilmstripRow, &[]),
+    command(CommandId::ToggleFolderView, ANY_MEDIA),
+    command(CommandId::ToggleGalleryView, ANY_MEDIA),
+    command(CommandId::ThumbnailGrid, &[]),
+    command(CommandId::ThumbnailRow, &[]),
     command(CommandId::ToggleCommandPalette, &[]),
     command(CommandId::OpenKeyboardSettings, &[]),
     command(CommandId::ReloadShortcuts, &[]),
@@ -1872,7 +1884,7 @@ mod tests {
         };
         let mut bindings = ShortcutBindings::default();
         bindings.set(
-            CommandId::ToggleFilmstrip,
+            CommandId::ToggleFolderView,
             KeySequence::new([prefix.clone(), suffix]).expect("two strokes are valid"),
         );
 

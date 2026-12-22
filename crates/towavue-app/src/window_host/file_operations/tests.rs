@@ -626,9 +626,9 @@ fn inactive_relocation_keeps_displayed_owner_and_refreshes_the_current_folder() 
 
 #[test]
 #[ignore = "recycles one owned unopened fixture through the host and native Shell"]
-fn inactive_recycling_keeps_current_media_and_refreshes_filmstrip_membership() {
+fn inactive_recycling_keeps_current_media_and_refreshes_thumbnail_view_membership() {
     let Some(root) = crate::tests::isolated_test_root(
-        "window_host::file_operations::tests::inactive_recycling_keeps_current_media_and_refreshes_filmstrip_membership",
+        "window_host::file_operations::tests::inactive_recycling_keeps_current_media_and_refreshes_thumbnail_view_membership",
     ) else {
         return;
     };
@@ -647,7 +647,7 @@ fn inactive_recycling_keeps_current_media_and_refreshes_filmstrip_membership() {
     app.displayed_tab = Some(active);
     app.media_kind = Some(MediaKind::Image);
     app.state = PlaybackState::Paused;
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.image_view.zoom = ZoomMode::Custom(2.0);
     app.edits
         .entry(active)
@@ -691,7 +691,7 @@ fn inactive_recycling_keeps_current_media_and_refreshes_filmstrip_membership() {
     assert_eq!(app.media_generation, generation);
     assert_eq!(app.edits, history);
     assert_eq!(app.image_view.zoom, ZoomMode::Custom(2.0));
-    assert!(app.filmstrip_open && !app.image_loading && !app.file_operations.busy());
+    assert!(app.thumbnail_view_open && !app.image_loading && !app.file_operations.busy());
     assert_eq!(
         std::fs::read(current).expect("current retained"),
         b"current document"
@@ -721,11 +721,11 @@ fn cross_window_drag_binds_the_sender_and_rejects_a_stale_transfer() {
     host.windows
         .get_mut(&owner)
         .expect("owner")
-        .start_filmstrip_transfer(&path);
+        .start_thumbnail_view_transfer(&path);
     let hover = [WindowEvent::HoveredFile(path.clone())];
-    assert!(host.route_filmstrip_transfer(peer, &hover, false));
+    assert!(host.route_thumbnail_view_transfer(peer, &hover, false));
     assert!(host.windows[&peer].file_drop.transfer.is_none());
-    assert!(host.route_filmstrip_transfer(peer, &hover, true));
+    assert!(host.route_thumbnail_view_transfer(peer, &hover, true));
     assert_eq!(
         host.windows[&peer]
             .file_drop
@@ -736,19 +736,19 @@ fn cross_window_drag_binds_the_sender_and_rejects_a_stale_transfer() {
         Some(owner)
     );
     let release = [WindowEvent::DroppedFile(path.clone())];
-    assert!(host.route_filmstrip_transfer(peer, &release, false));
+    assert!(host.route_thumbnail_view_transfer(peer, &release, false));
     host.windows
         .get_mut(&owner)
         .expect("owner")
-        .start_filmstrip_transfer(&path);
-    assert!(!host.route_filmstrip_transfer(peer, &release, false));
+        .start_thumbnail_view_transfer(&path);
+    assert!(!host.route_thumbnail_view_transfer(peer, &release, false));
     assert!(host.windows[&peer].file_drop.transfer.is_none());
 }
 
 #[test]
-fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
+fn thumbnail_view_move_keeps_the_sender_slot_and_protects_dirty_documents() {
     let Some(root) = crate::tests::isolated_test_root(
-        "window_host::file_operations::tests::filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents",
+        "window_host::file_operations::tests::thumbnail_view_move_keeps_the_sender_slot_and_protects_dirty_documents",
     ) else {
         return;
     };
@@ -789,7 +789,7 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
         app.media_kind = Some(MediaKind::Image);
         app.state = PlaybackState::Paused;
         app.ui_context = Some(crate::fonts::test_context());
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         if dirty {
             app.edits
                 .entry(tab)
@@ -821,14 +821,14 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
                 sender: other_window.then_some(sender),
             });
         let destination_tab = if case.starts_with("hovered-") {
-            app.filmstrip_browser
+            app.thumbnail_header
                 .switch_tab(Some(tab), app.ui_context.as_ref());
             let peer = destination.join("peer.bmp");
             crate::tab_transfer::tests::bitmap(&peer);
             let target = app.tabs.open_new(peer, MediaKind::Image);
             app.tabs.activate(tab);
             app.activate_tab(target);
-            app.filmstrip_open = true;
+            app.thumbnail_view_open = true;
             // The native drop is accepted only once the hover preview is ready.
             app.image_loading = false;
             app.state = PlaybackState::Paused;
@@ -877,7 +877,7 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
         };
         if let Some(target) = destination_tab {
             assert_eq!(app.tabs.active_id(), Some(target));
-            assert!(app.filmstrip_open, "destination remains open");
+            assert!(app.thumbnail_view_open, "destination remains open");
             let neighbour = app
                 .tabs
                 .tabs()
@@ -887,14 +887,17 @@ fn filmstrip_move_keeps_the_sender_slot_and_protects_dirty_documents() {
                 .id;
             let app = host.windows.get_mut(&sender).expect("sender");
             app.activate_tab(neighbour);
-            assert!(app.filmstrip_open, "sender restored: {case}");
-            app.close_filmstrip();
+            assert!(app.thumbnail_view_open, "sender restored: {case}");
+            app.close_thumbnail_view();
             app.activate_tab(target);
-            assert!(app.filmstrip_open, "sender did not affect destination");
+            assert!(app.thumbnail_view_open, "sender did not affect destination");
             app.activate_tab(neighbour);
-            assert!(!app.filmstrip_open, "explicit close wins on later visits");
+            assert!(
+                !app.thumbnail_view_open,
+                "explicit close wins on later visits"
+            );
         } else {
-            assert!(app.filmstrip_open, "{case}");
+            assert!(app.thumbnail_view_open, "{case}");
         }
         let app = &host.windows[&sender];
         assert_eq!(app.path.as_ref(), Some(expected), "{case}");

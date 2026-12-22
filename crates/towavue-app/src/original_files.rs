@@ -128,8 +128,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if self.current_document_untitled() || self.displayed_tab != Some(tab.id) {
             return None;
         }
-        let path = if self.filmstrip_open {
-            self.filmstrip.selected_path()?
+        let path = if self.thumbnail_view_open {
+            self.thumbnail_view.selected_path()?
         } else {
             tab.target.current_path()?
         };
@@ -139,8 +139,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn paste_folder(&self) -> Option<&Path> {
-        if self.filmstrip_gallery() {
+        if self.gallery_view_active() {
             return None;
+        }
+        if self.reference_active() && self.thumbnail_view_open && self.pending_folder.is_none() {
+            return self.reference_folder().filter(|path| path.is_absolute());
         }
         let tab = self.tabs.active()?;
         if self.displayed_tab != Some(tab.id) || self.current_document_untitled() {
@@ -233,7 +236,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             || !self.original_files.available()
             || self.original_files.sequence != Some(sequence)
             || (folder != origin
-                && !(self.filmstrip_open && origin.starts_with(folder) && folder.is_absolute()))
+                && !(self.thumbnail_view_open
+                    && origin.starts_with(folder)
+                    && folder.is_absolute()))
         {
             return None;
         }
@@ -265,7 +270,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.paste_files_into(&folder, sequence);
             }
         } else if let Some(path) = self.original_path().map(Path::to_owned) {
-            if self.filmstrip_open
+            if self.thumbnail_view_open
                 && !self
                     .navigation_snapshot()
                     .is_some_and(|snapshot| snapshot.items.iter().any(|item| item.path == path))
@@ -367,7 +372,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 let count = report.copied.len();
                 // A breadcrumb paste does not change the view or use its filters.
                 let current = req.folder == req.origin;
-                let browser = &self.filmstrip_browser;
+                let browser = &self.thumbnail_header;
                 let query = towavue_core::FileQuery::new(&browser.query, None);
                 let hidden = if current {
                     report
@@ -377,7 +382,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             self.folder_snapshot
                                 .as_ref()
                                 .is_some_and(FolderSnapshot::is_image_selection)
-                                || self.filmstrip_open
+                                || self.thumbnail_view_open
                                     && (!query.matches_path(file, false)
                                         || browser.filter.is_some_and(|kind| {
                                             Some(kind) != MediaKind::from_path(file)
@@ -388,7 +393,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     0
                 };
                 if current && count > 0 {
-                    self.filmstrip.preserve_after_file_operation(
+                    self.thumbnail_view.preserve_after_file_operation(
                         self.ui_context.as_ref(),
                         &req.folder,
                         None,

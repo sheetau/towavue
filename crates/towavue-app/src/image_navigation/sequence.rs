@@ -35,7 +35,10 @@ pub(crate) struct ImageSequence {
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn repeat_image_shortcut(&mut self, stroke: KeyStroke) {
         // Resolve standalone bindings before repeating; never consume a chord prefix.
-        if self.image_repeat_blocked() || self.filmstrip_open || !self.entered_shortcut.is_empty() {
+        if self.image_repeat_blocked()
+            || self.thumbnail_view_open
+            || !self.entered_shortcut.is_empty()
+        {
             return;
         }
         let resolved = self
@@ -158,7 +161,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             following_repeat = same && step.repeat.is_some();
         }
-        if cancel || self.filmstrip_open || self.image_sequence_blocked() {
+        if cancel || self.thumbnail_view_open || self.image_sequence_blocked() {
             self.image_sequence
                 .steps
                 .retain(|step| step.repeat.as_ref().is_none_or(|repeat| &repeat.key != key));

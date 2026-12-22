@@ -105,6 +105,26 @@ fn center_insert_preserves_old_layers_and_explicit_drops_keep_the_pointer_anchor
 }
 
 #[test]
+fn transform_raises_selected_layers_in_one_undo_step() {
+    let mut s = Scene::default();
+    for _ in 0..3 {
+        s.add(vec![pixels(80, 40)], Some(Pos2::ZERO), view(), None);
+    }
+    s.selected = [1, 2].into_iter().collect();
+    let order = |s: &Scene| s.layers.iter().map(|l| l.id).collect::<Vec<_>>();
+    let revision = s.revision;
+    s.change(ResetReferenceTransform);
+    assert_eq!(s.revision, revision);
+    s.change(RotateClockwise);
+    assert_eq!(order(&s), [3, 1, 2]);
+    s.history(false);
+    assert_eq!(s.revision, revision);
+    assert_eq!(order(&s), [1, 2, 3]);
+    s.history(true);
+    assert_eq!(order(&s), [3, 1, 2]);
+}
+
+#[test]
 fn topmost_hit_follows_z_order_and_rotated_source_pixels() {
     let mut s = Scene::default();
     for _ in 0..2 {
@@ -282,10 +302,10 @@ fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
     }
     app.recent_folders = vec![recent.clone(), other.clone()];
     assert_eq!(app.file_search_root(), None);
-    app.open_reference_strip();
-    app.toggle_filmstrip_gallery();
-    assert!(app.filmstrip_gallery());
-    app.close_filmstrip();
+    app.open_reference_browser();
+    app.switch_thumbnail_source();
+    assert!(app.gallery_view_active());
+    app.close_thumbnail_view();
     app.handle_recent_action(menu::RecentAction::Open(
         recent.clone(),
         towavue_runtime_windows::RecentKind::Folder,
@@ -321,14 +341,14 @@ fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
             assert!(Instant::now() < end, "folder enumeration");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(app.filmstrip_open && !app.filmstrip_gallery());
+        assert!(app.thumbnail_view_open && !app.gallery_view_active());
         assert_eq!(app.file_search_root(), Some(expected.as_path()));
         assert!(!app.reference.pending());
-        app.close_filmstrip();
+        app.close_thumbnail_view();
     }
     app.enqueue_dropped_path(recent.clone());
     app.seal_dropped_paths();
-    assert!(app.filmstrip_open && !app.filmstrip_gallery());
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
     assert!(!app.reference.pending());
     assert!(matches!(
         app.pending_folder,
@@ -408,9 +428,9 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     assert_eq!(app.reference.len(), 0);
     app.dispatch(Undo);
     assert_eq!(app.reference.len(), 2);
-    app.dispatch(ToggleFilmstrip);
-    assert!(app.filmstrip_gallery());
-    app.close_filmstrip();
+    app.dispatch(ToggleFolderView);
+    assert!(app.gallery_view_active());
+    app.close_thumbnail_view();
     app.dispatch(CloseTab);
     assert!(app.pending_guard.is_some());
     app.resolve_guard(GuardDecision::Discard);

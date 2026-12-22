@@ -50,8 +50,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 time_selection: None,
                 playback_selection: None,
                 video_repeat: false,
-                filmstrip_open: false,
-                filmstrip_view: filmstrip::View::default(),
+                thumbnail_view_open: false,
+                thumbnail_view_view: thumbnail_view::View::default(),
                 playlist: playlist::Playlist::default(),
                 folder_snapshot: self
                     .folder_snapshot

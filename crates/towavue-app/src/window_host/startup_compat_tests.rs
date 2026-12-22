@@ -21,13 +21,13 @@ fn pending_cpu_windows_transfer_without_losing_originals_or_edits() {
         fn resumed(&mut self, event_loop: &ActiveEventLoop) {
             exercise_move(event_loop, &self.path, &self.proxy);
             exercise_detach(event_loop, &self.path, &self.proxy);
-            exercise_filmstrip(event_loop, &self.path, &self.proxy);
+            exercise_thumbnail_view(event_loop, &self.path, &self.proxy);
             exercise_failure(event_loop, &self.path, &self.proxy);
             exercise_zero_size(event_loop, &self.path, &self.proxy);
             exercise_prepared(event_loop, &self.path, &self.proxy);
             self.complete = true;
             eprintln!(
-                "STARTUP_COMPAT PASS hidden=true pending_move=true pending_detach=true pending_filmstrip=true invalid_requests_do_not_wait=true originals_and_edits_retained=true failed_destination_rollback=true shared_device=true"
+                "STARTUP_COMPAT PASS hidden=true pending_move=true pending_detach=true pending_thumbnail_view=true invalid_requests_do_not_wait=true originals_and_edits_retained=true failed_destination_rollback=true shared_device=true"
             );
             event_loop.exit();
         }
@@ -219,7 +219,11 @@ fn exercise_detach(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLoopP
     assert_device(&mut host, target, &job);
 }
 
-fn exercise_filmstrip(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLoopProxy<Event>) {
+fn exercise_thumbnail_view(
+    event_loop: &ActiveEventLoop,
+    path: &Path,
+    proxy: &EventLoopProxy<Event>,
+) {
     let (mut host, source, job) = pending_host(event_loop, proxy);
     let (id, original, history) = install(&mut host, source, path);
     let app = host.windows.get_mut(&source).expect("source");
@@ -236,8 +240,8 @@ fn exercise_filmstrip(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLo
         generation: 42,
         captured_at: std::time::SystemTime::UNIX_EPOCH,
     });
-    app.filmstrip_open = true;
-    assert!(app.can_drag_filmstrip_file(path, 42));
+    app.thumbnail_view_open = true;
+    assert!(app.can_drag_thumbnail_view_file(path, 42));
     app.enqueue_dropped_path(path.to_owned());
     app.seal_dropped_paths();
     job.release();

@@ -195,7 +195,7 @@ impl Surface {
                 && layer.id == crop.id
             {
                 scene.layers[*index].pose = layer.pose.cropped(selection);
-                scene.record(before);
+                scene.record_transform(before);
             }
         } else if let Some(&id) = scene.selected.first()
             && scene.selected.len() == 1
@@ -504,7 +504,11 @@ impl Surface {
                 {
                     scene.layers[index..].rotate_left(1);
                 }
-                scene.record(drag.before);
+                if matches!(drag.gesture, Gesture::Rotate(..) | Gesture::Scale(_)) {
+                    scene.record_transform(drag.before);
+                } else {
+                    scene.record(drag.before);
+                }
             }
         }
     }
@@ -619,27 +623,12 @@ impl Surface {
         cache: &mut ImageTextureCache,
         sampling: TextureOptions,
         enabled: bool,
-        busy: bool,
     ) {
         self.view = ui.max_rect();
         if enabled && ui.ctx().current_pass_index() == 0 {
             self.input(ui, scene);
         }
         let painter = ui.painter_at(self.view);
-        if scene.layers.is_empty() {
-            let key = if busy {
-                Text::LoadingImages
-            } else {
-                Text::ReferenceEmpty
-            };
-            painter.text(
-                self.view.center(),
-                egui::Align2::CENTER_CENTER,
-                localization::text(ui.ctx(), key),
-                egui::TextStyle::Body.resolve(ui.style()),
-                chrome::MUTED,
-            );
-        }
         let visible = Rect::from_min_max(
             scene.camera.world(self.view, self.view.min),
             scene.camera.world(self.view, self.view.max),
@@ -652,11 +641,25 @@ impl Surface {
             .crop
             .map(|c| c.id)
             .or_else(|| self.drag.as_ref()?.raise);
+        // Preview the entire transformed group in its original relative order.
+        // Commit stacking only when the release actually changes the pose.
+        let transform = self.drag.as_ref().filter(|d| {
+            !scene.selected.is_empty()
+                && matches!(d.gesture, Gesture::Rotate(..) | Gesture::Scale(_))
+                && d.start.distance(d.current) > 1.
+        });
         let layers = scene
             .layers
             .iter()
-            .filter(|l| Some(l.id) != target)
-            .chain(target.and_then(|id| scene.layers.iter().find(|l| l.id == id)));
+            .filter(|l| {
+                Some(l.id) != target && (transform.is_none() || !scene.selected.contains(&l.id))
+            })
+            .chain(target.and_then(|id| scene.layers.iter().find(|l| l.id == id)))
+            .chain(
+                transform
+                    .into_iter()
+                    .flat_map(|d| d.before.iter().map(|(i, _)| &scene.layers[*i])),
+            );
         for layer in layers {
             if self.crop.is_some() && Some(layer.id) == target {
                 painter.rect_filled(

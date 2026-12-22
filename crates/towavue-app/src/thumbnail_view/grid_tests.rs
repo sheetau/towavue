@@ -1,6 +1,6 @@
 use super::*;
 
-impl Filmstrip {
+impl ThumbnailView {
     pub(crate) fn seed_outline_fixture(&mut self, context: &Context, path: &Path) {
         let texture = context.load_texture(
             "outline fixture",
@@ -12,7 +12,7 @@ impl Filmstrip {
 }
 
 fn frame(
-    strip: &mut Filmstrip,
+    strip: &mut ThumbnailView,
     context: &Context,
     snapshot: &FolderSnapshot,
     time: f64,
@@ -58,7 +58,7 @@ fn key(key: egui::Key) -> egui::Event {
 #[test]
 fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::grid_tests::gallery_with_no_current_or_retained_card_marks_the_first_item",
+        "thumbnail_view::grid_tests::gallery_with_no_current_or_retained_card_marks_the_first_item",
     ) else {
         return;
     };
@@ -77,13 +77,14 @@ fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
         generation: 1,
         captured_at: std::time::SystemTime::now(),
     };
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("strip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("strip");
     strip.seed_outline_fixture(&context, &path);
     for scope in [
         crate::thumbnail_menu::Scope::Gallery,
         crate::thumbnail_menu::Scope::GalleryFolder,
-        crate::thumbnail_menu::Scope::Filmstrip,
+        crate::thumbnail_menu::Scope::ThumbnailView,
     ] {
         strip.browse_scope = scope;
         strip.selection = Some(root.join("removed.png"));
@@ -113,9 +114,9 @@ fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
 }
 
 #[test]
-fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_restore() {
+fn grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_restore() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::grid_tests::grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_restore",
+        "thumbnail_view::grid_tests::grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_restore",
     ) else {
         return;
     };
@@ -138,7 +139,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         let context = crate::fonts::test_context();
         context.set_pixels_per_point(density);
         context.global_style_mut(crate::chrome::style);
-        let mut strip = Filmstrip::new(
+        let mut strip = ThumbnailView::new(
             PreviewCache::new(root.join(format!("cache-{density}"))).expect("cache"),
             || {},
         )
@@ -157,7 +158,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
         }
         let geometry = strip.layout.grid.expect("production grid");
         assert_eq!(geometry.columns, 5);
-        let card = |strip: &Filmstrip, index| {
+        let card = |strip: &ThumbnailView, index| {
             let id = strip
                 .card_paths
                 .iter()
@@ -269,7 +270,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
                 .chain([key(egui::Key::Enter)])
                 .collect(),
         );
-        assert!(actions.0.iter().any(|action| matches!(action, UiAction::OpenFilmstripMedia(path, false) if path == &snapshot.items[13 * geometry.columns].path)), "rapid navigation opens its offscreen target");
+        assert!(actions.0.iter().any(|action| matches!(action, UiAction::OpenThumbnailViewMedia(path, false) if path == &snapshot.items[13 * geometry.columns].path)), "rapid navigation opens its offscreen target");
         assert!(strip.card_paths.len() <= VISIBLE_PREVIEW_LIMIT);
         let destination = strip.layout.center_offset(13 * geometry.columns);
         assert!(strip.scroll_offset < destination);
@@ -364,7 +365,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             vec![button(end, false)],
         );
         assert!(
-            matches!(dragged.0.as_slice(), [UiAction::DragFilmstripFile(path,generation)]
+            matches!(dragged.0.as_slice(), [UiAction::DragThumbnailViewFile(path,generation)]
             if path == &snapshot.items[0].path && *generation == snapshot.generation)
         );
         assert!(released.0.is_empty());
@@ -383,7 +384,7 @@ fn grid_keeps_filmstrip_spacing_and_keyboard_target_through_scroll_and_tab_resto
             });
         }
         let opened = frame(&mut strip, &context, &snapshot, 3.12, click);
-        assert!(opened.0.iter().any(|a| matches!(a, UiAction::OpenFilmstripMedia(path, true) if path == &snapshot.items[0].path)), "grid middle-click retains background-tab opening");
+        assert!(opened.0.iter().any(|a| matches!(a, UiAction::OpenThumbnailViewMedia(path, true) if path == &snapshot.items[0].path)), "grid middle-click retains background-tab opening");
         // Both orientations preserve focused identity, and old tab offsets are
         // translated when a global layout change happened while the tab was away.
         frame(
@@ -530,7 +531,7 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
 #[test]
 fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::grid_tests::secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click",
+        "thumbnail_view::grid_tests::secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click",
     ) else {
         return;
     };
@@ -549,8 +550,9 @@ fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
         generation: 1,
         captured_at: std::time::SystemTime::now(),
     };
-    let mut strip = Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
-        .expect("strip");
+    let mut strip =
+        ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            .expect("strip");
     strip.seed_outline_fixture(&context, &path);
 
     for other in ["second.png", "third.png"] {
@@ -651,7 +653,7 @@ fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
     // next gesture. Ctrl belongs to the press, not movement or release.
     egui::Popup::close_all(&context);
     frame(&mut strip, &context, &snapshot, 0.85, vec![]);
-    let sweep = |strip: &mut Filmstrip, time: f64, start, end, ctrl: bool| {
+    let sweep = |strip: &mut ThumbnailView, time: f64, start, end, ctrl: bool| {
         let mut press = button(start, true);
         if let egui::Event::PointerButton { modifiers, .. } = &mut press {
             modifiers.ctrl = ctrl;
@@ -706,7 +708,7 @@ fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
         vec![PointerMoved(c + egui::vec2(12., 0.))],
     );
     assert!(
-        matches!(actions.as_slice(), [UiAction::DragFilmstripFile(hit, _)] if hit == &root.join("third.png"))
+        matches!(actions.as_slice(), [UiAction::DragThumbnailViewFile(hit, _)] if hit == &root.join("third.png"))
     );
     assert!(!strip.clear_selection());
 }

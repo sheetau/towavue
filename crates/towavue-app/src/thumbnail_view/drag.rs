@@ -2,7 +2,7 @@ use super::*;
 
 #[derive(Clone, PartialEq)]
 enum Source {
-    Filmstrip {
+    ThumbnailView {
         folder: PathBuf,
         generation: u64,
         current: Option<PathBuf>,
@@ -59,7 +59,7 @@ impl State {
         enabled: bool,
     ) {
         let scope = snapshot.map(|snapshot| Scope {
-            source: Source::Filmstrip {
+            source: Source::ThumbnailView {
                 folder: snapshot.folder_path.clone(),
                 generation: snapshot.generation,
                 current: current.map(Path::to_owned),
@@ -146,8 +146,8 @@ impl State {
             let drag = self.drag.take().expect("pending drag");
             self.claimed = Some(context.cumulative_frame_nr());
             return Some(match scope.source {
-                Source::Filmstrip { generation, .. } => {
-                    UiAction::DragFilmstripFile(drag.path, generation)
+                Source::ThumbnailView { generation, .. } => {
+                    UiAction::DragThumbnailViewFile(drag.path, generation)
                 }
                 Source::Gallery(revision) => UiAction::DragGalleryFile(drag.path, revision),
             });

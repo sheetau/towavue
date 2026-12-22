@@ -179,9 +179,9 @@ fn synthetic_release_focus_loss_and_modal_input_do_not_finish_cancelled_holds() 
                 app.pending_guard = None;
             }
             _ => {
-                app.filmstrip_open = true;
+                app.thumbnail_view_open = true;
                 app.release_image_repeats(&Key::ArrowRight, false);
-                app.filmstrip_open = false;
+                app.thumbnail_view_open = false;
             }
         }
         assert_eq!(app.path.as_ref(), Some(&paths[61]));

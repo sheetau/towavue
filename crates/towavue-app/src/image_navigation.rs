@@ -16,7 +16,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             || generation != self.media_generation
             || (self.path.as_ref() == Some(&path) && self.reading_source_visible())
             || self.modal_input_blocked()
-            || self.filmstrip_open
+            || self.thumbnail_view_open
             || self.palette_open
             || !self.folder_snapshot.as_ref().is_some_and(|snapshot| {
                 snapshot

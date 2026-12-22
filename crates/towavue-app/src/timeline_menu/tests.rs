@@ -561,7 +561,7 @@ fn timeline_context_rejects_changed_owners_selection_and_blocked_views() {
         app.timeline_open = gate != 0;
         app.fullscreen = gate == 1;
         app.palette_open = gate == 2;
-        app.filmstrip_open = gate == 4;
+        app.thumbnail_view_open = gate == 4;
         app.about_open = gate == 5;
         app.state = if gate == 6 {
             PlaybackState::Loading

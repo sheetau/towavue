@@ -25,7 +25,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.modifiers.is_empty()
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !self.keyboard_capture_active()
             && !self.native_ime_composing
             && self.entered_shortcut.is_empty()

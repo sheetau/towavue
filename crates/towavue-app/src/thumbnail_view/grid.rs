@@ -1,7 +1,7 @@
 use super::*;
 
 const COLUMN_GAP: f32 = 20.0;
-/// Match Gallery's vertical pitch while retaining Filmstrip's end padding.
+/// Match Gallery's vertical pitch while retaining ThumbnailView's end padding.
 const ROW_PITCH: f32 = GALLERY_CELL_SIZE + GALLERY_GAP;
 pub(super) const END_PADDING: f32 = 92.0;
 

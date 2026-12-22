@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
+fn gallery_and_thumbnail_view_durations_are_centered_and_audio_pixels_are_tinted() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::duration_tests::gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted",
+        "thumbnail_view::duration_tests::gallery_and_thumbnail_view_durations_are_centered_and_audio_pixels_are_tinted",
     ) else {
         return;
     };
@@ -33,7 +33,7 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
             let context = crate::fonts::test_context();
             context.global_style_mut(crate::chrome::style);
             let mut strip =
-                Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+                ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                     .expect("preview worker");
             let mut textures = Vec::new();
             for (index, duration) in [
@@ -132,7 +132,7 @@ fn gallery_and_filmstrip_durations_are_centered_and_audio_pixels_are_tinted() {
                         {
                             card.rect
                         } else {
-                            panic!("audio Gallery or filmstrip card background")
+                            panic!("audio Gallery or thumbnail_view card background")
                         };
                         if index == 1 {
                             let egui::Shape::Rect(card) = &output.shapes[image_index - 1].shape
@@ -210,7 +210,7 @@ fn gallery_diagonal_and_duration_placement_balance_extreme_aspect_ratios() {
 #[test]
 fn gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::duration_tests::gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert",
+        "thumbnail_view::duration_tests::gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert",
     ) else {
         return;
     };
@@ -225,7 +225,7 @@ fn gallery_image_bounds_own_hover_and_clicks_while_cell_whitespace_stays_inert()
         });
         context.enable_accesskit();
         let mut strip =
-            Filmstrip::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
+            ThumbnailView::new(PreviewCache::new(root.join("cache")).expect("cache"), || {})
                 .expect("worker");
         let path = root.join("portrait.png");
         let texture = context.load_texture(
@@ -386,7 +386,7 @@ fn gallery_video_geometry_excludes_transparent_padding_and_preserves_black_pixel
 fn gallery_grid_reaches_gpu_without_card_backgrounds() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::duration_tests::gallery_grid_reaches_gpu_without_card_backgrounds",
+        "thumbnail_view::duration_tests::gallery_grid_reaches_gpu_without_card_backgrounds",
     ) else {
         return;
     };
@@ -403,7 +403,7 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
             for density in [1.0, 1.25, 2.0] {
                 let context = crate::fonts::test_context();
                 context.global_style_mut(crate::chrome::style);
-                let mut strip = Filmstrip::new(
+                let mut strip = ThumbnailView::new(
                     PreviewCache::new(self.root.join("cache")).expect("cache"),
                     || {},
                 )

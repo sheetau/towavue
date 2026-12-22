@@ -88,18 +88,18 @@ fn gallery_pointer_holds_keep_visible_loading_but_overlays_pause_it() {
     );
     assert!(matches!(
         app.gallery_preparation_policy(&context),
-        filmstrip::PreparationPolicy::Visible
+        thumbnail_view::PreparationPolicy::Visible
     ));
     app.palette_open = true;
     assert!(matches!(
         app.gallery_preparation_policy(&context),
-        filmstrip::PreparationPolicy::Paused
+        thumbnail_view::PreparationPolicy::Paused
     ));
     app.palette_open = false;
     frame(&mut app, 1.0, vec![pointer(start, false)]);
     assert!(matches!(
         app.gallery_preparation_policy(&context),
-        filmstrip::PreparationPolicy::All
+        thumbnail_view::PreparationPolicy::All
     ));
     let header = egui::pos2(400.0, 200.0);
     frame(
@@ -109,7 +109,7 @@ fn gallery_pointer_holds_keep_visible_loading_but_overlays_pause_it() {
     );
     assert!(matches!(
         app.gallery_preparation_policy(&context),
-        filmstrip::PreparationPolicy::Visible
+        thumbnail_view::PreparationPolicy::Visible
     ));
 }
 

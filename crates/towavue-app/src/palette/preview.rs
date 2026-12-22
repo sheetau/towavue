@@ -147,7 +147,7 @@ pub(super) fn paint(
                 texture.id(),
                 target,
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
-                kind.map_or(egui::Color32::WHITE, crate::filmstrip::thumbnail_tint),
+                kind.map_or(egui::Color32::WHITE, crate::thumbnail_view::thumbnail_tint),
             );
         }
         Some(Err(_)) => {

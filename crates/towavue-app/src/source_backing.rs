@@ -8,7 +8,7 @@ pub(super) struct DeletedSource {
 }
 
 impl DeletedSource {
-    // Document navigation and the active tab's filmstrip include this held
+    // Document navigation and the active tab's thumbnail view include this held
     // position. The shared disk listing remains the actual Shell snapshot.
     pub fn navigation_snapshot(&self, current: &FolderSnapshot) -> FolderSnapshot {
         let mut result = current.clone();

@@ -199,7 +199,7 @@ pub(super) fn selector_button(ui: &Ui, rect: Rect, id: Id, popup: Id, label: &st
     response
 }
 
-/// The active Gallery/Filmstrip consumes this request when its header is drawn.
+/// The active Gallery/ThumbnailView consumes this request when its header is drawn.
 pub(super) fn request_search_focus(context: &egui::Context) {
     context.data_mut(|data| data.insert_temp(Id::new("browser-search-focus"), true));
 }

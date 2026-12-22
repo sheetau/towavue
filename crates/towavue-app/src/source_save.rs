@@ -381,7 +381,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             worker.clear();
         }
         // Stop source readers without dropping the pixels currently on screen.
-        self.filmstrip.quiesce_previews();
+        self.thumbnail_view.quiesce_previews();
         self.palette.clear_preview();
         self.video_sheets.clear();
         self.tab_preview.clear();
@@ -401,7 +401,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 .metadata_worker
                 .as_ref()
                 .is_none_or(LatestTask::is_idle)
-            && self.filmstrip.is_idle()
+            && self.thumbnail_view.is_idle()
             && self.palette.preview_is_idle()
             && self.video_sheets.is_idle()
             && self.tab_preview.is_idle()

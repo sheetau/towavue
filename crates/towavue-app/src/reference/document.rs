@@ -287,8 +287,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     if self.reference.media_folder != folder {
                         self.reference.media_folder = folder;
                         self.reference.folder_mode = media;
-                        if self.filmstrip_open {
-                            self.filmstrip_browser.set_gallery(!media);
+                        if self.thumbnail_view_open {
+                            self.thumbnail_header.set_gallery(!media);
                             self.refresh_reference_folder();
                         }
                     }

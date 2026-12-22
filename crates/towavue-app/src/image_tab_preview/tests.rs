@@ -294,11 +294,11 @@ fn folder_card_navigation_preserves_background_owner_and_reading_activation() {
         if reading {
             assert_eq!(new_position.reading_paths(), Some(paths[2..].to_vec()));
             let pages = new_position.reading_paths().expect("spread");
-            app.filmstrip.image_tab_preview(&pages, settings);
+            app.thumbnail_view.image_tab_preview(&pages, settings);
             let deadline = Instant::now() + Duration::from_secs(5);
             loop {
-                app.filmstrip.finish(&context);
-                let preview = app.filmstrip.image_tab_preview(&pages, settings);
+                app.thumbnail_view.finish(&context);
+                let preview = app.thumbnail_view.image_tab_preview(&pages, settings);
                 let tab_preview::RetainedPreview::Reading {
                     pages,
                     settings: actual,
@@ -374,10 +374,10 @@ fn folder_card_guards_cancel_stale_paths_and_preserve_dirty_sources() {
         app.handle_preview_image_seek(id, instance, paths[0].clone(), path);
         assert!(app.pending_guard.is_none());
     }
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     assert!(
         !app.preview_input_blocked(),
-        "filmstrip permits card controls"
+        "thumbnail_view permits card controls"
     );
     app.handle_preview_image_seek(id, instance, paths[0].clone(), paths[1].clone());
     assert!(matches!(
@@ -896,34 +896,34 @@ fn image_card_export_and_background_dirty_guards_keep_source_ownership() {
 }
 
 #[test]
-fn filmstrip_command_overlays_reveal_edits_and_preserve_media_history() {
+fn thumbnail_view_command_overlays_reveal_edits_and_preserve_media_history() {
     let Some(root) = crate::tests::isolated_test_root(
-        "image_tab_preview::tests::filmstrip_command_overlays_reveal_edits_and_preserve_media_history",
+        "image_tab_preview::tests::thumbnail_view_command_overlays_reveal_edits_and_preserve_media_history",
     ) else {
         return;
     };
     let (mut app, _, id, paths) = fixture(&root);
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.dispatch(CommandId::ToggleCommandPalette);
-    assert!(app.palette_open && app.filmstrip_open);
+    assert!(app.palette_open && app.thumbnail_view_open);
     app.dispatch(CommandId::RotateClockwise);
-    assert!(!app.palette_open && !app.filmstrip_open);
+    assert!(!app.palette_open && !app.thumbnail_view_open);
     assert_eq!(
         app.edits[&id].operations(),
         &[EditOperation::RotateClockwise]
     );
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.dispatch(CommandId::Undo);
-    assert!(!app.filmstrip_open);
+    assert!(!app.thumbnail_view_open);
     assert!(app.edits[&id].operations().is_empty());
     assert_eq!(app.path.as_ref(), Some(&paths[0]));
     assert_eq!(app.tabs.active_id(), Some(id));
 }
 
 #[test]
-fn filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media() {
+fn thumbnail_view_stays_painted_behind_file_pickers_until_a_guard_needs_the_media() {
     let Some(root) = crate::tests::isolated_test_root(
-        "image_tab_preview::tests::filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media",
+        "image_tab_preview::tests::thumbnail_view_stays_painted_behind_file_pickers_until_a_guard_needs_the_media",
     ) else {
         return;
     };
@@ -933,10 +933,10 @@ fn filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media() {
         crate::audio_export::tests::frame(app, size, vec![]);
         let frame = crate::audio_export::tests::frame(app, size, vec![]);
         frame.shapes.iter().any(|shape| {
-            matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == chrome::FILMSTRIP_BACKDROP)
+            matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == chrome::THUMBNAIL_VIEW_BACKDROP)
         })
     };
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     app.begin_file_relocation_at(file_operations::Kind::Rename, paths[1].clone());
     assert!(app.file_operations.busy() && painted(&mut app));
     app.pending_dialog = Some(DialogIntent::RelocateFile);
@@ -962,7 +962,7 @@ fn filmstrip_stays_painted_behind_file_pickers_until_a_guard_needs_the_media() {
     assert!(!painted(&mut app));
     app.pending_guard = None;
     assert!(painted(&mut app));
-    app.filmstrip_open = false;
+    app.thumbnail_view_open = false;
     app.pending_dialog = Some(DialogIntent::OpenFolder);
     assert!(!painted(&mut app));
 }
@@ -1445,9 +1445,9 @@ fn image_seek_handle_stays_expanded_across_navigation_and_folder_refresh() {
 }
 
 #[test]
-fn large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks() {
+fn large_folder_card_seeks_with_thumbnail_view_open_and_coalesced_clicks() {
     let Some(root) = crate::tests::isolated_test_root(
-        "image_tab_preview::tests::large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks",
+        "image_tab_preview::tests::large_folder_card_seeks_with_thumbnail_view_open_and_coalesced_clicks",
     ) else {
         return;
     };
@@ -1481,8 +1481,8 @@ fn large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks() {
             vec![egui::Event::PointerMoved(egui::pos2(100.0, 15.0))],
         );
     }
-    for filmstrip in [false, true] {
-        app.filmstrip_open = filmstrip;
+    for thumbnail_view in [false, true] {
+        app.thumbnail_view_open = thumbnail_view;
         let (out, _) = frame(&mut app, vec![]);
         let tree = out
             .platform_output
@@ -1528,7 +1528,7 @@ fn large_folder_card_seeks_with_filmstrip_open_and_coalesced_clicks() {
             let target = app
                 .preview_image_path(id, &paths[0], index)
                 .expect("indexed destination");
-            assert!(actions.iter().any(|a| matches!(a,UiAction::PreviewImageSeek(tab,_,source,path) if *tab==id && source==&paths[0] && path==&target)), "missing seek, filmstrip={filmstrip} split={split}");
+            assert!(actions.iter().any(|a| matches!(a,UiAction::PreviewImageSeek(tab,_,source,path) if *tab==id && source==&paths[0] && path==&target)), "missing seek, thumbnail_view={thumbnail_view} split={split}");
         }
     }
 }

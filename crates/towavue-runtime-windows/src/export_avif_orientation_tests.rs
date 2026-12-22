@@ -146,7 +146,7 @@ fn avif_clean_aperture_precedes_orientation_preview_and_static_saving() {
             let cache_path = root.join(format!("cache-{alpha}-{angle}"));
             let cache = crate::PreviewCache::new(cache_path.clone()).expect("cache");
             cache
-                .filmstrip(&source, MediaKind::Image)
+                .thumbnail_view(&source, MediaKind::Image)
                 .expect("persist preview");
             let persisted = crate::PreviewCache::new(cache_path)
                 .expect("fresh cache")
@@ -601,12 +601,12 @@ fn avif_still_rotation_and_mirror_reach_display_preview_and_saved_pixels() {
                     .expect("thumbnail");
                 assert_eq!(thumbnail.source_size, expected.dimensions());
                 assert_eq!(thumbnail.image.rgba.as_slice(), decoded.frames[0].rgba);
-                // Speculative previews are memory-only. A fresh filmstrip cache
+                // Speculative previews are memory-only. A fresh thumbnail view cache
                 // exercises the separate persisted-thumbnail generation path.
                 let disk_writer =
                     crate::PreviewCache::new(cache_path.clone()).expect("disk writer");
                 let disk_thumbnail = disk_writer
-                    .filmstrip(&source, MediaKind::Image)
+                    .thumbnail_view(&source, MediaKind::Image)
                     .expect("persist thumbnail");
                 let reopened = crate::PreviewCache::new(cache_path).expect("fresh cache");
                 let persisted = reopened

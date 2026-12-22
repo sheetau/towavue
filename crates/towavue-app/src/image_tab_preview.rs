@@ -147,8 +147,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     reading_mode: false,
                     reading_settings: ReadingSettings::default(),
                     reading_focus: None,
-                    filmstrip_open: false,
-                    filmstrip_view: filmstrip::View::default(),
+                    thumbnail_view_open: false,
+                    thumbnail_view_view: thumbnail_view::View::default(),
                     timeline_open: false,
                     image: None,
                     reading_pages: Vec::new(),
@@ -451,7 +451,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         saved.state = PlaybackState::Loading;
         saved.status_message = None;
         saved.export_notice = None;
-        saved.filmstrip_view = filmstrip::View::default();
+        saved.thumbnail_view_view = thumbnail_view::View::default();
         // Hidden image tabs load originals on activation, like unopened tabs.
         // Their card uses bounded shared previews; never borrow the foreground loader.
         self.tabs

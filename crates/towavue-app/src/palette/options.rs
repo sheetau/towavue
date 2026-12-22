@@ -35,7 +35,7 @@ pub(crate) fn group(command: CommandId) -> bool {
         CommandId::PinnedFolders
             | CommandId::MediaOrder
             | CommandId::DirectoryOrder
-            | CommandId::FilmstripGrid
+            | CommandId::ThumbnailGrid
             | CommandId::ToggleReuseFolderTab
             | CommandId::CycleVolumeStep
             | CommandId::CycleAudioRepeat
@@ -56,7 +56,7 @@ pub(crate) fn group(command: CommandId) -> bool {
 pub(super) fn child(command: CommandId) -> bool {
     matches!(
         command,
-        CommandId::FilmstripRow
+        CommandId::ThumbnailRow
             | CommandId::ReuseFolderTabOff
             | CommandId::ReuseFolderTabAll
             | CommandId::ReuseFolderTabSameKind
@@ -80,7 +80,7 @@ pub(super) fn title(command: CommandId, language: localization::Language) -> Opt
             CommandId::PinnedFolders => Text::PinnedFolders,
             CommandId::MediaOrder => Text::MediaOrder,
             CommandId::DirectoryOrder => Text::DirectoryOrder,
-            CommandId::FilmstripGrid => Text::FilmstripLayout,
+            CommandId::ThumbnailGrid => Text::ThumbnailLayout,
             CommandId::ToggleReuseFolderTab => Text::CommandToggleReuseFolderTab,
             CommandId::CycleVolumeStep => Text::ListeningVolumeStep,
             CommandId::CycleAudioRepeat => Text::AudioRepeat,
@@ -341,11 +341,11 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
         let mut rows = Vec::new();
         if let Some((_, options)) = crate::menu::choices::options(command) {
             let selected = match command {
-                FilmstripGrid => {
-                    if self.filmstrip_is_grid() {
-                        FilmstripGrid
+                ThumbnailGrid => {
+                    if self.thumbnail_view_is_grid() {
+                        ThumbnailGrid
                     } else {
-                        FilmstripRow
+                        ThumbnailRow
                     }
                 }
                 CycleVolumeStep => match self.volume_step_percent {
@@ -551,15 +551,15 @@ mod tests {
     }
 
     #[test]
-    fn filmstrip_layout_options_dispatch_without_shortcut_or_media() {
+    fn thumbnail_view_layout_options_dispatch_without_shortcut_or_media() {
         let mut app = crate::Application::new(None, |_| {}).expect("app");
         for (command, grid) in [
-            (CommandId::FilmstripGrid, true),
-            (CommandId::FilmstripRow, false),
+            (CommandId::ThumbnailGrid, true),
+            (CommandId::ThumbnailRow, false),
         ] {
             app.dispatch(command);
-            assert_eq!(app.filmstrip_is_grid(), grid);
-            assert!(app.begin_palette_options(CommandId::FilmstripGrid));
+            assert_eq!(app.thumbnail_view_is_grid(), grid);
+            assert!(app.begin_palette_options(CommandId::ThumbnailGrid));
             let step = app.palette.step.as_ref().expect("layout choices");
             assert_eq!(step.rows.len(), 2);
             let selected = step

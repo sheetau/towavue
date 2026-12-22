@@ -1,4 +1,4 @@
-//! Gallery/Filmstrip persistence, independent of seek and foreground image caches.
+//! Gallery/ThumbnailView persistence, independent of seek and foreground image caches.
 use super::*;
 use std::cell::RefCell;
 
@@ -177,7 +177,7 @@ impl BrowserCache {
         if let Some(hit) = self.memory(&browser) {
             return Some(hit);
         }
-        let shared = variant_key(path, &identity, filmstrip_variant(kind));
+        let shared = variant_key(path, &identity, thumbnail_view_variant(kind));
         let hit = self.source.memory_preview(path, kind, &identity, &shared);
         if let Some(hit) = hit {
             return self.import(path, &browser, hit, cancellation);
@@ -252,7 +252,9 @@ impl BrowserCache {
         let (preview, image) = if kind == MediaKind::Image {
             source.browser_image(path)
         } else {
-            source.filmstrip(path, kind).map(|preview| (preview, None))
+            source
+                .thumbnail_view(path, kind)
+                .map(|preview| (preview, None))
         }
         .map_err(|error| error.to_string())?;
         if cancellation.is_cancelled() || self.key(path).as_deref() != Some(&key) {
@@ -546,7 +548,7 @@ mod tests {
                 let legacy = PreviewCache::new(root.join(format!("old-{index}-{mislabeled}")))
                     .expect("old cache");
                 let expected = legacy
-                    .filmstrip(&path, MediaKind::Image)
+                    .thumbnail_view(&path, MediaKind::Image)
                     .expect("reference pixels");
                 let source = PreviewCache::new(root.join(format!("new-{index}-{mislabeled}")))
                     .expect("new cache");
@@ -612,7 +614,7 @@ mod tests {
             .save(&path)
             .expect("image");
         let expected = cache
-            .filmstrip(&path, MediaKind::Image)
+            .thumbnail_view(&path, MediaKind::Image)
             .expect("legacy image");
         let browser = BrowserCache::new(PreviewCache::new(root.clone()).expect("restart"));
         let cancel = Cancellation::default();

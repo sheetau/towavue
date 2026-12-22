@@ -1122,7 +1122,7 @@ fn tab_focus_registers_image_video_audio_values_and_path_rows_without_dispatch()
             );
         }
         for label in labels {
-            app.filmstrip_open = label == "second.png";
+            app.thumbnail_view_open = label == "second.png";
             let initial = settle(&mut app);
             let target = initial
                 .nodes
@@ -1142,7 +1142,7 @@ fn tab_focus_registers_image_video_audio_values_and_path_rows_without_dispatch()
             assert_eq!(app.state, PlaybackState::Paused);
             assert_eq!(app.path.as_ref(), Some(&paths[0]));
             if label == "second.png" {
-                app.close_filmstrip();
+                app.close_thumbnail_view();
                 settle(&mut app);
                 app.tabs.activate(other);
                 settle(&mut app);
@@ -1151,7 +1151,7 @@ fn tab_focus_registers_image_video_audio_values_and_path_rows_without_dispatch()
                 assert!(context.memory(|memory| memory.focused()).is_none());
                 assert!(
                     !context.egui_wants_keyboard_input(),
-                    "closed Filmstrip must not steal media shortcuts on tab return"
+                    "closed ThumbnailView must not steal media shortcuts on tab return"
                 );
             }
         }

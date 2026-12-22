@@ -289,8 +289,9 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ReadingRight,
             ],
             &[
-                ToggleFilmstrip,
-                FilmstripGrid,
+                ToggleFolderView,
+                ToggleGalleryView,
+                ThumbnailGrid,
                 FocusSearch,
                 ToggleTimeline,
                 ToggleCommandPalette,
@@ -1729,7 +1730,7 @@ mod tests {
         navigate(egui::Key::ArrowDown, false, "File");
         navigate(egui::Key::ArrowRight, false, "Open file");
         navigate(egui::Key::ArrowDown, false, "Open folder");
-        navigate(egui::Key::ArrowDown, false, "Open Gallery");
+        navigate(egui::Key::ArrowDown, false, "Open Gallery tab");
         navigate(egui::Key::ArrowDown, false, "Open Reference");
         // Empty Open Recent is skipped by keyboard navigation.
         navigate(egui::Key::ArrowDown, false, "Search files and folders");

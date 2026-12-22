@@ -1313,12 +1313,12 @@ mod tests {
                         ));
                         assert_eq!(app.retained_playback[&audio].path, source);
                     }
-                    // The filmstrip keeps tab hover-card controls available.
-                    app.filmstrip_open = true;
+                    // The thumbnail view keeps tab hover-card controls available.
+                    app.thumbnail_view_open = true;
                     app.handle_ui_action(UiAction::PreviewTransport(
                         audio, instance, source, command,
                     ));
-                    app.filmstrip_open = false;
+                    app.thumbnail_view_open = false;
                     assert_eq!(&app.retained_playback[&audio].path, expected);
                     assert_eq!(app.tabs.active_id(), Some(image));
                     assert_eq!(app.media_generation, image_instance);

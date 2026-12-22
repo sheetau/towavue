@@ -3,9 +3,9 @@ use super::*;
 mod gpu;
 
 #[test]
-fn focus_search_routes_to_the_active_view_and_opens_closed_filmstrip() {
+fn focus_search_routes_to_the_active_view_and_opens_closed_thumbnail_view() {
     let Some(root) = crate::tests::isolated_test_root(
-        "keyboard_settings::tests::focus_search_routes_to_the_active_view_and_opens_closed_filmstrip",
+        "keyboard_settings::tests::focus_search_routes_to_the_active_view_and_opens_closed_thumbnail_view",
     ) else {
         return;
     };
@@ -61,14 +61,18 @@ fn focus_search_routes_to_the_active_view_and_opens_closed_filmstrip() {
         }
         assert!(context.text_edit_focused(), "search focus in view {view}");
         assert!(!app.palette_open);
-        assert_eq!(app.filmstrip_open, view == 2);
+        assert_eq!(app.thumbnail_view_open, view == 2);
         let focused = context.memory(egui::Memory::focused);
         app.process_shortcut("Ctrl+F".parse().expect("valid search shortcut"));
         frame(&mut app);
         assert_eq!(context.memory(egui::Memory::focused), focused);
-        assert_eq!(app.filmstrip_open, view == 2, "repeat never toggles closed");
+        assert_eq!(
+            app.thumbnail_view_open,
+            view == 2,
+            "repeat never toggles closed"
+        );
         if view == 2 {
-            app.close_filmstrip();
+            app.close_thumbnail_view();
             app.process_shortcut("Ctrl+F".parse().expect("valid search shortcut"));
             for _ in 0..3 {
                 frame(&mut app);

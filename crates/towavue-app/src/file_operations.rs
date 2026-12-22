@@ -123,7 +123,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if paths.len() > 1 && kind == Kind::Rename {
             return;
         }
-        if self.filmstrip_gallery() && !self.reference_active() {
+        if self.gallery_view_active() && !self.reference_active() {
             return;
         }
         let display_language = self.language();
@@ -365,15 +365,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.seed_tab_preferences(new);
             self.edits.entry(new).or_default();
             if !active {
-                self.filmstrip_browser.reopen_on_load(new);
+                self.thumbnail_header.reopen_on_load(new);
                 if let Some(previous) = previous {
                     self.tabs.activate(previous);
                 }
                 return;
             }
-            let open = self.filmstrip_open;
+            let open = self.thumbnail_view_open;
             self.load_document(Some(next.clone()), kind, false);
-            self.filmstrip_open = open;
+            self.thumbnail_view_open = open;
         } else if active {
             self.navigate_to_unchecked(next.clone());
         } else {
@@ -382,18 +382,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 self.duration_workers.remove(&saved.instance);
             }
             self.replace_tab_document(id, &next, kind);
-            self.filmstrip_browser.reopen_on_load(id);
+            self.thumbnail_header.reopen_on_load(id);
             self.tab_preview.clear();
             return;
         }
-        self.filmstrip
-            .preserve_after_file_operation(self.ui_context.as_ref(), moved, Some(&next));
+        self.thumbnail_view.preserve_after_file_operation(
+            self.ui_context.as_ref(),
+            moved,
+            Some(&next),
+        );
         self.request_redraw();
     }
 
     pub(super) fn quiesce_file_relocation(&mut self, source: &Path) {
         self.subtitles.clear_read();
-        self.filmstrip
+        self.thumbnail_view
             .preserve_after_file_operation(self.ui_context.as_ref(), source, None);
         self.file_operations.locked = true;
         self.cancel_hold_speed();
@@ -474,7 +477,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.refresh_title();
         }
         if let Some(target) = target {
-            self.filmstrip.preserve_after_file_operation(
+            self.thumbnail_view.preserve_after_file_operation(
                 self.ui_context.as_ref(),
                 source,
                 Some(target),
@@ -516,7 +519,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     self.duration_workers.remove(&saved.instance);
                     saved.instance = instance;
                     saved.path = Some(target.to_owned());
-                    saved.filmstrip_view.relocate(source, target);
+                    saved.thumbnail_view_view.relocate(source, target);
                     if !saved
                         .folder_snapshot
                         .as_ref()
@@ -535,7 +538,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     self.duration_workers.remove(&saved.instance);
                     saved.instance = instance;
                     saved.path = target.to_owned();
-                    saved.filmstrip_view.relocate(source, target);
+                    saved.thumbnail_view_view.relocate(source, target);
                     saved.folder_snapshot = None;
                     if let (Some(owner), Some(stamp)) = (
                         &mut saved.resume,
@@ -650,7 +653,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             )
         }) {
             // Keep the old view while the replacement Shell snapshot is pending.
-            // Clearing it here would reset an open filmstrip's scroll position.
+            // Clearing it here would reset an open thumbnail view's scroll position.
             self.refresh_folder_snapshot();
             for queue in self.audio_queues.values_mut() {
                 queue.refresh_after_relocation();

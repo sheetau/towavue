@@ -242,7 +242,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     chrome::surface_hover(ui);
                     ui.style_mut().override_font_id =
                         Some(egui::FontId::proportional(chrome::TEXT_LG));
-                    if self.filmstrip_open {
+                    if self.thumbnail_view_open {
                         return;
                     }
                     if self.media_kind.is_none()
@@ -552,7 +552,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 .help_text(info.folder_tooltip())
                                 .clicked()
                         {
-                            actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
+                            actions.push(UiAction::Command(CommandId::ToggleFolderView));
                         }
                         self.draw_icon_entries(ui, actions);
                     }
@@ -748,8 +748,29 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 let reserved = path.as_ref().map_or(0., |p| {
                                     (width(ui, p) + chrome::ITEM_GAP).min(slot.width() * 0.35)
                                 });
-                                let left = (slot.left() + label_width + chrome::ITEM_GAP)
+                                let button =
+                                    24.0_f32.min((slot.width() - extent - reserved).max(0.));
+                                let left = (slot.left() + label_width + chrome::ITEM_GAP + button)
                                     .min(slot.right() - extent - reserved);
+                                if button >= 20. {
+                                    let rect = slot.with_min_x(left - button).with_max_x(left);
+                                    let key = self.shortcuts.label(
+                                        CommandId::ToggleGalleryView,
+                                        self.command_context(),
+                                    );
+                                    let mut label = localization::Text::ShowGallery
+                                        .in_language(language)
+                                        .to_owned();
+                                    if !key.is_empty() {
+                                        label.push_str(&format!(" ({key})"));
+                                    }
+                                    if icon_at(ui, rect, fluent::Kind::ImageMultiple, false, &label)
+                                        .clicked()
+                                    {
+                                        actions
+                                            .push(UiAction::Command(CommandId::ToggleGalleryView));
+                                    }
+                                }
                                 if let Some(path) = path {
                                     let rect = slot.with_min_x(
                                         (left + extent + chrome::ITEM_GAP).min(slot.right()),
@@ -763,7 +784,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     .help_text(path);
                                 }
                                 let folder_rect = slot.with_min_x(left).with_max_x(left + extent);
-                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
+                                slot.max.x = (left - button - chrome::ITEM_GAP).max(slot.left());
                                 if item_at(
                                     ui,
                                     folder_rect,
@@ -776,7 +797,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 ))
                                 .clicked()
                                 {
-                                    actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
+                                    actions.push(UiAction::Command(CommandId::ToggleFolderView));
                                 }
                             }
                             let response =

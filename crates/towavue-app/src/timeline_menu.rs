@@ -147,7 +147,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.timeline_is_visible()
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !matches!(self.state, PlaybackState::Loading | PlaybackState::Faulted)
             && self
                 .playback_duration()
@@ -173,7 +173,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let popup = egui::Popup::default_response_id(response);
         let owner_id = popup.with("timeline-owner");
         let owner = self.timeline_menu_owner();
-        if self.modal_input_blocked() || self.palette_open || self.filmstrip_open {
+        if self.modal_input_blocked() || self.palette_open || self.thumbnail_view_open {
             ui.ctx()
                 .data_mut(|data| data.remove::<ContextClick>(popup.with("timeline-click")));
         }
@@ -184,12 +184,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 != Some(owner)
                 || self.modal_input_blocked()
                 || self.palette_open
-                || self.filmstrip_open)
+                || self.thumbnail_view_open)
         {
             egui::Popup::close_id(ui.ctx(), popup);
             return;
         }
-        if self.modal_input_blocked() || self.palette_open || self.filmstrip_open {
+        if self.modal_input_blocked() || self.palette_open || self.thumbnail_view_open {
             return;
         }
         let pointer_clicked = context_click(ui, response, owner);

@@ -124,7 +124,7 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     app.audio_export_settings.insert(id, audio_options);
     app.metadata_export_settings
         .insert(id, metadata_options.clone());
-    app.filmstrip_open = false;
+    app.thumbnail_view_open = false;
     app.video_repeat = true;
     tab_focus::tests::hardware_focus(app, "Play / replay", true);
     app.time_selection = Some(
@@ -243,19 +243,19 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
         host.move_tab(source, target, &request, 0).is_err(),
         "stale tab request"
     );
-    // Filmstrip hides the transport. Check its retention on the return trip
+    // ThumbnailView hides the transport. Check its retention on the return trip
     // after verifying the live transport focus on the outward transfer.
     host.windows
         .get_mut(&target)
         .expect("target")
-        .filmstrip_open = true;
+        .thumbnail_view_open = true;
     let back_request = host.windows[&target]
         .tab_detach_request(moved)
         .expect("return request");
     let returned = host
         .move_tab(target, source, &back_request, 1)
         .expect("return live tab");
-    assert!(host.windows[&source].filmstrip_open);
+    assert!(host.windows[&source].thumbnail_view_open);
     host.windows
         .get_mut(&target)
         .expect("target")
@@ -272,7 +272,7 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     host.windows
         .get_mut(&source)
         .expect("source")
-        .close_filmstrip();
+        .close_thumbnail_view();
     host.windows
         .get_mut(&source)
         .expect("source")
@@ -316,7 +316,7 @@ pub(super) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     app.audio_export_settings.remove(&returned);
     app.metadata_export_settings.remove(&returned);
     app.time_selection = None;
-    app.filmstrip_open = false;
+    app.thumbnail_view_open = false;
     let other = app
         .tabs
         .tabs()

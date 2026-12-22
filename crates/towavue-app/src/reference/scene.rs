@@ -388,6 +388,19 @@ impl Scene {
                 .all(|(a, b)| a.matches(b));
     }
 
+    // Transform and stacking share one history entry. A stationary handle
+    // or a reset to the current pose must preserve both order and redo.
+    pub fn record_transform(&mut self, before: Slots) {
+        if before
+            .iter()
+            .any(|(i, old)| !SavedLayer::from(old).matches(&self.layers[*i]))
+        {
+            self.layers
+                .sort_by_key(|layer| self.selected.contains(&layer.id));
+        }
+        self.record(before);
+    }
+
     pub fn record(&mut self, before: Slots) {
         let after = self.slots();
         if before.len() == after.len()
@@ -599,7 +612,11 @@ impl Scene {
                 }
             }
         }
-        self.record(before);
+        if Orientation::from_command(command).is_some() || command == ResetReferenceTransform {
+            self.record_transform(before);
+        } else {
+            self.record(before);
+        }
     }
 
     #[cfg(test)]

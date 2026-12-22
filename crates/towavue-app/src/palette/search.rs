@@ -359,7 +359,7 @@ mod tests {
                 ("copiar ruta", CommandId::CopyFilePath),
                 ("archivos recientes", CommandId::OpenGallery),
                 ("doble página", CommandId::ToggleReadingMode),
-                ("miniaturas", CommandId::ToggleFilmstrip),
+                ("miniaturas", CommandId::ToggleFolderView),
             ] {
                 let (matches, _, direct) = ranked(query, language, &[]);
                 assert!(

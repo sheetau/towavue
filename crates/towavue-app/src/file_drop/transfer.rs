@@ -1,4 +1,4 @@
-//! Internal routing for a single locally owned Filmstrip drag. OLE still
+//! Internal routing for a single locally owned ThumbnailView drag. OLE still
 //! advertises COPY only. External targets never authorize a source mutation.
 use super::*;
 use crate::file_operations::{DragPlace, Kind, Pending};
@@ -43,7 +43,7 @@ enum Hit {
 }
 
 fn key() -> egui::Id {
-    egui::Id::new("filmstrip-file-destination")
+    egui::Id::new("thumbnail_view-file-destination")
 }
 
 pub(crate) fn pointer(ctx: &Context) -> Option<egui::Pos2> {
@@ -174,26 +174,26 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn drag_neighbour(&self, path: &Path) -> Option<PathBuf> {
         let adjacent = |snapshot: &FolderSnapshot| {
             let index = snapshot.item_index(path)?;
-            let selection = self.filmstrip.selected_files(path).unwrap_or_default();
+            let selection = self.thumbnail_view.selected_files(path).unwrap_or_default();
             snapshot.items[index + 1..]
                 .iter()
                 .chain(snapshot.items[..index].iter().rev())
                 .find(|item| !selection.contains(&item.path))
                 .map(|item| item.path.clone())
         };
-        self.filmstrip_browser
+        self.thumbnail_header
             .snapshot()
             .and_then(adjacent)
             .or_else(|| self.folder_snapshot.as_ref().and_then(adjacent))
     }
 
-    pub(crate) fn start_filmstrip_transfer(&mut self, path: &Path) {
+    pub(crate) fn start_thumbnail_view_transfer(&mut self, path: &Path) {
         if self.reference_active() {
             self.file_drop.reference_source = self.tabs.active_id();
-            self.close_filmstrip();
+            self.close_thumbnail_view();
             return;
         }
-        if self.filmstrip_gallery() {
+        if self.gallery_view_active() {
             return;
         }
         let Some(tab) = self.tabs.active() else {
@@ -207,7 +207,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         // Do not stall drag start on network or removable media. No folder
         // operation can be offered until the original identity is known.
         let paths = self
-            .filmstrip
+            .thumbnail_view
             .selected_files(path)
             .map_or_else(|| vec![path.to_owned()], <[PathBuf]>::to_vec);
         let _ =
@@ -289,7 +289,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Some(Hit::Tab(tab)) => Some(Hover::Tab(*tab)),
             Some(Hit::Menu(id)) => Some(Hover::Menu(*id)),
             None if transfer.sender.is_some()
-                && self.filmstrip_open == self.reference_active()
+                && self.thumbnail_view_open == self.reference_active()
                 && pointer(ctx).is_some_and(|p| p.y > 32.0) =>
             {
                 self.tabs.active_id().map(Hover::Tab)
@@ -299,13 +299,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match transfer.dwell(hover, Instant::now()) {
             Some(Hover::Menu(id)) if !egui::Popup::is_id_open(ctx, id) => {
                 egui::Popup::open_id(ctx, id);
-                self.filmstrip_browser.track_drop_menu(id);
+                self.thumbnail_header.track_drop_menu(id);
                 self.request_redraw();
             }
             Some(Hover::Tab(id))
                 if (self.tabs.active_id() != Some(id)
                     || (transfer.sender.is_some()
-                        && self.filmstrip_open == self.reference_active()))
+                        && self.thumbnail_view_open == self.reference_active()))
                     && (self.tabs.is_reference(id)
                         || self
                             .tabs
@@ -319,13 +319,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 if transfer.sender.is_some() || transfer.origin != id {
                     self.activate_tab(id);
                     if self.tabs.active_id() == Some(id) {
-                        transfer.preview = Some((id, self.filmstrip_open));
+                        transfer.preview = Some((id, self.thumbnail_view_open));
                         if self.reference_active() {
-                            self.close_filmstrip();
-                        } else if !self.filmstrip_open {
+                            self.close_thumbnail_view();
+                        } else if !self.thumbnail_view_open {
                             self.refresh_folder_snapshot();
-                            self.filmstrip.focus_current();
-                            self.filmstrip_open = true;
+                            self.thumbnail_view.focus_current();
+                            self.thumbnail_view_open = true;
                         }
                     }
                 }
@@ -337,7 +337,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let copy = native.drag_control();
             if let Some(Hit::Folder(folder, bounds)) = hit
                 && !self.reference_active()
-                && !self.filmstrip_gallery()
+                && !self.gallery_view_active()
                 && let Some(tab) = self.tabs.active_id()
                 && transfer.version.get().is_some()
                 && (copy || transfer.paths.iter().all(|p| p.parent() != Some(&folder)))
@@ -383,9 +383,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.tabs.tab_ids().any(|tab| tab == transfer.origin)
         {
             if !was_open {
-                self.close_filmstrip();
-            } else if self.reference_active() && !self.filmstrip_open {
-                self.open_reference_strip();
+                self.close_thumbnail_view();
+            } else if self.reference_active() && !self.thumbnail_view_open {
+                self.open_reference_browser();
             }
             self.activate_tab(transfer.origin);
         }
@@ -423,7 +423,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 && (transfer.sender.is_some() || self.owns_transfer(path).is_some())
         });
         if valid
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && !self.modal_input_blocked()
             && !self.palette_open
             && let Some(transfer) = self.file_drop.transfer.as_ref()
@@ -435,6 +435,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             let paths = transfer.paths.clone();
             self.file_drop.transfer = None;
+            self.file_drop.reference_source = None;
             self.reference_paths(paths, Some(at));
         } else {
             self.leave_transfer(true);
@@ -485,7 +486,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let current = path == &transfer.source
             && self.tabs.active_id() == Some(dest.tab)
             && self.media_generation == dest.generation
-            && self.filmstrip_open
+            && self.thumbnail_view_open
             && copy == dest.copy
             && !self.modal_input_blocked()
             && !self.palette_open
@@ -588,10 +589,10 @@ mod tests {
             source.clone(),
             crate::tab_transfer::tests::decoded(false),
         );
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         let point = pos2(35., 15.);
         for cancel in [true, false] {
-            app.start_filmstrip_transfer(&source);
+            app.start_thumbnail_view_transfer(&source);
             app.file_drop.hovering = true;
             app.file_drop.pointer = DragPointer::Local(Some(point));
             app.begin_transfer_frame(&ctx);
@@ -603,12 +604,12 @@ mod tests {
             app.file_drop.transfer.as_mut().expect("local drag").dwell =
                 Some((Hover::Tab(board), Instant::now() - Duration::from_secs(1)));
             app.update_transfer(&ctx);
-            assert!(app.reference_active() && !app.filmstrip_open);
+            assert!(app.reference_active() && !app.thumbnail_view_open);
             assert_eq!(app.drop_label(&source), Text::CommandAddToReference);
             if cancel {
                 app.leave_transfer(true);
                 assert_eq!(app.tabs.active_id(), Some(origin));
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
             }
         }
         app.file_drop.position = Some((231, 144));
@@ -634,22 +635,23 @@ mod tests {
         assert_eq!(app.reference.origin.as_ref(), Some(&source));
         assert_eq!(app.tabs.active_id(), Some(board));
         assert!(source.is_file());
-        app.open_reference_strip();
-        app.start_filmstrip_transfer(&source);
-        assert!(!app.filmstrip_open);
+        app.open_reference_browser();
+        app.start_thumbnail_view_transfer(&source);
+        assert!(!app.thumbnail_view_open);
         app.finish_file_drag();
-        assert!(app.filmstrip_open);
-        app.start_filmstrip_transfer(&source);
+        assert!(app.thumbnail_view_open);
+        app.start_thumbnail_view_transfer(&source);
         app.file_drop.pointer = DragPointer::Local(Some(pos2(231., 144.)));
         assert!(app.file_insertion_pointer(&ctx).is_none());
         app.enqueue_dropped_path(source.clone());
         app.seal_dropped_paths();
-        assert!(app.filmstrip_open && app.reference_active());
+        assert!(!app.thumbnail_view_open && app.reference_active());
+        app.open_reference_browser();
         assert_eq!(
             app.drop_label(&source.with_extension("mp4")),
             Text::CommandAddToReference
         );
-        app.start_filmstrip_transfer(&source);
+        app.start_thumbnail_view_transfer(&source);
         app.file_drop.pointer = DragPointer::Local(Some(point));
         assert_eq!(app.file_insertion_pointer(&ctx), Some(point));
         app.file_drop.position = Some((35, 15));
@@ -660,7 +662,7 @@ mod tests {
         app.process_dropped_paths();
         assert_eq!(app.path.as_ref(), Some(&new_file));
         app.activate_tab(board);
-        assert!(app.filmstrip_open);
+        assert!(app.thumbnail_view_open);
     }
 
     #[test]

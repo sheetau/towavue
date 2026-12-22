@@ -27,7 +27,9 @@ const WARMING_RESERVE_BYTES: u64 = 256 * 1024;
 const MEMORY_LIMIT_BYTES: usize = 16 * 1024 * 1024;
 const STATIC_THUMBNAIL_BYTE_LIMIT: usize = 128 * 1024 * 1024;
 const IMAGE_PREVIEW_FILE_LIMIT: usize = 1024 * 1024;
-const FILMSTRIP_VIDEO_FILTER: &str = "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0";
+const THUMBNAIL_VIEW_VIDEO_FILTER: &str = "scale=240:160:force_original_aspect_ratio=decrease:reset_sar=1,format=rgba,pad=240:160:(ow-iw)/2:(oh-ih)/2:color=black@0";
+// These on-disk keys predate Folder view. Both thumbnail views reuse
+// existing previews without decoding the same media again after an upgrade.
 const IMAGE_PREVIEW_VARIANT: &str = "filmstrip-image-v5";
 #[path = "video_preview_sheet.rs"]
 mod video_sheet;
@@ -242,7 +244,11 @@ impl PreviewCache {
     /// Warm one persistent thumbnail without evicting existing disk or memory entries.
     /// False stops the speculative pass when storage is full, busy or unavailable.
     /// Ordinary foreground loading remains independent of this admission decision.
-    pub fn warm_filmstrip(&self, source: &Path, kind: MediaKind) -> Result<bool, PreviewError> {
+    pub fn warm_thumbnail_view(
+        &self,
+        source: &Path,
+        kind: MediaKind,
+    ) -> Result<bool, PreviewError> {
         self.check_cancelled()?;
         if source
             .extension()
@@ -268,7 +274,7 @@ impl PreviewCache {
             spare_only: true,
             transient: false,
         };
-        match warming.filmstrip(source, kind) {
+        match warming.thumbnail_view(source, kind) {
             Ok(_) => Ok(true),
             Err(PreviewError::WarmingDeferred) => Ok(false),
             Err(error) => Err(error),
@@ -383,14 +389,14 @@ impl PreviewCache {
             .collect()
     }
 
-    pub(crate) fn cached_filmstrip(
+    pub(crate) fn cached_thumbnail_view(
         &self,
         source: &Path,
         kind: MediaKind,
     ) -> Result<Option<MediaPreview>, PreviewError> {
         self.check_cancelled()?;
         let identity = source_identity(source)?;
-        let variant = filmstrip_variant(kind);
+        let variant = thumbnail_view_variant(kind);
         let key = variant_key(source, &identity, variant);
         let preview = self.memory_preview(source, kind, &identity, &key);
         self.check_cancelled()?;
@@ -562,10 +568,14 @@ impl PreviewCache {
         }
     }
 
-    pub fn filmstrip(&self, source: &Path, kind: MediaKind) -> Result<MediaPreview, PreviewError> {
+    pub fn thumbnail_view(
+        &self,
+        source: &Path,
+        kind: MediaKind,
+    ) -> Result<MediaPreview, PreviewError> {
         self.check_cancelled()?;
         if kind != MediaKind::Image {
-            return self.timed_filmstrip(source, kind);
+            return self.timed_thumbnail_view(source, kind);
         }
         let image = {
             let key = cache_key(source, IMAGE_PREVIEW_VARIANT)?;
@@ -652,12 +662,12 @@ impl PreviewCache {
         })
     }
 
-    fn timed_filmstrip(
+    fn timed_thumbnail_view(
         &self,
         source: &Path,
         kind: MediaKind,
     ) -> Result<MediaPreview, PreviewError> {
-        let variant = filmstrip_variant(kind);
+        let variant = thumbnail_view_variant(kind);
         let key = cache_key(source, variant)?;
         let mut probed_duration = None;
         let image = self.load_or_generate_ready(key.clone(), || {
@@ -680,7 +690,7 @@ impl PreviewCache {
                     input,
                     None,
                     duration.unwrap_or_default().mul_f64(0.1),
-                    FILMSTRIP_VIDEO_FILTER,
+                    THUMBNAIL_VIEW_VIDEO_FILTER,
                 )?
             };
             if cache_key(source, variant)? != key {
@@ -1348,7 +1358,7 @@ fn preview_pixels(
     Some(rows.finish())
 }
 
-fn filmstrip_variant(kind: MediaKind) -> &'static str {
+fn thumbnail_view_variant(kind: MediaKind) -> &'static str {
     match kind {
         MediaKind::Image => IMAGE_PREVIEW_VARIANT,
         MediaKind::Video => "filmstrip-video-v5",
@@ -1805,7 +1815,7 @@ mod tests {
         }
         let preview = cache
             .clone()
-            .filmstrip(&path, MediaKind::Image)
+            .thumbnail_view(&path, MediaKind::Image)
             .expect("shared preview");
         assert_eq!((preview.image.width, preview.image.height), (120, 160));
         let loading = cache
@@ -1828,7 +1838,7 @@ mod tests {
         assert!(matches!(
             cache
                 .cancellable(cancellation)
-                .filmstrip(&path, MediaKind::Image),
+                .thumbnail_view(&path, MediaKind::Image),
             Err(PreviewError::Cancelled)
         ));
         let rejected =
@@ -1871,7 +1881,7 @@ mod tests {
         drop(loader);
         fs::remove_file(&path).expect("remove owned source");
         assert!(matches!(
-            cache.filmstrip(&path, MediaKind::Image),
+            cache.thumbnail_view(&path, MediaKind::Image),
             Err(PreviewError::Io(_))
         ));
         fs::remove_dir(&cache.root).expect("remove empty cache");
@@ -1932,7 +1942,7 @@ mod tests {
             .expect("source fixture");
         let source_bytes = fs::read(&source).expect("original source");
         let preview = cache
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("generate without disk cache");
         assert_eq!((preview.image.width, preview.image.height), (240, 120));
         assert_eq!(
@@ -1941,7 +1951,7 @@ mod tests {
         );
         assert_eq!(
             cache
-                .cached_filmstrip(&source, MediaKind::Image)
+                .cached_thumbnail_view(&source, MediaKind::Image)
                 .expect("memory lookup")
                 .expect("pixels survive disk failure")
                 .image,
@@ -1950,7 +1960,7 @@ mod tests {
         fs::remove_file(&cache_path).expect("remove own collision fixture");
         assert_eq!(
             cache
-                .filmstrip(&source, MediaKind::Image)
+                .thumbnail_view(&source, MediaKind::Image)
                 .expect("reuse memory after cache path is available")
                 .image,
             preview.image
@@ -1959,7 +1969,7 @@ mod tests {
         // A new cache (or a later eviction) can retry optional persistence.
         PreviewCache::new(cache_path.clone())
             .expect("available cache")
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("retry persistence");
         let key = cache_key(&source, IMAGE_PREVIEW_VARIANT).expect("cache key");
         assert!(cache_path.join(format!("{key}.png")).is_file());
@@ -2054,7 +2064,7 @@ mod tests {
     }
 
     #[test]
-    fn filmstrip_video_padding_is_transparent_without_erasing_black_content_or_reusing_v4() {
+    fn thumbnail_view_video_padding_is_transparent_without_erasing_black_content_or_reusing_v4() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .expect("clock")
@@ -2093,7 +2103,9 @@ mod tests {
                     .0)
                 })
                 .expect("seed opaque legacy padding");
-            let card = cache.filmstrip(&source, MediaKind::Video).expect("card");
+            let card = cache
+                .thumbnail_view(&source, MediaKind::Video)
+                .expect("card");
             let reference = decode_png(
                 &frame_preview(
                     &source,
@@ -2126,7 +2138,7 @@ mod tests {
             assert_eq!(
                 PreviewCache::new(root.join("cache"))
                     .expect("fresh cache")
-                    .filmstrip(&source, MediaKind::Video)
+                    .thumbnail_view(&source, MediaKind::Video)
                     .expect("persistent card")
                     .image,
                 card.image
@@ -2199,8 +2211,8 @@ mod tests {
             );
         }
         let card = cache
-            .filmstrip(&source, MediaKind::Video)
-            .expect("tail filmstrip");
+            .thumbnail_view(&source, MediaKind::Video)
+            .expect("tail thumbnail_view");
         assert_eq!((card.image.width, card.image.height), (240, 160));
         let mut args =
             preview_input_arguments(&source, Duration::from_millis(799), None).expect("input");
@@ -2314,10 +2326,10 @@ mod tests {
             .thumbnail(&source, Duration::ZERO, 160)
             .expect("thumbnail");
         let card = cache
-            .filmstrip(&source, MediaKind::Video)
-            .expect("filmstrip");
+            .thumbnail_view(&source, MediaKind::Video)
+            .expect("thumbnail_view");
         let cached = cache
-            .cached_filmstrip(&source, MediaKind::Video)
+            .cached_thumbnail_view(&source, MediaKind::Video)
             .expect("memory lookup")
             .expect("warm video");
         assert_eq!(cached.image, card.image);
@@ -2334,7 +2346,7 @@ mod tests {
         assert_eq!((thumbnail.width, thumbnail.height), (160, 96));
         assert!(
             blue(&card.image),
-            "filmstrip must match the blue playback stream"
+            "thumbnail_view must match the blue playback stream"
         );
         assert!(
             waveform
@@ -2437,7 +2449,7 @@ mod tests {
             Err(PreviewError::Cancelled)
         ));
         assert!(matches!(
-            cache.filmstrip(missing, MediaKind::Video),
+            cache.thumbnail_view(missing, MediaKind::Video),
             Err(PreviewError::Cancelled)
         ));
     }
@@ -2555,7 +2567,7 @@ mod tests {
             .open(&temporary)
             .expect("deny cache writes and deletion");
         let card = cache
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("generated landscape card despite cache contention");
         assert_eq!(fs::read(&temporary).expect("held file"), b"held cache file");
         drop(lock);
@@ -2565,7 +2577,7 @@ mod tests {
         assert_eq!(
             card.image,
             cache
-                .filmstrip(&source, MediaKind::Image)
+                .thumbnail_view(&source, MediaKind::Image)
                 .expect("cache card after releasing contention")
                 .image
         );
@@ -2601,7 +2613,7 @@ mod tests {
             .save_with_format(&source, ImageFormat::Png)
             .expect("replace with portrait");
         let portrait = cache
-            .filmstrip(&source, MediaKind::Image)
+            .thumbnail_view(&source, MediaKind::Image)
             .expect("portrait card");
         assert_eq!((portrait.image.width, portrait.image.height), (3, 160));
         assert_ne!(
@@ -2646,10 +2658,10 @@ mod tests {
         assert_eq!((waveform.width, waveform.height), (128, 32));
         assert!(duration >= Duration::from_millis(200));
         let card = cache
-            .filmstrip(&source, MediaKind::Audio)
+            .thumbnail_view(&source, MediaKind::Audio)
             .expect("audio card");
         let cached = cache
-            .cached_filmstrip(&source, MediaKind::Audio)
+            .cached_thumbnail_view(&source, MediaKind::Audio)
             .expect("memory lookup")
             .expect("warm audio");
         assert_eq!(cached.image, card.image);

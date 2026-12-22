@@ -284,7 +284,7 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
         .or_default()
         .push(EditOperation::FlipHorizontal, MediaKind::Image);
     let edits = app.edits[&tab].clone();
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let original_count = host.windows.len();
     for key in [source, target] {
         for _ in 0..3 {
@@ -480,7 +480,7 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     host.windows
         .get_mut(&target)
         .expect("target")
-        .filmstrip_open = true;
+        .thumbnail_view_open = true;
     let body = point + egui::vec2(0.0, 100.0);
     assert_eq!(host.windows[&target].incoming_gap(body), Some(1));
     host.update_tab_drops_with(event_loop, false, |_, _, _| Some((target, body)));
@@ -543,7 +543,7 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     assert_eq!(app.tabs.tab_ids().nth(1), Some(moved));
     assert_eq!(app.edits[&moved], edits);
     assert!(
-        app.filmstrip_open,
+        app.thumbnail_view_open,
         "the transferred tab retains its overlay"
     );
     assert!(Arc::ptr_eq(
@@ -679,6 +679,6 @@ pub(crate) fn exercise(host: &mut WindowHost, event_loop: &ActiveEventLoop) {
     host.remove_closed();
     assert_eq!(host.windows.len(), original_count);
     eprintln!(
-        "PASS hosted tab drop: captured drag/hover merges dirty in-memory animation at toolbar gaps, including filmstrip-open hosts; external media-area release merges; source media-area release detaches; GPU insertion line, captured tab geometry and move/new-window/forbidden effects; last-tab detach/modal/stale-release rejection; source and destination neighbors retained; OS hit selection injected for hidden windows"
+        "PASS hosted tab drop: captured drag/hover merges dirty in-memory animation at toolbar gaps, including thumbnail_view-open hosts; external media-area release merges; source media-area release detaches; GPU insertion line, captured tab geometry and move/new-window/forbidden effects; last-tab detach/modal/stale-release rejection; source and destination neighbors retained; OS hit selection injected for hidden windows"
     );
 }

@@ -42,7 +42,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn background_action(&mut self, intent: Intent) {
-        if !self.filmstrip_open
+        if !self.thumbnail_view_open
+            || self.gallery_view_active()
             || self.palette_open
             || self.modal_input_blocked()
             || self.tabs.active_id() != Some(intent.owner.tab)
@@ -214,7 +215,7 @@ impl Background {
             chosen
         });
         if let Some((action, _)) = selected {
-            actions.push(UiAction::FilmstripBackground(Intent {
+            actions.push(UiAction::ThumbnailViewBackground(Intent {
                 owner: self.owner,
                 folder: folder.map(Path::to_owned),
                 action,

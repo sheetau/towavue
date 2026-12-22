@@ -193,7 +193,7 @@ fn tab_context_rejects_modified_repeated_and_covered_requests() {
             }
             1 => event = key(egui::Key::F10, egui::Modifiers::NONE),
             2 => app.palette_open = true,
-            4 => app.filmstrip_open = true,
+            4 => app.thumbnail_view_open = true,
             5 => app.fullscreen = true,
             6 => app.pending_guard = Some(GuardedAction::Exit),
             7 => context.set_dragged_id("foreign-drag".into()),
@@ -210,7 +210,7 @@ fn tab_context_rejects_modified_repeated_and_covered_requests() {
         } else if mode == 4 {
             assert!(
                 egui::Popup::is_any_open(&context),
-                "filmstrip permits tab menus"
+                "thumbnail_view permits tab menus"
             );
             tree(
                 &mut app,
@@ -218,7 +218,7 @@ fn tab_context_rejects_modified_repeated_and_covered_requests() {
             );
             settle(&mut app);
             assert!(!egui::Popup::is_any_open(&context));
-            assert!(app.filmstrip_open);
+            assert!(app.thumbnail_view_open);
         } else {
             assert!(!egui::Popup::is_any_open(&context), "mode {mode}");
         }
@@ -235,9 +235,9 @@ fn tab_context_rejects_modified_repeated_and_covered_requests() {
             } else if mode == 4 {
                 assert!(
                     egui::Popup::is_any_open(&context),
-                    "accessible tab menu over filmstrip"
+                    "accessible tab menu over thumbnail_view"
                 );
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
             } else {
                 assert!(!egui::Popup::is_any_open(&context));
             }

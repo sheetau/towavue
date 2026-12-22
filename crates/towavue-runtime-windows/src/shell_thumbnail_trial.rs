@@ -1,4 +1,4 @@
-//! Opt-in Gallery/Filmstrip comparison. No product cache or visible window is used.
+//! Opt-in Gallery/ThumbnailView comparison. No product cache or visible window is used.
 use super::*;
 use std::os::windows::ffi::OsStrExt;
 use std::time::{Instant, SystemTime};

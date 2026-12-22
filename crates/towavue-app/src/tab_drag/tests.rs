@@ -954,9 +954,9 @@ fn tab_scrollbar_owns_drag_and_wheel_without_widening_on_hover() {
 }
 
 #[test]
-fn filmstrip_allows_tab_reorder_and_detach_without_dismissing_the_overlay() {
+fn thumbnail_view_allows_tab_reorder_and_detach_without_dismissing_the_overlay() {
     let Some(root) = crate::tests::isolated_test_root(
-        "tab_drag::tests::filmstrip_allows_tab_reorder_and_detach_without_dismissing_the_overlay",
+        "tab_drag::tests::thumbnail_view_allows_tab_reorder_and_detach_without_dismissing_the_overlay",
     ) else {
         return;
     };
@@ -964,7 +964,7 @@ fn filmstrip_allows_tab_reorder_and_detach_without_dismissing_the_overlay() {
         let mut app = setup(&root);
         let context = app.ui_context.clone().expect("context");
         context.set_pixels_per_point(density);
-        app.filmstrip_open = true;
+        app.thumbnail_view_open = true;
         let size = egui::vec2(960.0, 576.0);
         let frame = |app: &mut Application<_>, events| {
             let mut actions = Vec::new();
@@ -1014,7 +1014,7 @@ fn filmstrip_allows_tab_reorder_and_detach_without_dismissing_the_overlay() {
             } else {
                 assert!(actions == [UiAction::ReorderTab(original[0].0, 3)]);
             }
-            assert!(app.filmstrip_open);
+            assert!(app.thumbnail_view_open);
             assert!(state(&app).drag.is_none());
             assert!(
                 frame(&mut app, vec![]).1.is_empty(),

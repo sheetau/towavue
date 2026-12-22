@@ -291,7 +291,10 @@ fn menu_waits_for_every_child_presence_and_reveals_all_rows_together() {
         assert_eq!(has("Subfolders: branch"), complete);
         assert!(!has("Subfolders: leaf"));
         assert_eq!(
-            has(localization::text(&context, Text::FilmstripLoadingFolders)),
+            has(localization::text(
+                &context,
+                Text::ThumbnailViewLoadingFolders
+            )),
             !complete
         );
     }
@@ -338,7 +341,7 @@ fn reference_browser_parent_and_child_presence_latency() {
 #[test]
 fn directory_tree_prepares_before_submenus_open_and_leaf_rows_never_get_arrows() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip_browser::tests::directory_tree_prepares_before_submenus_open_and_leaf_rows_never_get_arrows",
+        "thumbnail_header::tests::directory_tree_prepares_before_submenus_open_and_leaf_rows_never_get_arrows",
     ) else {
         return;
     };
@@ -394,7 +397,7 @@ fn directory_tree_prepares_before_submenus_open_and_leaf_rows_never_get_arrows()
         .platform_output
         .accesskit_update
         .expect("folder menu");
-    let prefix = Text::FilmstripSubfolders.in_language(localization::Language::English);
+    let prefix = Text::ThumbnailViewSubfolders.in_language(localization::Language::English);
     assert!(
         tree.nodes
             .iter()
@@ -524,7 +527,7 @@ fn breadcrumb_menu_includes_folder_actions_and_retains_the_folder_target() {
 #[test]
 fn arriving_child_metadata_does_not_temporarily_elide_ancestors() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip_browser::tests::arriving_child_metadata_does_not_temporarily_elide_ancestors",
+        "thumbnail_header::tests::arriving_child_metadata_does_not_temporarily_elide_ancestors",
     ) else {
         return;
     };
@@ -679,7 +682,7 @@ fn blocked_browser_keeps_control_colors_and_popups_cover_every_strip_surface() {
                 },
                 |ui| {
                     let opener = ui.button("Open");
-                    // Draw the popup first: later Filmstrip Areas must stay underneath.
+                    // Draw the popup first: later ThumbnailView Areas must stay underneath.
                     let popup = egui::Popup::menu(&opener)
                         .style(chrome::menu_style)
                         .open(true)
@@ -811,7 +814,7 @@ fn browser_middle_clicks_crumbs_and_cascade_rows_and_history_buttons_have_a_gap(
         egui::CursorIcon::PointingHand
     );
     let first = node(&output, "C:");
-    let toggle = node(&output, "Show Gallery");
+    let toggle = node(&output, "Gallery view");
     assert!((toggle.left() - forward.right() - 2.0).abs() < 0.01);
     assert!((first.left() - toggle.right() - 35.0).abs() < 0.01);
     let activate = |browser: &mut Browser, pos, button| {
@@ -1383,7 +1386,7 @@ fn browser_native_navigation_stays_paused_until_explicit_play() {
     use crate::*;
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let Some(root) = tests::isolated_test_root(
-        "filmstrip_browser::tests::browser_native_navigation_stays_paused_until_explicit_play",
+        "thumbnail_header::tests::browser_native_navigation_stays_paused_until_explicit_play",
     ) else {
         return;
     };
@@ -1429,7 +1432,7 @@ fn browser_native_navigation_stays_paused_until_explicit_play() {
                 tab_transfer::tests::decoded(false),
             );
             for name in ["silent.wav", "silent.mp4"] {
-                app.filmstrip_open = true;
+                app.thumbnail_view_open = true;
                 app.navigate_to_unchecked(self.root.join(name));
                 let deadline = Instant::now() + Duration::from_secs(10);
                 while app.session.is_none() {
@@ -1444,7 +1447,7 @@ fn browser_native_navigation_stays_paused_until_explicit_play() {
                     );
                     std::thread::sleep(Duration::from_millis(2));
                 }
-                assert!(app.filmstrip_open);
+                assert!(app.thumbnail_view_open);
                 assert_eq!(app.state, PlaybackState::Paused);
                 let position = app.current_position();
                 let until = Instant::now() + Duration::from_millis(200);
@@ -1456,7 +1459,7 @@ fn browser_native_navigation_stays_paused_until_explicit_play() {
                 }
                 assert_eq!(app.state, PlaybackState::Paused);
                 assert_eq!(app.current_position(), position, "paused clock: {name}");
-                app.close_filmstrip();
+                app.close_thumbnail_view();
                 app.toggle_pause();
                 assert_eq!(app.state, PlaybackState::Playing, "explicit play: {name}");
             }
@@ -1794,7 +1797,7 @@ fn empty_search_collapses_on_toggle_hide_and_folder_change() {
 #[test]
 fn browser_lazy_cascade_reaches_descendants_without_opening_empty_parent() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip_browser::tests::browser_lazy_cascade_reaches_descendants_without_opening_empty_parent",
+        "thumbnail_header::tests::browser_lazy_cascade_reaches_descendants_without_opening_empty_parent",
     ) else {
         return;
     };
@@ -1881,10 +1884,10 @@ fn browser_lazy_cascade_reaches_descendants_without_opening_empty_parent() {
 }
 
 #[test]
-fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actions() {
+fn browser_navigation_retains_tab_thumbnail_view_dirty_guards_and_rejects_stale_actions() {
     use crate::*;
     let Some(root) = tests::isolated_test_root(
-        "filmstrip_browser::tests::browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actions",
+        "thumbnail_header::tests::browser_navigation_retains_tab_thumbnail_view_dirty_guards_and_rejects_stale_actions",
     ) else {
         return;
     };
@@ -1899,7 +1902,7 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
     app.ui_context = Some(context(1.0));
     let tab =
         tab_transfer::tests::install(&mut app, a.clone(), tab_transfer::tests::decoded(false));
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let settle = |app: &mut Application<_>| {
         let deadline = Instant::now() + Duration::from_secs(30);
         while app.pending_folder.is_some() {
@@ -1912,7 +1915,7 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
         .pending_folder
         .as_ref()
         .map(|(generation, _)| *generation);
-    app.handle_ui_action(UiAction::FilmstripFolder(
+    app.handle_ui_action(UiAction::ThumbnailViewFolder(
         Some(tab),
         app.media_generation.wrapping_sub(1),
         root.join("b"),
@@ -1924,7 +1927,7 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
             .map(|(generation, _)| *generation),
         pending_before
     );
-    app.handle_ui_action(UiAction::FilmstripFolder(
+    app.handle_ui_action(UiAction::ThumbnailViewFolder(
         Some(tab),
         app.media_generation,
         root.join("empty"),
@@ -1932,9 +1935,9 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
     ));
     settle(&mut app);
     assert_eq!(app.path.as_ref(), Some(&a));
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
     app.push_visual_edit(EditOperation::RotateClockwise);
-    app.handle_ui_action(UiAction::FilmstripFolder(
+    app.handle_ui_action(UiAction::ThumbnailViewFolder(
         Some(tab),
         app.media_generation,
         root.join("b"),
@@ -1947,7 +1950,7 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
     ));
     app.resolve_guard(GuardDecision::Cancel);
     assert_eq!(app.path.as_ref(), Some(&a));
-    app.handle_ui_action(UiAction::FilmstripFolder(
+    app.handle_ui_action(UiAction::ThumbnailViewFolder(
         Some(tab),
         app.media_generation,
         root.join("b"),
@@ -1957,15 +1960,15 @@ fn browser_navigation_retains_tab_filmstrip_dirty_guards_and_rejects_stale_actio
     app.resolve_guard(GuardDecision::Discard);
     assert_eq!(app.path.as_ref(), Some(&b));
     assert_eq!(app.tabs.active_id(), Some(tab));
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
 }
 
 #[test]
-#[ignore = "requires hidden hardware D3D11; optional Filmstrip browser readbacks"]
+#[ignore = "requires hidden hardware D3D11; optional ThumbnailView browser readbacks"]
 fn browser_header_reaches_gpu_at_supported_densities() {
     use winit::platform::windows::EventLoopBuilderExtWindows;
     let Some(_root) = crate::tests::isolated_test_root(
-        "filmstrip_browser::tests::browser_header_reaches_gpu_at_supported_densities",
+        "thumbnail_header::tests::browser_header_reaches_gpu_at_supported_densities",
     ) else {
         return;
     };
@@ -2190,7 +2193,7 @@ fn browser_header_reaches_gpu_at_supported_densities() {
 fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
     use crate::*;
     let Some(root) = tests::isolated_test_root(
-        "filmstrip_browser::tests::browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths",
+        "thumbnail_header::tests::browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths",
     ) else {
         return;
     };
@@ -2203,7 +2206,7 @@ fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
     app.ui_context = Some(context.clone());
     let tab =
         tab_transfer::tests::install(&mut app, a.clone(), tab_transfer::tests::decoded(false));
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let mut source = snapshot(&root);
     source.items[0].path = a.clone();
     source.items[2].path = b.clone();
@@ -2217,7 +2220,7 @@ fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
                 events,
                 ..Default::default()
             },
-            |ui| app.draw_filmstrip(ui.ctx(), ui.ctx().content_rect(), None, &mut actions),
+            |ui| app.draw_thumbnail_view(ui.ctx(), ui.ctx().content_rect(), None, &mut actions),
         );
         assert!(actions.is_empty());
         output
@@ -2288,7 +2291,7 @@ fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
         }
         output = draw(&mut app, vec![]);
         assert_eq!(
-            app.filmstrip_browser.filter, expected,
+            app.thumbnail_header.filter, expected,
             "footer must receive clicks above the strip"
         );
     }
@@ -2309,14 +2312,14 @@ fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
         );
     }
     draw(&mut app, vec![egui::Event::Text("z2".into())]);
-    assert_eq!(app.filmstrip_browser.query, "z2");
+    assert_eq!(app.thumbnail_header.query, "z2");
     assert!(
         context.text_edit_focused(),
         "filtering must not steal editor focus"
     );
     assert_eq!(app.path.as_ref(), Some(&a));
     assert_eq!(
-        app.filmstrip_browser
+        app.thumbnail_header
             .snapshot()
             .expect("projection")
             .items
@@ -2326,40 +2329,40 @@ fn browser_search_retains_media_focus_and_filtered_tab_traversal_uses_paths() {
         vec![&b]
     );
     draw(&mut app, vec![key(egui::Key::Escape)]);
-    assert!(app.filmstrip_browser.query.is_empty());
-    assert!(app.filmstrip_open);
-    app.filmstrip_browser.query = "z".into();
-    app.filmstrip_browser.filter = Some(MediaKind::Image);
+    assert!(app.thumbnail_header.query.is_empty());
+    assert!(app.thumbnail_view_open);
+    app.thumbnail_header.query = "z".into();
+    app.thumbnail_header.filter = Some(MediaKind::Image);
     draw(&mut app, vec![]);
     context.memory_mut(|memory| {
         if let Some(id) = memory.focused() {
             memory.surrender_focus(id);
         }
     });
-    assert!(app.navigate_filmstrip_tab(&"Tab".parse().expect("key")));
+    assert!(app.navigate_thumbnail_view_tab(&"Tab".parse().expect("key")));
     assert_eq!(app.path.as_ref(), Some(&b));
     assert_eq!(app.tabs.active_id(), Some(tab));
-    assert!(app.filmstrip_open);
+    assert!(app.thumbnail_view_open);
     app.folder_snapshot = Some(source.clone());
-    app.filmstrip_browser.query = "z2".into();
+    app.thumbnail_header.query = "z2".into();
     draw(&mut app, vec![]);
     let generation = app.media_generation;
-    assert!(app.navigate_filmstrip_tab(&"Tab".parse().expect("key")));
+    assert!(app.navigate_thumbnail_view_tab(&"Tab".parse().expect("key")));
     assert_eq!(
         app.media_generation, generation,
         "a single filtered item must not reload"
     );
-    app.filmstrip_browser.query = "no-match".into();
+    app.thumbnail_header.query = "no-match".into();
     app.folder_snapshot = Some(source);
     draw(&mut app, vec![]);
     assert!(
-        app.filmstrip_browser
+        app.thumbnail_header
             .snapshot()
             .expect("empty projection")
             .items
             .is_empty()
     );
-    assert!(app.navigate_filmstrip_tab(&"Tab".parse().expect("key")));
+    assert!(app.navigate_thumbnail_view_tab(&"Tab".parse().expect("key")));
     assert_eq!(app.path.as_ref(), Some(&b));
 }
 #[test]
@@ -2493,7 +2496,7 @@ fn pin_context_menu_opens_the_exact_folder_or_removes_only_its_pin() {
 }
 
 #[test]
-fn filmstrip_filename_uses_space_left_by_short_breadcrumbs() {
+fn thumbnail_view_filename_uses_space_left_by_short_breadcrumbs() {
     for density in [1.0, 1.25, 2.0] {
         let context = context(density);
         let mut browser = Browser::default();
@@ -2529,7 +2532,7 @@ fn filmstrip_filename_uses_space_left_by_short_breadcrumbs() {
 }
 
 #[test]
-fn filmstrip_filename_has_full_path_help_only_while_visible() {
+fn thumbnail_view_filename_has_full_path_help_only_while_visible() {
     let context = context(1.25);
     context.global_style_mut(|style| {
         style.interaction.tooltip_delay = 0.;
@@ -2567,7 +2570,7 @@ fn filmstrip_filename_has_full_path_help_only_while_visible() {
 }
 
 #[test]
-fn filmstrip_notice_replaces_filename_without_owning_a_path_menu() {
+fn thumbnail_view_notice_replaces_filename_without_owning_a_path_menu() {
     let context = context(1.25);
     let mut browser = Browser::default();
     browser.sync_folder(Path::new("C:/Pictures"), &context);
@@ -2633,7 +2636,7 @@ fn filmstrip_notice_replaces_filename_without_owning_a_path_menu() {
 fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     use crate::{Application, UiAction, tab_transfer, thumbnail_menu::Scope};
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip_browser::tests::gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder",
+        "thumbnail_header::tests::gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder",
     ) else {
         return;
     };
@@ -2660,7 +2663,7 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     app.gallery_folder.path = Some(root.join("pinned"));
     app.gallery_paths = vec![b.clone(), a.clone(), root.join("movie.mp4")];
     app.gallery_listing.invalidate();
-    app.filmstrip_open = true;
+    app.thumbnail_view_open = true;
     let draw = |app: &mut Application<_>, events| {
         ctx.run_ui(
             egui::RawInput {
@@ -2671,16 +2674,16 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
                 events,
                 ..Default::default()
             },
-            |ui| app.draw_filmstrip(ui.ctx(), ui.ctx().content_rect(), None, &mut vec![]),
+            |ui| app.draw_thumbnail_view(ui.ctx(), ui.ctx().content_rect(), None, &mut vec![]),
         )
     };
     draw(&mut app, vec![]);
     let output = draw(&mut app, vec![]);
-    let toggle = node(&output, "Show Gallery");
-    app.filmstrip.surrender_card_focus(Some(&ctx));
-    let mut view = app.filmstrip.take_view();
+    let toggle = node(&output, "Gallery view (G)");
+    app.thumbnail_view.surrender_card_focus(Some(&ctx));
+    let mut view = app.thumbnail_view.take_view();
     view.set_position(source.items[2].path.clone(), 43.);
-    app.filmstrip.restore_view(view);
+    app.thumbnail_view.restore_view(view);
     assert!(toggle.right() <= node(&output, "Search").left());
     let pos = toggle.center();
     for pressed in [true, false] {
@@ -2697,87 +2700,114 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
             ],
         );
     }
-    assert!(app.filmstrip_gallery());
+    assert!(app.gallery_view_active());
     let output = draw(&mut app, vec![]);
-    node(&output, "Hide Gallery");
-    assert_eq!(app.filmstrip_browser.folder, root);
-    assert_eq!(app.filmstrip_browser.current_path.as_ref(), Some(&a));
-    assert_eq!(app.filmstrip.browse_scope, Scope::Gallery);
-    assert!(app.filmstrip.background.is_none());
-    assert!(app.filmstrip_target(&b).is_some());
-    app.start_filmstrip_transfer(&b);
+    node(&output, "Folder view (F)");
+    assert_eq!(app.thumbnail_header.folder, root);
+    assert_eq!(app.thumbnail_header.current_path.as_ref(), Some(&a));
+    assert_eq!(app.thumbnail_view.browse_scope, Scope::Gallery);
+    assert!(app.thumbnail_view.background.is_none());
+    assert!(app.thumbnail_view_target(&b).is_some());
+    app.start_thumbnail_view_transfer(&b);
     assert!(app.file_drop.transfer.is_none());
-    app.filmstrip_browser.query = "z".into();
-    app.filmstrip_browser.filter = Some(MediaKind::Image);
+    let open_parent = |app: &mut Application<_>, path: &Path| {
+        app.handle_thumbnail_menu(crate::thumbnail_menu::Intent {
+            owner: app.thumbnail_header.owner,
+            scope: Scope::Gallery,
+            action: crate::thumbnail_menu::Action::Parent(crate::menu::OpenTarget::Replace),
+            path: path.to_owned(),
+        });
+    };
+    open_parent(&mut app, &a);
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+    app.dispatch(towavue_core::CommandId::ToggleGalleryView);
+    assert!(app.gallery_view_active());
+    app.thumbnail_header.query = "z".into();
+    app.thumbnail_header.filter = Some(MediaKind::Image);
     draw(&mut app, vec![]);
-    let projected = app.filmstrip_browser.snapshot().expect("Gallery listing");
+    let projected = app.thumbnail_header.snapshot().expect("Gallery listing");
     assert_eq!(projected.items.len(), 2);
     assert_eq!(projected.items[0].path, b);
     assert_eq!(
         app.folder_snapshot.as_ref().expect("source folder").items,
         source.items
     );
-    app.toggle_filmstrip_gallery();
+    app.switch_thumbnail_source();
     assert_eq!(
-        app.filmstrip.selected_path(),
+        app.thumbnail_view.selected_path(),
         Some(source.items[2].path.as_path())
     );
-    let view = app.filmstrip.take_view();
+    let view = app.thumbnail_view.take_view();
     assert_eq!(view.offset(), 43.);
-    app.filmstrip.restore_view(view);
+    app.thumbnail_view.restore_view(view);
     draw(&mut app, vec![]);
-    assert_eq!(app.filmstrip_browser.query, "z");
+    assert_eq!(app.thumbnail_header.query, "z");
     assert_eq!(
-        app.filmstrip.selected_path(),
+        app.thumbnail_view.selected_path(),
         Some(source.items[2].path.as_path())
     );
-    let view = app.filmstrip.take_view();
+    let view = app.thumbnail_view.take_view();
     assert_eq!(view.offset(), 43.);
-    app.filmstrip.restore_view(view);
-    assert_eq!(app.filmstrip_browser.filter, Some(MediaKind::Image));
-    assert!(app.filmstrip_target(&b).is_none());
-    app.toggle_filmstrip_gallery();
+    app.thumbnail_view.restore_view(view);
+    assert_eq!(app.thumbnail_header.filter, Some(MediaKind::Image));
+    assert!(app.thumbnail_view_target(&b).is_none());
+    app.switch_thumbnail_source();
     draw(&mut app, vec![]);
-    app.handle_ui_action(UiAction::OpenFilmstripMedia(a, false));
-    assert!(!app.filmstrip_open && !app.filmstrip_browser.gallery);
+    app.handle_ui_action(UiAction::OpenThumbnailViewMedia(a, false));
+    assert!(!app.thumbnail_view_open && !app.thumbnail_header.gallery);
     assert_eq!(app.tabs.active_id(), Some(tab));
     app.open_reference();
-    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
-    assert!(app.filmstrip_gallery());
+    app.dispatch(towavue_core::CommandId::ToggleFolderView);
+    assert!(app.gallery_view_active());
     draw(&mut app, vec![]);
-    assert!(app.filmstrip.selected_path().is_some());
-    app.toggle_filmstrip_gallery();
-    assert!(app.filmstrip_gallery(), "no folder to switch to");
-    assert!(app.filmstrip_browser.folder.as_os_str().is_empty());
-    app.reference.folder = Some(source.clone());
-    app.toggle_filmstrip_gallery();
-    app.close_filmstrip();
-    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
-    assert!(!app.filmstrip_gallery());
-    app.toggle_filmstrip_gallery();
-    app.close_filmstrip();
-    app.dispatch(towavue_core::CommandId::ToggleFilmstrip);
-    assert!(app.filmstrip_gallery());
+    assert!(app.thumbnail_view.selected_path().is_some());
+    app.switch_thumbnail_source();
+    assert!(app.gallery_view_active(), "no folder to switch to");
+    assert!(app.thumbnail_header.folder.as_os_str().is_empty());
+    open_parent(&mut app, &b);
+    let end = std::time::Instant::now() + std::time::Duration::from_secs(15);
+    while app.pending_folder.is_some() {
+        assert!(std::time::Instant::now() < end);
+        app.finish_folder_load();
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(app.reference_folder(), b.parent());
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+    draw(&mut app, vec![]);
+    assert!(app.thumbnail_view.background.is_some());
+    app.close_thumbnail_view();
+    app.dispatch(towavue_core::CommandId::ToggleFolderView);
+    assert!(!app.gallery_view_active());
+    app.dispatch(towavue_core::CommandId::ToggleGalleryView);
+    assert!(app.gallery_view_active());
+    app.dispatch(towavue_core::CommandId::ToggleGalleryView);
+    assert!(!app.thumbnail_view_open);
+    app.dispatch(towavue_core::CommandId::ToggleGalleryView);
+    assert!(app.gallery_view_active());
     let board = app.tabs.reference().expect("Reference");
     draw(&mut app, vec![]);
-    let mut view = app.filmstrip.take_view();
+    let mut view = app.thumbnail_view.take_view();
     view.set_position(b.clone(), 72.);
-    app.filmstrip.restore_view(view);
+    app.thumbnail_view.restore_view(view);
     app.activate_tab(tab);
     app.activate_tab(board);
-    assert!(app.filmstrip_open && app.filmstrip_gallery());
-    assert_eq!(app.filmstrip.selected_path(), Some(b.as_path()));
-    let view = app.filmstrip.take_view();
+    assert!(app.thumbnail_view_open && app.gallery_view_active());
+    assert_eq!(app.thumbnail_view.selected_path(), Some(b.as_path()));
+    let view = app.thumbnail_view.take_view();
     assert_eq!(view.offset(), 72.);
-    app.filmstrip.restore_view(view);
-    app.close_filmstrip();
-    app.open_reference_strip();
-    assert_eq!(app.filmstrip.selected_path(), Some(b.as_path()));
-    assert_eq!(app.filmstrip.take_view().offset(), 72.);
+    app.thumbnail_view.restore_view(view);
+    app.close_thumbnail_view();
+    app.open_reference_browser();
+    assert_eq!(app.thumbnail_view.selected_path(), Some(b.as_path()));
+    assert_eq!(app.thumbnail_view.take_view().offset(), 72.);
 
     let size = egui::vec2(960., 480.);
-    let browser = &mut app.filmstrip_browser;
-    let pos = node(&action_frame(&ctx, browser, size, vec![]).0, "Hide Gallery").center();
+    let browser = &mut app.thumbnail_header;
+    let pos = node(
+        &action_frame(&ctx, browser, size, vec![]).0,
+        "Folder view (F)",
+    )
+    .center();
     action_frame(&ctx, browser, size, vec![egui::Event::PointerMoved(pos)]);
     for pressed in [true, false] {
         let (_, action) = action_frame(

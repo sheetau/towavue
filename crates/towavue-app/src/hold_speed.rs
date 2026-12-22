@@ -221,7 +221,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.session.is_some()
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.filmstrip_open
+            && !self.thumbnail_view_open
             && self
                 .playback_duration()
                 .is_none_or(|duration| !duration.is_zero())

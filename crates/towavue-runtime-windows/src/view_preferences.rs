@@ -33,7 +33,7 @@ pub enum ViewPreference {
     EverythingDialogs,
     TabIcons,
     TransparencyBackground,
-    FilmstripGrid,
+    ThumbnailGrid,
     ReadingPages,
     ReadingAxis,
     ReadingReversed,
@@ -64,7 +64,7 @@ impl ViewPreference {
         Self::EverythingDialogs,
         Self::TabIcons,
         Self::TransparencyBackground,
-        Self::FilmstripGrid,
+        Self::ThumbnailGrid,
         Self::ReadingPages,
         Self::ReadingAxis,
         Self::ReadingReversed,
@@ -94,7 +94,7 @@ impl ViewPreference {
             Self::EverythingDialogs => "everything-dialogs",
             Self::TabIcons => "tab-icons",
             Self::TransparencyBackground => "transparency-background",
-            Self::FilmstripGrid => "filmstrip-grid",
+            Self::ThumbnailGrid => "filmstrip-grid",
             Self::ReuseFolderTab => "reuse-folder-tab",
             Self::ReadingPages => "reading-pages",
             Self::ReadingAxis => "reading-axis",
@@ -117,7 +117,7 @@ impl ViewPreference {
             | Self::GroupDroppedImages
             | Self::EverythingDialogs
             | Self::TabIcons
-            | Self::FilmstripGrid => 1,
+            | Self::ThumbnailGrid => 1,
             Self::ReadingPages => 202,
             _ => 0,
         }
@@ -392,7 +392,7 @@ fn read(path: &Path) -> io::Result<Records> {
                 .ok_or_else(invalid)?;
             let mut value = fields[2].parse().map_err(|_| invalid())?;
             // A development build briefly wrote 2. Keep the rest of the profile usable.
-            if key == ViewPreference::FilmstripGrid && value == 2 {
+            if key == ViewPreference::ThumbnailGrid && value == 2 {
                 value = key.default_value();
             }
             if !key.valid(value) {

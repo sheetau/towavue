@@ -202,7 +202,7 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(
         for overlay in (0..3).filter(|&overlay| overlay != 1) {
             match overlay {
                 0 => app.palette_open = true,
-                _ => app.filmstrip_open = true,
+                _ => app.thumbnail_view_open = true,
             }
             frame_input(app, egui::Modifiers::CTRL, wheel(start));
             if overlay == 0 {
@@ -216,7 +216,7 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(
             }
             app.palette_open = false;
 
-            app.filmstrip_open = false;
+            app.thumbnail_view_open = false;
             frame(app, vec![]);
         }
         app.dispatch(CommandId::FreeRotateVideo);

@@ -533,9 +533,9 @@ fn recent_delivery_projects_parent_folders_without_persisting_them_and_clear_per
 }
 
 #[test]
-fn filmstrip_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_targets() {
+fn thumbnail_view_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_targets() {
     let Some(root) = tests::isolated_test_root(
-        "recent_tests::filmstrip_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_targets",
+        "recent_tests::thumbnail_view_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_targets",
     ) else {
         return;
     };
@@ -572,9 +572,9 @@ fn filmstrip_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_ta
         (true, false, false),
         (true, false, true),
     ] {
-        app.filmstrip_open = strip;
+        app.thumbnail_view_open = strip;
         app.palette_open = palette;
-        app.handle_ui_action(UiAction::OpenFilmstripWindow(if valid {
+        app.handle_ui_action(UiAction::OpenThumbnailViewWindow(if valid {
             second.clone()
         } else {
             root.join("stale.bmp")
@@ -587,7 +587,7 @@ fn filmstrip_window_click_preserves_dirty_origin_and_rejects_blocked_or_stale_ta
         assert_eq!(app.tabs.active_id(), Some(tab));
         assert_eq!(app.path.as_ref(), Some(&first));
         assert_eq!(app.edits[&tab], edits);
-        assert_eq!(app.filmstrip_open, strip);
+        assert_eq!(app.thumbnail_view_open, strip);
         assert!(app.pending_guard.is_none());
         app.pending_window_launches.clear();
     }

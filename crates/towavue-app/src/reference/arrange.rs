@@ -14,8 +14,8 @@ fn transpose(v: Vec2, flipped: bool) -> Vec2 {
     if flipped { vec2(v.y, v.x) } else { v }
 }
 
-// A batch import keeps the supplied file order. Only manual arrangements
-// may reorder, transpose or reflect a layout to respect previous positions.
+// Imports use the same candidates and scoring as manual arrangement. Give
+// files a notional reading order because they all start at the drop point.
 pub(super) fn pack(scene: &mut Scene, center: Pos2, import_aspect: Option<f32>) {
     let mut items: Vec<_> = scene
         .layers
@@ -32,7 +32,7 @@ pub(super) fn pack(scene: &mut Scene, center: Pos2, import_aspect: Option<f32>) 
         return;
     }
     let area: f32 = items.iter().map(|i| i.size.x * i.size.y).sum();
-    let gap = (area / items.len() as f32).sqrt() * 0.01;
+    let gap = (area / items.len() as f32).sqrt() * 0.015;
     for item in &mut items {
         item.size += Vec2::splat(gap);
     }
@@ -44,66 +44,63 @@ pub(super) fn pack(scene: &mut Scene, center: Pos2, import_aspect: Option<f32>) 
     let mut best = f32::INFINITY;
     let mut targets = Vec::with_capacity(items.len());
     let mut positions = vec![Vec2::ZERO; items.len()];
-    let ordered = import_aspect.is_some();
-    let fill_holes = items.len() <= 256 && !ordered;
-    let variants: &[bool] = if ordered { &[false] } else { &[false, true] };
-    for &flip in variants {
+    if let Some(aspect) = import_aspect {
+        let count = items.len();
+        let columns = ((count as f32 * aspect).sqrt().round() as usize).clamp(1, count);
+        let rows = count.div_ceil(columns);
+        let middle = vec2((columns - 1) as f32, (rows - 1) as f32) * 0.5;
+        let pitch = side / (count as f32).sqrt();
+        for (i, item) in items.iter_mut().enumerate() {
+            item.original = (vec2((i % columns) as f32, (i / columns) as f32) - middle) * pitch;
+        }
+    }
+    let fill_holes = items.len() <= 256;
+    for flip in [false, true] {
         let size = |i: &Item| transpose(i.size, flip);
         let widest = items.iter().map(|i| size(i).x).fold(0., f32::max);
-        for &spatial in variants {
-            if !ordered {
-                items.sort_by(|a, b| {
-                    let (u, v) = (transpose(a.original, flip), transpose(b.original, flip));
-                    let spatial_order = u.y.total_cmp(&v.y).then(u.x.total_cmp(&v.x));
-                    if spatial {
-                        spatial_order
-                    } else {
-                        size(b)
-                            .y
-                            .total_cmp(&size(a).y)
-                            .then(size(b).x.total_cmp(&size(a).x))
-                            .then(spatial_order)
-                    }
-                    .then(a.slot.cmp(&b.slot))
-                });
-            }
+        for spatial in [false, true] {
+            items.sort_by(|a, b| {
+                let (u, v) = (transpose(a.original, flip), transpose(b.original, flip));
+                let spatial_order = u.y.total_cmp(&v.y).then(u.x.total_cmp(&v.x));
+                if spatial {
+                    spatial_order
+                } else {
+                    size(b)
+                        .y
+                        .total_cmp(&size(a).y)
+                        .then(size(b).x.total_cmp(&size(a).x))
+                        .then(spatial_order)
+                }
+                .then(a.slot.cmp(&b.slot))
+            });
             for ratio in [0.85, 1., 1.2, 1.5, 1.85] {
-                let width = (side * ratio * import_aspect.unwrap_or(1.).sqrt()).max(widest);
+                let width = (side * ratio).max(widest);
                 let extent = if fill_holes {
                     fill_gaps(&items, &mut positions, width, flip)
                 } else {
                     shelves(&items, &mut positions, width, flip)
                 };
-                let (signs, score) = if let Some(view) = import_aspect {
-                    for p in &mut positions {
-                        *p -= extent * 0.5;
-                    }
-                    (Vec2::splat(1.), (extent.x / view).max(extent.y))
-                } else {
-                    // Reflect the layout, never the images, toward their old positions.
-                    let mut correlation = Vec2::ZERO;
-                    for (p, item) in positions.iter_mut().zip(&items) {
-                        *p = transpose(*p - extent * 0.5, flip);
-                        correlation += *p * item.original;
-                    }
-                    let signs = vec2(
-                        if correlation.x < 0. { -1. } else { 1. },
-                        if correlation.y < 0. { -1. } else { 1. },
-                    );
-                    let travel = items
-                        .iter()
-                        .zip(&positions)
-                        .map(|(i, p)| (*p * signs - i.original).length())
-                        .sum::<f32>()
-                        / (side * items.len() as f32);
-                    // Favor occupied area, with a small penalty for long strips and
-                    // displacement so comparable layouts retain spatial relationships.
-                    let aspect = (extent.x / extent.y).ln();
-                    (
-                        signs,
-                        extent.x * extent.y * (1. + 0.05 * aspect * aspect + 0.04 * travel.min(2.)),
-                    )
-                };
+                // Reflect the layout, never the images, toward their old positions.
+                let mut correlation = Vec2::ZERO;
+                for (p, item) in positions.iter_mut().zip(&items) {
+                    *p = transpose(*p - extent * 0.5, flip);
+                    correlation += *p * item.original;
+                }
+                let signs = vec2(
+                    if correlation.x < 0. { -1. } else { 1. },
+                    if correlation.y < 0. { -1. } else { 1. },
+                );
+                let travel = items
+                    .iter()
+                    .zip(&positions)
+                    .map(|(i, p)| (*p * signs - i.original).length())
+                    .sum::<f32>()
+                    / (side * items.len() as f32);
+                // Favor occupied area, with a small penalty for long strips and
+                // displacement so comparable layouts retain spatial relationships.
+                let aspect = (extent.x / extent.y).ln();
+                let score =
+                    extent.x * extent.y * (1. + 0.05 * aspect * aspect + 0.04 * travel.min(2.));
                 if score < best {
                     best = score;
                     targets.clear();

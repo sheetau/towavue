@@ -559,22 +559,12 @@ fn selection_reports_only_the_single_layer_transform_relative_to_the_canvas() {
 }
 
 #[test]
-fn ordered_drop_closes_inner_gaps_without_moving_previous_layers() {
+fn equal_drop_prefers_reading_order_without_moving_previous_layers() {
     let mut scene = Scene::default();
     scene.add(vec![pixels(30, 40)], Some(Pos2::ZERO), view(), None);
     let first = scene.layers[0].pose;
     let anchor = pos2(400., 300.);
-    scene.add(
-        vec![
-            pixels(100, 80),
-            pixels(100, 55),
-            pixels(100, 60),
-            pixels(100, 80),
-        ],
-        Some(anchor),
-        view(),
-        None,
-    );
+    scene.add(vec![pixels(100, 80); 4], Some(anchor), view(), None);
     assert!(scene.layers[0].pose == first);
     assert!(scene.bounds(true).center().distance(anchor) < 0.001);
     let rects: Vec<_> = scene.layers[1..].iter().map(|l| l.pose.bounds()).collect();
@@ -583,10 +573,31 @@ fn ordered_drop_closes_inner_gaps_without_moving_previous_layers() {
     assert!((rects[0].bottom() - rects[1].bottom()).abs() < 0.001);
     assert!((rects[2].top() - rects[3].top()).abs() < 0.001);
     let gap = rects[2].top() - rects[0].bottom();
-    assert!(gap > 0. && gap < 1.);
+    assert!(gap > 1. && gap < 1.5);
     scene.history(false);
     assert_eq!(scene.layers.len(), 1);
     assert!(scene.layers[0].pose == first);
+}
+
+#[test]
+fn imported_batch_fills_the_same_holes_as_manual_arrangement() {
+    let mut scene = Scene::default();
+    // Strict rows waste the space below the short image. Compactness can
+    // take priority over order, but the layers keep their original z order.
+    scene.add(
+        vec![pixels(100, 100), pixels(100, 204), pixels(100, 100)],
+        Some(Pos2::ZERO),
+        view(),
+        None,
+    );
+    let bounds = scene.bounds(true);
+    assert!(bounds.area() < 43_000.);
+    let [first, tall, last] = [0, 1, 2].map(|i| scene.layers[i].pose);
+    assert!(first.center.y < last.center.y);
+    assert!((first.center.x - last.center.x).abs() < 0.01);
+    assert!(tall.bounds().height() > 200.);
+    scene.change(ArrangeReference);
+    assert!((scene.bounds(true).area() - bounds.area()).abs() < 1.);
 }
 
 #[test]

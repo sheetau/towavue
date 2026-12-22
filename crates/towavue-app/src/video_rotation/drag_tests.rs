@@ -14,7 +14,12 @@ fn start_drag<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Application<N>)
     // egui adjusts the input rect on the first pass after a test scale change.
     // Read the settled logical viewport before choosing the owned press position.
     frame_input(app, egui::Modifiers::ALT, vec![]);
-    let start = app.video_rect.expect("video rect").center();
+    let rect = app.video_rect.expect("video rect");
+    let start = if app.image_view.zoom == ZoomMode::Custom(0.5) {
+        rect.right_center() + egui::vec2(8., 0.)
+    } else {
+        rect.center()
+    };
     frame_input(
         app,
         egui::Modifiers::ALT,
@@ -105,6 +110,7 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
     let generation = app.generation;
     let position = app.current_position();
     app.image_view.selection = Some(UnitRect::FULL);
+    app.image_view.zoom = ZoomMode::Custom(0.5);
     let view = app.image_view;
     for scale in [1.0, 2.0] {
         context.set_pixels_per_point(scale);
@@ -151,6 +157,8 @@ pub(super) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
             app.edits[&tab].operations().last(),
             Some(&EditOperation::RotateVideo(expected))
         );
+        assert_eq!(app.image_view.zoom, view.zoom);
+        assert!(app.image_view.selection.is_none());
         let committed = app.edits.clone();
         if scale == 1.0 {
             let source = app.path.clone().expect("test source");

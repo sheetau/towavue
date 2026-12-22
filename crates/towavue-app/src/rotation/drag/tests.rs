@@ -57,8 +57,9 @@ fn held_alt_rotation_previews_without_editing_then_commits_once_and_undo_restore
         app.image_view.zoom = zoom;
         let view = app.image_view;
         let history = app.edits.clone();
-        let start = egui::pos2(200.0, 200.0);
-        let end = egui::pos2(260.0, 260.0);
+        // Start in the left margin of the 6 x 8 image.
+        let start = egui::pos2(20.0, 200.0);
+        let end = egui::pos2(80.0, 260.0);
         frame(
             &mut app,
             egui::Modifiers::ALT,
@@ -99,7 +100,7 @@ fn held_alt_rotation_previews_without_editing_then_commits_once_and_undo_restore
             vec![egui::Event::PointerMoved(outside), egui::Event::PointerGone],
         );
         frame(&mut app, egui::Modifiers::ALT, vec![]);
-        assert_eq!(app.rotation_drag.as_ref().expect("captured").tenths, -1150);
+        assert_eq!(app.rotation_drag.as_ref().expect("captured").tenths, -250);
         let released = frame(
             &mut app,
             egui::Modifiers::ALT,
@@ -148,6 +149,8 @@ fn held_alt_rotation_previews_without_editing_then_commits_once_and_undo_restore
             );
         }
         assert!(app.image_error.is_none() && app.image_materialized);
+        assert_eq!(app.image_view.zoom, zoom);
+        assert!(app.image_view.selection.is_none());
         assert_eq!(
             app.image.as_ref().expect("rotated").dimensions(),
             rotation.size()
@@ -398,7 +401,7 @@ fn batched_rotation_uses_release_position_and_zero_click_or_invalid_canvas_do_no
 }
 
 #[test]
-fn rotation_requires_an_owned_alt_press_on_the_image_and_keeps_ordinary_selection() {
+fn rotation_requires_an_owned_alt_press_in_the_viewport_and_keeps_ordinary_selection() {
     let start = egui::pos2(200.0, 200.0);
     let end = egui::pos2(260.0, 220.0);
     for case in (0..7).filter(|&case| case != 3) {

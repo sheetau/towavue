@@ -1014,6 +1014,11 @@ enum SelectionDrag {
     Corner { left: bool, top: bool },
 }
 
+enum EditFraming {
+    Fit,
+    Keep,
+}
+
 #[derive(Clone, Copy)]
 enum ViewDrag {
     // An immediate selection zoom owns the remaining press, but is not an edit
@@ -5157,7 +5162,7 @@ where
             center,
             egui::vec2(transform.size.0 * scale, transform.size.1 * scale),
         );
-        match self.draw_rotation_drag(ui, &response, initial_rect) {
+        match self.draw_rotation_drag(ui, &response) {
             rotation::RotationResponse::Inactive => {}
             rotation::RotationResponse::Preview => return,
             rotation::RotationResponse::Cancelled => {
@@ -5345,7 +5350,7 @@ where
         );
         let rotation = if self.video_rotation_dialog.is_none() && self.video_resize_dialog.is_none()
         {
-            self.update_video_rotation_drag(ui, &response, full)
+            self.update_video_rotation_drag(ui, &response)
         } else {
             rotation::RotationResponse::Inactive
         };
@@ -5358,9 +5363,7 @@ where
         let (transform, operations) = self.video_presentation((width, height));
         self.video_raster_operations = operations;
         let size = (transform.size.0 as u32, transform.size.1 as u32);
-        let preview = self.video_rotation_dialog.is_some()
-            || self.video_rotation_drag.is_some()
-            || self.video_resize_dialog.is_some();
+        let preview = self.video_rotation_dialog.is_some() || self.video_resize_dialog.is_some();
         let mut full = if preview {
             fitted_video_rect(viewport, size, transform.pixel_aspect(pixel_aspect))
         } else {
@@ -9611,6 +9614,10 @@ where
     }
 
     fn push_visual_edit(&mut self, operation: EditOperation) {
+        self.apply_visual_edit(operation, EditFraming::Fit);
+    }
+
+    fn apply_visual_edit(&mut self, operation: EditOperation, framing: EditFraming) {
         if matches!(operation, EditOperation::ResizeVideo(value) if value.is_identity()) {
             return;
         }
@@ -9642,7 +9649,9 @@ where
         }
         self.push_edit(operation);
         self.image_view.selection = None;
-        self.image_view.fit();
+        if matches!(framing, EditFraming::Fit) {
+            self.image_view.fit();
+        }
     }
 
     fn push_edit(&mut self, operation: EditOperation) {

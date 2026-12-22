@@ -177,7 +177,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         dialog.angle = if clockwise { "5.0" } else { "-5.0" }.into();
         match dialog.value_in(self.language()) {
-            Ok(value) => self.commit_video_rotation(dialog, Some(value)),
+            Ok(value) => self.commit_video_rotation(dialog, Some(value), EditFraming::Fit),
             Err(error) => self.set_status(error),
         }
     }
@@ -240,16 +240,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         let dialog = self.video_rotation_dialog.take().expect("matching dialog");
-        self.commit_video_rotation(dialog, value);
+        self.commit_video_rotation(dialog, value, EditFraming::Fit);
     }
 
-    fn commit_video_rotation(&mut self, dialog: VideoRotationDialog, value: Option<VideoRotation>) {
+    fn commit_video_rotation(
+        &mut self,
+        dialog: VideoRotationDialog,
+        value: Option<VideoRotation>,
+        framing: EditFraming,
+    ) {
         if let Some(value) = value {
             if self.video_rotation_is_current(&dialog)
                 && value.source_size() == (dialog.snapshot.geometry.0, dialog.snapshot.geometry.1)
                 && value.source_pixel_aspect() == dialog.snapshot.geometry.2
             {
-                self.push_visual_edit(EditOperation::RotateVideo(value));
+                self.apply_visual_edit(EditOperation::RotateVideo(value), framing);
             } else {
                 self.set_status(
                     Text::RotationVideoChanged

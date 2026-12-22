@@ -137,7 +137,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         &mut self,
         ui: &mut egui::Ui,
         response: &egui::Response,
-        image_rect: egui::Rect,
     ) -> RotationResponse {
         let RotationInput {
             origin,
@@ -167,7 +166,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return RotationResponse::Cancelled;
         }
         if self.rotation_drag.is_none() {
-            let Some(origin) = origin.filter(|pos| image_rect.contains(*pos)) else {
+            let Some(origin) = origin else {
                 return RotationResponse::Cancelled;
             };
             if self.view_drag.is_some() {
@@ -247,7 +246,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             .into(),
                     );
                 }
-                self.commit_rotation(drag.preview, value);
+                self.commit_rotation(drag.preview, value, EditFraming::Keep);
                 if self.image_edit_pending
                     && let Some(held) = self
                         .image

@@ -138,7 +138,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.set_status(Text::RotatedCanvasLimit.in_language(self.language()).into());
             return;
         };
-        self.commit_rotation(dialog, Some(value));
+        self.commit_rotation(dialog, Some(value), EditFraming::Fit);
     }
 
     pub(super) fn open_rotation(&mut self) {
@@ -207,7 +207,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     held
                 })
             });
-        self.commit_rotation(dialog, value);
+        self.commit_rotation(dialog, value, EditFraming::Fit);
         if self.image_edit_pending
             && let Some(image) = &mut self.image
         {
@@ -253,7 +253,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 == dialog.operations
     }
 
-    fn commit_rotation(&mut self, dialog: RotationDialog, value: Option<ImageRotation>) {
+    fn commit_rotation(
+        &mut self,
+        dialog: RotationDialog,
+        value: Option<ImageRotation>,
+        framing: EditFraming,
+    ) {
         let valid = self.rotation_is_current(&dialog);
         if let Some(value) = value {
             if valid
@@ -264,7 +269,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     )
             {
                 if value.tenths() != 0 {
-                    self.push_visual_edit(EditOperation::RotateImage(value));
+                    self.apply_visual_edit(EditOperation::RotateImage(value), framing);
                 }
             } else {
                 self.set_status(

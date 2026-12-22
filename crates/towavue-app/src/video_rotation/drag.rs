@@ -11,7 +11,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         &mut self,
         ui: &mut egui::Ui,
         response: &egui::Response,
-        video_rect: egui::Rect,
     ) -> RotationResponse {
         let input = rotation::rotation_input(ui, response);
         if self.video_rotation_drag.is_none()
@@ -40,10 +39,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return RotationResponse::Cancelled;
         }
         if self.video_rotation_drag.is_none() {
-            let Some(origin) = input
-                .origin
-                .filter(|position| video_rect.contains(*position))
-            else {
+            let Some(origin) = input.origin else {
                 return RotationResponse::Cancelled;
             };
             if self.view_drag.is_some() {
@@ -102,7 +98,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 if let Err(error) = &value {
                     self.set_status(formatted::rotation_cancelled(display_language, error));
                 }
-                self.commit_video_rotation(drag.preview, value.ok());
+                self.commit_video_rotation(drag.preview, value.ok(), EditFraming::Keep);
             } else {
                 self.request_redraw();
             }

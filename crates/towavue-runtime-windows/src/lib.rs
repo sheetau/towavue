@@ -39,6 +39,8 @@ mod dialog;
 pub use diagnostics::{Diagnostics, record_diagnostic, start_diagnostics};
 mod export;
 mod file_details;
+mod reference_image;
+pub use reference_image::{ReferenceImage, ReferenceStore};
 mod file_operation;
 mod io_error_messages;
 mod operation_error_messages;

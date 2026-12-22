@@ -4742,6 +4742,9 @@ where
         self.observe_file_clipboard(root.ctx());
         tab_icons::set(root.ctx(), self.shows_tab_icons());
         transparency::set(root.ctx(), self.shows_transparency_background());
+        if !self.reference_active() {
+            self.reference.release_display();
+        }
         self.filmstrip.menu_owner = self.tabs.active_id().map(|tab| thumbnail_menu::Owner {
             tab,
             instance: self.media_generation,

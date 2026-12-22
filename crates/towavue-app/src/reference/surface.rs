@@ -1,13 +1,12 @@
 use super::{scene::*, *};
 use egui::{CursorIcon, PointerButton, vec2};
-use std::collections::btree_map::Entry;
 
 pub(super) struct Surface {
     pub view: Rect,
     pub crop: Option<crop::Crop>,
     pub rotation_cursor: Option<usize>,
     drag: Option<Drag>,
-    visible: BTreeMap<usize, ImagePresentation>,
+    pub(super) display: display::Display,
 }
 impl Default for Surface {
     fn default() -> Self {
@@ -16,7 +15,7 @@ impl Default for Surface {
             crop: None,
             rotation_cursor: None,
             drag: None,
-            visible: BTreeMap::new(),
+            display: Default::default(),
         }
     }
 }
@@ -543,7 +542,8 @@ impl Surface {
             scene.camera.world(self.view, self.view.min),
             scene.camera.world(self.view, self.view.max),
         );
-        let mut used = BTreeSet::new();
+        self.display
+            .prepare(ui.ctx(), scene, visible, cache, sampling);
         // Paint the crop target last, above a neutral scrim. This also
         // exposes its obscured parts without touching the stacking order.
         let target = self
@@ -567,30 +567,15 @@ impl Surface {
             if !pose.intersects(visible) {
                 continue;
             }
-            // Pointer identity is valid while the presentation retains the Arc.
-            let key = Arc::as_ptr(&layer.image) as usize;
-            used.insert(key);
-            let image = match self.visible.entry(key) {
-                Entry::Occupied(e) => e.into_mut(),
-                Entry::Vacant(e) => {
-                    let Ok(image) = cache.load(
-                        ui.ctx(),
-                        Path::new("reference"),
-                        layer.image.clone(),
-                        sampling,
-                    ) else {
-                        continue;
-                    };
-                    e.insert(image)
-                }
+            let Some(texture) = self.display.texture(&layer.image) else {
+                continue;
             };
-            image.update_sampling(sampling);
             let (w, h) = layer.image.dimensions();
             let size = vec2(w as f32, h as f32);
             let corners = pose.corners().map(|p| scene.camera.screen(self.view, p));
             let r = pose.crop;
             let mut mesh = if r.size() == size {
-                let mut mesh = egui::Mesh::with_texture(image.texture.id());
+                let mut mesh = egui::Mesh::with_texture(texture);
                 mesh.vertices.reserve(4);
                 for (pos, uv) in corners.into_iter().zip([
                     Pos2::ZERO,
@@ -623,7 +608,7 @@ impl Surface {
                         y: p.y / size.y,
                     }),
                 };
-                let mut mesh = transformed_image_mesh(image.texture.id(), r, transform);
+                let mut mesh = transformed_image_mesh(texture, r, transform);
                 for vertex in &mut mesh.vertices {
                     vertex.pos = scene.camera.screen(self.view, pose.point(vertex.pos));
                 }
@@ -645,7 +630,7 @@ impl Surface {
                 ));
             }
         }
-        self.visible.retain(|key, _| used.contains(key));
+
         if let Some(crop) = self.crop {
             if let Some(region) = crop.selection
                 && let Some(pose) = crop.pose(scene)

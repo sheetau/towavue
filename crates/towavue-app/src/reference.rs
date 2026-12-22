@@ -8,18 +8,21 @@ mod surface;
 #[cfg(test)]
 mod tests;
 use scene::Scene;
+use towavue_runtime_windows::{ReferenceImage, ReferenceStore};
+mod display;
 
-const LIMIT: usize = 512 * 1024 * 1024;
+const SINGLE_IMAGE_LIMIT: usize = 512 * 1024 * 1024;
 
 pub(super) struct Batch {
     origin: Option<PathBuf>,
     transform: Option<ImageTransform>,
-    images: Vec<Arc<DecodedImage>>,
+    images: Vec<Arc<ReferenceImage>>,
     skipped: bool,
     pub(super) anchor: Option<Pos2>,
 }
 
 struct Request {
+    snapshot: Option<(Arc<DecodedImage>, Option<ImageTransform>, Option<PathBuf>)>,
     paths: Vec<PathBuf>,
     anchor: Option<Pos2>,
 }
@@ -28,6 +31,7 @@ struct Request {
 pub(super) struct Board {
     scene: Scene,
     surface: surface::Surface,
+    store: Arc<ReferenceStore>,
     loader: Option<LatestTask>,
     queue: VecDeque<Request>,
     busy: bool,
@@ -42,6 +46,10 @@ pub(super) struct Board {
 }
 
 impl Board {
+    pub fn release_display(&mut self) {
+        self.surface.display.inactive();
+    }
+
     pub fn contains(&self, point: Pos2) -> bool {
         self.surface.view.contains(point)
     }
@@ -252,13 +260,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.set_status(Text::ReferenceSkipped.in_language(self.language()).into());
             return;
         }
-        self.insert_reference(Batch {
-            origin,
-            transform,
-            images: vec![image],
-            skipped: false,
-            anchor: None,
-        });
+        if !self.reference.busy
+            && let Some(stored) = self.reference.store.inline(&image)
+        {
+            self.insert_reference(Batch {
+                origin,
+                transform,
+                images: vec![stored],
+                skipped: false,
+                anchor: None,
+            });
+        } else {
+            self.reference.queue.push_back(Request {
+                snapshot: Some((image, transform, origin)),
+                paths: Vec::new(),
+                anchor: None,
+            });
+            self.start_reference_load();
+        }
     }
     pub(super) fn reference_paths(&mut self, paths: Vec<PathBuf>, at: Option<Pos2>) {
         if !self.reference_active() || paths.is_empty() || self.modal_input_blocked() {
@@ -268,7 +287,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let anchor = at
             .filter(|p| board.surface.view.contains(*p))
             .map(|p| board.scene.camera.world(board.surface.view, p));
-        board.queue.push_back(Request { paths, anchor });
+        board.queue.push_back(Request {
+            paths,
+            anchor,
+            snapshot: None,
+        });
         self.start_reference_load();
     }
     fn start_reference_load(&mut self) {
@@ -290,7 +313,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         };
         let notify = self.notify.clone();
-        let mut remaining = LIMIT.saturating_sub(board.scene.retained_bytes());
+        let store = board.store.clone();
         let side = self
             .ui_context
             .as_ref()
@@ -304,13 +327,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 anchor: request.anchor,
                 transform: None,
             };
+            if let Some((image, transform, origin)) = request.snapshot {
+                batch.origin = origin;
+                batch.transform = transform;
+                if let Ok(image) = store.store(&image) {
+                    batch.images.push(image);
+                } else {
+                    batch.skipped = true;
+                }
+            }
             // Directories are browsing targets. Never expand them into layers.
-            let mut decoded = BTreeMap::<PathBuf, Arc<DecodedImage>>::new();
+            let mut decoded = BTreeMap::<PathBuf, Arc<ReferenceImage>>::new();
             for path in request.paths {
                 if cancel.is_cancelled() {
                     return;
                 }
-                if remaining == 0 || batch.images.len() >= 4096 {
+                if batch.images.len() >= 4096 {
                     batch.skipped = true;
                     break;
                 }
@@ -318,12 +350,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     batch.images.push(image.clone());
                 } else if MediaKind::from_path(&path) == Some(MediaKind::Image)
                     && let Ok(image) =
-                        towavue_runtime_windows::decode_still(&path, remaining, &cancel)
+                        towavue_runtime_windows::decode_still(&path, SINGLE_IMAGE_LIMIT, &cancel)
                     && image.dimensions().0 as usize <= side
                     && image.dimensions().1 as usize <= side
+                    && !cancel.is_cancelled()
+                    && let Ok(image) = store.store(&Arc::new(image))
                 {
-                    remaining = remaining.saturating_sub(image.retained_bytes());
-                    let image = Arc::new(image);
                     if batch.origin.is_none() {
                         batch.origin = Some(path.clone());
                     }
@@ -347,28 +379,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.insert_reference(batch);
         self.start_reference_load();
     }
-    fn insert_reference(&mut self, mut batch: Batch) {
-        let board = &mut self.reference;
-        board.cancel();
-        let mut remaining = LIMIT.saturating_sub(board.scene.retained_bytes());
-        let mut seen: BTreeSet<_> = board
-            .scene
-            .layers
-            .iter()
-            .map(|l| Arc::as_ptr(&l.image))
-            .collect();
-        batch.images.retain(|image| {
-            if !seen.insert(Arc::as_ptr(image)) {
-                return true;
-            }
-            if image.retained_bytes() > remaining {
-                batch.skipped = true;
-                seen.remove(&Arc::as_ptr(image));
-                return false;
-            }
-            remaining -= image.retained_bytes();
-            true
-        });
+    fn insert_reference(&mut self, batch: Batch) {
         if batch.skipped || batch.images.is_empty() {
             self.set_status(Text::ReferenceSkipped.in_language(self.language()).into());
         } else {
@@ -384,7 +395,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if !batch.images.is_empty() {
             board.cancel();
         }
-        board.scene.add(
+        board.scene.insert(
             batch.images,
             batch.anchor,
             board.surface.view,
@@ -475,6 +486,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             board.scene.fit(ui.max_rect(), false);
             ui.ctx().request_repaint();
         }
+        board.surface.display.set_notify(&self.notify);
         board.surface.show(
             ui,
             &mut board.scene,

@@ -59,7 +59,10 @@ fn batches_share_pixels_and_history_is_independent_of_the_camera() {
     assert_eq!(scene.layers.len(), 3);
     assert_eq!(scene.selected.len(), 2);
     assert_eq!(scene.camera.zoom, zoom);
-    assert!(Arc::ptr_eq(&p, &scene.layers[1].image));
+    assert!(Arc::ptr_eq(
+        &p,
+        &scene.layers[1].image.original().upgrade().expect("source")
+    ));
     scene.history(true);
     assert_eq!(scene.layers.len(), 1);
     scene.history(false);
@@ -388,7 +391,11 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
         Batch {
             origin: None,
             transform: None,
-            images: vec![pixels(10, 10)],
+            images: vec![
+                ReferenceStore::default()
+                    .store(&pixels(10, 10))
+                    .expect("pixels"),
+            ],
             skipped: false,
             anchor: None,
         },
@@ -415,7 +422,10 @@ fn image_tab_snapshot_retains_lossless_orientation_without_copying_pixels() {
     );
     let pose = scene.layers[0].pose;
     assert!((pose.bounds().size() - vec2(100., 50.)).length() < 0.001);
-    assert!(Arc::ptr_eq(&scene.layers[0].image, &source));
+    assert!(Arc::ptr_eq(
+        &scene.layers[0].image.original().upgrade().expect("source"),
+        &source
+    ));
     assert!(pose.point(Pos2::ZERO).distance(pose.bounds().min) < 0.001);
 }
 
@@ -606,4 +616,35 @@ fn first_double_click_fits_and_repeat_and_shifted_zero_reach_the_board() {
         winit::keyboard::PhysicalKey::Code(winit::keyboard::KeyCode::Digit0),
     );
     assert_eq!(key, Some("Shift+0".parse().expect("reset")));
+}
+
+#[test]
+fn reference_history_only_pixels_are_reused_then_retired_by_edit_count() {
+    let store = ReferenceStore::default();
+    let mut board = Scene::default();
+    let img = store.store(&pixels(50, 40)).expect("first");
+    let weak = Arc::downgrade(&img);
+    board.insert(vec![img], None, view(), None);
+    board.change(RemoveReference);
+    let duplicate = store.store(&pixels(50, 40)).expect("reimport");
+    assert!(Arc::ptr_eq(
+        &weak.upgrade().expect("undo retained"),
+        &duplicate
+    ));
+    drop(duplicate);
+    board.insert(
+        vec![store.store(&pixels(70, 40)).expect("other")],
+        None,
+        view(),
+        None,
+    );
+    for _ in 0..101 {
+        board.change(RotateClockwise);
+    }
+    assert!(weak.upgrade().is_none());
+    for _ in 0..100 {
+        board.history(false);
+    }
+    assert_eq!(board.layers.len(), 1);
+    assert_eq!(board.layers[0].pose.axes[0], Vec2::Y);
 }

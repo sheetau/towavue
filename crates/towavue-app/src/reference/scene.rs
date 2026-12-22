@@ -85,7 +85,7 @@ impl Pose {
 #[derive(Clone)]
 pub(super) struct Layer {
     pub id: u64,
-    pub image: Arc<DecodedImage>,
+    pub image: Arc<ReferenceImage>,
     pub pose: Pose,
     pub opacity: f32,
 }
@@ -463,9 +463,29 @@ impl Scene {
         }
     }
 
+    #[cfg(test)]
     pub fn add(
         &mut self,
         images: Vec<Arc<DecodedImage>>,
+        placement: Option<Pos2>,
+        view: Rect,
+        transform: Option<ImageTransform>,
+    ) {
+        let store = ReferenceStore::default();
+        self.insert(
+            images
+                .iter()
+                .map(|image| store.store(image).expect("fixture"))
+                .collect(),
+            placement,
+            view,
+            transform,
+        );
+    }
+
+    pub fn insert(
+        &mut self,
+        images: Vec<Arc<ReferenceImage>>,
         placement: Option<Pos2>,
         view: Rect,
         transform: Option<ImageTransform>,
@@ -559,6 +579,7 @@ impl Scene {
         }
         self.record(Vec::new());
     }
+    #[cfg(test)]
     pub fn retained_bytes(&self) -> usize {
         let mut seen = BTreeSet::new();
         self.layers
@@ -570,7 +591,10 @@ impl Scene {
                     .flat_map(|c| c.before.iter().chain(&c.after).map(|(_, l)| l)),
             )
             .filter(|l| seen.insert(Arc::as_ptr(&l.image)))
-            .map(|l| l.image.retained_bytes())
+            .map(|l| {
+                let (w, h) = l.image.dimensions();
+                w as usize * h as usize * 4
+            })
             .sum()
     }
 }

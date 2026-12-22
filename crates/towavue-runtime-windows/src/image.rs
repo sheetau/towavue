@@ -196,7 +196,7 @@ pub fn decode_image(path: &Path) -> Result<DecodedImage, ImageDecodeError> {
 
 pub(crate) const IMAGE_BYTE_LIMIT: usize = 512 * 1024 * 1024;
 
-/// Decode an immutable board layer within the caller's remaining pixel budget.
+/// Decode one immutable board layer within the caller's per-image pixel limit.
 pub fn decode_still(
     path: &Path,
     remaining: usize,

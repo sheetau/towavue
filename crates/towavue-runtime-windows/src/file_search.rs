@@ -322,7 +322,10 @@ fn scan_with_orders(
         let path = entry.path();
         let (best, order, score) = if metadata.is_dir() {
             (&mut folders, orders.folders, expression.folder_score(&path))
-        } else if !folders_only && metadata.is_file() && MediaKind::from_path(&path).is_some() {
+        } else if !folders_only
+            && metadata.is_file()
+            && (MediaKind::from_path(&path).is_some() || towavue_core::is_reference(&path))
+        {
             (&mut files, orders.files, expression.score(&path))
         } else {
             continue;

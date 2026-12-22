@@ -306,7 +306,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 if (self.tabs.active_id() != Some(id)
                     || (transfer.sender.is_some()
                         && self.filmstrip_open == self.reference_active()))
-                    && (self.tabs.reference() == Some(id)
+                    && (self.tabs.is_reference(id)
                         || self
                             .tabs
                             .tabs()

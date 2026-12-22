@@ -27,16 +27,23 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
                 PromptButtons::RetryCancel,
             ),
             FallbackPrompt::Guard => {
-                let name = self
-                    .path
-                    .as_deref()
-                    .map(display_name)
-                    .unwrap_or_else(|| image_paste::DEFAULT_NAME.into());
-                let save = text(if self.current_document_untitled() {
-                    Text::NativeSaveChooseLocation
+                let name = if let Some(id) = self.tabs.reference() {
+                    self.reference_title(id)
                 } else {
-                    Text::NativeSaveReplacesSource
-                });
+                    self.path
+                        .as_deref()
+                        .map(display_name)
+                        .unwrap_or_else(|| image_paste::DEFAULT_NAME.into())
+                };
+                let save = text(
+                    if self.current_document_untitled()
+                        || self.reference_active() && self.reference.source.is_none()
+                    {
+                        Text::NativeSaveChooseLocation
+                    } else {
+                        Text::NativeSaveReplacesSource
+                    },
+                );
                 (
                     formatted::native_save_guard(language, &name, save),
                     PromptButtons::SaveDiscardCancel {
@@ -44,10 +51,11 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> Application<N> {
                             .active_export
                             .as_ref()
                             .map(|export| export.job.cancellable() && !export.cancelling),
-                        discard_all: matches!(
-                            self.pending_guard,
-                            Some(GuardedAction::Exit | GuardedAction::CoordinatedExit(_))
-                        ),
+                        discard_all: !self.reference_active()
+                            && matches!(
+                                self.pending_guard,
+                                Some(GuardedAction::Exit | GuardedAction::CoordinatedExit(_))
+                            ),
                     },
                 )
             }

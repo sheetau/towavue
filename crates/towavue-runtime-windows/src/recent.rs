@@ -327,7 +327,10 @@ impl RecentFiles {
                     let mut checked = std::collections::HashMap::new();
                     for batch in [&mut incoming, &mut gallery_incoming] {
                         batch.opens.retain(|entry| {
+                            // Documents arrive only after a successful read or
+                            // save. The media preview decoder cannot validate them.
                             entry.kind == RecentKind::Folder
+                                || towavue_core::is_reference(&entry.path)
                                 || *checked.entry(entry.path.clone()).or_insert_with(|| {
                                     previewable(&entry.path, &worker_cancellation)
                                 })
@@ -444,7 +447,9 @@ impl RecentFiles {
         if include_picker {
             mailbox.pending.record(entry.clone());
         }
-        mailbox.gallery.record(entry);
+        if kind != RecentKind::File || !towavue_core::is_reference(&entry.path) {
+            mailbox.gallery.record(entry);
+        }
         mailbox.completed = None;
         ready.notify_one();
     }
@@ -719,6 +724,15 @@ fn apply_pending(
         .collect();
     paths.retain(|entry| !removals.contains(&(entry.path.as_path(), entry.kind)));
     remember(paths, &pending.opens);
+    let mut references = 0;
+    paths.retain(|entry| {
+        if entry.kind == RecentKind::File && towavue_core::is_reference(&entry.path) {
+            references += 1;
+            references <= 10
+        } else {
+            true
+        }
+    });
     let mut hidden: HashSet<_> = std::mem::take(hidden_folders).into_iter().collect();
     for (folder, visible) in &pending.folder_visibility {
         if *visible {
@@ -912,6 +926,29 @@ fn write_history(path: &Path, history: &StoredHistory) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reference_history_bypasses_media_previews_and_keeps_ten_picker_entries() {
+        let path = fixture("reference-documents");
+        let recent =
+            RecentFiles::with_probes(path.clone(), false, || {}, |_| Ok(true), |_, _| false)
+                .expect("worker");
+        for i in 0..12 {
+            recent.record(path.with_file_name(format!("{i}.ref")));
+        }
+        recent.record(path.with_file_name("bad.png"));
+        drop(recent);
+        let entries = read(&path).expect("picker history");
+        assert_eq!(entries.len(), 10);
+        assert!(entries[0].path.ends_with("11.ref"));
+        assert!(entries[9].path.ends_with("2.ref"));
+        assert!(
+            read(&path.with_extension("gallery.txt"))
+                .expect("gallery")
+                .is_empty()
+        );
+        clean(&path);
+    }
 
     #[test]
     fn preview_validation_registers_valid_files_without_publishing_invalid_visits() {

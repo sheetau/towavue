@@ -94,6 +94,9 @@ pub enum FileDialogKind {
         suggested_name: String,
         request: Box<crate::ExportDialogRequest>,
     },
+    SaveReference {
+        suggested_name: String,
+    },
     SaveFrame {
         suggested_name: String,
         icon: bool,
@@ -252,6 +255,39 @@ pub fn pick_save_as(
                 OleInitialize(None)?;
                 let _apartment = DialogApartment;
                 let choices = request.choices(&std::sync::atomic::AtomicBool::new(false))?;
+                export_save::show_initialized_save_as_dialog(
+                    language,
+                    &suggested_name,
+                    HWND(native_owner as *mut _),
+                    choices,
+                    source.as_deref(),
+                )
+            }
+        },
+        notify,
+    )
+}
+
+pub fn pick_reference_save(
+    language: Language,
+    owner: Arc<impl HasWindowHandle + Send + Sync + 'static>,
+    suggested_name: String,
+    source: Option<PathBuf>,
+    notify: impl FnOnce(Result<Option<crate::SaveAsTarget>, DialogError>) + Send + 'static,
+) -> Result<(), DialogError> {
+    let native_owner = dialog_owner(owner.as_ref())?;
+    start_dialog_worker(
+        move || {
+            let _owner = owner;
+            // SAFETY: the worker retains its owner and all native interfaces on
+            // this STA; the prepared dialog drops before the apartment guard.
+            unsafe {
+                OleInitialize(None)?;
+                let _apartment = DialogApartment;
+                let choices = crate::export::formats::Choices::new(
+                    vec![crate::export::formats::Format::Reference],
+                    std::path::Path::new("Untitled.ref"),
+                )?;
                 export_save::show_initialized_save_as_dialog(
                     language,
                     &suggested_name,
@@ -793,6 +829,9 @@ fn dialog_thread(
                     location,
                 )
             }
+            FileDialogKind::SaveReference { .. } => Err(DialogError::InvalidExportChoice(
+                Text::CommandExportAs.in_language(language).into(),
+            )),
             FileDialogKind::SaveFrame {
                 suggested_name,
                 icon,

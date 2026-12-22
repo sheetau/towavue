@@ -55,7 +55,7 @@ pub use subtitles::{
     SUBTITLE_EXTENSIONS, SubtitleCue, SubtitleDelay, SubtitleTimeline, SubtitleTrack,
     SubtitleTrackId, is_external_subtitle,
 };
-pub use tabs::{Tab, TabId, TabSet, TabTarget};
+pub use tabs::{Tab, TabId, TabSet, TabTarget, is_reference};
 pub use timeline::{EditTimeline, TimeRange, TimelineEdit, TimelineSpan};
 pub use video_resize::VideoResize;
 pub use video_rotation::VideoRotation;

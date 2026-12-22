@@ -90,7 +90,7 @@ pub(super) struct Layer {
     pub opacity: f32,
     // The axes alone cannot distinguish a vertical flip from a horizontal
     // flip followed by a half-turn. Keep the distinction through undo.
-    vertical: bool,
+    pub vertical: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -126,6 +126,8 @@ impl Camera {
 // pixels across deletion and undo, with no texture or source file dependency.
 pub(super) type Slots = Vec<(usize, Layer)>;
 struct Change {
+    prior: u64,
+    revision: u64,
     before: Slots,
     after: Slots,
 }
@@ -208,13 +210,38 @@ pub(super) struct Scene {
     pub selected: BTreeSet<u64>,
     pub camera: Camera,
     pub previous: Option<Camera>,
+    pub revision: u64,
+    serial: u64,
     next_id: u64,
+    canvas_origin: Pos2,
     orientation: Orientation,
     undo: VecDeque<Change>,
     redo: Vec<Change>,
 }
 
 impl Scene {
+    pub fn from_layers(layers: Vec<Layer>) -> Self {
+        Self {
+            next_id: layers.len() as u64,
+            layers,
+            ..Default::default()
+        }
+    }
+
+    // Canvas rotation can have any pivot. Undo the translation as well as
+    // the orthogonal basis on a snapshot, leaving the live view unchanged.
+    pub fn document_layers(&self) -> Vec<Layer> {
+        let mut layers = self.layers.clone();
+        let x = self.orientation.map(Vec2::X);
+        let y = self.orientation.map(Vec2::Y);
+        let inverse = |v: Vec2| vec2(v.dot(x), v.dot(y));
+        for layer in &mut layers {
+            layer.pose.center = inverse(layer.pose.center - self.canvas_origin).to_pos2();
+            layer.pose.axes = layer.pose.axes.map(inverse);
+        }
+        layers
+    }
+
     pub fn hit(&self, p: Pos2) -> Option<u64> {
         self.layers
             .iter()
@@ -299,7 +326,14 @@ impl Scene {
         }
         self.previous = None;
         self.redo.clear();
-        self.undo.push_back(Change { before, after });
+        self.serial += 1;
+        self.undo.push_back(Change {
+            before,
+            after,
+            prior: self.revision,
+            revision: self.serial,
+        });
+        self.revision = self.serial;
         if self.undo.len() > 100 {
             self.undo.pop_front();
         }
@@ -354,6 +388,7 @@ impl Scene {
             drop(kept);
             self.layers = layers;
         }
+        self.revision = if redo { change.revision } else { change.prior };
         if redo {
             self.undo.push_back(change)
         } else {
@@ -432,6 +467,7 @@ impl Scene {
             self.camera.center
         };
         self.previous = None;
+        self.canvas_origin = pivot + change.map(self.canvas_origin - pivot);
         // This is a view change, not an edit. Reproject retained poses too:
         // undo must restore the same content in the current view, even for
         // deleted layers. Pixels, zoom and the camera center stay untouched.

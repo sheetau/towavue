@@ -444,6 +444,8 @@ enum UiAction {
 
 enum AppEvent {
     ReferenceLoaded(TabId, reference::Batch),
+    ReferenceDocument(TabId, reference::FileResult),
+    FocusReference(PathBuf),
     FilePastePrompt(bool),
     ShellFiles(
         original_files::Phase,
@@ -634,6 +636,7 @@ enum FolderIntent {
 }
 
 enum DialogIntent {
+    SaveReference(TabId, Option<GuardedAction>),
     OpenSubtitle(subtitles::Owner),
     RelocateFile,
     OpenFile,
@@ -1422,6 +1425,11 @@ struct Application<N> {
     shortcuts: ShortcutBindings,
     shortcut_path: PathBuf,
     reference: reference::Board,
+    reference_id: Option<TabId>,
+    reference_save: Option<reference::Saving>,
+    reference_registry: reference::Registry,
+    discarded_references: BTreeSet<TabId>,
+    parked_references: BTreeMap<TabId, reference::Board>,
     keyboard_settings: keyboard_settings::KeyboardSettings,
     entered_shortcut: Vec<KeyStroke>,
     prefix_started: Option<Instant>,
@@ -1775,6 +1783,11 @@ where
             shortcuts,
             shortcut_path,
             reference: reference::Board::default(),
+            reference_id: None,
+            reference_save: None,
+            reference_registry: Default::default(),
+            discarded_references: BTreeSet::new(),
+            parked_references: BTreeMap::new(),
             keyboard_settings: keyboard_settings::KeyboardSettings::default(),
             entered_shortcut: Vec::new(),
             prefix_started: None,
@@ -2086,6 +2099,10 @@ where
                 return;
             }
         };
+        if reference::is_reference(&path) {
+            self.open_reference_path(path);
+            return;
+        }
         let Some(kind) = MediaKind::from_path(&path) else {
             self.set_status(towavue_core::localization::formatted::unsupported_media(
                 language,
@@ -2217,9 +2234,26 @@ where
         }
         match action {
             menu::RecentAction::Remove(path, kind) => self.remove_picker_entry(path, kind),
+            menu::RecentAction::ClearReferences => {
+                let files: Vec<_> = self
+                    .recent_paths
+                    .iter()
+                    .filter(|p| reference::is_reference(p))
+                    .cloned()
+                    .collect();
+                for path in files {
+                    self.remove_picker_entry(path, towavue_runtime_windows::RecentKind::File);
+                }
+            }
             menu::RecentAction::Clear => self.open_native_prompt(FallbackPrompt::ClearRecent),
             menu::RecentAction::Open(path, kind, target) => {
-                if self.reference_active() && target != menu::OpenTarget::Window {
+                if kind == towavue_runtime_windows::RecentKind::File
+                    && reference::is_reference(&path)
+                {
+                    self.open_viewed(path, true);
+                    return;
+                }
+                if self.reference_active() && target == menu::OpenTarget::Replace {
                     if kind == towavue_runtime_windows::RecentKind::Folder {
                         self.open_folder_path(path);
                     } else {
@@ -2265,6 +2299,12 @@ where
                 };
                 match target {
                     menu::OpenTarget::Window => self.pending_window_launches.push(path),
+                    menu::OpenTarget::Tab
+                        if kind == towavue_runtime_windows::RecentKind::Folder
+                            && self.reference_active() =>
+                    {
+                        self.request_folder_open(path, FolderIntent::Open);
+                    }
                     _ if kind == towavue_runtime_windows::RecentKind::Folder => {
                         self.open_folder_path(path);
                         if target == menu::OpenTarget::Replace
@@ -4066,6 +4106,8 @@ where
             AppEvent::SourceSave(serial, event) => self.handle_source_save(serial, event),
             AppEvent::SaveAs(serial, event) => self.handle_save_as(serial, event),
             AppEvent::ReferenceLoaded(id, batch) => self.finish_reference_load(id, batch),
+            AppEvent::FocusReference(_) => {} // Handled by the window host.
+            AppEvent::ReferenceDocument(id, result) => self.finish_reference_document(id, result),
             AppEvent::ImagePasted(serial, result) => self.finish_image_paste(serial, result),
             AppEvent::SourceSavePublished(..) | AppEvent::SaveAsPublished(..) => {} // Host owns publication.
             AppEvent::Playback(generation, event) => {
@@ -6302,10 +6344,8 @@ where
                                                 .id(ui.id().with(("gallery-tab", id)))
                                                 .max_rect(rect),
                                         );
-                                        let title = if self.tabs.reference() == Some(id) {
-                                            localization::Text::Reference
-                                                .in_language(language)
-                                                .to_owned()
+                                        let title = if self.tabs.is_reference(id) {
+                                            self.reference_title(id)
                                         } else if self.tabs.keyboard_settings() == Some(id) {
                                             localization::Text::CommandOpenKeyboardSettings
                                                 .in_language(language)
@@ -6316,7 +6356,7 @@ where
                                                 language,
                                             )
                                         };
-                                        let kind = if self.tabs.reference() == Some(id) {
+                                        let kind = if self.tabs.is_reference(id) {
                                             file_drop::transfer::tab(
                                                 ui.ctx(),
                                                 rect.intersect(ui.clip_rect()),
@@ -6333,6 +6373,7 @@ where
                                             rect,
                                             active,
                                             self.tabs.can_close(id),
+                                            self.tab_dirty(id),
                                             &title,
                                             kind,
                                         );
@@ -8539,7 +8580,6 @@ where
         }
         match command {
             CommandId::OpenReference
-            | CommandId::AddToReference
             | CommandId::ReferenceFront
             | CommandId::ReferenceBack
             | CommandId::ArrangeReference
@@ -10002,6 +10042,23 @@ where
         };
         let cancelled_or_failed = !matches!(&result, Ok(Some(_)));
         match intent {
+            DialogIntent::SaveReference(id, continuation) => {
+                if let Err(error) = result {
+                    self.set_status(error.message(self.language()));
+                }
+                if self.tabs.reference() != Some(id)
+                    || !selected.is_some_and(|target| {
+                        self.start_reference_save(target, continuation.clone())
+                    })
+                {
+                    self.pending_guard = continuation;
+                }
+            }
+            DialogIntent::OpenFile if matches!(&result,Ok(Some(path)) if reference::is_reference(path)) => {
+                if let Ok(Some(path)) = result {
+                    self.open_viewed(path, true);
+                }
+            }
             DialogIntent::OpenSubtitle(owner) => self.finish_subtitle_picker(owner, result),
             DialogIntent::RelocateFile => self.finish_file_destination(result),
             DialogIntent::ExportFrame(intent) => intent.finish(self, result),
@@ -10502,9 +10559,25 @@ where
         }
         self.cancel_shortcut_prefix();
         self.cancel_view_drag();
-        if command == CommandId::AddToReference {
-            self.add_reference_tab(id);
-            return;
+        if let Some(path) = self.board(id).and_then(|b| b.path.clone()) {
+            match command {
+                CommandId::CopyFilePath => {
+                    if let Some(context) = &self.ui_context {
+                        context.copy_text(format!("\"{}\"", path.display()));
+                        self.set_status(
+                            localization::Text::FilePathCopied
+                                .in_language(language)
+                                .into(),
+                        );
+                    }
+                    return;
+                }
+                CommandId::RevealFile => {
+                    self.reveal_path(path);
+                    return;
+                }
+                _ => {}
+            }
         }
         if self.tabs.is_utility(id) {
             match command {
@@ -10580,6 +10653,9 @@ where
     }
 
     fn request_guarded(&mut self, action: GuardedAction) {
+        if self.reference_save.is_some() {
+            return;
+        }
         let language = self.language();
         if matches!(action, GuardedAction::CoordinatedExit(token) if self.update_close.as_ref().is_none_or(|close| close.token != token))
         {
@@ -10748,12 +10824,9 @@ where
             }
         }
         let dirty = match action {
-            GuardedAction::CloseTabs(ref ids) => ids.iter().copied().find(|id| {
-                self.tabs.tabs().iter().any(|tab| tab.id == *id)
-                    && self.edits.get(id).is_some_and(EditHistory::is_dirty)
-            }),
-            GuardedAction::CloseTab(id)
-            | GuardedAction::NavigateAudioTab(id, _, _)
+            GuardedAction::CloseTabs(ref ids) => ids.iter().copied().find(|id| self.tab_dirty(*id)),
+            GuardedAction::CloseTab(id) => self.tab_dirty(id).then_some(id),
+            GuardedAction::NavigateAudioTab(id, _, _)
             | GuardedAction::NavigateImageTab(id, _, _, _)
             | GuardedAction::VideoTrack(id, _, _, _) => self
                 .edits
@@ -10775,9 +10848,17 @@ where
                     .then_some(tab.id)
             }),
             GuardedAction::Exit | GuardedAction::CoordinatedExit(_) => self
-                .edits
-                .iter()
-                .find_map(|(id, history)| history.is_dirty().then_some(*id)),
+                .tabs
+                .tab_ids()
+                .find(|id| {
+                    !self.discarded_references.contains(id)
+                        && self.board(*id).is_some_and(reference::Board::dirty)
+                })
+                .or_else(|| {
+                    self.edits
+                        .iter()
+                        .find_map(|(id, history)| history.is_dirty().then_some(*id))
+                }),
         };
         if let Some(id) = dirty {
             if self.pending_guard.is_none() && self.guard_return_focus.is_none() {
@@ -10805,12 +10886,29 @@ where
         };
         match decision {
             GuardDecision::Save => {
-                if !self.save_source(Some(action.clone())) {
+                let started = if self.reference_active() {
+                    self.save_reference(false, Some(action.clone()))
+                } else {
+                    self.save_source(Some(action.clone()))
+                };
+                if !started {
                     self.pending_guard = Some(action);
                 }
             }
+            GuardDecision::Discard
+                if matches!(
+                    action,
+                    GuardedAction::Exit | GuardedAction::CoordinatedExit(_)
+                ) && self.reference_active() =>
+            {
+                if let Some(id) = self.tabs.reference() {
+                    self.discarded_references.insert(id);
+                }
+                self.request_guarded(action);
+            }
             GuardDecision::Discard => self.perform_guarded(action),
             GuardDecision::Cancel => {
+                self.discarded_references.clear();
                 if self.update_close.is_some() {
                     self.handle_update_action(updates::Action::Cancel);
                 }
@@ -10824,10 +10922,7 @@ where
         match action {
             GuardedAction::CloseTab(id) => self.close_tab_unchecked(id),
             GuardedAction::CloseTabs(mut ids) => {
-                if let Some(id) = ids.iter().copied().find(|id| {
-                    self.tabs.tabs().iter().any(|tab| tab.id == *id)
-                        && self.edits.get(id).is_some_and(EditHistory::is_dirty)
-                }) {
+                if let Some(id) = ids.iter().copied().find(|id| self.tab_dirty(*id)) {
                     // The guard approved only this dirty tab; ask again before discarding another.
                     self.close_tab_unchecked(id);
                     ids.retain(|other| *other != id);
@@ -10942,10 +11037,18 @@ where
             .unwrap_or(self.tabs.len());
         self.image_tab_preparation.cancel_for(id);
         resume::record(self, true);
-        if self.tabs.reference() == Some(id) {
-            let active = self.reference_active();
+        if self.tabs.is_reference(id) {
+            let active = self.tabs.active_id() == Some(id);
+            let board = if self.reference_id == Some(id) {
+                self.reference_id = None;
+                Some(std::mem::take(&mut self.reference))
+            } else {
+                self.parked_references.remove(&id)
+            };
+            if remember && let Some(path) = board.and_then(|b| b.path) {
+                self.remember_closed_tab(closed_tabs::ClosedTab::Media(path, position));
+            }
             self.tabs.take_reference(id);
-            self.reference = reference::Board::default();
             self.filmstrip_browser
                 .remove_tab(id, self.ui_context.as_ref());
             if self.tabs.is_empty() {
@@ -11120,6 +11223,7 @@ where
 
     fn clear_active_media(&mut self) {
         self.park_reference_strip(true);
+        self.select_reference();
         self.fullscreen_seek_until = None;
         self.filmstrip_browser
             .switch_tab(None, self.ui_context.as_ref());
@@ -12582,8 +12686,8 @@ where
                 .is_some_and(|tab| tab.target.current_path().is_none())
             {
                 image_paste::DEFAULT_NAME
-            } else if self.reference_active() {
-                Text::Reference.in_language(language)
+            } else if let Some(id) = self.tabs.reference() {
+                return self.reference_title(id);
             } else if self.keyboard_settings_active() {
                 Text::CommandOpenKeyboardSettings.in_language(language)
             } else {
@@ -12591,12 +12695,7 @@ where
             }
             .to_owned()
         });
-        if self
-            .tabs
-            .active()
-            .and_then(|tab| self.edits.get(&tab.id))
-            .is_some_and(EditHistory::is_dirty)
-        {
+        if self.tabs.active_id().is_some_and(|id| self.tab_dirty(id)) {
             name.push_str(" *");
         }
         if self.renderer.is_none()
@@ -12673,13 +12772,14 @@ where
                 })
             }),
             source_deleted: self.current_source_deleted(),
-            has_file_target: self.has_file_target(),
+            has_file_target: if self.reference_active() {
+                self.reference.source.is_some()
+            } else {
+                self.has_file_target()
+            },
             can_paste_files: self.can_paste_files(),
             source_untitled: self.current_document_untitled(),
-            has_unsaved_edits: self
-                .tabs
-                .active()
-                .is_some_and(|tab| self.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)),
+            has_unsaved_edits: self.tabs.active_id().is_some_and(|id| self.tab_dirty(id)),
         }
     }
 
@@ -12704,7 +12804,7 @@ where
                 .as_ref()
                 .is_some_and(|close| close.token == token)
         });
-        self.image_paste.pending.is_some()
+        self.reference_save.is_some() || self.image_paste.pending.is_some()
             || self.about_open
             || self.guide.is_some()
             || self.update_is_held() && !same_update

@@ -85,10 +85,11 @@ impl WindowHost {
         let deleting = matches!(action, FileOperationAction::Recycle);
         let path = source.path().to_owned();
         let dirty = self.windows.values().any(|app| {
-            app.tabs.tabs().iter().any(|tab| {
-                tab.target.current_path() == Some(path.as_ref())
-                    && app.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)
-            })
+            app.reference_at(&path).is_some_and(|id| app.tab_dirty(id))
+                || app.tabs.tabs().iter().any(|tab| {
+                    tab.target.current_path() == Some(path.as_ref())
+                        && app.edits.get(&tab.id).is_some_and(EditHistory::is_dirty)
+                })
         });
         let place = self
             .windows

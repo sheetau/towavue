@@ -354,6 +354,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         };
         let paths = std::mem::take(&mut self.file_drop.incoming);
         if self.reference_canvas_drop() && !paths.is_empty() {
+            let (documents, paths): (Vec<_>, Vec<_>) = paths
+                .into_iter()
+                .partition(|p| reference::is_reference(p) && !p.is_dir());
+            self.file_drop.queued.extend(
+                documents
+                    .into_iter()
+                    .map(|p| (DropTarget::Path(p), insertion.clone())),
+            );
+            if paths.is_empty() {
+                return;
+            }
             let point = self.ui_context.as_ref().and_then(|ctx| {
                 self.file_drop
                     .position

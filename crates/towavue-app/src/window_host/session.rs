@@ -67,20 +67,20 @@ impl Snapshot {
                 return Err(invalid());
             }
             let active = app.tabs.active_id().ok_or_else(invalid)?;
+            let only_boards = app.tabs.tab_ids().all(|id| app.tabs.is_reference(id));
             let ids = app
                 .tabs
                 .tab_ids()
-                .filter(|id| Some(*id) != app.tabs.reference() || app.tabs.len() == 1);
+                .filter(|id| !app.tabs.is_reference(*id) || (only_boards && *id == active));
             let mut selected = 0;
             let mut tabs = Vec::new();
             for id in ids {
                 if id == active {
                     selected = tabs.len();
                 }
-                // A nonempty temporary board prevents restart at preflight.
-                // A blank one has no journal data and can reopen as Gallery.
-                let document = if Some(id) == app.tabs.gallery() || Some(id) == app.tabs.reference()
-                {
+                // Reference documents are not part of the automatic session.
+                // A window containing only boards resumes with one Gallery.
+                let document = if Some(id) == app.tabs.gallery() || app.tabs.is_reference(id) {
                     Document::Gallery
                 } else if Some(id) == app.tabs.keyboard_settings() {
                     Document::Settings

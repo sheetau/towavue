@@ -296,7 +296,7 @@ fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
             app.handle_recent_action(menu::RecentAction::Open(
                 other.clone(),
                 towavue_runtime_windows::RecentKind::Folder,
-                menu::OpenTarget::Tab,
+                menu::OpenTarget::Replace,
             ));
         }
         let end = Instant::now() + Duration::from_secs(15);
@@ -338,7 +338,10 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     app.dispatch(OpenReference);
     let id = app.tabs.reference().expect("board");
     app.dispatch(OpenReference);
-    assert_eq!(app.tabs.len(), 2);
+    assert_eq!(app.tabs.len(), 3);
+    assert_ne!(app.tabs.reference(), Some(id));
+    app.dispatch(CloseTab);
+    assert_eq!(app.tabs.reference(), Some(id));
     assert!(app.tabs.active().is_none() && app.reference_active());
     let path = root.join("ref.bmp");
     crate::tab_transfer::tests::bitmap(&path);
@@ -393,6 +396,8 @@ fn reference_tab_keeps_snapshots_after_source_removal_and_rejects_late_batches()
     assert!(app.filmstrip_gallery());
     app.close_filmstrip();
     app.dispatch(CloseTab);
+    assert!(app.pending_guard.is_some());
+    app.resolve_guard(GuardDecision::Discard);
     assert!(app.tabs.reference().is_none());
     app.dispatch(OpenReference);
     app.finish_reference_load(
@@ -775,4 +780,148 @@ fn reference_history_only_pixels_are_reused_then_retired_by_edit_count() {
     }
     assert_eq!(board.layers.len(), 1);
     assert_eq!(board.layers[0].pose.axes[0], Vec2::Y);
+}
+
+#[test]
+fn reference_files_restore_embedded_layers_and_independent_save_points() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "reference::tests::reference_files_restore_embedded_layers_and_independent_save_points",
+    ) else {
+        return;
+    };
+    let path = root.join("board.ref");
+    let (tx, rx) = std::sync::mpsc::channel();
+    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+        let _ = tx.send(event);
+    });
+    let mut app = Application::new(None, notify).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    let document = || loop {
+        let event = rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("document result");
+        if matches!(event, AppEvent::ReferenceDocument(..)) {
+            break event;
+        }
+    };
+    app.dispatch(OpenReference);
+    let id = app.tabs.reference().expect("board");
+    assert!(!app.tab_dirty(id));
+    app.reference.surface.view = view();
+    let image = pixels(38, 20);
+    app.reference
+        .scene
+        .add(vec![image.clone(), image], None, view(), None);
+    app.reference.scene.change(FlipVertical);
+    let pose = app.reference.scene.layers[0].pose;
+    app.reference
+        .scene
+        .rotate_canvas(pos2(21., 17.), std::f32::consts::FRAC_PI_2);
+    assert!(app.tab_dirty(id));
+    assert!(app.start_reference_save(
+        towavue_runtime_windows::SaveAsTarget::New(path.clone()),
+        None
+    ));
+    app.handle_app_event(document());
+    assert!(path.is_file());
+    assert!(!app.tab_dirty(id));
+    app.reference.reset_canvas();
+    assert!(!app.tab_dirty(id));
+    app.dispatch(RemoveReference);
+    assert!(app.tab_dirty(id));
+    app.dispatch(Undo);
+    assert!(!app.tab_dirty(id));
+    app.dispatch(Redo);
+    assert!(app.tab_dirty(id));
+    app.dispatch(OpenReference);
+    let second = app.tabs.reference().expect("second");
+    assert_ne!(id, second);
+    assert_eq!(app.reference.len(), 0);
+    app.open_viewed(path.clone(), true);
+    assert_eq!(app.tabs.reference(), Some(id));
+    assert_eq!(app.reference.len(), 0);
+    app.dispatch(CloseTab);
+    assert!(app.pending_guard.is_some());
+    app.resolve_guard(GuardDecision::Cancel);
+    assert!(app.tab_dirty(id));
+    app.dispatch(CloseTab);
+    app.resolve_guard(GuardDecision::Discard);
+    assert!(app.board(id).is_none());
+    app.dispatch(ReopenClosedTab);
+    app.handle_app_event(document());
+    assert_eq!(app.reference.len(), 2);
+    assert!(Arc::ptr_eq(
+        &app.reference.scene.layers[0].image,
+        &app.reference.scene.layers[1].image
+    ));
+    assert!(app.reference.scene.layers[0].pose == pose);
+    assert_eq!(app.reference.scene.canvas_angle(), 0.);
+    app.dispatch(Undo);
+    assert_eq!(app.reference.len(), 2);
+    assert!(!app.reference.dirty());
+    let reopened = app.tabs.reference().expect("reopened");
+    app.dispatch(SelectAll);
+    app.dispatch(RemoveReference);
+    assert!(app.tab_dirty(reopened));
+    app.dispatch(CloseTab);
+    app.resolve_guard(GuardDecision::Save);
+    app.handle_app_event(document());
+    assert!(!app.tabs.is_reference(reopened));
+    assert!(app.tabs.is_reference(second));
+    app.open_viewed(path, true);
+    app.handle_app_event(document());
+    assert_eq!(app.reference.len(), 0);
+    assert!(!app.reference.dirty());
+}
+
+#[test]
+fn palette_opens_tabs_unless_same_tab_was_requested_on_reference() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "reference::tests::palette_opens_tabs_unless_same_tab_was_requested_on_reference",
+    ) else {
+        return;
+    };
+    let path = root.join("select.bmp");
+    crate::tab_transfer::tests::bitmap(&path);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+        let _ = tx.send(event);
+    });
+    let mut app = Application::new(None, notify).expect("app");
+    app.ui_context = Some(crate::fonts::test_context());
+    app.dispatch(OpenReference);
+    let board = app.tabs.reference().expect("board");
+    let action = |target| {
+        menu::RecentAction::Open(
+            path.clone(),
+            towavue_runtime_windows::RecentKind::File,
+            target,
+        )
+    };
+    app.handle_recent_action(action(menu::OpenTarget::Tab));
+    let media = app.tabs.active_id().expect("media");
+    assert_ne!(board, media);
+    let count = app.tabs.len();
+    app.activate_tab(board);
+    app.handle_recent_action(action(menu::OpenTarget::Tab));
+    assert_eq!(app.tabs.active_id(), Some(media));
+    assert_eq!(app.tabs.len(), count);
+    app.activate_tab(board);
+    app.handle_recent_action(action(menu::OpenTarget::Replace));
+    app.dispatch(OpenReference);
+    let other = app.tabs.reference().expect("other");
+    loop {
+        let event = rx.recv_timeout(Duration::from_secs(10)).expect("import");
+        if matches!(event, AppEvent::ReferenceLoaded(..)) {
+            app.handle_app_event(event);
+            break;
+        }
+    }
+    assert_eq!(app.tabs.reference(), Some(other));
+    assert_eq!(app.reference.len(), 0);
+    assert_eq!(app.board(board).expect("owner").len(), 1);
+    app.request_guarded(GuardedAction::CloseTabs(vec![board, other]));
+    assert_eq!(app.tabs.reference(), Some(board));
+    app.resolve_guard(GuardDecision::Discard);
+    assert!(!app.tabs.is_reference(board) && !app.tabs.is_reference(other));
 }

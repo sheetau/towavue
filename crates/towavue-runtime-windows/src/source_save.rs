@@ -617,7 +617,7 @@ fn finish_publication(
     }
 }
 
-fn restore_missing(original: &Path, target: &Path) -> io::Result<()> {
+pub(crate) fn restore_missing(original: &Path, target: &Path) -> io::Result<()> {
     use windows::Win32::Storage::FileSystem::{MOVEFILE_WRITE_THROUGH, MoveFileExW};
     let wide = |path: &Path| {
         path.as_os_str()

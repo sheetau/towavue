@@ -41,7 +41,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let mut stage = PickerStage::Editing;
         if matches!(
             kind,
-            FileDialogKind::SaveExport { .. } | FileDialogKind::SaveFrame { .. }
+            FileDialogKind::SaveExport { .. }
+                | FileDialogKind::SaveFrame { .. }
+                | FileDialogKind::SaveReference { .. }
         ) {
             if let Some(recent) = &self.recent_files {
                 recent.refresh();
@@ -65,6 +67,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     notify(AppEvent::SavePickerReady(serial, result))
                 })?;
                 stage = PickerStage::Preparing;
+            }
+            FileDialogKind::SaveReference { suggested_name } => {
+                let folder = self
+                    .reference
+                    .path
+                    .as_deref()
+                    .and_then(Path::parent)
+                    .or_else(|| self.reference_folder())
+                    .unwrap_or(Path::new(""))
+                    .to_owned();
+                self.palette.open_save(
+                    suggested_name,
+                    &folder,
+                    towavue_runtime_windows::SavePickerFormats {
+                        extensions: vec!["ref"],
+                        initial: "ref".into(),
+                    },
+                );
             }
             FileDialogKind::SaveFrame { suggested_name, .. } => {
                 self.palette.open_save(
@@ -297,6 +317,19 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .save_picker
             .as_ref()
             .and_then(|_| self.palette.native_save_hint());
+        if let FileDialogKind::SaveReference { suggested_name } = &kind {
+            let (name, location) = hint.unwrap_or_else(|| (suggested_name.clone(), None));
+            let location = location
+                .or_else(|| self.reference.path.clone())
+                .or_else(|| self.reference_folder().map(|p| p.join(&name)));
+            return towavue_runtime_windows::pick_reference_save(
+                self.language(),
+                window,
+                name,
+                location,
+                move |result| notify(AppEvent::SaveAsDialogFinished(result)),
+            );
+        }
         if let FileDialogKind::SaveExport {
             suggested_name,
             request,

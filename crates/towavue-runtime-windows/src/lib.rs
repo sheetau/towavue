@@ -40,6 +40,7 @@ pub use diagnostics::{Diagnostics, record_diagnostic, start_diagnostics};
 mod export;
 mod file_details;
 mod reference_image;
+pub use reference_image::document::{ReferenceLayer, read_reference, write_reference};
 pub use reference_image::{ReferenceImage, ReferenceStore};
 mod file_operation;
 mod io_error_messages;
@@ -144,8 +145,8 @@ pub use decode::{
 pub use dialog::{
     AboutEvent, AboutResponse, DeleteConfirmation, DialogError, FileDialogKind, PromptButtons,
     PromptResponse, SavePickerFormats, check_save_picker_target, confirm_file_delete,
-    cursor_position_in_window, pick_path, pick_path_at, pick_save_as, prepare_save_picker,
-    request_native_save_folder, show_about, show_prompt, show_restart_failure,
+    cursor_position_in_window, pick_path, pick_path_at, pick_reference_save, pick_save_as,
+    prepare_save_picker, request_native_save_folder, show_about, show_prompt, show_restart_failure,
 };
 pub use export::{
     AudioChannels, AudioExportOptions, AudioNormalization, ExportDialogRequest, ExportError,

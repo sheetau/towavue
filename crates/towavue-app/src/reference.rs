@@ -1,4 +1,4 @@
-//! A window-local, temporary board. Its layers own immutable pixels, never file targets.
+//! An independently editable Reference document. Its layers own immutable pixels, never file targets.
 use super::*;
 use egui::{Pos2, Rect, Vec2};
 use localization::Text;
@@ -11,6 +11,9 @@ mod tests;
 use scene::Scene;
 use towavue_runtime_windows::{ReferenceImage, ReferenceStore};
 mod display;
+mod document;
+pub(super) use document::{FileResult, Registry, Saving};
+pub(super) use towavue_core::is_reference;
 
 const SINGLE_IMAGE_LIMIT: usize = 512 * 1024 * 1024;
 
@@ -30,6 +33,11 @@ struct Request {
 
 #[derive(Default)]
 pub(super) struct Board {
+    pub path: Option<PathBuf>,
+    pub lease: Option<Arc<PathBuf>>,
+    pub saved_revision: u64,
+    title_dirty: bool,
+    pub source: Option<towavue_runtime_windows::FileOperationSource>,
     scene: Scene,
     surface: surface::Surface,
     store: Arc<ReferenceStore>,
@@ -47,6 +55,27 @@ pub(super) struct Board {
 }
 
 impl Board {
+    fn insert_batch(&mut self, batch: Batch) {
+        if !batch.images.is_empty() && self.origin.is_none() {
+            self.origin = batch.origin;
+        }
+        if !batch.images.is_empty() && self.scene.layers.is_empty() {
+            self.pending_fit = batch.anchor.is_none();
+        }
+        if !batch.images.is_empty() {
+            self.cancel();
+        }
+        self.scene.insert(
+            batch.images,
+            batch.anchor,
+            self.surface.view,
+            batch.transform,
+        );
+    }
+    pub fn dirty(&self) -> bool {
+        (self.path.is_some() || !self.scene.layers.is_empty())
+            && self.scene.revision != self.saved_revision
+    }
     pub fn release_display(&mut self) {
         self.surface.display.inactive();
     }
@@ -118,20 +147,20 @@ impl Board {
         self.surface.cancel(&mut self.scene)
     }
     pub fn pending(&self) -> bool {
-        self.busy || self.len() != 0
+        self.busy || self.dirty()
     }
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn reference_active(&self) -> bool {
-        self.tabs.reference().is_some() && self.tabs.reference() == self.tabs.active_id()
+        self.tabs.reference().is_some()
     }
     // Reference has no retained media document. Park its live viewport before
     // the shared browser changes tab owners, including a switch to Gallery.
     pub(super) fn park_reference_strip(&mut self, reopen: bool) {
         if self.filmstrip_open
-            && self.tabs.reference().is_some()
-            && self.filmstrip_browser.tab == self.tabs.reference()
+            && self.reference_id.is_some()
+            && self.filmstrip_browser.tab == self.reference_id
         {
             self.reference.saved_strip = Some(Box::new(self.filmstrip.take_view()));
             self.reference.reopen_strip = reopen;
@@ -201,63 +230,51 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.filmstrip.focus_current();
         }
     }
-    pub(super) fn open_reference(&mut self) {
-        if let Some(id) = self.tabs.reference() {
-            self.activate_tab(id);
+    pub(super) fn board(&self, id: TabId) -> Option<&Board> {
+        if self.reference_id == Some(id) {
+            Some(&self.reference)
         } else {
-            self.tabs.open_reference();
-            self.cancel_hold_speed();
-            self.retain_image_tab();
-            self.retain_playback_tab();
-            self.clear_active_media();
+            self.parked_references.get(&id)
         }
+    }
+
+    pub(super) fn reference_title(&self, id: TabId) -> String {
+        self.board(id)
+            .and_then(|board| board.path.as_ref())
+            .and_then(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| Text::Reference.in_language(self.language()).to_owned())
+    }
+
+    // Keep the last board available while media is active. Swapping two
+    // boards moves ownership of all per-tab state, never the source pixels.
+    pub(super) fn select_reference(&mut self) {
+        let Some(id) = self.tabs.reference() else {
+            return;
+        };
+        if self.reference_id == Some(id) {
+            return;
+        }
+        if let Some(old) = self.reference_id.replace(id) {
+            self.reference.cancel();
+            self.reference.release_display();
+            self.parked_references
+                .insert(old, std::mem::take(&mut self.reference));
+        }
+        self.reference = self.parked_references.remove(&id).unwrap_or_default();
+        self.reference.store = self.reference_registry.store.clone();
+        self.start_reference_load();
+    }
+
+    pub(super) fn open_reference(&mut self) {
+        self.tabs.open_reference();
+        self.cancel_hold_speed();
+        self.retain_image_tab();
+        self.retain_playback_tab();
+        self.clear_active_media();
         self.request_redraw();
     }
-    pub(super) fn add_reference_tab(&mut self, id: TabId) {
-        let image = if self.displayed_tab == Some(id) {
-            if self.image_loading || self.image_edit_pending || self.image_handoff.is_some() {
-                return;
-            }
-            self.image.as_ref()
-        } else {
-            self.retained_images.get(&id).and_then(|t| t.image.as_ref())
-        };
-        if let Some(image) = image {
-            let pixels = image.decoded.clone();
-            let materialized = if self.displayed_tab == Some(id) {
-                self.image_materialized
-            } else {
-                self.retained_images
-                    .get(&id)
-                    .is_some_and(|t| t.materialized)
-            };
-            let transform = (!materialized).then(|| {
-                ImageTransform::new(
-                    pixels.dimensions(),
-                    self.edits.get(&id).map_or(&[][..], EditHistory::operations),
-                )
-            });
-            let origin = self
-                .tabs
-                .tabs()
-                .iter()
-                .find(|tab| tab.id == id)
-                .and_then(|t| t.target.current_path())
-                .map(Path::to_owned);
-            self.open_reference();
-            self.reference_snapshot(pixels, transform, origin);
-        } else if let Some(path) = self
-            .tabs
-            .tabs()
-            .iter()
-            .find(|t| t.id == id && t.target.media_kind() == MediaKind::Image)
-            .and_then(|t| t.target.current_path())
-            .map(Path::to_owned)
-        {
-            self.open_reference();
-            self.reference_paths(vec![path], None);
-        }
-    }
+
     pub(super) fn reference_pixels(&mut self, image: Arc<DecodedImage>) {
         self.reference_snapshot(image, None, None);
     }
@@ -311,14 +328,25 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.start_reference_load();
     }
     fn start_reference_load(&mut self) {
-        let Some(id) = self.tabs.reference() else {
+        let Some(id) = self.reference_id else {
             return;
         };
-        let board = &mut self.reference;
+        self.pump_reference_imports(id);
+    }
+    fn pump_reference_imports(&mut self, id: TabId) {
+        let board = if self.reference_id == Some(id) {
+            &mut self.reference
+        } else if let Some(board) = self.parked_references.get_mut(&id) {
+            board
+        } else {
+            return;
+        };
         if board.busy {
             return;
         }
         let Some(request) = board.queue.pop_front() else {
+            // Do not retain an idle import thread per tab.
+            board.loader = None;
             return;
         };
         if board.loader.is_none() {
@@ -388,7 +416,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
     }
     pub(super) fn finish_reference_load(&mut self, id: TabId, batch: Batch) {
-        if self.tabs.reference() != Some(id) {
+        if self.reference_id != Some(id) {
+            if let Some(board) = self.parked_references.get_mut(&id) {
+                board.busy = false;
+                board.insert_batch(batch);
+                self.pump_reference_imports(id);
+                self.request_redraw();
+            }
             return;
         }
         self.reference.busy = false;
@@ -401,22 +435,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         } else {
             self.clear_status();
         }
-        let board = &mut self.reference;
-        if !batch.images.is_empty() && board.origin.is_none() {
-            board.origin = batch.origin;
-        }
-        if !batch.images.is_empty() && board.scene.layers.is_empty() {
-            board.pending_fit = batch.anchor.is_none();
-        }
-        if !batch.images.is_empty() {
-            board.cancel();
-        }
-        board.scene.insert(
-            batch.images,
-            batch.anchor,
-            board.surface.view,
-            batch.transform,
-        );
+        self.reference.insert_batch(batch);
         self.request_redraw();
     }
 
@@ -426,14 +445,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.open_reference();
             return true;
         }
-        if command == AddToReference {
-            if let Some(id) = self.tabs.active_id() {
-                self.add_reference_tab(id);
-            }
-            return true;
-        }
         if !self.reference_active() {
             return false;
+        }
+        if matches!(command, Save | ExportAs) {
+            self.save_reference(command == ExportAs, None);
+            return true;
         }
         let board = &mut self.reference;
         let scene = &mut board.scene;
@@ -496,9 +513,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let enabled = self.view_input_allowed(ui.ctx());
         let sampling = self.image_sampling();
         let board = &mut self.reference;
-        // An image tab can add a layer before the canvas has ever been laid out.
-        // Explicit drops already have a world-space anchor and must not recenter.
-        if std::mem::take(&mut board.pending_fit) && ui.max_rect() != board.surface.view {
+        // A loaded document starts fitted even if the empty surface was already
+        // laid out while reading. Explicit drops keep their world-space anchor.
+        if std::mem::take(&mut board.pending_fit) {
             board.scene.fit(ui.max_rect(), false);
             ui.ctx().request_repaint();
         }
@@ -511,6 +528,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             enabled,
             board.busy,
         );
+        if board.title_dirty != board.dirty() {
+            board.title_dirty = board.dirty();
+            self.refresh_title();
+        }
     }
     pub(super) fn reference_status(&self) -> String {
         let b = &self.reference;

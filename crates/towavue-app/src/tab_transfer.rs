@@ -118,7 +118,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     fn capture_tab_transfer(&self, id: TabId) -> Result<DetachRequest, String> {
-        if self.tabs.reference() == Some(id) {
+        if self.tabs.is_reference(id) {
             return Err(localization::Text::ReferenceEmpty
                 .in_language(self.language())
                 .into());

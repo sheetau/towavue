@@ -40,6 +40,7 @@ pub(crate) enum RecentAction {
     ),
     Remove(std::path::PathBuf, towavue_runtime_windows::RecentKind),
     Clear,
+    ClearReferences,
 }
 
 #[derive(Default)]
@@ -76,6 +77,9 @@ pub(crate) fn recent_folders(
     let mut seen = std::collections::HashSet::with_capacity(entries.len());
     for entry in ordered {
         let folder = match entry.kind {
+            // Saving a board must not replace its material browser's fallback
+            // with a folder containing only documents.
+            RecentKind::File if towavue_core::is_reference(&entry.path) => None,
             RecentKind::File => entry.path.parent(),
             RecentKind::Folder => Some(entry.path.as_path()),
         };
@@ -170,7 +174,6 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[Undo, Redo],
             &[CopyImage, PasteImage],
             &[
-                AddToReference,
                 ArrangeReference,
                 FitReferenceSelection,
                 ResetReferenceTransform,
@@ -491,19 +494,19 @@ fn show_items(
     let mut items = Vec::new();
     crate::logo_menu::drag::scroll(ui, egui::Id::new(title), height, |ui| {
         for (index, group) in groups.iter().enumerate() {
-            if group.first() == Some(&AddToReference)
-                && !context.reference
-                && context.media_kind != Some(towavue_core::MediaKind::Image)
-            {
+            if group.first() == Some(&ArrangeReference) && !context.reference {
                 continue;
             }
             if index > 0 {
                 crate::chrome::separator(ui);
             }
             for id in *group {
-                if group.first() == Some(&AddToReference)
-                    && (*id == AddToReference) == context.reference
-                {
+                if *id == OpenReference {
+                    let response = reference_submenu(ui, requested, recent, &mut chosen);
+                    items.push((response.id, response.enabled()));
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
+                    }
                     continue;
                 }
                 if *id == PinnedFolders {
@@ -740,6 +743,60 @@ fn language_menu(
 }
 
 pub(crate) const RECENT_MENU_LIMIT: usize = 10;
+
+fn reference_submenu(
+    ui: &mut egui::Ui,
+    requested: Option<egui::Id>,
+    recent: &mut MenuData<'_>,
+    chosen: &mut Option<CommandId>,
+) -> egui::Response {
+    let category = ui.next_auto_id();
+    if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
+        let id = egui::containers::menu::SubMenu::id_from_widget_id(category);
+        egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
+    }
+    crate::chrome::menu_button(ui, text(ui.ctx(), Text::CommandOpenReference), |ui| {
+        ui.set_max_width(340.0);
+        let mut any = false;
+        for path in recent
+            .files
+            .iter()
+            .filter(|p| towavue_core::is_reference(p))
+            .take(10)
+        {
+            any = true;
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if ui
+                .add(egui::Button::new(name.as_ref()).truncate())
+                .on_hover_text(path.display().to_string())
+                .clicked()
+            {
+                recent.action = Some(RecentAction::Open(
+                    path.clone(),
+                    towavue_runtime_windows::RecentKind::File,
+                    OpenTarget::Tab,
+                ));
+                ui.close();
+            }
+        }
+        if any {
+            crate::chrome::separator(ui);
+            if ui
+                .button(text(ui.ctx(), Text::ClearRecentlyOpened))
+                .clicked()
+            {
+                recent.action = Some(RecentAction::ClearReferences);
+                ui.close();
+            }
+        }
+        if ui.button(text(ui.ctx(), Text::NewReference)).clicked() {
+            *chosen = Some(CommandId::OpenReference);
+            ui.close();
+        }
+    })
+    .response
+}
 
 fn recent_submenu(
     ui: &mut egui::Ui,
@@ -1082,6 +1139,11 @@ mod tests {
     fn recent_folder_projection_merges_parents_and_explicit_opens_by_recency() {
         use towavue_runtime_windows::{RecentEntry, RecentKind};
         let entries = vec![
+            RecentEntry {
+                path: "C:/documents/layout.REF".into(),
+                kind: RecentKind::File,
+                opened_at: Some(40),
+            },
             RecentEntry {
                 path: "C:/album".into(),
                 kind: RecentKind::Folder,
@@ -2101,11 +2163,8 @@ mod tests {
                 }
                 frame(vec![key(egui::Key::ArrowRight)]);
             }
-            let reference_row = category == "Edit" && kind == towavue_core::MediaKind::Image;
-            for _ in 0..leading
-                + usize::from(category == "Edit")
-                + usize::from(reference_row)
-                + 6 * usize::from(category == "File")
+            for _ in
+                0..leading + usize::from(category == "Edit") + 6 * usize::from(category == "File")
             {
                 frame(vec![key(egui::Key::ArrowDown)]);
             }

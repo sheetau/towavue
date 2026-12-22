@@ -95,11 +95,18 @@ pub(super) struct Completed {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    fn operation_path(&self) -> Option<&Path> {
+        if self.reference_active() {
+            self.reference.source.as_ref().map(|source| source.path())
+        } else {
+            self.tabs.active()?.target.current_path()
+        }
+    }
     pub(super) fn begin_file_relocation(&mut self, kind: Kind) {
         if self.current_source_deleted() || (kind == Kind::Delete && self.timeline_open) {
             return;
         }
-        let Some(path) = self.path.clone() else {
+        let Some(path) = self.operation_path().map(Path::to_owned) else {
             return;
         };
         self.begin_file_relocation_at(kind, path);
@@ -116,7 +123,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if paths.len() > 1 && kind == Kind::Rename {
             return;
         }
-        if self.filmstrip_gallery() {
+        if self.filmstrip_gallery() && !self.reference_active() {
             return;
         }
         let display_language = self.language();
@@ -136,10 +143,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             );
             return;
         }
-        let Some(tab) = self.tabs.active() else {
+        let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        let Some(origin_path) = tab.target.current_path().map(Path::to_owned) else {
+        let Some(origin_path) = self.operation_path().map(Path::to_owned) else {
             return;
         };
         self.file_operations.clear_request();
@@ -148,7 +155,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.file_operations.pending = Some(Pending {
             place: None,
             serial,
-            tab: tab.id,
+            tab,
             path: path.clone(),
             origin_path,
             instance: self.media_generation,
@@ -206,10 +213,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .as_ref()
             .is_some_and(|pending| {
                 pending.instance == self.media_generation
-                    && self.tabs.active().is_some_and(|tab| {
-                        tab.id == pending.tab
-                            && tab.target.current_path() == Some(pending.origin_path.as_ref())
-                    })
+                    && self.tabs.active_id() == Some(pending.tab)
+                    && self.operation_path() == Some(pending.origin_path.as_ref())
             })
     }
 
@@ -432,6 +437,42 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             FileOperationOutcome::Moved(path) => Some(path.as_path()),
             _ => None,
         });
+        if let Some(id) = self.reference_at(source)
+            && let Some(result) = completed
+        {
+            let board = if self.reference_id == Some(id) {
+                &mut self.reference
+            } else {
+                self.parked_references.get_mut(&id).expect("live board")
+            };
+            if let Some(target) = target {
+                board.source = result
+                    .versions
+                    .as_ref()
+                    .filter(|v| board.source.as_ref() == Some(&v.original))
+                    .and_then(|v| v.current.clone());
+                board.lease = None;
+                board.lease = self.reference_registry.reserve(target);
+                board.path = Some(target.to_owned());
+                if let Some(recent) = &self.recent_files {
+                    recent.remove_from_picker(
+                        source.to_owned(),
+                        towavue_runtime_windows::RecentKind::File,
+                    );
+                    recent.record(target.to_owned());
+                }
+            } else if matches!(result.outcome, FileOperationOutcome::Recycled) {
+                board.source = None;
+                board.path = None;
+                board.lease = None;
+                board.saved_revision = u64::MAX;
+                self.remove_picker_entry(
+                    source.to_owned(),
+                    towavue_runtime_windows::RecentKind::File,
+                );
+            }
+            self.refresh_title();
+        }
         if let Some(target) = target {
             self.filmstrip.preserve_after_file_operation(
                 self.ui_context.as_ref(),

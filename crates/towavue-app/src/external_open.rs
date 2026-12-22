@@ -10,6 +10,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn reusable_external_tab(&self, path: &Path) -> Option<TabId> {
+        if reference::is_reference(path) {
+            return self.reference_at(path);
+        }
         let kind = MediaKind::from_path(path)?;
         let reuse_folder = self.folder_tab_reuse_mode();
         self.tabs
@@ -56,7 +59,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return false;
         };
         self.activate_tab(id);
-        if self.path.as_deref() != Some(path) {
+        if !self.tabs.is_reference(id) && self.path.as_deref() != Some(path) {
             // Change the source through the existing mixed-media navigation route.
             self.navigate_to_unchecked(path.to_owned());
         }

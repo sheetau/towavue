@@ -75,6 +75,7 @@ struct Policy {
     group_images: Cell<bool>,
     reference_top: Cell<Option<i32>>,
     reference_supported: Cell<bool>,
+    reference_document: Cell<bool>,
     description: description::Description,
     hwnd: Option<HWND>,
     helper: RefCell<Option<IDropTargetHelper>>,
@@ -431,6 +432,12 @@ enum Route {
 impl Handler {
     fn classify(&self, paths: &[PathBuf]) {
         self.has_files.set(!paths.is_empty());
+        self.policy.reference_document.set(
+            !paths.is_empty()
+                && paths
+                    .iter()
+                    .all(|path| towavue_core::is_reference(path) && !path.is_dir()),
+        );
         self.policy
             .reference_supported
             .set(paths.iter().any(|path| {
@@ -462,7 +469,7 @@ impl Handler {
         else {
             return Route::Standard;
         };
-        if client.is_some_and(|(_, y)| y < top) {
+        if self.policy.reference_document.get() || client.is_some_and(|(_, y)| y < top) {
             Route::Tab
         } else if self.policy.reference_supported.get() {
             Route::Canvas

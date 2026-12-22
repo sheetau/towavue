@@ -27,6 +27,7 @@ pub(super) fn tab(
         rect,
         active,
         can_close,
+        false,
         localization::text(ui.ctx(), Text::Gallery),
         crate::fluent::Kind::ImageMultiple,
     )
@@ -37,12 +38,13 @@ pub(super) fn named_tab(
     rect: egui::Rect,
     active: bool,
     can_close: bool,
+    dirty: bool,
     title: &str,
     kind: crate::fluent::Kind,
 ) -> (egui::Response, egui::Response) {
     let language = localization::language(ui.ctx());
     let hovered = chrome::tab_hovered(ui, rect);
-    let show_close = active || hovered;
+    let show_close = hovered || (active && !dirty);
     let painter = ui.painter().clone();
     painter.rect_filled(
         rect,
@@ -61,7 +63,7 @@ pub(super) fn named_tab(
     ui.visuals_mut().widgets.active.bg_stroke = egui::Stroke::NONE;
     let mut label_rect = rect;
     label_rect.max.x -= chrome::TAB_CLOSE_WIDTH;
-    let text_rect = if show_close {
+    let text_rect = if show_close || dirty {
         label_rect
     } else {
         rect.with_max_x(rect.right() - chrome::TAB_PADDING)
@@ -86,7 +88,7 @@ pub(super) fn named_tab(
     let close = ui
         .add_enabled_ui(can_close, |ui| {
             ui.set_opacity(opacity);
-            chrome::tab_close_visible(ui, close_rect, false, show_close)
+            chrome::tab_close_visible(ui, close_rect, dirty, show_close)
         })
         .inner
         .help_text(formatted::close_title(language, title));
@@ -97,6 +99,11 @@ pub(super) fn named_tab(
             formatted::close_tab(language, title),
         )
     });
+    if dirty {
+        ui.ctx().accesskit_node_builder(close.id, |node| {
+            node.set_description(Text::StatusUnsavedHelp.in_language(language))
+        });
+    }
     crate::tab_focus::release_pointer_focus(&response);
     crate::tab_focus::release_pointer_button_focus(&response, egui::PointerButton::Middle);
     crate::tab_focus::release_pointer_focus(&close);

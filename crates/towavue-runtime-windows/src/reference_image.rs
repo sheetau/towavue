@@ -14,6 +14,7 @@ use std::{
 };
 use windows::Win32::{Storage::FileSystem::FILE_FLAG_DELETE_ON_CLOSE, System::Com::CoCreateGuid};
 
+pub(crate) mod document;
 mod levels;
 const MIB: usize = 1024 * 1024;
 const INLINE: usize = 256 * 1024;

@@ -9,7 +9,6 @@ pub enum CommandId {
     OpenFile,
     OpenFolder,
     OpenReference,
-    AddToReference,
     ArrangeReference,
     FitReferenceSelection,
     ResetReferenceTransform,
@@ -243,7 +242,6 @@ impl CommandId {
         match self {
             Self::OpenFile => "open_file",
             Self::OpenReference => "open_reference",
-            Self::AddToReference => "add_to_reference",
             Self::ArrangeReference => "arrange_reference",
             Self::FitReferenceSelection => "fit_reference_selection",
             Self::ResetReferenceTransform => "reset_reference_transform",
@@ -692,11 +690,6 @@ impl CommandDefinition {
     pub fn is_enabled(self, context: CommandContext) -> bool {
         use CommandId::*;
         match self.id {
-            AddToReference => {
-                return context.media_kind == Some(MediaKind::Image)
-                    && !context.animated_image
-                    && !context.image_transition;
-            }
             ArrangeReference => return context.reference && context.reference_selection > 1,
             FitReferenceSelection => return context.reference && context.reference_selection > 0,
             ResetReferenceTransform => return context.reference && context.reference_images,
@@ -734,7 +727,12 @@ impl CommandDefinition {
                 | FlipVertical => return context.reference_images,
                 ClearSelection => return context.reference_selection > 0,
                 ZoomSelection => return false,
-                DeleteFile | RenameFile | MoveFile | PasteFiles => return false,
+                Save => return context.has_unsaved_edits,
+                ExportAs => return true,
+                DeleteFile | RenameFile | MoveFile | CopyFilePath | RevealFile => {
+                    return context.has_file_target;
+                }
+                PasteFiles => return false,
                 _ => {}
             }
         }
@@ -1080,7 +1078,6 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ToggleFullscreen, &[]),
     command(CommandId::OpenFolder, &[]),
     command(CommandId::OpenReference, &[]),
-    command(CommandId::AddToReference, &[]),
     command(CommandId::ArrangeReference, &[]),
     command(CommandId::FitReferenceSelection, &[]),
     command(CommandId::ResetReferenceTransform, &[]),
@@ -1382,8 +1379,8 @@ impl ShortcutBindings {
     }
 
     fn in_context(&self, command: CommandId, context: CommandContext) -> &[KeySequence] {
-        // Reuse the configured deletion gesture without enabling filesystem
-        // commands on a temporary board. An explicit board binding wins.
+        // The layer command precedes file deletion while a layer is selected.
+        // Prefer an explicit layer binding over the shared deletion gesture.
         if command == CommandId::RemoveReference
             && context.reference
             && self.all(command).is_empty()

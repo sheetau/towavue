@@ -78,7 +78,7 @@ pub(super) fn search(
             .flat_map(|(_, ext)| ext.iter().copied())
             .collect::<Vec<_>>()
             .join(";");
-        format!("<folder:|ext:{extensions}>")
+        format!("<folder:|ext:{extensions};ref>")
     };
     if !result.request.query.trim().is_empty() {
         query.push_str(&format!(" <{}>", result.request.query.trim()));
@@ -328,7 +328,7 @@ fn parse(bytes: &[u8], result: &mut FileSearchResult) -> Option<()> {
             }
         } else if flags & 7 != 0 {
             folders.insert(path.clone());
-        } else if MediaKind::from_path(&path).is_none() {
+        } else if MediaKind::from_path(&path).is_none() && !towavue_core::is_reference(&path) {
             continue;
         }
         paths.push(path);

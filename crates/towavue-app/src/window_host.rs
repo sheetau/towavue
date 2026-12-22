@@ -104,6 +104,7 @@ pub(crate) struct WindowHost {
     window_placement: Option<towavue_runtime_windows::WindowPlacementPreferences>,
     pending_launches: Vec<towavue_runtime_windows::LaunchRequest>,
     preview_cache: PreviewCache,
+    reference_registry: reference::Registry,
     audio_mode_defaults: Arc<std::sync::Mutex<audio_playback::Modes>>,
     last_playback_volume: Arc<std::sync::Mutex<playback_volume::PlaybackVolume>>,
     playback_volume_preferences: Option<Arc<towavue_runtime_windows::PlaybackVolumePreferences>>,
@@ -156,6 +157,7 @@ impl WindowHost {
             next_key: 1,
             pending_launches: Vec::new(),
             preview_cache: PreviewCache::local()?,
+            reference_registry: Default::default(),
             audio_mode_defaults: Arc::default(),
             last_playback_volume: Arc::new(std::sync::Mutex::new(volume)),
             playback_volume_preferences,
@@ -217,6 +219,7 @@ impl WindowHost {
         });
         let mut app =
             Application::new_with_preview_cache(initial_path, notify, self.preview_cache.clone())?;
+        app.reference_registry = self.reference_registry.clone();
         app.language_settings = self.language.settings;
         app.audio_modes.defaults = Arc::clone(&self.audio_mode_defaults);
         app.last_playback_volume = Arc::clone(&self.last_playback_volume);
@@ -457,7 +460,7 @@ impl WindowHost {
             return Ok(key);
         }
         if let Some(path) = path {
-            if MediaKind::from_path(&path).is_none() {
+            if MediaKind::from_path(&path).is_none() && !reference::is_reference(&path) {
                 return Err(format!("Unsupported media: {}", path.display()));
             }
             if !app.reuse_external_tab(&path) {
@@ -693,6 +696,20 @@ impl WindowHost {
     fn route(&mut self, event: Event) {
         let display_language = self.language.settings.display;
         match event {
+            Event::Window(_, AppEvent::FocusReference(path)) => {
+                for app in self.windows.values_mut() {
+                    if let Some(id) = app.reference_at(&path) {
+                        if !app.modal_input_blocked() {
+                            app.activate_tab(id);
+                        }
+                        if let Some(window) = &app.window {
+                            window.set_minimized(false);
+                            let _ = towavue_runtime_windows::activate_window(window.as_ref());
+                        }
+                        break;
+                    }
+                }
+            }
             Event::StartupGraphics => {
                 for app in self.windows.values_mut().filter(|app| !app.exit_requested) {
                     app.request_redraw();

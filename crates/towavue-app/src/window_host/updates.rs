@@ -351,7 +351,16 @@ impl WindowHost {
     }
 
     fn begin_exit(&mut self, startup: bool, purpose: ClosePurpose) {
-        if !startup && self.windows.values().any(|app| app.reference.pending()) {
+        if !startup
+            && self.windows.values().any(|app| {
+                app.reference_save.is_some()
+                    || app.reference.pending()
+                    || app
+                        .parked_references
+                        .values()
+                        .any(reference::Board::pending)
+            })
+        {
             if purpose == ClosePurpose::Update {
                 self.updates.notice = None;
             }
@@ -515,6 +524,7 @@ impl WindowHost {
                 .is_some_and(|close| close.token == attempt.token)
             {
                 app.update_close = None;
+                app.discarded_references.clear();
                 if matches!(app.pending_guard, Some(GuardedAction::CoordinatedExit(_))) {
                     app.pending_guard = None;
                 }

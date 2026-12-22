@@ -664,11 +664,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 )
                             } else if self.reference_active() {
                                 (
-                                    self.reference_status(),
+                                    self.reference.path.as_ref().map_or_else(
+                                        || self.reference_status(),
+                                        |p| {
+                                            format!("{} · {}", self.reference_status(), p.display())
+                                        },
+                                    ),
                                     chrome::MUTED,
-                                    localization::Text::ReferenceEmpty
-                                        .in_language(language)
-                                        .into(),
+                                    self.reference.path.as_ref().map_or_else(
+                                        || {
+                                            localization::Text::ReferenceEmpty
+                                                .in_language(language)
+                                                .into()
+                                        },
+                                        |p| p.display().to_string(),
+                                    ),
                                 )
                             } else if self.media_kind.is_none()
                                 && !self.keyboard_settings_active()

@@ -10,7 +10,6 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         OpenFolder => "directory|browse folder|フォルダーを開く|ディレクトリ",
         PinnedFolders => "favorite folders|pins|ピン留め|お気に入り|フォルダ",
         OpenReference => "reference board|canvas|資料|キャンバス",
-        AddToReference => "reference board|資料に追加",
         FitReferenceSelection => "zoom to selection|fit selection|選択範囲にズーム",
         ResetReferenceTransform => "reset rotation|reset scale|reset flip|変形リセット",
         ArrangeReference => "align|pack|整列",

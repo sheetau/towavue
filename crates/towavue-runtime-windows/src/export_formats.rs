@@ -18,6 +18,7 @@ pub struct ExportDialogRequest {
 pub(crate) enum Format {
     Png,
     FramePng,
+    Reference,
     Jpeg,
     Webp,
     Avif,
@@ -56,6 +57,7 @@ impl Format {
         match self {
             Self::Png => &["png", "apng"],
             Self::FramePng => &["png"],
+            Self::Reference => &["ref"],
             Self::Jpeg => &["jpg", "jpeg"],
             Self::Webp => &["webp"],
             Self::Avif => &["avif"],
@@ -89,6 +91,7 @@ impl Format {
         let key = match self {
             Self::Png => Text::FormatPng,
             Self::FramePng => Text::FormatFramePng,
+            Self::Reference => Text::Reference,
             Self::Jpeg => Text::FormatJpeg,
             Self::Webp => Text::FormatWebp,
             Self::Avif => Text::FormatAvif,

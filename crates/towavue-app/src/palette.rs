@@ -1247,6 +1247,8 @@ impl CommandPalette {
                     let background = ui.painter().add(egui::Shape::Noop);
                     let icon = if kind == RecentKind::Folder {
                         Some(crate::fluent::Kind::Folder)
+                    } else if towavue_core::is_reference(path) {
+                        Some(crate::fluent::Kind::Frame)
                     } else if crate::tab_icons::enabled(ui.ctx()) {
                         crate::tab_icons::media(Some(path.as_path()))
                     } else {

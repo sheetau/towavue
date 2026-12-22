@@ -2,6 +2,11 @@ use std::path::{Path, PathBuf};
 
 use crate::MediaKind;
 
+pub fn is_reference(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("ref"))
+}
+
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct TabId(u64);
 
@@ -67,7 +72,7 @@ enum ActiveTab {
 pub struct TabSet {
     tabs: Vec<Tab>,
     gallery: Option<TabId>,
-    reference: Option<TabId>,
+    references: std::collections::BTreeSet<TabId>,
     keyboard_settings: Option<TabId>,
     order: Vec<TabId>,
     active: ActiveTab,
@@ -79,7 +84,7 @@ impl Default for TabSet {
         Self {
             tabs: Vec::new(),
             gallery: Some(TabId(0)),
-            reference: None,
+            references: Default::default(),
             keyboard_settings: None,
             order: vec![TabId(0)],
             active: ActiveTab::Gallery(TabId(0)),
@@ -235,7 +240,7 @@ impl TabSet {
             self.active = ActiveTab::Gallery(id);
             return true;
         }
-        if self.reference == Some(id) {
+        if self.is_reference(id) {
             self.active = ActiveTab::Reference(id);
             return true;
         }
@@ -287,26 +292,29 @@ impl TabSet {
     }
 
     pub fn reference(&self) -> Option<TabId> {
-        self.reference
+        match self.active {
+            ActiveTab::Reference(id) => Some(id),
+            _ => None,
+        }
+    }
+
+    pub fn is_reference(&self, id: TabId) -> bool {
+        self.references.contains(&id)
     }
 
     pub fn open_reference(&mut self) -> TabId {
-        let id = self.reference.unwrap_or_else(|| {
-            let id = TabId(self.next_id);
-            self.next_id = self.next_id.wrapping_add(1);
-            self.reference = Some(id);
-            self.order.push(id);
-            id
-        });
+        let id = TabId(self.next_id);
+        self.next_id = self.next_id.wrapping_add(1);
+        self.references.insert(id);
+        self.order.push(id);
         self.active = ActiveTab::Reference(id);
         id
     }
 
     pub fn take_reference(&mut self, id: TabId) -> bool {
-        if self.reference != Some(id) {
+        if !self.references.remove(&id) {
             return false;
         }
-        self.reference = None;
         self.remove_order(id);
         true
     }
@@ -316,7 +324,7 @@ impl TabSet {
     }
 
     pub fn is_utility(&self, id: TabId) -> bool {
-        self.gallery == Some(id) || self.reference == Some(id) || self.keyboard_settings == Some(id)
+        self.gallery == Some(id) || self.is_reference(id) || self.keyboard_settings == Some(id)
     }
 
     pub fn open_keyboard_settings(&mut self) -> TabId {

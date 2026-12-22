@@ -18,14 +18,15 @@ try {
     Assert-True (@($records | Where-Object { $_.path -match 'UserChoice|shellex' }).Count -eq 0) 'Default or thumbnail ownership was requested.'
     $media = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../crates/towavue-core/src/media.rs') -Raw -Encoding UTF8
     $extensions = @([regex]::Matches($media.Substring(0,$media.IndexOf('#[cfg(test)]')),'"([a-z0-9]+)"') | ForEach-Object { '.'+$_.Groups[1].Value } | Sort-Object -Unique)
+    $extensions = @(($extensions + '.ref') | Sort-Object -Unique)
     $registered = @($records | Where-Object { $_.path.EndsWith('\Capabilities\FileAssociations') } | ForEach-Object name | Sort-Object)
-    Assert-True (($extensions -join ',') -ceq ($registered -join ',')) 'Registered types differ from supported media.'
+    Assert-True (($extensions -join ',') -ceq ($registered -join ',')) 'Registered types differ from supported media and documents.'
     $icons = @($records | Where-Object { $_.path.EndsWith('\DefaultIcon') })
-    Assert-True ($icons.Count -eq $extensions.Count) 'Not every media type has an icon.'
+    Assert-True ($icons.Count -eq $extensions.Count) 'Not every document type has an icon.'
     foreach ($entry in $icons) {
         Assert-True ($entry.path -match '\\Classes\\towavue\.[a-z0-9]+\\DefaultIcon$') 'Icon escaped an owned ProgID.'
     }
-    foreach ($pair in @(@('png',2),@('mp4',3),@('mp3',4))) {
+    foreach ($pair in @(@('png',2),@('mp4',3),@('mp3',4),@('ref',5))) {
         $entry = @($icons | Where-Object { $_.path.EndsWith('\towavue.'+$pair[0]+'\DefaultIcon') })[0]
         Assert-True ($entry.value -ceq ('"'+$install+'\towavue.exe",-'+$pair[1])) 'Media icon resource or quoting differs.'
     }
@@ -55,14 +56,14 @@ try {
         Assert-True ((Read-Value $entry) -ceq $entry.value) 'Rollback changed legacy associations.'
     }
     Invoke-TowavueAssociations Install $install $registry '1.0.2'
-    $ico = @($records | Where-Object { $_.name -eq '.ico' -or $_.name -eq 'towavue.ico' -or $_.path -match '\\(towavue\.ico|\.ico)(\\|$)' })
-    Assert-True ($ico.Count -gt 10) 'ICO association set is incomplete.'
-    foreach ($entry in $icons | Where-Object { $_ -notin $ico }) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'Upgrade did not restore media icons.' }
+    $newTypes = @($records | Where-Object { $_.name -in @('.ico','towavue.ico','.ref','towavue.ref') -or $_.path -match '\\(towavue\.(ico|ref)|\.(ico|ref))(\\|$)' })
+    Assert-True ($newTypes.Count -gt 20) 'ICO and Reference association set is incomplete.'
+    foreach ($entry in $icons | Where-Object { $_ -notin $newTypes }) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'Upgrade did not restore media icons.' }
     Invoke-TowavueAssociations Install $install $registry '1.1.1'
-    foreach ($entry in $ico) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'ICO upgrade failed.' }
+    foreach ($entry in $newTypes) { Assert-True ((Read-Value $entry) -ceq $entry.value) 'ICO or Reference upgrade failed.' }
     Invoke-TowavueAssociations Install $install $registry '1.1.0'
     Invoke-TowavueAssociations Install $install $registry '1.1.0'
-    foreach ($entry in $ico) { Assert-True ($null -eq (Read-Value $entry)) 'Rollback retained an ICO association.' }
+    foreach ($entry in $newTypes) { Assert-True ($null -eq (Read-Value $entry)) 'Rollback retained an ICO or Reference association.' }
     foreach ($entry in @(Get-TowavueAssociationRecords $install $registry '1.1.0')) {
         Assert-True ((Read-Value $entry) -ceq $entry.value) 'Rollback changed a retained association.'
     }

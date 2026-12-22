@@ -58,9 +58,9 @@ function Get-TowavueAssociationRecords([string]$InstallDirectory,[string]$Regist
         Video=@('3gp','avi','m2ts','m4v','mkv','mov','mp4','mpeg','mpg','mts','ogv','ts','webm','wmv')
         Audio=@('aac','aiff','alac','flac','m4a','mp3','oga','ogg','opus','wav','wma')
     }
-    if ([version]$ProductVersion -ge [version]'1.1.1') { $groups.Image += 'ico' }
+    if ([version]$ProductVersion -ge [version]'1.1.1') { $groups.Image += 'ico'; $groups.Reference = @('ref') }
     # Negative identifiers name stable PE icon resources, not group positions.
-    $fileIcons = @{Image=2;Video=3;Audio=4}
+    $fileIcons = @{Image=2;Video=3;Audio=4;Reference=5}
     foreach ($kind in $groups.Keys) {
         foreach ($extension in $groups[$kind]) {
             $progid = 'towavue.' + $extension

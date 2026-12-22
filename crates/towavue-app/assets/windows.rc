@@ -3,6 +3,7 @@ LANGUAGE 0, 0
 2 ICON "assets/image.ico"
 3 ICON "assets/video.ico"
 4 ICON "assets/audio.ico"
+5 ICON "assets/reference.ico"
 
 1 VERSIONINFO
 FILEVERSION @VERSION_COMPONENTS@

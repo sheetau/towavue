@@ -20,7 +20,7 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
         ffmpeg::configure();
         println!("cargo:rerun-if-changed=assets/windows.rc");
-        for icon in ["towavue", "image", "video", "audio"] {
+        for icon in ["towavue", "image", "video", "audio", "reference"] {
             println!("cargo:rerun-if-changed=assets/{icon}.ico");
         }
         println!("cargo:rerun-if-env-changed=CARGO_PKG_VERSION");

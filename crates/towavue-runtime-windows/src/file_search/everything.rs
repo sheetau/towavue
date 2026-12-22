@@ -174,6 +174,122 @@ pub(super) fn search(
     Err(unavailable())
 }
 
+// An unfiltered name-ordered page rarely contains the latest files.
+// Ask the same index about the missing menu paths in one bounded lookup.
+// Never publish a history-only path or turn a failed supplement into an
+// error on the original page.
+pub(super) fn supplement_recent(
+    result: &mut FileSearchResult,
+    files: &[PathBuf],
+    folders: &[PathBuf],
+    cancellation: &Cancellation,
+) {
+    if result.error.is_some()
+        || result.matches <= result.paths.len() as u64
+        || cancellation.is_cancelled()
+    {
+        return;
+    }
+    let mut page = FileSearchResult {
+        request: result.request.clone(),
+        paths: Vec::new(),
+        folders: Default::default(),
+        matches: 0,
+        skipped: 0,
+        error: None,
+    };
+    merge_recent(result, files, folders, |query| {
+        page.request.query = query;
+        search(&mut page, cancellation).ok()?;
+        Some(page)
+    });
+}
+
+fn merge_recent(
+    result: &mut FileSearchResult,
+    files: &[PathBuf],
+    folders: &[PathBuf],
+    lookup: impl FnOnce(String) -> Option<FileSearchResult>,
+) {
+    use std::collections::HashSet;
+    const TARGET: usize = 5;
+    let key = |path: &PathBuf| search_text(&path.to_string_lossy());
+    let mut existing = HashSet::new();
+    let mut missing = Vec::new();
+    let mut seen = HashSet::new();
+    // Interleave the two menu lists by recency rank.
+    let page: HashSet<_> = result
+        .paths
+        .iter()
+        .map(|p| (key(p), result.folders.contains(p)))
+        .collect();
+    for i in 0..files.len().max(folders.len()) {
+        for (path, folder) in [(files.get(i), false), (folders.get(i), true)] {
+            let Some(path) = path else { continue };
+            let Some(name) = path.to_str().filter(|s| !s.contains(['"', '|', '\0'])) else {
+                continue;
+            };
+            let id = (key(path), folder);
+            if !path.is_absolute() || !seen.insert(id.clone()) {
+                continue;
+            }
+            if page.contains(&id) {
+                existing.insert(id);
+            } else {
+                missing.push((id, name));
+            }
+        }
+    }
+    if existing.len() >= TARGET || missing.is_empty() {
+        return;
+    }
+    let names = missing
+        .iter()
+        .map(|(_, name)| *name)
+        .collect::<Vec<_>>()
+        .join("|");
+    let Some(mut reply) = lookup(format!("filelist:\"{names}\"")) else {
+        return;
+    };
+    let hits: HashSet<_> = reply
+        .paths
+        .iter()
+        .map(|p| (key(p), reply.folders.contains(p)))
+        .collect();
+    let mut wanted: HashSet<_> = missing
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| hits.contains(id))
+        .take(TARGET - existing.len())
+        .collect();
+    if wanted.is_empty() {
+        return;
+    }
+    // Displace only non-history rows at the tail, keeping the global count
+    // and the page limit. The palette partitions the combined page once.
+    let mut remove = (result.paths.len() + wanted.len()).saturating_sub(FILE_SEARCH_LIMIT);
+    for i in (0..result.paths.len()).rev() {
+        if remove == 0 {
+            break;
+        }
+        let path = &result.paths[i];
+        if !existing.contains(&(key(path), result.folders.contains(path))) {
+            result.folders.remove(path);
+            result.paths.remove(i);
+            remove -= 1;
+        }
+    }
+    for path in reply.paths.drain(..) {
+        let folder = reply.folders.contains(&path);
+        if wanted.remove(&(key(&path), folder)) {
+            if folder {
+                result.folders.insert(path.clone());
+            }
+            result.paths.push(path);
+        }
+    }
+}
+
 fn parse(bytes: &[u8], result: &mut FileSearchResult) -> Option<()> {
     let word = |offset: usize| -> Option<u32> {
         Some(u32::from_le_bytes(
@@ -226,6 +342,79 @@ fn parse(bytes: &[u8], result: &mut FileSearchResult) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn page(paths: Vec<PathBuf>, folders: &[PathBuf]) -> FileSearchResult {
+        FileSearchResult {
+            request: FileSearchRequest {
+                root: PathBuf::new(),
+                scope: FileSearchScope::Everything,
+                query: String::new(),
+            },
+            paths,
+            folders: folders.iter().cloned().collect(),
+            matches: 50_000,
+            skipped: 0,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn blank_page_supplements_only_confirmed_menu_hits_up_to_five() {
+        let paths: Vec<_> = (0..FILE_SEARCH_LIMIT)
+            .map(|i| PathBuf::from(format!("C:/index/{i}.png")))
+            .collect();
+        let last = paths[FILE_SEARCH_LIMIT - 1].clone();
+        let files = [
+            last.clone(),
+            PathBuf::from("C:/other/abc.png"),
+            PathBuf::from("C:/missing.png"),
+        ];
+        let folders =
+            ["C:/recent", "C:/moved", "C:/album", "C:/later", "C:/old"].map(PathBuf::from);
+        let mut main = page(paths, &[]);
+        merge_recent(&mut main, &files, &folders, |query| {
+            assert!(query.starts_with("filelist:\""));
+            assert!(!query.contains("index/"));
+            let mut hits = folders.to_vec();
+            hits.push(files[1].clone());
+            hits.push(PathBuf::from("C:/extra.png"));
+            hits.push(files[2].clone());
+            let mut directories = folders.to_vec();
+            directories.push(files[2].clone()); // same name, wrong kind
+            Some(page(hits, &directories))
+        });
+        assert_eq!(main.paths.len(), FILE_SEARCH_LIMIT);
+        assert_eq!(main.matches, 50_000);
+        assert!(main.paths.contains(&last));
+        assert!(main.paths.contains(&files[1]));
+        assert!(!main.paths.contains(&files[2]));
+        assert!(!main.paths.contains(&PathBuf::from("C:/extra.png")));
+        assert_eq!(main.folders, folders[..3].iter().cloned().collect());
+        merge_recent(&mut main, &files, &folders, |_| panic!("already five hits"));
+        let before = main.paths.clone();
+        merge_recent(&mut main, &[], &folders, |_| None);
+        assert_eq!(main.paths, before);
+    }
+
+    #[test]
+    #[ignore = "requires a running Everything index on this desktop"]
+    fn live_blank_recent_lookup() {
+        let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/images/towavue-product-preview.png")
+            .canonicalize()
+            .expect("tracked product image");
+        let file = PathBuf::from(file.to_string_lossy().trim_start_matches(r"\\?\"));
+        let folder = file.parent().expect("image directory").to_owned();
+        let mut main = page(Vec::new(), &[]);
+        supplement_recent(
+            &mut main,
+            std::slice::from_ref(&file),
+            std::slice::from_ref(&folder),
+            &Cancellation::default(),
+        );
+        assert!(main.paths.contains(&file));
+        assert!(main.folders.contains(&folder));
+    }
+
     #[test]
     #[ignore = "requires a running Everything index on this desktop"]
     fn live_index() {

@@ -1910,6 +1910,27 @@ fn destination_search_retains_settled_rows_and_rename_only_edits_the_leaf() {
 }
 
 #[test]
+fn only_blank_everything_pickers_supply_open_recent_candidates() {
+    let mut palette = CommandPalette::default();
+    let files = vec![PathBuf::from("C:/file.png"); 12];
+    let folders = vec![PathBuf::from("C:/album"); 12];
+    let counts = |p: &CommandPalette| {
+        let (f, d) = p.recent_candidates(&files, &folders);
+        (f.len(), d.len())
+    };
+    palette.open_everything(false);
+    assert_eq!(counts(&palette), (10, 10));
+    palette.query = "album".into();
+    assert_eq!(counts(&palette), (0, 0));
+    palette.open_everything(true);
+    assert_eq!(counts(&palette), (0, 10));
+    palette.open_destination(Path::new(""));
+    assert_eq!(counts(&palette), (0, 0));
+    palette.open_subtitles();
+    assert_eq!(counts(&palette), (0, 0));
+}
+
+#[test]
 fn everything_partitions_only_matching_history_preserves_groups_and_prioritizes_exact_paths() {
     use towavue_runtime_windows::{FileSearchRequest, FileSearchResult};
     let path = |name: &str| PathBuf::from("C:/Media").join(name);

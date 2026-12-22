@@ -7860,10 +7860,15 @@ where
                     scope: self.palette.search_scope(),
                 })
             });
-        if self
-            .file_search
-            .update_with_orders(request, self.media_order, self.directory_order)
-        {
+        let recent = self
+            .palette
+            .recent_candidates(&self.recent_paths, &self.recent_folders);
+        if self.file_search.update_with_recent(
+            request,
+            self.media_order,
+            self.directory_order,
+            recent,
+        ) {
             self.request_redraw();
         }
     }

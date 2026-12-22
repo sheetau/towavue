@@ -78,6 +78,7 @@ impl CurrentOrders {
 #[derive(Default)]
 struct State {
     request: Option<FileSearchRequest>,
+    recent: (Vec<PathBuf>, Vec<PathBuf>),
     orders: CurrentOrders,
     revision: u64,
     result: Option<Arc<FileSearchResult>>,
@@ -116,17 +117,41 @@ impl FileSearch {
         files: ListingOrder,
         folders: ListingOrder,
     ) -> bool {
+        self.update_with_recent(request, files, folders, (&[], &[]))
+    }
+
+    /// Check the supplied Open Recent candidates only for blank Everything
+    /// pickers. Changes to history invalidate an in-flight lookup too.
+    pub fn update_with_recent(
+        &mut self,
+        request: Option<FileSearchRequest>,
+        files: ListingOrder,
+        folders: ListingOrder,
+        recent: (&[PathBuf], &[PathBuf]),
+    ) -> bool {
+        let recent = if request.as_ref().is_some_and(|r| {
+            r.scope == FileSearchScope::Everything && matches!(r.query.trim(), "" | "folder:")
+        }) {
+            recent
+        } else {
+            (&[][..], &[][..])
+        };
         let orders = CurrentOrders::for_request(request.as_ref(), files, folders);
-        let revision = {
+        let (revision, history) = {
             let mut state = self.state.lock().expect("file search state");
-            if state.request == request && state.orders == orders {
+            if state.request == request
+                && state.orders == orders
+                && state.recent.0 == recent.0
+                && state.recent.1 == recent.1
+            {
                 return false;
             }
             state.revision = state.revision.wrapping_add(1);
             state.request = request.clone();
             state.orders = orders;
             state.result = None;
-            state.revision
+            state.recent = (recent.0.to_vec(), recent.1.to_vec());
+            (state.revision, state.recent.clone())
         };
         let Some(request) = request else {
             self.worker.clear();
@@ -137,9 +162,12 @@ impl FileSearch {
         #[cfg(test)]
         let before_publish = self.before_publish.clone();
         self.worker.submit(move |cancellation| {
-            let Some(result) = scan_with_orders(request, orders, &cancellation) else {
+            let Some(mut result) = scan_with_orders(request, orders, &cancellation) else {
                 return;
             };
+            if !history.0.is_empty() || !history.1.is_empty() {
+                everything::supplement_recent(&mut result, &history.0, &history.1, &cancellation);
+            }
             #[cfg(test)]
             if let Some(hook) = before_publish {
                 hook();

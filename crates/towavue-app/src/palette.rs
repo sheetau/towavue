@@ -208,6 +208,29 @@ impl CommandPalette {
         }
     }
 
+    pub(crate) fn recent_candidates<'a>(
+        &self,
+        files: &'a [PathBuf],
+        folders: &'a [PathBuf],
+    ) -> (&'a [PathBuf], &'a [PathBuf]) {
+        if self.everything && self.picker == PickerMode::General {
+            let query = self.query.trim();
+            let folders_only = self.everything_folders && query == "folder:";
+            if query.is_empty() || folders_only {
+                let limit = crate::menu::RECENT_MENU_LIMIT;
+                return (
+                    if folders_only {
+                        &[]
+                    } else {
+                        &files[..files.len().min(limit)]
+                    },
+                    &folders[..folders.len().min(limit)],
+                );
+            }
+        }
+        (&[], &[])
+    }
+
     fn suggest_saved_folders(&self) -> bool {
         self.picker == PickerMode::Destination
             && self.save.is_some()

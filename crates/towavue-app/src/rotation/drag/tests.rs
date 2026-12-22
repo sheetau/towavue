@@ -1,6 +1,19 @@
 use super::*;
 use crate::rotation::tests::application;
 
+#[test]
+fn horizontal_shift_snap_accounts_for_prior_rotation_and_reflection() {
+    let angle = ImageRotation::new(37, (100, 100)).expect("valid angle");
+    let mut edits = vec![EditOperation::RotateImage(angle)];
+    assert_eq!(drag_angle(2., false, &edits), 10);
+    assert_eq!(drag_angle(2., true, &edits), -37);
+    assert_eq!(drag_angle(0., true, &edits), 0);
+    assert_eq!(drag_angle(172., true, &edits), 863);
+    edits.push(EditOperation::FlipHorizontal);
+    assert_eq!(drag_angle(2., true, &edits), 37);
+    assert_eq!(drag_angle(180., true, &edits), 937);
+}
+
 fn button(pressed: bool, pos: egui::Pos2, modifiers: egui::Modifiers) -> egui::Event {
     egui::Event::PointerButton {
         pos,

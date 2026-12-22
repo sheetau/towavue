@@ -2,6 +2,7 @@
 use super::*;
 use egui::{Pos2, Rect, Vec2};
 use localization::Text;
+mod arrange;
 mod crop;
 mod scene;
 mod surface;
@@ -69,6 +70,15 @@ impl Board {
 
     pub fn take_rotation_cursor(&mut self) -> Option<usize> {
         self.surface.rotation_cursor.take()
+    }
+
+    pub fn canvas_label(&self) -> String {
+        self.scene.canvas_label(self.surface.canvas_preview())
+    }
+
+    pub fn reset_canvas(&mut self) {
+        self.cancel_drag();
+        self.scene.orient_canvas(CommandId::ResetReferenceTransform);
     }
 
     pub fn zoom(&self) -> f32 {

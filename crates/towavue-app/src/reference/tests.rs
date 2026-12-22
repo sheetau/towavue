@@ -57,7 +57,7 @@ fn batches_share_pixels_and_history_is_independent_of_the_camera() {
     assert_eq!(scene.layers.len(), 1);
     scene.history(false);
     assert_eq!(scene.layers.len(), 3);
-    assert_eq!(scene.selected.len(), 2);
+    assert!(scene.selected.is_empty());
     assert_eq!(scene.camera.zoom, zoom);
     assert!(Arc::ptr_eq(
         &p,
@@ -71,7 +71,7 @@ fn batches_share_pixels_and_history_is_independent_of_the_camera() {
     }
     assert!(scene.layers.is_empty());
     scene.history(true);
-    assert_eq!(scene.selected.len(), 3);
+    assert!(scene.selected.is_empty());
 }
 
 #[test]
@@ -96,6 +96,11 @@ fn center_insert_preserves_old_layers_and_explicit_drops_keep_the_pointer_anchor
     s.change(RemoveReference);
     assert_eq!(order(&s), [2]);
     s.history(false);
+    s.selected.insert(2);
+    s.history(true);
+    assert_eq!(s.selected, [2].into_iter().collect());
+    s.history(false);
+    assert_eq!(s.selected, [2].into_iter().collect());
     assert_eq!(order(&s), [2, 1, 3]);
 }
 
@@ -513,12 +518,65 @@ fn canvas_orientation_keeps_edit_axes_screen_relative_through_history_and_reset(
     assert_eq!(scene.camera.zoom, 2.);
     scene.history(true);
     assert_eq!(scene.layers[0].pose.axes, [Vec2::X, -Vec2::Y]);
+    assert!(scene.selected.is_empty());
+    scene.selected.insert(1);
     scene.layers[0].pose.crop.max.x = 45.;
     scene.layers[0].pose.axes[0] *= 2.;
     scene.change(ResetReferenceTransform);
     assert_eq!(scene.layers[0].pose.axes, [Vec2::X, Vec2::Y]);
     assert_eq!(scene.layers[0].pose.crop.max.x, 45.);
     assert_eq!(scene.layers[0].pose.center, pos2(100., 40.));
+}
+
+#[test]
+fn packing_avoids_overlap_across_the_gap_search_cutoff() {
+    for count in [16, 256, 257] {
+        let mut scene = Scene::default();
+        scene.add(vec![pixels(20, 30); count], Some(Pos2::ZERO), view(), None);
+        for (i, l) in scene.layers.iter_mut().enumerate() {
+            l.pose.rotate(i as f32 * 0.31);
+            l.pose.axes = l.pose.axes.map(|v| v * (1. + (i % 9) as f32));
+        }
+        scene.selected.remove(&1);
+        let untouched = scene.layers[0].pose;
+        scene.change(ArrangeReference);
+        assert!(scene.layers[0].pose == untouched);
+        for (i, l) in scene.layers.iter().enumerate().skip(1) {
+            let bounds = l.pose.bounds();
+            assert!(
+                scene.layers[1..i]
+                    .iter()
+                    .all(|prev| !prev.pose.bounds().intersects(bounds))
+            );
+        }
+    }
+}
+
+#[test]
+fn packing_fills_the_gap_beside_a_tall_image_and_keeps_the_original_sides() {
+    let mut scene = Scene::default();
+    scene.add(
+        vec![pixels(100, 204), pixels(100, 100), pixels(100, 100)],
+        Some(Pos2::ZERO),
+        view(),
+        None,
+    );
+    for (layer, center) in
+        scene
+            .layers
+            .iter_mut()
+            .zip([pos2(200., 0.), pos2(-200., -90.), pos2(-200., 90.)])
+    {
+        layer.pose.center = center;
+    }
+    let previous = scene.bounds(true).center();
+    scene.change(ArrangeReference);
+    assert!(scene.bounds(true).area() < 43_000.);
+    assert!(scene.bounds(true).center().distance(previous) < 0.001);
+    assert!(scene.layers[0].pose.center.x > scene.layers[1].pose.center.x);
+    assert!(scene.layers[1].pose.center.y < scene.layers[2].pose.center.y);
+    scene.history(false);
+    assert_eq!(scene.layers[0].pose.center, pos2(200., 0.));
 }
 
 #[test]
@@ -541,14 +599,12 @@ fn arrangement_preserves_unequal_images_and_selection_fills_the_view() {
     for (l, axes) in scene.layers.iter().zip(sizes) {
         assert_eq!(l.pose.axes, axes);
     }
-    assert_eq!(
-        scene.layers[0].pose.bounds().right(),
-        scene.layers[1].pose.bounds().left()
-    );
-    assert_eq!(
-        scene.layers[1].pose.bounds().bottom(),
-        scene.layers[2].pose.bounds().top()
-    );
+    for (i, layer) in scene.layers.iter().enumerate() {
+        for other in &scene.layers[..i] {
+            assert!(!layer.pose.bounds().intersects(other.pose.bounds()));
+        }
+    }
+    assert!(bounds.area() < 25_000.);
     scene.fit(view(), true);
     let ratio = bounds.size() * scene.camera.zoom / view().size();
     assert!((ratio.x.max(ratio.y) - 1.).abs() < 0.0001);

@@ -133,6 +133,7 @@ struct Change {
 struct Orientation {
     degrees: f32,
     mirrored: bool,
+    vertical: bool,
 }
 
 impl Orientation {
@@ -157,6 +158,7 @@ impl Orientation {
                 })
             .rem_euclid(360.),
             mirrored: self.mirrored != next.mirrored,
+            vertical: self.vertical != next.vertical,
         }
     }
 
@@ -174,6 +176,7 @@ impl Orientation {
         Some(Self {
             degrees: degrees as f32,
             mirrored,
+            vertical: command == FlipVertical,
         })
     }
 
@@ -293,10 +296,14 @@ impl Scene {
         } else {
             (&change.after, &change.before)
         };
-        self.selected.clear();
+        // History changes content, never the user's current selection. Only
+        // an insertion being undone or a deletion being redone removes IDs.
+        if restore.is_empty() {
+            for (_, item) in remove {
+                self.selected.remove(&item.id);
+            }
+        }
         self.previous = None;
-        self.selected
-            .extend(restore.iter().map(|(_, item)| item.id));
         if remove.len() == restore.len() && remove.iter().zip(restore).all(|(a, b)| a.0 == b.0) {
             for (index, item) in restore {
                 self.layers[*index] = item.clone();
@@ -333,7 +340,25 @@ impl Scene {
             self.redo.push(change)
         }
     }
-    fn orient_canvas(&mut self, command: CommandId) {
+    pub fn canvas_angle(&self) -> f32 {
+        self.orientation.degrees
+    }
+
+    pub fn canvas_label(&self, delta: f32) -> String {
+        let o = self.orientation;
+        let angle = o.degrees + delta + if o.vertical { 180. } else { 0. };
+        let tenths = ((angle * 10.).round() as i32).rem_euclid(3600);
+        let mut label = format!("{}°", tenths as f32 / 10.);
+        if o.mirrored != o.vertical {
+            label.push_str(" H");
+        }
+        if o.vertical {
+            label.push_str(" V");
+        }
+        label
+    }
+
+    pub fn orient_canvas(&mut self, command: CommandId) {
         let change = if command == CommandId::ResetReferenceTransform {
             let old = self.orientation;
             Orientation {
@@ -356,17 +381,19 @@ impl Scene {
         self.apply_canvas(
             Orientation {
                 degrees: angle.to_degrees(),
-                mirrored: false,
+                ..Orientation::default()
             },
             pivot,
         );
     }
 
     fn apply_canvas(&mut self, change: Orientation, pivot: Pos2) {
-        if !pivot.is_finite() {
-            return;
-        }
         self.orientation = self.orientation.then(change);
+        let pivot = if pivot.is_finite() {
+            pivot
+        } else {
+            self.camera.center
+        };
         self.previous = None;
         // This is a view change, not an edit. Reproject retained poses too:
         // undo must restore the same content in the current view, even for
@@ -401,7 +428,7 @@ impl Scene {
             ReferenceFront | ReferenceBack => self
                 .layers
                 .sort_by_key(|l| self.selected.contains(&l.id) == (command == ReferenceFront)),
-            ArrangeReference => self.arrange(pivot, 1.5, false),
+            ArrangeReference => super::arrange::pack(self, pivot),
             _ => {
                 for layer in &mut self.layers {
                     if !self.selected.contains(&layer.id) {
@@ -419,7 +446,7 @@ impl Scene {
     }
 
     // Lay out rows using the actual rotated extents. Never reflow other layers.
-    fn arrange(&mut self, center: Pos2, aspect: f32, importing: bool) {
+    fn arrange_import(&mut self, center: Pos2, aspect: f32) {
         let sizes: Vec<_> = self
             .layers
             .iter()
@@ -430,11 +457,7 @@ impl Scene {
             return;
         }
         let area = sizes.iter().map(|s| s.x * s.y).sum::<f32>();
-        let gap = if importing {
-            (area / sizes.len() as f32).sqrt() * 0.035
-        } else {
-            0.
-        };
+        let gap = (area / sizes.len() as f32).sqrt() * 0.035;
         let width = (area * aspect).sqrt();
         let mut cursor = Vec2::ZERO;
         let mut height = 0_f32;
@@ -526,7 +549,7 @@ impl Scene {
                 opacity: 1.,
             });
         }
-        self.arrange(anchor, view.aspect_ratio().clamp(0.5, 3.), true);
+        self.arrange_import(anchor, view.aspect_ratio().clamp(0.5, 3.));
         let size = self.bounds(true).size();
         let ratio = view.size() / (size * self.camera.zoom);
         let scale = (ratio.x.min(ratio.y) * 0.8).min(1.);

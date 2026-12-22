@@ -17,11 +17,37 @@ fn modifiers_allow_rotation(modifiers: egui::Modifiers) -> bool {
     modifiers.alt && !modifiers.ctrl && !modifiers.command && !modifiers.mac_cmd
 }
 
+pub(crate) const SNAP_DEGREES: f32 = 15.;
+
+pub(crate) fn drag_angle(dx: f32, shift: bool, operations: &[EditOperation]) -> i16 {
+    let delta = (dx * 5.).round().clamp(-1800., 1800.) as i32;
+    if !shift || delta == 0 {
+        return delta as i16;
+    }
+    // Screen-relative rotations add. Either reflection reverses the sign.
+    // Quarter turns and the 180 degree reflection offset are whole grid steps.
+    let step = SNAP_DEGREES as i32 * 10;
+    let base = operations.iter().fold(0i32, |a, op| match op {
+        EditOperation::RotateImage(r) => a + i32::from(r.tenths()),
+        EditOperation::RotateVideo(r) => a + i32::from(r.tenths()),
+        EditOperation::FlipHorizontal | EditOperation::FlipVertical => -a,
+        _ => a,
+    });
+    let snapped = ((base + delta) as f32 / step as f32).round() as i32 * step - base;
+    // The edit representation accepts a signed half-turn in either direction.
+    if snapped.abs() > 1800 {
+        (snapped - snapped.signum() * 3600) as i16
+    } else {
+        snapped as i16
+    }
+}
+
 pub(crate) struct RotationInput {
     pub origin: Option<egui::Pos2>,
     pub release: Option<egui::Pos2>,
     pub alt_press: bool,
     pub held: bool,
+    pub shift: bool,
     pub released_with_alt: bool,
     pub interrupted: bool,
 }
@@ -49,6 +75,19 @@ pub(crate) fn rotation_input(ui: &egui::Ui, response: &egui::Response) -> Rotati
                 })
                 .unwrap_or(false),
         held: modifiers_allow_rotation(input.modifiers),
+        shift: input
+            .events
+            .iter()
+            .find_map(|event| match event {
+                egui::Event::PointerButton {
+                    button: egui::PointerButton::Primary,
+                    pressed: false,
+                    modifiers,
+                    ..
+                } => Some(modifiers.shift),
+                _ => None,
+            })
+            .unwrap_or(input.modifiers.shift),
         released_with_alt: input
             .events
             .iter()
@@ -105,6 +144,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             release,
             alt_press,
             held,
+            shift,
             released_with_alt,
             interrupted,
         } = rotation_input(ui, response);
@@ -160,9 +200,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let display_language = self.language();
         let drag = self.rotation_drag.as_mut().expect("rotation drag");
         if let Some(pointer) = release.or_else(|| ui.input(|input| input.pointer.interact_pos())) {
-            drag.tenths = ((pointer.x - drag.origin.x) * 5.0)
-                .round()
-                .clamp(-1800.0, 1800.0) as i16;
+            drag.tenths = drag_angle(pointer.x - drag.origin.x, shift, &drag.preview.operations);
         }
         let value = ImageRotation::new(
             drag.tenths,

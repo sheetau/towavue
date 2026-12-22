@@ -74,7 +74,7 @@ enum Gesture {
     Marquee(BTreeSet<u64>),
     Move { bounds: Rect, toggle: Option<u64> },
     Scale(Scale),
-    Rotate(Pos2),
+    Rotate(Pos2, f32),
     Opacity,
     Crop(crop::Drag),
 }
@@ -86,10 +86,75 @@ struct Drag {
     raise: Option<u64>,
 }
 
+// Rasterize just the perimeter with fractional coverage. Work in physical
+// pixels so the transition stays one pixel wide at every zoom and DPI.
+// Interior UVs keep the same mapping; a magnified crop still clamps the
+// outer half texel. The display cache and texture formats are unchanged.
+fn smooth_edges(
+    texture: egui::TextureId,
+    corners: [Pos2; 4],
+    crop: Rect,
+    size: Vec2,
+    density: f32,
+) -> egui::Mesh {
+    let x = corners[1] - corners[0];
+    let y = corners[3] - corners[0];
+    let stops = |length: f32, pixels: f32| {
+        let edge = (0.5 / (length * density)).min(0.5);
+        let clamp = (0.5 / pixels).max(edge);
+        if clamp > edge && crop.size() != size {
+            ([-edge, edge, clamp, 1. - clamp, 1. - edge, 1. + edge], 6)
+        } else {
+            ([-edge, edge, 1. - edge, 1. + edge, 0., 0.], 4)
+        }
+    };
+    let (xs, w) = stops(x.length(), crop.width());
+    let (ys, h) = stops(y.length(), crop.height());
+    let mut mesh = egui::Mesh::with_texture(texture);
+    mesh.vertices.reserve(w * h);
+    mesh.indices.reserve(6 * (w - 1) * (h - 1));
+    // Only subrects need texel clamping. The full image's own sampler
+    // handles its boundary without shifting the interior at high zoom.
+    let sample = if crop.size() == size {
+        crop
+    } else {
+        crop.shrink(0.5)
+    };
+    for (row, &v) in ys[..h].iter().enumerate() {
+        for (col, &u) in xs[..w].iter().enumerate() {
+            let pixel = sample.clamp(crop.min + crop.size() * vec2(u, v));
+            let edge = col == 0 || row == 0 || col + 1 == w || row + 1 == h;
+            mesh.vertices.push(egui::epaint::Vertex {
+                pos: corners[0] + x * u + y * v,
+                uv: (pixel.to_vec2() / size).to_pos2(),
+                color: if edge {
+                    Color32::TRANSPARENT
+                } else {
+                    Color32::WHITE
+                },
+            });
+            if row > 0 && col > 0 {
+                let end = (row * w + col) as u32;
+                let top = end - w as u32;
+                mesh.indices
+                    .extend_from_slice(&[top - 1, top, end, top - 1, end, end - 1]);
+            }
+        }
+    }
+    mesh
+}
+
 impl Surface {
     pub fn cancel(&mut self, scene: &mut Scene) -> bool {
         let dragging = self.cancel_drag(scene);
         self.crop.take().is_some() || dragging
+    }
+
+    pub fn canvas_preview(&self) -> f32 {
+        match self.drag.as_ref().map(|d| &d.gesture) {
+            Some(Gesture::Rotate(_, delta)) => *delta,
+            _ => 0.,
+        }
     }
 
     pub fn dragging(&self) -> bool {
@@ -241,7 +306,7 @@ impl Surface {
         } else if !scene.selected.is_empty() && mods.alt && mods.ctrl {
             Gesture::Opacity
         } else if (mods.alt && !scene.layers.is_empty()) || self.rotation_zone(scene, p) {
-            Gesture::Rotate(scene.bounds(!scene.selected.is_empty()).center())
+            Gesture::Rotate(scene.bounds(!scene.selected.is_empty()).center(), 0.)
         } else if let Some((anchor, edge)) = self.handle(scene, p) {
             Gesture::Scale(Scale::new(scene, edge, anchor, world))
         } else if let Some(id) = scene.hit(world) {
@@ -268,7 +333,7 @@ impl Surface {
             }
             Gesture::Marquee(old)
         };
-        let before = if matches!(gesture, Gesture::Rotate(_)) && scene.selected.is_empty() {
+        let before = if matches!(gesture, Gesture::Rotate(..)) && scene.selected.is_empty() {
             scene.layers.iter().cloned().enumerate().collect()
         } else if matches!(
             gesture,
@@ -364,12 +429,25 @@ impl Surface {
                     scene.layers[*index].opacity = (item.opacity + amount).clamp(0., 1.);
                 }
             }
-            Gesture::Rotate(center) => {
+            Gesture::Rotate(center, preview) => {
                 let mut angle = (end - *center).angle() - (start - *center).angle();
                 if shift {
-                    let step = 15_f32.to_radians();
-                    angle = (angle / step).round() * step;
+                    // A group has no unique source axis. Snap its displacement
+                    // from the initial poses instead of privileging a layer.
+                    let base = match scene.selected.len() {
+                        0 => scene.canvas_angle(),
+                        1 => drag.before[0].1.pose.axes[0].angle().to_degrees(),
+                        _ => 0.,
+                    };
+                    let step = crate::rotation::SNAP_DEGREES;
+                    let target = ((base + angle.to_degrees()) / step).round() * step;
+                    angle = (target - base).to_radians();
                 }
+                *preview = if moved && scene.selected.is_empty() {
+                    angle.to_degrees()
+                } else {
+                    0.
+                };
                 // Preview only live poses. Commit the same transformation
                 // to retained history once on release, independent of undo.
                 if release && scene.selected.is_empty() {
@@ -473,7 +551,7 @@ impl Surface {
                 return;
             }
             let cursor = match drag.gesture {
-                Gesture::Rotate(_) => {
+                Gesture::Rotate(..) => {
                     self.rotation_cursor = Some(self.rotation_direction(scene, p));
                     CursorIcon::Grab
                 }
@@ -574,7 +652,10 @@ impl Surface {
             let size = vec2(w as f32, h as f32);
             let corners = pose.corners().map(|p| scene.camera.screen(self.view, p));
             let r = pose.crop;
-            let mut mesh = if r.size() == size {
+            let axis = pose.axes[0].normalized();
+            let mut mesh = if axis.x.abs().min(axis.y.abs()) > 1e-6 {
+                smooth_edges(texture, corners, r, size, ui.ctx().pixels_per_point())
+            } else if r.size() == size {
                 let mut mesh = egui::Mesh::with_texture(texture);
                 mesh.vertices.reserve(4);
                 for (pos, uv) in corners.into_iter().zip([
@@ -616,7 +697,7 @@ impl Surface {
             };
             if layer.opacity < 1. {
                 for vertex in &mut mesh.vertices {
-                    vertex.color = Color32::from_white_alpha((layer.opacity * 255.).round() as u8);
+                    vertex.color = vertex.color.gamma_multiply(layer.opacity);
                 }
             }
             painter.add(mesh);
@@ -721,6 +802,87 @@ mod tests {
 mod gesture_tests {
     use super::*;
     use egui::{Modifiers, pos2};
+
+    #[test]
+    fn rotated_perimeter_is_one_physical_pixel_wide_and_clamps_the_crop() {
+        let crop = Rect::from_min_max(pos2(4., 5.), pos2(14., 25.));
+        for scale in [0.2, 1., 4.] {
+            let x = vec2(0.8, 0.6) * 10. * scale;
+            let y = vec2(0.6, -0.8) * 20. * scale;
+            let mesh = smooth_edges(
+                egui::TextureId::Managed(1),
+                [Pos2::ZERO, x.to_pos2(), (x + y).to_pos2(), y.to_pos2()],
+                crop,
+                Vec2::splat(30.),
+                2.,
+            );
+            assert!(mesh.is_valid());
+            assert_eq!(mesh.vertices[0].color, Color32::TRANSPARENT);
+            assert!((mesh.vertices[1].pos.distance(mesh.vertices[0].pos) - 0.5).abs() < 1e-5);
+            assert!(mesh.vertices.iter().any(|v| v.color == Color32::WHITE));
+            assert!(
+                mesh.vertices
+                    .iter()
+                    .all(|v| crop.shrink(0.499).contains(v.uv * 30.))
+            );
+        }
+    }
+
+    #[test]
+    fn shift_uses_absolute_angles_and_reset_only_changes_the_canvas() {
+        let mut board = Board::default();
+        let scene = &mut board.scene;
+        let surface = &mut board.surface;
+        scene.add(
+            vec![super::super::tests::pixels(100, 80)],
+            Some(Pos2::ZERO),
+            surface.view,
+            None,
+        );
+        let p = surface.view.center();
+        let start = p + vec2(100., 0.);
+        let end = p + vec2(100., -5.);
+        scene.change(CommandId::RotateFineClockwise);
+        surface.start(scene, start, false, Modifiers::ALT);
+        surface.update(scene, end, true, true);
+        assert!((scene.layers[0].pose.axes[0] - Vec2::X).length() < 1e-5);
+        scene.selected.clear();
+        scene.change(CommandId::RotateFineClockwise);
+        surface.start(scene, start, false, Modifiers::ALT);
+        surface.update(scene, end, true, true);
+        assert_eq!(scene.canvas_label(0.), "0°");
+        scene.change(CommandId::FlipVertical);
+        assert_eq!(scene.canvas_label(0.), "0° V");
+        scene.selected.insert(1);
+        scene.change(CommandId::RotateClockwise);
+        board.reset_canvas();
+        assert_eq!(board.canvas_label(), "0°");
+        assert_eq!(board.selected(), 1);
+        assert!((board.scene.layers[0].pose.axes[0] + Vec2::Y).length() < 1e-5);
+    }
+
+    #[test]
+    fn shift_rotates_a_mixed_group_in_steps_from_the_original_poses() {
+        let mut scene = Scene::default();
+        let mut surface = Surface::default();
+        let image = super::super::tests::pixels(100, 80);
+        scene.add(
+            vec![image.clone(), image],
+            Some(Pos2::ZERO),
+            surface.view,
+            None,
+        );
+        scene.layers[0].pose.rotate(-4_f32.to_radians());
+        scene.layers[1].pose.rotate(6_f32.to_radians());
+        let center = scene
+            .camera
+            .screen(surface.view, scene.bounds(true).center());
+        surface.start(&mut scene, center + vec2(100., 0.), false, Modifiers::ALT);
+        surface.update(&mut scene, center + vec2(100., 20.), true, true);
+        for (layer, expected) in scene.layers.iter().zip([11., 21.]) {
+            assert!((layer.pose.axes[0].angle().to_degrees() - expected).abs() < 0.001);
+        }
+    }
 
     #[test]
     fn unselected_alt_drag_rotates_around_content_without_moving_the_camera() {

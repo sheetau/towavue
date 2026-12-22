@@ -67,9 +67,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .release
             .or_else(|| ui.input(|input| input.pointer.interact_pos()))
         {
-            let tenths = ((pointer.x - drag.origin.x) * 5.0)
-                .round()
-                .clamp(-1800.0, 1800.0) as i16;
+            let tenths = crate::rotation::drag_angle(
+                pointer.x - drag.origin.x,
+                input.shift,
+                &drag.preview.snapshot.operations,
+            );
             drag.preview.angle = format!("{:.1}", f32::from(tenths) / 10.0);
         }
         let value = drag.preview.value_in(display_language);

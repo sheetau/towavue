@@ -731,25 +731,46 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 egui::Sense::hover(),
                             );
                             let mut slot = slot;
-                            if let Some(label_width) = reference_width
-                                && let Some(folder) = self.reference_folder()
-                            {
-                                let name = folder_navigation::folder_name(folder);
-                                let extent = width(ui, &name).min(slot.width() * 0.55);
+                            if let Some(label_width) = reference_width {
+                                let angle = self.reference.canvas_label();
+                                let extent = width(ui, &angle).min(slot.width());
                                 let left = (slot.left() + label_width + chrome::ITEM_GAP)
                                     .min(slot.right() - extent);
-                                let folder_rect = slot.with_min_x(left).with_max_x(left + extent);
-                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
+                                let indicator = slot.with_min_x(left).with_max_x(left + extent);
                                 if item_at(
                                     ui,
-                                    folder_rect,
-                                    RichText::new(name).size(chrome::TEXT_LG),
+                                    indicator,
+                                    RichText::new(angle).size(chrome::TEXT_LG),
                                     true,
                                 )
-                                .help_text(folder.display().to_string())
+                                .help_text(
+                                    localization::Text::CommandResetReferenceTransform
+                                        .in_language(language),
+                                )
                                 .clicked()
                                 {
-                                    actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
+                                    self.reference.reset_canvas();
+                                    ui.ctx().request_repaint();
+                                }
+                                slot.max.x = (left - chrome::ITEM_GAP).max(slot.left());
+                                // The folder link shares this row but never covers the reset target.
+                                if let Some(folder) = self.reference_folder() {
+                                    let name = folder_navigation::folder_name(folder);
+                                    let start = indicator.right() + chrome::ITEM_GAP;
+                                    let end =
+                                        (start + width(ui, &name)).min(slot.left() + path_width);
+                                    if end > start
+                                        && item_at(
+                                            ui,
+                                            slot.with_max_x(end).with_min_x(start),
+                                            RichText::new(name).size(chrome::TEXT_LG),
+                                            true,
+                                        )
+                                        .help_text(folder.display().to_string())
+                                        .clicked()
+                                    {
+                                        actions.push(UiAction::Command(CommandId::ToggleFilmstrip));
+                                    }
                                 }
                             }
                             let response =

@@ -7,7 +7,7 @@ mod angle;
 pub(super) use angle::{input as angle_input, result_size as angle_result_size};
 
 mod drag;
-pub(super) use drag::{RotationDrag, RotationResponse, rotation_input};
+pub(super) use drag::{RotationDrag, RotationResponse, SNAP_DEGREES, drag_angle, rotation_input};
 
 pub(super) struct RotationDialog {
     pub(super) token: u64,

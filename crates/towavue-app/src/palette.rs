@@ -600,7 +600,7 @@ impl CommandPalette {
                             .hint_text(if self.save.is_some() {
                                 Text::SavePickerFolder.in_language(language)
                             } else if self.everything {
-                                Text::SearchEverything.in_language(language)
+                                Text::PaletteEverythingHint.in_language(language)
                             } else if self.step.is_some() {
                                 Text::PaletteOptionHint.in_language(language)
                             } else if folder_mode {

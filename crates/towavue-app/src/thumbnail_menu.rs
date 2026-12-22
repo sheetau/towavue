@@ -29,6 +29,7 @@ impl Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Action {
     Open,
+    Parent(menu::OpenTarget),
     Window,
     Tab,
     Copy,
@@ -98,6 +99,19 @@ pub(crate) fn show_context(
                     items.push((response.id, response.enabled()));
                     if response.clicked() {
                         chosen = Some(action);
+                    }
+                }
+                if scope == Scope::Gallery && path.parent().is_some() {
+                    for (label, target) in [
+                        (Text::CommandOpenFolder, menu::OpenTarget::Replace),
+                        (Text::OpenFolderTab, menu::OpenTarget::Tab),
+                        (Text::OpenFolderWindow, menu::OpenTarget::Window),
+                    ] {
+                        let response = ui.button(label.in_language(language));
+                        items.push((response.id, response.enabled()));
+                        if response.clicked() {
+                            chosen = Some(Action::Parent(target));
+                        }
                     }
                 }
                 chrome::separator(ui);
@@ -324,6 +338,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         {
             return;
         }
+        if let Action::Parent(target) = intent.action {
+            if intent.scope == Scope::Gallery
+                && let Some(parent) = path.parent()
+            {
+                self.handle_recent_action(menu::RecentAction::Open(
+                    parent.to_owned(),
+                    towavue_runtime_windows::RecentKind::Folder,
+                    target,
+                ));
+            }
+            return;
+        }
         if intent.scope == Scope::Folder {
             match intent.action {
                 Action::Open | Action::Tab => self.handle_ui_action(UiAction::FilmstripFolder(
@@ -443,7 +469,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     menu::OpenTarget::Replace
                 },
             )),
-            Action::Folder(_)
+            Action::Parent(_)
+            | Action::Folder(_)
             | Action::RemoveHistory
             | Action::File(_)
             | Action::Properties

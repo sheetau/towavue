@@ -324,6 +324,20 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
             choices.drain(..3);
         }
         if scope == Scope::Gallery {
+            choices.extend([
+                (
+                    Text::CommandOpenFolder.in_language(language),
+                    Action::Parent(crate::menu::OpenTarget::Replace),
+                ),
+                (
+                    Text::OpenFolderTab.in_language(language),
+                    Action::Parent(crate::menu::OpenTarget::Tab),
+                ),
+                (
+                    Text::OpenFolderWindow.in_language(language),
+                    Action::Parent(crate::menu::OpenTarget::Window),
+                ),
+            ]);
             choices.push((
                 Text::RemoveRecentlyOpened.in_language(language),
                 Action::RemoveHistory,
@@ -404,6 +418,18 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 );
             }
             let (_, tree) = frame(vec![], owner);
+            for label in [
+                Text::CommandOpenFolder,
+                Text::OpenFolderTab,
+                Text::OpenFolderWindow,
+            ] {
+                assert_eq!(
+                    tree.nodes
+                        .iter()
+                        .any(|(_, n)| n.label() == Some(label.in_language(language))),
+                    scope == Scope::Gallery
+                );
+            }
             for label in [Text::CommandCopyFile, Text::Properties] {
                 assert_eq!(
                     tree.nodes

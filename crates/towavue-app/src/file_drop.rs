@@ -48,6 +48,14 @@ pub(super) struct FolderDrop {
 }
 
 impl State {
+    fn clear_hover(&mut self, input: Option<&mut egui::RawInput>) {
+        self.hovering = false;
+        self.pointer = DragPointer::Normal;
+        if let Some(input) = input {
+            input.hovered_files.clear();
+        }
+    }
+
     pub fn take_folder(&mut self, generation: u64) -> Option<Insertion> {
         let folder = self.folder.take()?;
         if folder.generation != generation {
@@ -268,7 +276,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
+    // The egui-winit hover list persists across frames. A consumed native
+    // drop (folder transfer, Reference, rejected lease) bypasses on_window_event,
+    // so explicitly end both local and incoming previews on every terminal path.
+    pub(super) fn end_drop_hover(&mut self) {
+        self.file_drop
+            .clear_hover(self.ui_state.as_mut().map(|s| s.egui_input_mut()));
+        self.request_redraw();
+    }
+
     pub(super) fn finish_file_drag(&mut self) {
+        self.end_drop_hover();
         self.leave_transfer(true);
         self.restore_reference_source();
     }
@@ -895,6 +913,28 @@ mod tests {
                 app.file_drop.queued.is_empty() && app.file_drop.folder.is_none(),
                 "an explicit request supersedes the pending drop batch"
             );
+        }
+    }
+
+    #[test]
+    fn ending_a_consumed_drag_retires_every_preview_without_losing_the_drop() {
+        for n in [1, 3] {
+            let mut state = State {
+                hovering: true,
+                position: Some((100, 50)),
+                pointer: DragPointer::Local(Some(pos2(100., 50.))),
+                ..Default::default()
+            };
+            let mut raw = egui::RawInput {
+                hovered_files: vec![egui::HoveredFile::default(); n],
+                dropped_files: vec![egui::DroppedFile::default(); n],
+                ..Default::default()
+            };
+            state.clear_hover(Some(&mut raw));
+            assert!(!state.hovering && !state.pointer.is_local());
+            assert!(raw.hovered_files.is_empty());
+            assert_eq!(state.position, Some((100, 50)));
+            assert_eq!(raw.dropped_files.len(), n);
         }
     }
 

@@ -377,51 +377,51 @@ pub fn confirm_file_delete(
     )
 }
 
-pub(crate) fn replace_existing(
+pub(crate) fn replace_existing<'a>(
     owner: HWND,
     language: Language,
     pairs: &[(PathBuf, PathBuf)],
     moving: bool,
+    paths: impl ExactSizeIterator<Item = &'a std::path::Path>,
 ) -> windows::core::Result<bool> {
-    let title = wide(
-        if moving {
-            Text::CommandMoveFile
-        } else {
-            Text::CommandPasteFiles
-        }
-        .in_language(language),
-    );
-    let instruction = if pairs.len() > 1 {
-        wide(&formatted::file_conflicts(language, pairs.len()))
-    } else {
-        wide(Text::PasteConflict.in_language(language))
+    use windows::Win32::UI::Controls::TDF_USE_COMMAND_LINKS;
+    let Some((first, dest)) = pairs.first() else {
+        return Ok(false);
     };
-    let names = |items: &[(PathBuf, PathBuf)]| {
-        items
-            .iter()
-            .map(|(from, to)| format!("{}\n→ {}", from.display(), to.display()))
-            .collect::<Vec<_>>()
-            .join("\n\n")
+    let total = paths.len();
+    let parent = first.parent();
+    let short = |p: &std::path::Path| {
+        p.file_name()
+            .unwrap_or(p.as_os_str())
+            .to_string_lossy()
+            .into_owned()
     };
-    let split = pairs.len().min(3);
-    let message = wide(&names(&pairs[..split]));
-    let details = wide(&names(&pairs[split..]));
-    let labels = button_labels(
+    let from = parent
+        .filter(|_| paths.into_iter().all(|p| p.parent() == parent))
+        .map(short);
+    let destination = dest.parent().map(short).unwrap_or_default();
+    let text = formatted::file_conflicts(
         language,
-        [(IDYES.0, Text::PasteReplace), (IDCANCEL.0, Text::PasteSkip)],
+        moving,
+        total,
+        from.as_deref(),
+        &destination,
+        pairs.len(),
+        &short(dest),
     );
+    let title = wide(text.title);
+    let instruction = wide(&text.operation);
+    let message = wide(&text.message);
+    let labels = [(IDYES.0, wide(text.replace)), (IDCANCEL.0, wide(text.skip))];
     let buttons = labels.each_ref().map(button_view);
     let config = TASKDIALOGCONFIG {
         cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
         hwndParent: owner,
-        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW,
+        dwFlags: TDF_USE_COMMAND_LINKS
+            | TDF_ALLOW_DIALOG_CANCELLATION
+            | TDF_POSITION_RELATIVE_TO_WINDOW,
         pszWindowTitle: PCWSTR(title.as_ptr()),
         pszMainInstruction: PCWSTR(instruction.as_ptr()),
-        pszExpandedInformation: if pairs.len() > split {
-            PCWSTR(details.as_ptr())
-        } else {
-            PCWSTR::null()
-        },
         pszContent: PCWSTR(message.as_ptr()),
         cButtons: buttons.len() as u32,
         pButtons: buttons.as_ptr(),

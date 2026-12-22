@@ -122,6 +122,7 @@ mod duration_tests;
 
 #[derive(Default)]
 pub struct View {
+    marquee: marquee::Selection,
     grid: bool,
     focus: Option<PathBuf>,
     selection: Option<PathBuf>,
@@ -508,11 +509,11 @@ impl Filmstrip {
     }
 
     pub fn take_view(&mut self) -> View {
-        self.clear_selection();
         let offset = self.scroll_target.map_or(self.scroll_offset, |target| {
             self.layout.center_offset(target)
         });
         let view = View {
+            marquee: self.marquee.park(),
             // Another switch can park this view before its first layout pass.
             // The saved offset still belongs to the original layout then.
             grid: self.restored_grid.unwrap_or(self.layout.grid.is_some()),
@@ -529,6 +530,7 @@ impl Filmstrip {
         self.suspend_view();
         self.focus = view.focus;
         self.selection = view.selection;
+        self.marquee = view.marquee;
         self.indicator = view.indicator;
         self.indicator.resume();
         self.card_paths.clear();
@@ -1543,6 +1545,11 @@ impl Filmstrip {
                     let sweep = self.marquee.update(
                         ui,
                         screen,
+                        if content_extent > viewport.size()[usize::from(grid)] {
+                            rail
+                        } else {
+                            Rect::NOTHING
+                        },
                         origin,
                         range.clone(),
                         &card_rect,
@@ -1665,7 +1672,9 @@ impl Filmstrip {
                         let deleted = self.held_deleted.as_ref() == Some(&item.path);
                         let rect = response.rect;
                         let preview = self.previews.get(&item.path);
-                        if !self.reference && selected == Some(index) {
+                        let current = !self.reference && selected == Some(index);
+                        let marked = self.marquee.contains(&item.path);
+                        if current || marked {
                             let density = ui.ctx().pixels_per_point();
                             let bounds = if item.kind != MediaKind::Audio
                                 && matches!(preview, Some(Ok(_)))
@@ -1680,12 +1689,22 @@ impl Filmstrip {
                             } else {
                                 rect
                             };
-                            ui.painter().rect_stroke(
-                                bounds.expand(3.0 / density),
-                                0.0,
-                                egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
-                                egui::StrokeKind::Outside,
-                            );
+                            let border = bounds.expand(3.0 / density);
+                            if marked {
+                                ui.painter().rect_filled(
+                                    border.expand(1.),
+                                    0.,
+                                    crate::gallery_rail::thumb_color(),
+                                );
+                            }
+                            if current {
+                                ui.painter().rect_stroke(
+                                    border,
+                                    0.0,
+                                    egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
+                                    egui::StrokeKind::Outside,
+                                );
+                            }
                         }
                         match preview {
                             Some(Ok((texture, duration))) => {
@@ -1738,9 +1757,6 @@ impl Filmstrip {
                             None => {
                                 ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
                             }
-                        }
-                        if self.marquee.contains(&item.path) {
-                            towavue_runtime_windows::paint_selection_outline(ui.painter(), rect);
                         }
                         if !deleted && sweep.is_none() {
                             crate::thumbnail_menu::show(

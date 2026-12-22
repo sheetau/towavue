@@ -14266,8 +14266,13 @@ where
                     );
                 }
                 self.file_drop.position = at;
+                if matches!(
+                    events.first(),
+                    Some(WindowEvent::DroppedFile(_) | WindowEvent::HoveredFileCancelled)
+                ) {
+                    self.end_drop_hover();
+                }
                 if self.try_transfer(&events) {
-                    self.file_drop.hovering = false;
                     self.file_drop.position = None;
                     return;
                 }
@@ -14680,9 +14685,8 @@ where
             }
             WindowEvent::HoveredFileCancelled => {
                 self.leave_transfer(false);
-                self.file_drop.hovering = false;
+                self.end_drop_hover();
                 self.seal_dropped_paths();
-                self.request_redraw();
             }
             WindowEvent::DroppedFile(path) => self.enqueue_dropped_path(path),
             WindowEvent::Resized(size) => self.resize_window(size),

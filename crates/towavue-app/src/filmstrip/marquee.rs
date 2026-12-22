@@ -10,6 +10,8 @@ pub(super) struct Selection {
     anchor: Option<(egui::Pos2, Range<usize>)>,
     sweep_frame: Option<u64>,
     dragged: bool,
+    click: Option<egui::PointerButton>,
+    folder: Option<PathBuf>,
 }
 
 impl Filmstrip {
@@ -26,19 +28,52 @@ impl Filmstrip {
 }
 
 impl Selection {
+    // Park only completed membership, never a pointer capture. A restored tab
+    // may have a fresh instance/generation and a reordered folder snapshot.
+    pub(super) fn park(&mut self) -> Self {
+        Self {
+            paths: std::mem::take(&mut self.paths),
+            source: self.source,
+            folder: self.folder.take(),
+            ..Default::default()
+        }
+    }
+
     pub(super) fn bind(
         &mut self,
         owner: Option<Owner>,
         scope: Scope,
         snapshot: Option<&FolderSnapshot>,
     ) {
-        let key = snapshot.map(|s| (owner, scope, s.generation));
-        if self.source != key {
-            *self = Self {
-                source: key,
-                ..Default::default()
-            };
+        let Some(listing) = snapshot else {
+            self.click = None;
+            self.anchor = None;
+            return;
+        };
+        let key = (owner, scope, listing.generation);
+        if self.source == Some(key) && self.folder.as_ref() == Some(&listing.folder_path) {
+            return;
         }
+        // Tab activation may first show a cached listing and then publish
+        // a refreshed generation. Revalidate paths on either transition.
+        let same_listing = self.source.is_some_and(|(old, previous, _)| {
+            old.map(|o| o.tab) == owner.map(|o| o.tab) && previous == scope
+        }) && self.folder.as_ref() == Some(&listing.folder_path);
+        let mut next = Self {
+            source: Some(key),
+            folder: Some(listing.folder_path.clone()),
+            ..Default::default()
+        };
+        if same_listing && !self.paths.is_empty() {
+            let selected: std::collections::HashSet<_> = self.paths.drain(..).collect();
+            next.paths = listing
+                .items
+                .iter()
+                .filter(|item| selected.contains(&item.path))
+                .map(|item| item.path.clone())
+                .collect();
+        }
+        *self = next;
     }
 
     pub(super) fn contains(&self, path: &Path) -> bool {
@@ -54,6 +89,7 @@ impl Selection {
         &mut self,
         ui: &egui::Ui,
         screen: Rect,
+        rail: Rect,
         origin: egui::Pos2,
         range: Range<usize>,
         card: &impl Fn(usize) -> Rect,
@@ -67,6 +103,7 @@ impl Selection {
             || !ctx.input(|i| i.focused)
         {
             self.anchor = None;
+            self.click = None;
             return None;
         }
         let threshold = ctx.options(|o| o.input_options.max_click_dist);
@@ -88,15 +125,29 @@ impl Selection {
                 p.interact_pos(),
             )
         });
-        if let Some(at) = press.filter(|p| screen.contains(*p)) {
-            if !range
-                .clone()
-                .any(|i| card(i).contains(at) && self.contains(&snapshot.items[i].path))
+        if let Some(at) = press {
+            self.dragged = false;
+            let inside = screen.contains(at) && !rail.contains(at);
+            self.click = inside.then_some(if secondary {
+                egui::PointerButton::Secondary
+            } else {
+                egui::PointerButton::Primary
+            });
+            self.anchor = (inside && secondary).then(|| ((at - origin).to_pos2(), range.clone()));
+        }
+        if let Some(button) = self.click
+            && ctx.input(|i| i.pointer.button_released(button))
+        {
+            self.click = None;
+            if !self.dragged
+                && ctx.input(|i| i.pointer.button_clicked(button))
+                && let Some(at) = point.filter(|p| screen.contains(*p) && !rail.contains(*p))
+                && !range
+                    .clone()
+                    .any(|i| card(i).contains(at) && self.contains(&snapshot.items[i].path))
             {
                 self.paths.clear();
             }
-            self.dragged = false;
-            self.anchor = secondary.then(|| ((at - origin).to_pos2(), range.clone()));
         }
         if !down && !released {
             self.anchor = None;

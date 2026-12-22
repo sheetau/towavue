@@ -682,7 +682,7 @@ impl WindowHost {
                 .is_some_and(|t| t.same_drag(receiver))
         {
             if let Some(app) = self.windows.get_mut(&key) {
-                app.file_drop.hovering = false;
+                app.end_drop_hover();
                 app.leave_transfer(true);
             }
             return false;
@@ -782,6 +782,7 @@ impl WindowHost {
                             .as_ref()
                             .is_some_and(|t| t.sender == Some(key))
                         {
+                            app.end_drop_hover();
                             app.leave_transfer(true);
                         }
                     }

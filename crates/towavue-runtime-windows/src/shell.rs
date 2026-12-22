@@ -148,8 +148,14 @@ enum Completion {
     Browser(crate::folder_browser::FolderListing),
 }
 
+struct PropertyRequest {
+    files: Vec<PathBuf>,
+    failed: Box<dyn FnOnce() + Send>,
+}
+
 #[derive(Default)]
 struct Mailbox {
+    properties: std::collections::VecDeque<PropertyRequest>,
     generation: u64,
     pending: Option<Request>,
     outstanding: Option<Request>,
@@ -214,6 +220,22 @@ impl FolderOrderProvider {
         })
         .map_err(|_| FolderOrderError::WorkerStopped)?;
         Ok(Self { shared })
+    }
+
+    /// Queue separately from replaceable folder enumerations. The Shell can
+    /// return from SHMultiFileProperties before it requests the selection
+    /// through COM. Its originating STA must still be alive and pumping.
+    pub fn show_properties(&self, files: Vec<PathBuf>, failed: impl FnOnce() + Send + 'static) {
+        let (mutex, ready) = &*self.shared;
+        mutex
+            .lock()
+            .expect("Shell mailbox")
+            .properties
+            .push_back(PropertyRequest {
+                files,
+                failed: Box::new(failed),
+            });
+        ready.signal();
     }
 
     pub fn media_order(&self) -> ListingOrder {
@@ -380,6 +402,7 @@ fn run_requests(
     mut resolve: impl FnMut(&Path, u64, bool, Option<FolderNavigation>, bool) -> Option<Completion>,
 ) {
     let (mutex, ready) = &*shared;
+    let mut properties_sta = None;
     loop {
         if mutex.lock().expect("Shell mailbox").closed {
             return;
@@ -387,13 +410,31 @@ fn run_requests(
         // SAFETY: pump only this worker's queue, outside the mailbox lock. Shell/COM may
         // retain apartment-affine helper windows after a folder snapshot has completed.
         unsafe { pump_messages() };
-        let request = {
+        let (properties, request) = {
             let mut mailbox = mutex.lock().expect("Shell mailbox");
             if mailbox.closed {
                 return;
             }
-            mailbox.pending.take()
+            (mailbox.properties.pop_front(), mailbox.pending.take())
         };
+        if let Some(property) = properties {
+            // Lazy initialization also covers fixed listing orders that never
+            // instantiate a Shell view. Balance this reference on worker exit.
+            if !properties_sta.get_or_insert_with(ShellApartment::new).0
+                || property_selection(&property.files)
+                    .and_then(|data| {
+                        // SAFETY: data was built on this STA. The Shell retains
+                        // its own COM reference for the asynchronous sheet.
+                        unsafe { windows::Win32::UI::Shell::SHMultiFileProperties(&data, 0) }
+                    })
+                    .is_err()
+            {
+                (property.failed)();
+            }
+            if request.is_none() {
+                continue;
+            }
+        }
         let Some(request) = request else {
             ready.wait();
             continue;
@@ -1298,15 +1339,49 @@ pub(crate) fn natural_path_cmp(left: &Path, right: &Path) -> Ordering {
     }
 }
 
+/// The properties handler needs a real parent folder in CFSTR_SHELLIDLIST.
+/// A desktop-relative array can still support drag and copy while producing
+/// the Desktop "properties not available" dialog for the very same files.
+pub(crate) fn property_selection(
+    paths: &[PathBuf],
+) -> windows::core::Result<windows::Win32::System::Com::IDataObject> {
+    use windows::Win32::{
+        Foundation::E_INVALIDARG,
+        UI::Shell::{ILFindChild, ILRemoveLastID, SHCreateDataObject},
+    };
+    let ids = selection_ids(paths)?;
+    let parent = parse_path(&paths[0]).ok_or(E_INVALIDARG)?;
+    // SAFETY: shorten only the separate, owned list. Relative pointers borrow
+    // the unmodified absolute lists until SHCreateDataObject copies them.
+    unsafe {
+        while ILRemoveLastID(Some(parent.0)).as_bool() {
+            let children = ids
+                .iter()
+                .map(|id| ILFindChild(parent.as_ptr(), id.as_ptr()).cast_const())
+                .collect::<Vec<_>>();
+            if children.iter().all(|id| !id.is_null()) {
+                return SHCreateDataObject(Some(parent.as_ptr()), Some(&children), None);
+            }
+        }
+    }
+    Err(E_INVALIDARG.into())
+}
+
 /// Bind absolute identities together, including Gallery items from different
 /// directories. The returned data object stays on its caller's OLE STA.
 pub(crate) fn file_selection(
     paths: &[PathBuf],
 ) -> windows::core::Result<windows::Win32::System::Com::IDataObject> {
-    use windows::Win32::{
-        Foundation::E_INVALIDARG,
-        UI::Shell::{BHID_DataObject, SHCreateShellItemArrayFromIDLists},
-    };
+    use windows::Win32::UI::Shell::{BHID_DataObject, SHCreateShellItemArrayFromIDLists};
+    let ids = selection_ids(paths)?;
+    let raw = ids.iter().map(OwnedPidl::as_ptr).collect::<Vec<_>>();
+    // SAFETY: each absolute PIDL lives through both calls. The array and
+    // data object acquire their own references before the inputs are freed.
+    unsafe { SHCreateShellItemArrayFromIDLists(&raw)?.BindToHandler(None, &BHID_DataObject) }
+}
+
+fn selection_ids(paths: &[PathBuf]) -> windows::core::Result<Vec<OwnedPidl>> {
+    use windows::Win32::Foundation::E_INVALIDARG;
     if paths.is_empty() {
         return Err(E_INVALIDARG.into());
     }
@@ -1322,10 +1397,7 @@ pub(crate) fn file_selection(
             parse_path(path).ok_or(E_INVALIDARG)
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let raw = ids.iter().map(OwnedPidl::as_ptr).collect::<Vec<_>>();
-    // SAFETY: each absolute PIDL lives through both calls. The array and
-    // data object acquire their own references before the inputs are freed.
-    unsafe { SHCreateShellItemArrayFromIDLists(&raw)?.BindToHandler(None, &BHID_DataObject) }
+    Ok(ids)
 }
 
 fn parse_path(path: &Path) -> Option<OwnedPidl> {
@@ -1552,6 +1624,26 @@ pub(crate) unsafe fn pump_messages() {
 mod tests {
     mod lifetime_tests;
     pub(super) mod saved_order_tests;
+    #[test]
+    fn rejected_property_requests_are_independent_of_navigation_generations() {
+        let provider = super::FolderOrderProvider::new().expect("Shell worker");
+        let (tx, rx) = std::sync::mpsc::channel();
+        for i in 0..2 {
+            let sent = tx.clone();
+            provider.show_properties(Vec::new(), move || {
+                let _ = sent.send(i);
+            });
+            provider.request(None);
+        }
+        for i in 0..2 {
+            assert_eq!(
+                rx.recv_timeout(std::time::Duration::from_secs(5))
+                    .expect("reply"),
+                i
+            );
+        }
+    }
+
     #[test]
     fn missing_reveal_target_reports_failure_without_opening_explorer() {
         let path = std::env::temp_dir()

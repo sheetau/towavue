@@ -116,7 +116,13 @@ impl FileOperationBatch {
                         OleInitialize(None)?;
                     }
                     let _sta = crate::dialog::DialogApartment;
-                    crate::dialog::replace_existing(HWND(handle as *mut _), language, pairs, moving)
+                    crate::dialog::replace_existing(
+                        HWND(handle as *mut _),
+                        language,
+                        pairs,
+                        moving,
+                        batch.0.sources.iter().map(|f| f.path()),
+                    )
                 })
             },
             notify,

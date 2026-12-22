@@ -25,6 +25,21 @@ fn shell_files_copy_as_a_batch_without_mutating_sources_or_unapproved_destinatio
         let data = selection_data(&files)?;
         assert!(description::write_copy_effect(&data));
         assert_eq!(read(&data).expect("mixed-folder Shell selection"), files);
+        let sheet = crate::shell::property_selection(&files)?;
+        // Properties consumes Shell IDList Array, independently of CF_HDROP.
+        // SAFETY: the array and its source live on this test STA.
+        unsafe {
+            use windows::Win32::UI::Shell::{
+                IShellItemArray, SHCreateShellItemArrayFromDataObject,
+            };
+            let array: IShellItemArray = SHCreateShellItemArrayFromDataObject(&sheet)?;
+            assert_eq!(array.GetCount()?, 2);
+            for (i, path) in files.iter().enumerate() {
+                let item = array.GetItemAt(i as u32)?;
+                assert_eq!(item.Compare(&file_item(path)?, 0)?, 0);
+            }
+        }
+        drop(sheet);
         drop(data);
         fs::remove_file(second)?;
     }

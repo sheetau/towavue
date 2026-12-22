@@ -528,9 +528,9 @@ fn grid_cells_match_gallery_pitch_and_preserve_end_padding() {
 }
 
 #[test]
-fn secondary_sweep_selects_in_listing_order_and_clears_on_an_outside_press() {
+fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
     let Some(root) = crate::tests::isolated_test_root(
-        "filmstrip::grid_tests::secondary_sweep_selects_in_listing_order_and_clears_on_an_outside_press",
+        "filmstrip::grid_tests::secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click",
     ) else {
         return;
     };
@@ -592,21 +592,59 @@ fn secondary_sweep_selects_in_listing_order_and_clears_on_an_outside_press() {
     let paths = strip.selected_files(&path).expect("group");
     assert_eq!(paths, [path.clone(), root.join("second.png")]);
     assert_eq!(strip.selected_files(&paths[1]), Some(paths));
+    let blank = egui::pos2(20., 20.);
+    let end = blank + egui::vec2(60., 0.);
+    let primary = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
     frame(
         &mut strip,
         &context,
         &snapshot,
         0.4,
-        vec![PointerMoved(c), button(c, true)],
+        vec![PointerMoved(blank), primary(blank, true)],
     );
-    assert!(strip.selected_files(&path).is_none());
+    assert!(strip.selected_files(&path).is_some());
+    frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        0.45,
+        vec![PointerMoved(end)],
+    );
     frame(
         &mut strip,
         &context,
         &snapshot,
         0.5,
-        vec![PointerMoved(a), button(a, false)],
+        vec![primary(end, false)],
     );
-    assert!(strip.clear_selection());
+    assert!(strip.selected_files(&path).is_some());
+    let view = strip.take_view();
+    assert!(strip.selected_files(&path).is_none());
+    strip.restore_view(view);
+    snapshot.generation += 1;
+    frame(&mut strip, &context, &snapshot, 0.6, vec![]);
+    assert!(strip.selected_files(&path).is_some());
+    snapshot.generation += 1;
+    snapshot.items.swap(0, 1);
+    frame(&mut strip, &context, &snapshot, 0.65, vec![]);
+    assert_eq!(
+        strip.selected_files(&path).expect("refreshed selection"),
+        [root.join("second.png"), path.clone()]
+    );
+    frame(
+        &mut strip,
+        &context,
+        &snapshot,
+        0.7,
+        vec![PointerMoved(c), button(c, true)],
+    );
+    assert!(strip.selected_files(&path).is_some());
+    frame(&mut strip, &context, &snapshot, 0.8, vec![button(c, false)]);
+    assert!(strip.selected_files(&path).is_none());
     assert!(!strip.clear_selection());
 }

@@ -3,21 +3,156 @@ use super::Language;
 
 mod spanish;
 
-pub fn file_conflicts(language: Language, count: usize) -> String {
+/// Total operation size and eligible conflicts can differ, even for a single
+/// named conflict. Keep the action labels tied to the latter.
+pub struct FileConflicts {
+    pub title: &'static str,
+    pub operation: String,
+    pub message: String,
+    pub replace: &'static str,
+    pub skip: &'static str,
+}
+
+pub fn file_conflicts(
+    language: Language,
+    moving: bool,
+    total: usize,
+    source: Option<&str>,
+    dest: &str,
+    count: usize,
+    name: &str,
+) -> FileConflicts {
+    let one = count == 1;
+    let n = total;
     match language {
         Language::English => {
-            format!("The destination already contains {count} files with matching names.")
+            let action = if moving { "Moving" } else { "Copying" };
+            let items = if n == 1 { "item" } else { "items" };
+            let from = source.unwrap_or("multiple folders");
+            FileConflicts {
+                title: "Replace or Skip Files",
+                operation: format!("{action} {n} {items} from {from} to {dest}"),
+                message: if one {
+                    format!("The destination already has a file named {name}")
+                } else {
+                    format!("The destination has {count} files with the same names")
+                },
+                replace: if one {
+                    "Replace the file in the destination"
+                } else {
+                    "Replace the files in the destination"
+                },
+                skip: if one {
+                    "Skip this file"
+                } else {
+                    "Skip these files"
+                },
+            }
         }
         Language::Japanese => {
-            format!("同じ名前のファイルが {count} 件あります。まとめて置換またはスキップします。")
+            let action = if moving { "移動" } else { "コピー" };
+            let from = source.unwrap_or("複数のフォルダー");
+            FileConflicts {
+                title: "ファイルの置き換えまたはスキップ",
+                operation: format!("{from} から {dest} へ {n} 個の項目を{action}中"),
+                message: if one {
+                    format!("{action}先には既に「{name}」があります")
+                } else {
+                    format!("{action}先に同じ名前のファイルが {count} 個あります")
+                },
+                replace: if moving {
+                    "移動先のファイルを置き換える"
+                } else {
+                    "コピー先のファイルを置き換える"
+                },
+                skip: if one {
+                    "このファイルをスキップ"
+                } else {
+                    "これらのファイルをスキップ"
+                },
+            }
         }
         Language::Russian => {
-            format!("Файлов с совпадающими именами: {count}. Выберите действие для всех.")
+            let action = if moving {
+                "Перемещение"
+            } else {
+                "Копирование"
+            };
+            let from = source.unwrap_or("нескольких папок");
+            FileConflicts {
+                title: "Заменить или пропустить файлы",
+                operation: format!("{action} из «{from}» в «{dest}» (объектов: {n})"),
+                message: if one {
+                    format!("В папке назначения уже есть файл «{name}»")
+                } else {
+                    format!("Файлов с такими же именами в папке назначения: {count}")
+                },
+                replace: if one {
+                    "Заменить файл в папке назначения"
+                } else {
+                    "Заменить файлы в папке назначения"
+                },
+                skip: if one {
+                    "Пропустить этот файл"
+                } else {
+                    "Пропустить эти файлы"
+                },
+            }
         }
         Language::Spanish => {
-            format!("Hay {count} archivos con nombres coincidentes. Elige una acción para todos.")
+            let action = if moving { "Moviendo" } else { "Copiando" };
+            let items = if n == 1 { "elemento" } else { "elementos" };
+            let from = source.unwrap_or("varias carpetas");
+            FileConflicts {
+                title: "Reemplazar u omitir archivos",
+                operation: format!("{action} {n} {items} de {from} a {dest}"),
+                message: if one {
+                    format!("Ya hay un archivo llamado «{name}» en el destino")
+                } else {
+                    format!("Hay {count} archivos con los mismos nombres en el destino")
+                },
+                replace: if one {
+                    "Reemplazar el archivo en el destino"
+                } else {
+                    "Reemplazar los archivos en el destino"
+                },
+                skip: if one {
+                    "Omitir este archivo"
+                } else {
+                    "Omitir estos archivos"
+                },
+            }
         }
     }
+}
+
+#[test]
+fn conflict_labels_distinguish_total_files_from_name_matches() {
+    let one = file_conflicts(
+        Language::English,
+        false,
+        1,
+        Some("source"),
+        "out",
+        1,
+        "A.bmp",
+    );
+    assert_eq!(one.operation, "Copying 1 item from source to out");
+    assert_eq!(
+        one.message,
+        "The destination already has a file named A.bmp"
+    );
+    assert_eq!(one.skip, "Skip this file");
+    let many = file_conflicts(Language::English, true, 3, None, "out", 2, "A.bmp");
+    assert_eq!(
+        many.operation,
+        "Moving 3 items from multiple folders to out"
+    );
+    assert_eq!(
+        many.message,
+        "The destination has 2 files with the same names"
+    );
+    assert_eq!(many.replace, "Replace the files in the destination");
 }
 
 pub fn calendar_day(language: Language, name: &str, year: u16, month: u16, day: u16) -> String {

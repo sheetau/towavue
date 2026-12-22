@@ -361,7 +361,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 use towavue_runtime_windows::file_clipboard::Action as Shell;
                 match intent.action {
                     Action::Original => self.start_shell(Shell::CopySelection(paths)),
-                    Action::Properties => self.start_shell(Shell::SelectionProperties(paths)),
+                    Action::Properties => {
+                        let notify = self.notify.clone();
+                        self.folder_order.show_properties(paths, move || {
+                            notify(AppEvent::ShellFiles(
+                                original_files::Phase::Other,
+                                towavue_runtime_windows::file_clipboard::Outcome::Failed,
+                            ));
+                        });
+                    }
                     Action::Copy => {
                         if let Some(ctx) = &self.ui_context {
                             ctx.copy_text(

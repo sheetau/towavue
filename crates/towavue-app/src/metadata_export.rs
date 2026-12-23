@@ -243,10 +243,15 @@ impl MetadataDialog {
                         let response = ui
                             .scope(|ui| {
                                 chrome::flat_buttons(ui);
-                                ui.radio_value(&mut draft.mode, mode, label)
+                                let mut response =
+                                    chrome::menu_radio(ui, draft.mode == mode, label);
+                                if response.clicked() && draft.mode != mode {
+                                    draft.mode = mode;
+                                    response.mark_changed();
+                                }
+                                response
                             })
-                            .inner
-                            .on_hover_cursor(egui::CursorIcon::PointingHand);
+                            .inner;
                         reveal_focus(&response);
                     }
                     if draft.mode == Mode::Set {

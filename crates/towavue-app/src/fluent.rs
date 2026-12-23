@@ -78,6 +78,19 @@ pub(crate) fn render(kind: Kind, size: u32, logical_size: f32) -> Option<Pixmap>
     };
     let scale = size as f32 / extent;
     let mut transform = Transform::from_scale(scale, scale).pre_translate(-origin, -origin);
+    if kind == Kind::Checkmark {
+        // Enlarge the ink inside the same slot. The long arm runs from
+        // (5.5, 11.54) to (13.5, 4). Make it a 45-degree diagonal through
+        // pixel centers so its coverage stays constant along the stroke.
+        let sx = size as f32 / 15.0;
+        let sy = sx * 8.0 / 7.54;
+        let center = size as f32 * 0.5;
+        let x = center - 8.0 * sx;
+        let tip_x = center + 5.5 * sx;
+        let tip_y = center - 3.75 * sy;
+        let y = (tip_x + tip_y).round() - tip_x - 4.0 * sy;
+        transform = Transform::from_scale(sx, sy).post_translate(x, y);
+    }
     if kind == Kind::Add {
         let offset = add_offset(size);
         transform = transform.post_translate(offset, offset);
@@ -193,6 +206,28 @@ pub(crate) fn painted<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkmarks_keep_a_sharp_diagonal_inside_both_slots() {
+        for size in [12, 15, 16, 18, 20, 21, 24, 28, 32] {
+            let mark = render(Kind::Checkmark, size, 16.0).expect("checkmark");
+            let alpha = |x, y| mark.pixel(x, y).expect("pixel").alpha();
+            for i in 0..size {
+                assert_eq!(
+                    alpha(0, i) | alpha(size - 1, i) | alpha(i, 0) | alpha(i, size - 1),
+                    0
+                );
+            }
+            // A 45-degree stroke through pixel centers has an unbroken core.
+            let diagonal = size + (size as f32 / 10.0).round() as u32 - 1;
+            for x in size / 2..size * 3 / 4 {
+                assert!(
+                    alpha(x, diagonal - x) >= 180,
+                    "weak stroke at {size}px, x={x}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn add_arms_are_centered_on_whole_pixels() {

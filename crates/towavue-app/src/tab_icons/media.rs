@@ -4,6 +4,7 @@ use tiny_skia::{FillRule, LineCap, LineJoin, Paint, PathBuilder, Pixmap, Stroke,
 
 pub(super) fn color(kind: Kind) -> Option<Color32> {
     Some(match kind {
+        Kind::Frame => Color32::from_gray(0x92),
         Kind::Image => Color32::from_rgb(0x14, 0x7e, 0xff),
         Kind::Video => Color32::from_rgb(0x7b, 0x3d, 0xff),
         Kind::Audio => Color32::from_rgb(0xff, 0x3d, 0x4d),
@@ -12,9 +13,7 @@ pub(super) fn color(kind: Kind) -> Option<Color32> {
 }
 
 pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, tint: Color32) -> bool {
-    let color = if kind == Kind::Frame {
-        tint
-    } else if let Some(color) = color(kind) {
+    let color = if let Some(color) = color(kind) {
         color.gamma_multiply(f32::from(tint.a()) / 255.0)
     } else {
         return false;

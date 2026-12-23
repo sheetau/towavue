@@ -62,10 +62,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reference_frame_stays_bright_on_an_inactive_tab() {
+    fn reference_frame_keeps_its_color_in_tabs_and_palette() {
         let context = crate::fonts::test_context();
         context.global_style_mut(crate::chrome::style);
         let rect = Rect::from_min_size(egui::pos2(10., 10.), egui::vec2(180., 28.));
+        for tint in [crate::chrome::MUTED, crate::chrome::FOREGROUND] {
+            let output = context.run_ui(Default::default(), |ui| {
+                paint(ui, rect, Kind::Frame, tint);
+            });
+            assert!(output.shapes.iter().any(|s| matches!(&s.shape,
+                egui::Shape::Mesh(m) if m.vertices.iter().all(|v| v.color == Color32::from_gray(0x92))
+            )));
+        }
         for active in [false, true] {
             let output = context.run_ui(Default::default(), |ui| {
                 crate::chrome::tab_title_with_icon(
@@ -88,7 +96,7 @@ mod tests {
             assert!(
                 icon.vertices
                     .iter()
-                    .all(|v| v.color == crate::chrome::FOREGROUND)
+                    .all(|v| v.color == Color32::from_gray(0x92))
             );
         }
     }

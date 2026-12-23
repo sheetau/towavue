@@ -44,11 +44,7 @@ pub fn tab_title_layout(
             ui,
             slot,
             kind,
-            crate::tab_icons::title_color(
-                ui,
-                &response,
-                active || kind == crate::fluent::Kind::Frame,
-            ),
+            crate::tab_icons::title_color(ui, &response, active),
         );
         Rect::from_min_max(egui::pos2(slot.right(), rect.top()), rect.max)
     } else {

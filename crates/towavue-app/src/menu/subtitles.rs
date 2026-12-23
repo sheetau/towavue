@@ -64,8 +64,7 @@ pub(super) fn submenu(
                     .map(|label| sizing::text_width(ui, text(ui.ctx(), label))),
                 )
                 .fold(120.0, f32::max)
-                + ui.spacing().icon_width
-                + ui.spacing().icon_spacing
+                + ui.spacing().interact_size.y
                 + 2.0 * ui.spacing().button_padding.x
                 + ui.spacing().scroll.bar_width;
             let width = natural

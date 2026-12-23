@@ -42,7 +42,23 @@ pub(crate) fn menu_checkbox(
     checked: &mut bool,
     label: impl Into<egui::WidgetText>,
 ) -> Response {
-    let label = label.into();
+    choice_row(ui, Choice::Checkbox(checked), label.into())
+}
+
+pub(crate) fn menu_radio(
+    ui: &mut Ui,
+    selected: bool,
+    label: impl Into<egui::WidgetText>,
+) -> Response {
+    choice_row(ui, Choice::Radio(selected), label.into())
+}
+
+enum Choice<'a> {
+    Checkbox(&'a mut bool),
+    Radio(bool),
+}
+
+fn choice_row(ui: &mut Ui, choice: Choice<'_>, label: egui::WidgetText) -> Response {
     let text = label.text().to_owned();
     let height = ui.spacing().interact_size.y;
     let padding = ui.spacing().button_padding.x;
@@ -56,22 +72,38 @@ pub(crate) fn menu_checkbox(
         egui::vec2(height + galley.size().x + 2.0 * padding, height),
         egui::Sense::click(),
     );
-    if response.clicked() {
-        *checked = !*checked;
-        response.mark_changed();
-    }
-    response.widget_info(|| {
-        egui::WidgetInfo::selected(
-            egui::WidgetType::Checkbox,
-            response.enabled(),
-            *checked,
-            &text,
-        )
-    });
+    let (role, selected) = match choice {
+        Choice::Checkbox(checked) => {
+            if response.clicked() {
+                *checked = !*checked;
+                response.mark_changed();
+            }
+            (egui::WidgetType::Checkbox, *checked)
+        }
+        Choice::Radio(selected) => (egui::WidgetType::RadioButton, selected),
+    };
+    response.widget_info(|| egui::WidgetInfo::selected(role, response.enabled(), selected, &text));
     if ui.is_rect_visible(rect) {
         let visuals = ui.style().interact(&response);
         let center = egui::pos2(rect.left() + height * 0.5, rect.center().y);
-        checkbox_mark(ui, &response, center, *checked);
+        if role == egui::WidgetType::RadioButton {
+            // Preserve egui's circle and selection dot in the shared square slot.
+            ui.painter().circle(
+                center,
+                ui.spacing().icon_width * 0.5 + visuals.expansion,
+                visuals.bg_fill,
+                visuals.bg_stroke,
+            );
+            if selected {
+                ui.painter().circle_filled(
+                    center,
+                    ui.spacing().icon_width_inner / 3.0,
+                    visuals.fg_stroke.color,
+                );
+            }
+        } else {
+            checkbox_mark(ui, &response, center, selected);
+        }
         ui.painter().galley(
             egui::pos2(
                 rect.left() + height + padding,
@@ -81,15 +113,6 @@ pub(crate) fn menu_checkbox(
             visuals.fg_stroke.color,
         );
     }
-    choice_response(ui, response)
-}
-
-pub(crate) fn menu_radio(
-    ui: &mut Ui,
-    selected: bool,
-    label: impl Into<egui::WidgetText>,
-) -> Response {
-    let response = ui.radio(selected, label.into());
     choice_response(ui, response)
 }
 
@@ -335,6 +358,44 @@ mod tests {
                         _ => None,
                     })
                     .expect("label");
+                let checkbox_label = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(label) if label.galley.text() == "Checkbox" => {
+                            Some(label)
+                        }
+                        _ => None,
+                    })
+                    .expect("checkbox label");
+                let square = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if r.fill == crate::chrome::BORDER
+                                && r.rect
+                                    .y_range()
+                                    .contains(checkbox_label.visual_bounding_rect().center().y) =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .expect("checkbox square");
+                let ring = circles
+                    .iter()
+                    .max_by(|a, b| a.radius.total_cmp(&b.radius))
+                    .expect("ring");
+                assert_eq!(dot.center, ring.center);
+                assert_eq!(dot.center.x, square.center().x);
+                assert_eq!(dot.center.y, bounds.center().y);
+                assert_eq!(2.0 * ring.radius, square.width());
+                assert_eq!(text.pos.x, checkbox_label.pos.x);
+                assert!(
+                    (bounds.right() - text.pos.x - text.galley.size().x - 5.0).abs()
+                        <= 1.0 / density
+                );
                 assert_eq!(
                     dot.fill,
                     text.override_text_color.unwrap_or(text.fallback_color)

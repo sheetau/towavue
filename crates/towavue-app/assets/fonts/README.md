@@ -1,25 +1,16 @@
-# Bundled UI fonts
+# Bundled UI font
 
-The app embeds Inter for interface text and reads Japanese and other installed text faces from Windows. The baseline sits 745 units below the row center at 2048 units per em, centering Inter's 1490-unit capital height. Each text face uses its own ascent, descent and line gap to align with that baseline. The Japanese fallback moves up by a further 21 units per 2048 em to center the ink of Yu Gothic UI ideographs alongside Inter capitals. These offsets preserve glyph sizes, widths and row heights.
+The app embeds [Zed Sans Extended Regular](zed-sans-extended.ttf) and uses installed Windows fonts for Japanese and other fallback text. The [Zed Fonts 1.2.0 release](https://github.com/zed-industries/zed-fonts/releases/tag/1.2.0) calls the normal-width face “Extended”. Its digits already share an advance of 600 units per 1000 em. The app uses the original font without remapping glyphs.
 
-## Inter
+The shared baseline sits 367.5 units below the row center at 1000 units per em, centering the 735-unit capital height. Each face uses its own ascent, descent and line gap. The Japanese fallback adds a 0.125-point offset to compensate for separate baseline and raster rounding at small sizes.
 
-The [Inter 4.1 release](https://github.com/rsms/inter/releases/tag/v4.1) supplies the original font and [SIL Open Font License 1.1](OFL-Inter.txt), copyright 2016 The Inter Project Authors.
+## Source and verification
+
+Copy `zed-sans-extended.ttf` unchanged from `zed-app-fonts-1.2.0.zip`. The font reports internal version 1.0.0. The [SIL Open Font License 1.1](OFL-Zed-Sans.md) comes from the [same release](https://github.com/zed-industries/zed-fonts/blob/fe25e4b8a101e7b1dd61f68c137cf4759be8b627/LICENSE.md), copyright 2015–2021 Renzhi Li.
 
 | File | SHA-256 |
 | --- | --- |
-| [Original Regular](source/Inter-Regular.ttf) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
-| [Embedded derivative](Inter-Tabular.ttf) | `993a5b4fe16bab8eaa06c4b2b6bbb43ae03c7bc394647602daae32b93b19ae1d` |
+| `zed-app-fonts-1.2.0.zip` | `11ced02d43f122fcc9c5edbe248ff3308d015b038acc2d1743f8da776eabad02` |
+| `zed-sans-extended.ttf` | `7307ee01d2de6ecc403c7c4198e059f2b47ff70efdb8734b40281ec3025fcec6` |
 
-The original is an unchanged copy of `extras/ttf/Inter-Regular.ttf` from `Inter-4.1.zip` (font version `4.001;git-9221beed3`). egui 0.35.0 shapes text with an empty feature list and has no per-font `tnum` setting. The derivative maps U+0030..U+0039 to the original font's `tnum` glyphs, each with an advance of 1328 font units. It preserves the other character mappings, outlines and metrics. The internal family is `Towavue Inter Tabular` and includes copyright and license metadata.
-
-Use the pinned development tool to rebuild or verify the derivative from the retained original.
-
-```powershell
-python -m pip install --target target/font-tools "fonttools==4.59.2"
-$env:PYTHONPATH = (Resolve-Path target/font-tools).Path
-python scripts/prepare-ui-font.py
-python scripts/prepare-ui-font.py --check
-```
-
-Run from the repository root. Ordinary Cargo builds need no Python, font tooling, network access or external font download.
+Run `Get-FileHash -Algorithm SHA256 -LiteralPath crates/towavue-app/assets/fonts/zed-sans-extended.ttf` from the repository root to verify the bundled file. Cargo builds need no font processing or downloads.

@@ -368,11 +368,21 @@ impl Browser {
                 }
                 ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_LG));
                 let content = header.shrink(3.0);
+                let search_id = ui.id().with(("thumbnail_view-search", self.tab));
+                // The idle path can elide ancestors. Reserve the editor and its
+                // controls only while searching, so wider labels still fit.
+                let search_width = if self.restore_search_focus
+                    || crate::browser_controls::search_active(ui, search_id, &self.query)
+                {
+                    26.0 + crate::browser_controls::SEARCH_MIN + 29.0
+                } else {
+                    crate::browser_controls::SEARCH_MIN
+                };
                 let filter_width = crate::browser_controls::filter_width(
                     ui,
                     &self.counts.values,
                     &mut self.filter,
-                    (content.width() - 209.0).max(0.0),
+                    (content.width() - 78.0 - search_width - 2.0).max(0.0),
                 );
                 let filters = Rect::from_min_max(
                     egui::pos2(content.right() - filter_width, content.top()),
@@ -461,7 +471,6 @@ impl Browser {
                         content.bottom(),
                     ),
                 );
-                let search_id = ui.id().with(("thumbnail_view-search", self.tab));
                 self.search_id = Some(search_id);
                 if self.restore_search_focus && ui.is_enabled() {
                     ui.data_mut(|data| data.insert_temp(search_id.with("editing"), true));

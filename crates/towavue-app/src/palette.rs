@@ -730,6 +730,17 @@ impl CommandPalette {
                             r.request.scope != self.search_scope() || r.request.query != query
                         })
                     });
+                // A complete filename does not depend on a selected or indexed folder.
+                if let Some(modifiers) = enter
+                    && let Some(folder) = self.save.as_ref().and_then(|form| form.absolute_folder())
+                {
+                    chosen = Some(Choice::Open(RecentAction::Open(
+                        folder.to_owned(),
+                        RecentKind::Folder,
+                        open_target(modifiers),
+                    )));
+                    return;
+                }
                 if pending && self.picker == PickerMode::Destination && enter.is_some() {
                     let typed = PathBuf::from(self.query.trim());
                     if typed.is_absolute() && !index_order::explicit_expression(self.query.trim()) {

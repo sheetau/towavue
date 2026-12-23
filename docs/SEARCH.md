@@ -39,7 +39,11 @@ The Search Everything command queries the running index, including directories a
 
 In the Windows Open File dialog, use Ctrl or Shift to select multiple files. Select the arrow on the Open button to change the destination. **Open in same tab** accepts one file in a regular tab. In Reference it places one or more images on the canvas. **Open in new window** sends the selection to one window.
 
-In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
+In Save As, enter a file name and choose a folder, or paste a full path in the file name field. A full path overrides the folder selection. Press Enter to save. You can confirm or cancel replacement if the file already exists.
+
+Typing a supported extension updates the format list. Choosing a format changes the extension in the name. If you leave off the extension, the picker adds the selected one. If the extension is unavailable, correct it and try again.
+
+The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
 
 | Expression | Meaning |
 |---|---|

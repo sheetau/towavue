@@ -1634,16 +1634,20 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     );
     assert_eq!(
         palette.save.as_ref().expect("save fields").name,
-        "sample.v2-export"
+        "sample.v2-export.JPEG"
     );
     open_frame_at(
         &context,
         &mut palette,
         OpenSources::default(),
-        vec![egui::Event::Text("copy.v2".into())],
+        vec![egui::Event::Text("copy.v2.png".into())],
         layout,
     );
-    assert_eq!(palette.save.as_ref().expect("edited name").name, "copy.v2");
+    assert_eq!(
+        palette.save.as_ref().expect("edited name").name,
+        "copy.v2.png"
+    );
+    assert_eq!(palette.save.as_ref().expect("save form").extension, "png");
     assert_eq!(palette.selected_path.as_ref(), Some(&folder));
     let (_, choices) = open_frame_at(
         &context,
@@ -1657,6 +1661,85 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     );
     palette.open_everything(false);
     assert!(palette.save.is_none());
+}
+
+#[test]
+fn full_save_path_overrides_a_pending_folder_search_and_keeps_the_typed_alias() {
+    let context = crate::fonts::test_context();
+    context.global_style_mut(crate::chrome::style);
+    let mut palette = CommandPalette::default();
+    palette.open_save(
+        "sample.bmp",
+        Path::new(""),
+        towavue_runtime_windows::SavePickerFormats {
+            extensions: vec!["png", "jpeg", "jpg"],
+            initial: "png".into(),
+        },
+    );
+    assert_eq!(palette.save.as_ref().expect("save form").name, "sample.png");
+    palette.query = "unsettled".into();
+    let mut frame = |events| {
+        open_frame_at(
+            &context,
+            &mut palette,
+            OpenSources {
+                can_search: true,
+                ..Default::default()
+            },
+            events,
+            (egui::vec2(640.0, 480.0), 28.0, 1.0),
+        )
+    };
+    frame(vec![]);
+    frame(vec![]);
+    let file = Path::new(r"C:\Unindexed folder\夏.v2.JPEG");
+    frame(vec![egui::Event::Paste(format!("\"{}\"", file.display()))]);
+    let (_, choices) = frame(vec![key(egui::Key::Enter, egui::Modifiers::NONE)]);
+    assert!(
+        matches!(choices.as_slice(), [Choice::Open(RecentAction::Open(path, RecentKind::Folder, _))] if Some(path.as_path()) == file.parent())
+    );
+    assert_eq!(palette.save.as_ref().expect("save form").extension, "JPEG");
+    assert_eq!(
+        palette.native_save_hint(),
+        Some(("夏.v2.JPEG".into(), Some(file.to_owned())))
+    );
+    let form = palette.save.as_mut().expect("save form");
+    let fallback = Path::new(r"C:\Fallback");
+    for invalid in [r"sub\file.png", r"C:foo.png", r"C:\Folder\", "file.", ""] {
+        form.name = invalid.into();
+        assert!(form.target(fallback).is_err(), "{invalid}");
+    }
+    form.name = "no suffix".into();
+    assert_eq!(
+        form.target(fallback).expect("supported save target"),
+        (fallback, "no suffix", "JPEG")
+    );
+    form.name = r"\\server\share\dir.with.dots\ref.unknown".into();
+    assert!(matches!(
+        form.target(fallback),
+        Err(Text::NativeChooseSupportedType)
+    ));
+    form.name = r"\\server\share\dir.with.dots\ref.jpg".into();
+    assert_eq!(
+        form.target(fallback).expect("supported save target"),
+        (Path::new(r"\\server\share\dir.with.dots"), "ref", "jpg")
+    );
+    palette.open_save(
+        "Untitled.ref",
+        fallback,
+        towavue_runtime_windows::SavePickerFormats {
+            extensions: vec!["ref"],
+            initial: "ref".into(),
+        },
+    );
+    let form = palette.save.as_mut().expect("save form");
+    form.name = "Untitled.png".into();
+    assert!(form.target(fallback).is_err());
+    form.name = "Untitled".into();
+    assert_eq!(
+        form.target(fallback).expect("supported save target"),
+        (fallback, "Untitled", "ref")
+    );
 }
 
 #[test]
@@ -1766,6 +1849,7 @@ fn save_extension_popup_accepts_a_pointer_choice_above_the_palette() {
         frame(vec![button(row, true)]);
         frame(vec![button(row, false)]);
         assert_eq!(palette.save.as_ref().expect("open form").extension, "png");
+        assert_eq!(palette.save.as_ref().expect("save form").name, "sample.png");
     }
 }
 

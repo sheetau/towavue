@@ -84,9 +84,9 @@ fn save_picker_workers_and_host_publish_the_selected_destination() {
     let app = host.windows.get_mut(&owner).expect("owner");
     let form = app.palette.save.as_mut().expect("fields");
     assert_eq!(form.extension, "bmp");
-    assert_eq!(form.name, "sample-export");
-    form.name = "sample".into();
-    app.submit_save_picker(root.clone());
+    assert_eq!(form.name, "sample-export.bmp");
+    form.name = source.to_string_lossy().into_owned();
+    app.submit_save_picker(root.join("ignored-folder"));
     let original = std::fs::read(&source).expect("source");
     let serial = app.source_save.serial;
     while host.windows[&owner]
@@ -112,7 +112,7 @@ fn save_picker_workers_and_host_publish_the_selected_destination() {
         .save
         .as_mut()
         .expect("return to save fields")
-        .name = "copy.v2".into();
+        .name = "copy.v2.bmp".into();
     // Drive the complete UI: the pending native-dialog intent blocks background
     // controls throughout these frames but must leave the picker's popup interactive.
     let context = fonts::test_context();

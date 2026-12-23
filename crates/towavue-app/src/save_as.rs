@@ -197,13 +197,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(form) = &self.palette.save else {
             return;
         };
+        let (folder, stem, extension) = match form.target(&path) {
+            Ok(target) => target,
+            Err(message) => {
+                self.set_status(message.in_language(language).into());
+                self.request_redraw();
+                return;
+            }
+        };
         let serial = picker.serial;
         let notify = Arc::clone(&self.notify);
         match towavue_runtime_windows::check_save_picker_target(
             language,
-            path,
-            form.name.clone(),
-            form.extension.clone(),
+            folder.to_owned(),
+            stem.to_owned(),
+            extension.to_owned(),
             move |result| notify(AppEvent::SavePickerChecked(serial, result)),
         ) {
             Ok(()) => picker.stage = PickerStage::Checking,

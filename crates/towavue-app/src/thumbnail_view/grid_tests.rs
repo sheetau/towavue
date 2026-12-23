@@ -114,6 +114,78 @@ fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
 }
 
 #[test]
+fn history_reorders_keep_the_slot_and_offset_until_explicit_reveal() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "thumbnail_view::grid_tests::history_reorders_keep_the_slot_and_offset_until_explicit_reveal",
+    ) else {
+        return;
+    };
+    let mut snapshot = FolderSnapshot {
+        folder_identity: towavue_core::ShellIdentity::new(vec![]),
+        folder_path: root.clone(),
+        items: (0..100)
+            .map(|index| towavue_core::FolderMediaItem {
+                identity: towavue_core::ShellIdentity::new(vec![]),
+                path: root.join(format!("item-{index}.png")),
+                kind: MediaKind::Image,
+            })
+            .collect(),
+        sort_columns: vec![],
+        source: towavue_core::FolderSnapshotSource::NaturalNameFallback,
+        generation: 1,
+        captured_at: std::time::SystemTime::now(),
+    };
+
+    for grid in [true, false] {
+        let context = crate::fonts::test_context();
+        let mut strip = ThumbnailView::new(
+            PreviewCache::new(root.join(format!("cache-{grid}"))).expect("cache"),
+            || {},
+        )
+        .expect("strip");
+        strip.browse_scope = crate::thumbnail_menu::Scope::Gallery;
+        strip.grid_mode = grid;
+        let paint = |strip: &mut ThumbnailView, snapshot: &FolderSnapshot, time| {
+            strip.timeline = Some(std::sync::Arc::new(crate::gallery::Timeline::new(
+                vec![Some((2026, 12, 23)); snapshot.items.len()],
+            )));
+            frame(strip, &context, snapshot, time, vec![]);
+        };
+        paint(&mut strip, &snapshot, 0.);
+        strip.gallery_index = Some(9);
+        strip.scroll_offset = 215.;
+        strip.surrender_card_focus(Some(&context));
+        paint(&mut strip, &snapshot, 0.1);
+        let view = strip.take_view();
+        snapshot.items.rotate_left(1);
+        snapshot.generation += 1;
+        strip.restore_view(view);
+        paint(&mut strip, &snapshot, 0.2);
+        assert_eq!(
+            strip.selected_path(),
+            Some(snapshot.items[9].path.as_path())
+        );
+        assert!((strip.scroll_offset - 215.).abs() < 1.);
+        snapshot.items.rotate_left(1);
+        snapshot.generation += 1;
+        paint(&mut strip, &snapshot, 0.3);
+        assert_eq!(
+            strip.selected_path(),
+            Some(snapshot.items[9].path.as_path())
+        );
+        assert!((strip.scroll_offset - 215.).abs() < 1.);
+        let mut short = snapshot.clone();
+        short.items.truncate(9);
+        short.generation += 1;
+        paint(&mut strip, &short, 0.4);
+        assert_eq!(strip.selected_path(), Some(short.items[8].path.as_path()));
+        strip.focus_current();
+        paint(&mut strip, &short, 0.5);
+        assert_eq!(strip.selected_path(), Some(short.items[0].path.as_path()));
+    }
+}
+
+#[test]
 fn grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_restore() {
     let Some(root) = crate::tests::isolated_test_root(
         "thumbnail_view::grid_tests::grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_restore",

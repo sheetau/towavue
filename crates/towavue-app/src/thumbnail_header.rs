@@ -64,6 +64,9 @@ pub(super) struct Browser {
     pub switch_key: String,
     pub gallery: bool,
     pub alternate: Option<Box<crate::thumbnail_view::View>>,
+    pub timeline: Option<Arc<crate::gallery::Timeline>>,
+    checked_path: Option<PathBuf>,
+    source_has_current: bool,
     projected_today: Option<towavue_core::SearchDate>,
     pub owner: Option<crate::thumbnail_menu::Owner>,
     pub navigation: [bool; 2],
@@ -230,6 +233,7 @@ impl Browser {
         gallery: Option<&std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>>,
     ) -> (Option<Arc<FolderSnapshot>>, bool) {
         let Some(source) = source else {
+            self.timeline = None;
             self.source = None;
             self.projected = None;
             self.counts.values = [0; 4];
@@ -281,7 +285,24 @@ impl Browser {
                 generation: source.generation,
                 captured_at: source.captured_at,
             };
+            self.timeline = gallery.map(|dates| {
+                Arc::new(crate::gallery::Timeline::new(
+                    snapshot
+                        .items
+                        .iter()
+                        .map(|item| dates.get(&item.path).copied())
+                        .collect(),
+                ))
+            });
+            self.checked_path = None;
             self.projected = Some(Arc::new(snapshot));
+        }
+        if self.gallery && self.checked_path != self.current_path {
+            self.checked_path.clone_from(&self.current_path);
+            self.source_has_current = self
+                .checked_path
+                .as_deref()
+                .is_some_and(|p| self.snapshot().is_some_and(|s| s.item_index(p).is_some()));
         }
         (self.projected.clone(), changed)
     }
@@ -400,28 +421,34 @@ impl Browser {
                 }
                 let toggle =
                     Rect::from_min_size(content.min + egui::vec2(52., 0.), Vec2::splat(24.));
-                let (icon, label) = if self.gallery && !self.folder.as_os_str().is_empty() {
-                    (crate::fluent::Kind::FolderOpen, Text::ShowFolderView)
+                let (icon, label) = if self.gallery {
+                    (crate::fluent::Kind::ImageMultiple, Text::ShowFolderView)
                 } else {
-                    (crate::fluent::Kind::ImageMultiple, Text::ShowGallery)
+                    (crate::fluent::Kind::Filmstrip, Text::ShowGallery)
                 };
-                let toggle = crate::status_bar::icon_at(
-                    ui,
-                    toggle,
-                    icon,
-                    self.gallery && self.folder.as_os_str().is_empty(),
-                    &if self.folder.as_os_str().is_empty() {
-                        localization::text(context, Text::Gallery).to_owned()
-                    } else if self.switch_key.is_empty() {
-                        localization::text(context, label).to_owned()
-                    } else {
-                        format!(
-                            "{} ({})",
-                            localization::text(context, label),
-                            self.switch_key
+                let opacity = ui.opacity();
+                let toggle = ui
+                    .add_enabled_ui(!self.folder.as_os_str().is_empty(), |ui| {
+                        ui.set_opacity(opacity);
+                        crate::status_bar::icon_at(
+                            ui,
+                            toggle,
+                            icon,
+                            false,
+                            &if self.folder.as_os_str().is_empty() {
+                                localization::text(context, Text::Gallery).to_owned()
+                            } else if self.switch_key.is_empty() {
+                                localization::text(context, label).to_owned()
+                            } else {
+                                format!(
+                                    "{} ({})",
+                                    localization::text(context, label),
+                                    self.switch_key
+                                )
+                            },
                         )
-                    },
-                );
+                    })
+                    .inner;
                 if toggle.middle_clicked() {
                     target = Some(Action::OpenGallery);
                 } else if toggle.clicked() && !self.folder.as_os_str().is_empty() {
@@ -479,6 +506,10 @@ impl Browser {
                             egui::pos2(start, search.top()),
                             search.right_bottom(),
                         );
+                        let available = !self.gallery
+                            || (path.is_some()
+                                && self.source_has_current
+                                && self.projected.is_some());
                         let response = crate::status_bar::item_at(
                             ui,
                             slot,
@@ -486,12 +517,16 @@ impl Browser {
                                 egui::RichText::new(name)
                                     .size(chrome::TEXT_LG)
                                     .color(chrome::FOREGROUND)
-                            } else {
+                            } else if available {
                                 egui::RichText::new(name).size(chrome::TEXT_LG)
+                            } else {
+                                egui::RichText::new(name)
+                                    .size(chrome::TEXT_LG)
+                                    .color(chrome::DISABLED)
                             },
-                            self.notice.is_none(),
+                            available && self.notice.is_none(),
                         );
-                        if let Some(path) = path.filter(|_| self.notice.is_none()) {
+                        if let Some(path) = path.filter(|_| available && self.notice.is_none()) {
                             let response = response.help_path(&path);
                             if response.clicked() {
                                 target = Some(Action::FocusCurrent);

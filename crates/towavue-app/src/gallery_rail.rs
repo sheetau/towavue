@@ -128,6 +128,7 @@ pub(super) fn show_positions<R>(
     selected: Option<usize>,
     snap: bool,
     axis: usize,
+    months: Option<&[Month]>,
 ) -> bool {
     let cross = 1 - axis;
     let point = |across: f32, along: f32| {
@@ -137,101 +138,111 @@ pub(super) fn show_positions<R>(
         point
     };
     let maximum = output.content_size[axis] - output.inner_rect.size()[axis];
-    if maximum <= 0.0 || count == 0 || rect.size()[axis] < 12.0 {
+    if (maximum <= 0.0 && months.is_none()) || count == 0 || rect.size()[axis] < 12.0 {
         ui.data_mut(|data| data.remove::<Motion>(output.id.with("rail-motion")));
         return false;
     }
     let layout = output.id.with((axis, count, maximum.to_bits()));
-    let fraction = fraction_at(maximum, output.state.offset[axis]);
-    let motion_id = output.id.with("rail-motion");
-    if ui
-        .data(|data| data.get_temp::<Motion>(motion_id))
-        .is_some_and(|motion| {
-            motion.layout != layout || (motion.offset - output.state.offset[axis]).abs() > 0.01
-        })
-    {
-        ui.data_mut(|data| data.remove::<Motion>(motion_id));
-    }
     let pixel = 1.0 / ui.ctx().pixels_per_point();
-    let height = thumb_length(
-        rect.size()[axis],
-        output.inner_rect.size()[axis],
-        output.content_size[axis],
-    );
     let left = rect.min[cross];
-    let right = rect.max[cross];
-    ui.interact(rect, output.id.with(axis), egui::Sense::hover());
-    let response = ui.interact(
-        rect,
-        output.id.with("position-rail"),
-        egui::Sense::click_and_drag(),
-    );
-    response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ScrollBar));
-    let thumb = egui::Rect::from_min_max(
-        point(
-            left,
-            rect.min[axis] + fraction * (rect.size()[axis] - height),
-        ),
-        point(
-            right,
-            rect.min[axis] + fraction * (rect.size()[axis] - height) + height,
-        ),
-    );
-    let mut target = None;
-    if (response.clicked()
-        || response.is_pointer_button_down_on()
-        || response.dragged()
-        || response.drag_stopped())
-        && let Some(point) = response.interact_pointer_pos()
-    {
-        target = Some(((point[axis] - rect.min[axis]) / rect.size()[axis]).clamp(0.0, 1.0));
-    }
-    let handle = ui.interact(
-        thumb,
-        output.id.with("thumb"),
-        egui::Sense::click_and_drag(),
-    );
-    let anchor_id = output.id.with("thumb-anchor");
-    if handle.enabled()
-        && (handle.is_pointer_button_down_on() || handle.dragged() || handle.drag_stopped())
-    {
-        if let Some(point) = handle.interact_pointer_pos() {
-            let anchor = ui.data_mut(|data| {
-                *data.get_temp_mut_or_insert_with(anchor_id, || DragAnchor {
-                    pointer: point[axis],
-                    fraction,
-                })
-            });
-            target = Some(
-                (anchor.fraction
-                    + (point[axis] - anchor.pointer) / (rect.size()[axis] - height).max(1.0))
-                .clamp(0.0, 1.0),
-            );
-        }
+    let right = if months.is_some() {
+        rect.center()[cross]
     } else {
-        ui.data_mut(|data| data.remove::<DragAnchor>(anchor_id));
-    }
-    if let Some(target) = target.filter(|_| ui.is_enabled() && maximum > 0.0) {
-        let now = ui.input(|input| input.time);
-        let mut motion = ui
-            .data(|data| data.get_temp::<Motion>(motion_id))
-            .unwrap_or(Motion {
-                axis,
-                layout,
-                fraction,
-                target,
-                offset: output.state.offset[axis],
-                maximum,
-                time: now,
-                pass: ui.ctx().cumulative_pass_nr(),
-            });
-        motion.target = target;
-        motion.time = now;
-        ui.data_mut(|data| data.insert_temp(motion_id, motion));
-        ui.ctx().request_repaint();
-    }
+        rect.max[cross]
+    };
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    painter.rect_filled(thumb, 0.0, thumb_color());
+    if let Some(months) = months {
+        show_months(ui, output, rect, true, months, axis);
+    } else {
+        let fraction = fraction_at(maximum, output.state.offset[axis]);
+        let motion_id = output.id.with("rail-motion");
+        if ui
+            .data(|data| data.get_temp::<Motion>(motion_id))
+            .is_some_and(|motion| {
+                motion.layout != layout || (motion.offset - output.state.offset[axis]).abs() > 0.01
+            })
+        {
+            ui.data_mut(|data| data.remove::<Motion>(motion_id));
+        }
+        let height = thumb_length(
+            rect.size()[axis],
+            output.inner_rect.size()[axis],
+            output.content_size[axis],
+        );
+
+        ui.interact(rect, output.id.with(axis), egui::Sense::hover());
+        let response = ui.interact(
+            rect,
+            output.id.with("position-rail"),
+            egui::Sense::click_and_drag(),
+        );
+        response.widget_info(|| egui::WidgetInfo::new(egui::WidgetType::ScrollBar));
+        let thumb = egui::Rect::from_min_max(
+            point(
+                left,
+                rect.min[axis] + fraction * (rect.size()[axis] - height),
+            ),
+            point(
+                right,
+                rect.min[axis] + fraction * (rect.size()[axis] - height) + height,
+            ),
+        );
+        let mut target = None;
+        if (response.clicked()
+            || response.is_pointer_button_down_on()
+            || response.dragged()
+            || response.drag_stopped())
+            && let Some(point) = response.interact_pointer_pos()
+        {
+            target = Some(((point[axis] - rect.min[axis]) / rect.size()[axis]).clamp(0.0, 1.0));
+        }
+        let handle = ui.interact(
+            thumb,
+            output.id.with("thumb"),
+            egui::Sense::click_and_drag(),
+        );
+        let anchor_id = output.id.with("thumb-anchor");
+        if handle.enabled()
+            && (handle.is_pointer_button_down_on() || handle.dragged() || handle.drag_stopped())
+        {
+            if let Some(point) = handle.interact_pointer_pos() {
+                let anchor = ui.data_mut(|data| {
+                    *data.get_temp_mut_or_insert_with(anchor_id, || DragAnchor {
+                        pointer: point[axis],
+                        fraction,
+                    })
+                });
+                target = Some(
+                    (anchor.fraction
+                        + (point[axis] - anchor.pointer) / (rect.size()[axis] - height).max(1.0))
+                    .clamp(0.0, 1.0),
+                );
+            }
+        } else {
+            ui.data_mut(|data| data.remove::<DragAnchor>(anchor_id));
+        }
+        if let Some(target) = target.filter(|_| ui.is_enabled() && maximum > 0.0) {
+            let now = ui.input(|input| input.time);
+            let mut motion = ui
+                .data(|data| data.get_temp::<Motion>(motion_id))
+                .unwrap_or(Motion {
+                    axis,
+                    layout,
+                    fraction,
+                    target,
+                    offset: output.state.offset[axis],
+                    maximum,
+                    time: now,
+                    pass: ui.ctx().cumulative_pass_nr(),
+                });
+            motion.target = target;
+            motion.time = now;
+            ui.data_mut(|data| data.insert_temp(motion_id, motion));
+            ui.ctx().request_repaint();
+        }
+        painter.rect_filled(thumb, 0.0, thumb_color());
+        crate::wheel_input::record_scroll_area(ui, output);
+    }
     let line = |left: f32, fraction: f32, color| {
         let y = (((rect.min[axis] + fraction * rect.size()[axis] - pixel * 0.5) / pixel).round()
             * pixel)
@@ -274,7 +285,6 @@ pub(super) fn show_positions<R>(
     } else {
         ui.data_mut(|data| data.remove::<FocusMarker>(marker_id));
     }
-    crate::wheel_input::record_scroll_area(ui, output);
     true
 }
 
@@ -315,71 +325,84 @@ pub(super) fn show(
     rect: egui::Rect,
     history: bool,
 ) {
+    show_months(ui, output, rect, history, &output.inner, 1);
+}
+
+fn show_months<R>(
+    ui: &mut egui::Ui,
+    output: &egui::scroll_area::ScrollAreaOutput<R>,
+    rect: egui::Rect,
+    history: bool,
+    months: &[Month],
+    axis: usize,
+) {
     let language = localization::language(ui.ctx());
-    let months = &output.inner;
+    let cross = 1 - axis;
+    let point = |across, along| {
+        if axis == 1 {
+            egui::pos2(across, along)
+        } else {
+            egui::pos2(along, across)
+        }
+    };
     let position_id = output.id.with("gallery-rail-position");
-    if months.is_empty() || rect.height() < 12.0 {
+    if months.is_empty() || rect.size()[axis] < 12.0 {
         ui.data_mut(|data| {
             data.remove::<Position>(position_id);
             data.remove::<Motion>(output.id.with("rail-motion"));
         });
         return;
     }
-    let maximum = (output.content_size.y - output.inner_rect.height()).max(0.0);
+    let maximum = (output.content_size[axis] - output.inner_rect.size()[axis]).max(0.0);
     let layout = months
         .iter()
-        .fold(output.id.with(maximum.to_bits()), |id, month| {
+        .fold(output.id.with((axis, maximum.to_bits())), |id, month| {
             id.with((month.date, month.offset.to_bits()))
         });
     let pixel = 1.0 / ui.ctx().pixels_per_point();
     let thumb_height = thumb_length(
-        rect.height(),
-        output.inner_rect.height(),
-        output.content_size.y,
+        rect.size()[axis],
+        output.inner_rect.size()[axis],
+        output.content_size[axis],
     );
-    let travel = rect.top()..=rect.bottom();
+    let travel = rect.min[axis]..=rect.max[axis];
     let remembered = ui
         .data(|data| data.get_temp::<Position>(position_id))
         .filter(|position| {
-            position.layout == layout && (position.offset - output.state.offset.y).abs() < 0.01
+            position.layout == layout && (position.offset - output.state.offset[axis]).abs() < 0.01
         });
     let fraction = remembered.map_or_else(
-        || fraction_at(maximum, output.state.offset.y),
+        || fraction_at(maximum, output.state.offset[axis]),
         |position| position.fraction,
     );
     let motion_id = output.id.with("rail-motion");
     if ui
         .data(|data| data.get_temp::<Motion>(motion_id))
         .is_some_and(|motion| {
-            motion.layout != layout || (motion.offset - output.state.offset.y).abs() > 0.01
+            motion.layout != layout || (motion.offset - output.state.offset[axis]).abs() > 0.01
         })
     {
         ui.data_mut(|data| data.remove::<Motion>(motion_id));
     }
     let pointer_fraction = |point: egui::Pos2| {
-        ((point.y - *travel.start()) / (travel.end() - travel.start()).max(1.0)).clamp(0.0, 1.0)
+        ((point[axis] - *travel.start()) / (travel.end() - travel.start()).max(1.0)).clamp(0.0, 1.0)
     };
-    let line_x = rect.left()..=rect.right();
+    let line_x = rect.min[cross]..=rect.max[cross];
     let line = |left: f32, y: f32| {
         // A one-physical-pixel fill needs integer edges, not an integer center.
         let top = (((y - pixel * 0.5) / pixel).round() * pixel).clamp(
-            (rect.top() / pixel).ceil() * pixel,
-            (rect.bottom() / pixel).floor() * pixel - pixel,
+            (rect.min[axis] / pixel).ceil() * pixel,
+            (rect.max[axis] / pixel).floor() * pixel - pixel,
         );
-        egui::Rect::from_min_max(
-            egui::pos2(left, top),
-            egui::pos2(*line_x.end(), top + pixel),
-        )
+        egui::Rect::from_min_max(point(left, top), point(*line_x.end(), top + pixel))
     };
     // Keep the axis ID used by the native wheel adapter, including page-sized input.
-    ui.interact(rect, output.id.with(1_usize), egui::Sense::hover());
+    ui.interact(rect, output.id.with(axis), egui::Sense::hover());
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-    let thumb = egui::Rect::from_center_size(
-        egui::pos2(
-            rect.center().x,
-            rect.top() + thumb_height * 0.5 + fraction * (rect.height() - thumb_height),
-        ),
-        egui::vec2(line_x.end() - line_x.start(), thumb_height),
+    let start = rect.min[axis] + fraction * (rect.size()[axis] - thumb_height);
+    let thumb = egui::Rect::from_min_max(
+        point(rect.min[cross], start),
+        point(rect.max[cross], start + thumb_height),
     );
     painter.rect_filled(thumb, 0.0, thumb_color());
     let mut target = None;
@@ -389,13 +412,13 @@ pub(super) fn show(
     let mut last_label_bottom = f32::NEG_INFINITY;
     for (index, month) in months.iter().enumerate() {
         let start = fraction_at(maximum, month.offset);
-        let date_y = |offset| rect.top() + rect.height() * fraction_at(maximum, offset);
+        let date_y = |offset| rect.min[axis] + rect.size()[axis] * fraction_at(maximum, offset);
         let bottom = months
             .get(index + 1)
-            .map_or(rect.bottom(), |month| date_y(month.offset));
+            .map_or(rect.max[axis], |month| date_y(month.offset));
         let band = egui::Rect::from_min_max(
-            egui::pos2(rect.left(), date_y(month.offset)),
-            egui::pos2(rect.right(), bottom),
+            point(rect.min[cross], date_y(month.offset)),
+            point(rect.max[cross], bottom),
         );
         let response = ui.interact(
             band,
@@ -440,10 +463,13 @@ pub(super) fn show(
                     chrome::MUTED,
                 )
             });
-            if let Some(label) =
-                label.filter(|label| bottom - label.size().y >= last_label_bottom.max(rect.top()))
-            {
-                let origin = egui::pos2(*line_x.end() - label.size().x, bottom - label.size().y);
+            if let Some(label) = label.filter(|label| {
+                bottom - label.size()[axis] >= last_label_bottom.max(rect.min[axis])
+            }) {
+                let origin = point(
+                    *line_x.end() - label.size()[cross],
+                    bottom - label.size()[axis],
+                );
                 // Four digits can be slightly wider than the hit area at fractional DPI.
                 ui.painter().galley(origin, label, chrome::MUTED);
                 last_label_bottom = bottom + 2.0;
@@ -486,13 +512,14 @@ pub(super) fn show(
         if let Some(pointer) = thumb_response.interact_pointer_pos() {
             let anchor = ui.data_mut(|data| {
                 *data.get_temp_mut_or_insert_with(anchor_id, || DragAnchor {
-                    pointer: pointer.y,
+                    pointer: pointer[axis],
                     fraction,
                 })
             });
             target = Some(
                 (anchor.fraction
-                    + (pointer.y - anchor.pointer) / (rect.height() - thumb_height).max(1.0))
+                    + (pointer[axis] - anchor.pointer)
+                        / (rect.size()[axis] - thumb_height).max(1.0))
                 .clamp(0.0, 1.0),
             );
             dragging = true;
@@ -505,11 +532,11 @@ pub(super) fn show(
         let mut motion = ui
             .data(|data| data.get_temp::<Motion>(motion_id))
             .unwrap_or_else(|| Motion {
-                axis: 1,
+                axis,
                 layout,
                 fraction,
                 target,
-                offset: output.state.offset.y,
+                offset: output.state.offset[axis],
                 maximum,
                 time: now,
                 pass: ui.ctx().cumulative_pass_nr(),
@@ -537,8 +564,8 @@ pub(super) fn show(
         let index = months
             .partition_point(|month| month.offset <= offset_at(maximum, position))
             .saturating_sub(1);
-        let anchor = egui::pos2(*line_x.start() - 4.0, egui::lerp(travel, position));
-        show_label(ui, output.id, anchor, months[index].label(language));
+        let anchor = point(*line_x.start() - 4.0, egui::lerp(travel, position));
+        show_label(ui, output.id, anchor, months[index].label(language), axis);
     }
     crate::wheel_input::record_scroll_area(ui, output);
 }
@@ -560,7 +587,7 @@ fn fraction_at(maximum: f32, offset: f32) -> f32 {
     }
 }
 
-fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String) {
+fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String, axis: usize) {
     // Paint-only help cannot steal input from cards beneath it or delay a drag.
     // Month buttons already expose the same labels to accessibility clients.
     let painter = ui.ctx().layer_painter(egui::LayerId::new(
@@ -574,7 +601,15 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String) {
         chrome::FOREGROUND,
     );
     let size = galley.size() + frame.total_margin().sum();
-    let outer = egui::Rect::from_min_size(anchor - egui::vec2(size.x, size.y * 0.5), size);
+    let outer = egui::Rect::from_min_size(
+        anchor
+            - if axis == 1 {
+                egui::vec2(size.x, size.y * 0.5)
+            } else {
+                egui::vec2(size.x * 0.5, size.y)
+            },
+        size,
+    );
     let screen = ui.ctx().content_rect();
     let outer = egui::Rect::from_min_size(
         outer

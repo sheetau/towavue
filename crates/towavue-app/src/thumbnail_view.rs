@@ -127,6 +127,9 @@ pub struct View {
     focus: Option<PathBuf>,
     selection: Option<PathBuf>,
     offset: f32,
+    // The focus id can outlive the visible card list across a parked view.
+    focused_card: Option<egui::Id>,
+    gallery_index: Option<usize>,
     indicator: indicator::Indicator,
 }
 
@@ -198,6 +201,8 @@ pub struct ThumbnailView {
         std::sync::Arc<FolderSnapshot>,
     )>,
     preserve_refresh_view: bool,
+    pub timeline: Option<std::sync::Arc<crate::gallery::Timeline>>,
+    gallery_index: Option<usize>,
     focus_requested: bool,
     animate_focus: bool,
     focused_card: Option<egui::Id>,
@@ -236,6 +241,7 @@ impl ThumbnailView {
         self.tab_navigation = None;
         self.card_paths.clear();
         self.selection = None;
+        self.gallery_index = None;
         self.indicator = Default::default();
     }
 
@@ -269,6 +275,8 @@ impl ThumbnailView {
             held_deleted: None,
             held_snapshot: None,
             preserve_refresh_view: false,
+            timeline: None,
+            gallery_index: None,
             focus_requested: false,
             animate_focus: false,
             focused_card: None,
@@ -306,6 +314,7 @@ impl ThumbnailView {
     pub fn suspend_view(&mut self) {
         self.clear_selection();
         self.restored_grid = None;
+        self.gallery_index = None;
         self.held_deleted = None;
         self.held_snapshot = None;
         self.preserve_refresh_view = false;
@@ -519,6 +528,8 @@ impl ThumbnailView {
             grid: self.restored_grid.unwrap_or(self.layout.grid.is_some()),
             focus: self.focus.take(),
             selection: self.selection.take(),
+            focused_card: self.focused_card.take(),
+            gallery_index: self.gallery_index.take(),
             offset,
             indicator: std::mem::take(&mut self.indicator),
         };
@@ -530,6 +541,8 @@ impl ThumbnailView {
         self.suspend_view();
         self.focus = view.focus;
         self.selection = view.selection;
+        self.gallery_index = view.gallery_index;
+        self.focused_card = view.focused_card;
         self.marquee = view.marquee;
         self.indicator = view.indicator;
         self.indicator.resume();
@@ -974,7 +987,10 @@ impl ThumbnailView {
             });
         self.pointer_position = pointer;
         self.window_focused = context.input(|input| input.focused);
-        let recenter = current != self.focus.as_deref();
+        // History reorders independently of the displayed file. Preserve the slot
+        // across refreshes and parked views until the user explicitly reveals it.
+        let gallery = self.browse_scope == crate::thumbnail_menu::Scope::Gallery;
+        let recenter = !gallery && current != self.focus.as_deref();
         self.focus = current.map(Path::to_owned);
         if let Some(snapshot) = snapshot {
             self.layout
@@ -987,6 +1003,10 @@ impl ThumbnailView {
             .and_then(|path| self.layout.index(path));
         let selection = if recenter || self.focus_requested {
             selected
+        } else if gallery {
+            self.gallery_index
+                .and_then(|index| Some(index.min(snapshot?.items.len().checked_sub(1)?)))
+                .or(retained)
         } else {
             retained.or(selected)
         }
@@ -995,6 +1015,11 @@ impl ThumbnailView {
                 .filter(|folder| !folder.items.is_empty())
                 .map(|_| 0)
         });
+        if gallery && selection != retained {
+            self.surrender_card_focus(Some(context));
+            self.focused_card = None;
+        }
+        self.gallery_index = selection.filter(|_| gallery);
         self.selection =
             selection.and_then(|index| snapshot.map(|folder| folder.items[index].path.clone()));
         if self.restored_grid.is_some_and(|saved| saved != grid) {
@@ -1548,7 +1573,7 @@ impl ThumbnailView {
                     let sweep = self.marquee.update(
                         ui,
                         screen,
-                        if content_extent > viewport.size()[usize::from(grid)] {
+                        if gallery || content_extent > viewport.size()[usize::from(grid)] {
                             rail
                         } else {
                             Rect::NOTHING
@@ -1637,6 +1662,7 @@ impl ThumbnailView {
                             focused_card = Some(response.id);
                             selected_index = Some(index);
                             self.selection = Some(item.path.clone());
+                            self.gallery_index = gallery.then_some(index);
                             // Arrow navigation resolves after layout, so gained_focus alone
                             // cannot observe every transition on the following frame.
                             if self.focused_card != focused_card
@@ -1793,10 +1819,19 @@ impl ThumbnailView {
                         } else {
                             indicator::TEXT_WIDTH
                         };
-                        for (caption, below) in [
-                            (format!("{} / {}", index + 1, snapshot.items.len()), false),
-                            (display_name(&snapshot.items[index].path), true),
-                        ] {
+                        let item = &snapshot.items[index];
+                        let (position, name) = if let Some(timeline) = &self.timeline {
+                            (
+                                crate::gallery::format_day(timeline.dates[index], language),
+                                crate::display_name_with_parent(&item.path),
+                            )
+                        } else {
+                            (
+                                format!("{} / {}", index + 1, snapshot.items.len()),
+                                display_name(&item.path),
+                            )
+                        };
+                        for (caption, below) in [(position, false), (name, true)] {
                             let rows = if below { caption_rows } else { 1 };
                             let text = indicator::caption(ui, caption, width, rows);
                             let y = if below {
@@ -1818,6 +1853,16 @@ impl ThumbnailView {
                     .selection
                     .as_deref()
                     .and_then(|path| self.layout.index(path));
+                let months = self.timeline.as_ref().map(|timeline| {
+                    timeline
+                        .months
+                        .iter()
+                        .map(|&(date, index)| crate::gallery_rail::Month {
+                            date,
+                            offset: self.layout.center_offset(index),
+                        })
+                        .collect::<Vec<_>>()
+                });
                 let scrollable = crate::gallery_rail::show_positions(
                     ui,
                     &mut output,
@@ -1827,6 +1872,7 @@ impl ThumbnailView {
                     selection,
                     snap || restore || reflow.is_some() || tab_traversal,
                     axis,
+                    months.as_deref(),
                 );
                 self.scroll_offset = if grid {
                     output.state.offset.y
@@ -1856,7 +1902,8 @@ impl ThumbnailView {
             });
         if (editing
             || (selected.is_none()
-                && self.browse_scope != crate::thumbnail_menu::Scope::ThumbnailView))
+                && (self.reference
+                    || self.browse_scope != crate::thumbnail_menu::Scope::ThumbnailView)))
             && snapshot.is_some()
         {
             // Consume the opening reveal only after laying out the first listing.

@@ -102,6 +102,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             self.tabs.active()?.target.current_path()
         }
     }
+    // An unsaved board has no document path. Its folder owns the browser
+    // transaction, but must never become a command's file target.
+    fn operation_origin(&self) -> Option<&Path> {
+        if self.reference_active() && self.thumbnail_view_open && !self.gallery_view_active() {
+            self.reference_folder()
+        } else {
+            self.operation_path()
+        }
+    }
+
     pub(super) fn begin_file_relocation(&mut self, kind: Kind) {
         if self.current_source_deleted() || (kind == Kind::Delete && self.timeline_open) {
             return;
@@ -146,7 +156,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        let Some(origin_path) = self.operation_path().map(Path::to_owned) else {
+        let Some(origin_path) = self.operation_origin().map(Path::to_owned) else {
             return;
         };
         self.file_operations.clear_request();
@@ -181,24 +191,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(source) = self.file_operations.remaining.pop_front() else {
             return;
         };
-        let Some(tab) = self.tabs.active() else {
+        let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        let Some(origin) = tab.target.current_path() else {
+        let Some(origin) = self.operation_origin().map(Path::to_owned) else {
             return;
         };
         let Some(pending) = self
             .file_operations
             .pending
             .as_mut()
-            .filter(|p| p.tab == tab.id)
+            .filter(|p| p.tab == tab)
         else {
             return;
         };
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         pending.serial = self.file_operations.serial;
         pending.instance = self.media_generation;
-        pending.origin_path = origin.to_owned();
+        pending.origin_path = origin;
         pending.path = source.path().to_owned();
         if self.file_operations.remaining.is_empty() {
             pending.place = self.file_operations.last_place.take();
@@ -214,7 +224,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .is_some_and(|pending| {
                 pending.instance == self.media_generation
                     && self.tabs.active_id() == Some(pending.tab)
-                    && self.operation_path() == Some(pending.origin_path.as_ref())
+                    && self.operation_origin() == Some(pending.origin_path.as_ref())
             })
     }
 
@@ -654,7 +664,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }) {
             // Keep the old view while the replacement Shell snapshot is pending.
             // Clearing it here would reset an open thumbnail view's scroll position.
-            self.refresh_folder_snapshot();
+            if self.reference_active() && self.thumbnail_view_open {
+                self.refresh_reference_folder();
+            } else {
+                self.refresh_folder_snapshot();
+            }
             for queue in self.audio_queues.values_mut() {
                 queue.refresh_after_relocation();
             }

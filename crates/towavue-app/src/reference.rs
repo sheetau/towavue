@@ -462,7 +462,19 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match command {
             HistoryBack | HistoryForward => {
                 if let Some(path) = board.history.step_folder(command == HistoryForward) {
-                    self.open_folder_path(path);
+                    // History changes the underlying folder without changing a visible Gallery.
+                    if self.gallery_view_active() {
+                        self.request_folder_open(
+                            path,
+                            FolderIntent::OpenReplacing(
+                                self.tabs.active_id(),
+                                self.media_generation,
+                                false,
+                            ),
+                        );
+                    } else {
+                        self.open_folder_path(path);
+                    }
                 }
             }
             Undo | Redo => {

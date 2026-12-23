@@ -2661,6 +2661,8 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     }
     app.folder_snapshot = Some(source.clone());
     app.gallery_folder.path = Some(root.join("pinned"));
+    app.recent_dates.insert(a.clone(), (2026, 12, 23));
+    app.recent_dates.insert(b.clone(), (2026, 12, 24));
     app.gallery_paths = vec![b.clone(), a.clone(), root.join("movie.mp4")];
     app.gallery_listing.invalidate();
     app.thumbnail_view_open = true;
@@ -2706,6 +2708,40 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     assert_eq!(app.thumbnail_header.folder, root);
     assert_eq!(app.thumbnail_header.current_path.as_ref(), Some(&a));
     assert_eq!(app.thumbnail_view.browse_scope, Scope::Gallery);
+    assert!(app.thumbnail_header.source_has_current);
+    let timeline = app.thumbnail_view.timeline.as_ref().expect("recent dates");
+    assert_eq!(
+        timeline.dates,
+        [Some((2026, 12, 24)), Some((2026, 12, 23)), None]
+    );
+    assert_eq!(timeline.months, [(Some((2026, 12)), 0), (None, 2)]);
+    app.gallery_missing_files.push(a.clone());
+    app.gallery_listing.invalidate();
+    let absent = draw(&mut app, vec![]);
+    assert!(!app.thumbnail_header.source_has_current);
+    let name = node(&absent, "z10.bmp").center();
+    let browser = &mut app.thumbnail_header;
+    for pressed in [true, false] {
+        let (_, action) = action_frame(
+            &ctx,
+            browser,
+            egui::vec2(960., 480.),
+            vec![
+                egui::Event::PointerMoved(name),
+                egui::Event::PointerButton {
+                    pos: name,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+        assert!(action.is_none());
+    }
+    app.gallery_missing_files.clear();
+    app.gallery_listing.invalidate();
+    draw(&mut app, vec![]);
+    assert!(app.thumbnail_header.source_has_current);
     assert!(app.thumbnail_view.background.is_none());
     assert!(app.thumbnail_view_target(&b).is_some());
     app.start_thumbnail_view_transfer(&b);
@@ -2775,6 +2811,19 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     assert!(app.thumbnail_view_open && !app.gallery_view_active());
     draw(&mut app, vec![]);
     assert!(app.thumbnail_view.background.is_some());
+    assert_eq!(app.thumbnail_view.browse_scope, Scope::ThumbnailView);
+    app.handle_thumbnail_menu(crate::thumbnail_menu::Intent {
+        owner: app.thumbnail_header.owner,
+        scope: Scope::ThumbnailView,
+        action: crate::thumbnail_menu::Action::File(crate::file_operations::Kind::Rename),
+        path: b.clone(),
+    });
+    assert!(app.file_relocation_is_current());
+    assert_eq!(
+        app.file_operations.pending.as_ref().expect("rename").path,
+        b
+    );
+    app.file_operations.clear_request();
     app.close_thumbnail_view();
     app.dispatch(towavue_core::CommandId::ToggleFolderView);
     assert!(!app.gallery_view_active());

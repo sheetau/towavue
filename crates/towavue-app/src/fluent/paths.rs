@@ -339,6 +339,62 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        Kind::Filmstrip => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(1.0, 5.5);
+            path.cubic_to(1.0, 4.11929, 2.11929, 3.0, 3.5, 3.0);
+            path.line_to(12.5, 3.0);
+            path.cubic_to(13.8807, 3.0, 15.0, 4.11929, 15.0, 5.5);
+            path.line_to(15.0, 10.5);
+            path.cubic_to(15.0, 11.8807, 13.8807, 13.0, 12.5, 13.0);
+            path.line_to(3.5, 13.0);
+            path.cubic_to(2.11929, 13.0, 1.0, 11.8807, 1.0, 10.5);
+            path.line_to(1.0, 5.5);
+            path.close();
+            path.move_to(3.5, 4.0);
+            path.cubic_to(2.67157, 4.0, 2.0, 4.67157, 2.0, 5.5);
+            path.line_to(2.0, 10.5);
+            path.cubic_to(2.0, 11.3284, 2.67157, 12.0, 3.5, 12.0);
+            path.line_to(12.5, 12.0);
+            path.cubic_to(13.3284, 12.0, 14.0, 11.3284, 14.0, 10.5);
+            path.line_to(14.0, 5.5);
+            path.cubic_to(14.0, 4.67157, 13.3284, 4.0, 12.5, 4.0);
+            path.line_to(3.5, 4.0);
+            path.close();
+            path.move_to(12.0, 5.5);
+            path.cubic_to(12.0, 5.22386, 12.2239, 5.0, 12.5, 5.0);
+            path.cubic_to(12.7761, 5.0, 13.0, 5.22386, 13.0, 5.5);
+            path.line_to(13.0, 6.5);
+            path.cubic_to(13.0, 6.77614, 12.7761, 7.0, 12.5, 7.0);
+            path.cubic_to(12.2239, 7.0, 12.0, 6.77614, 12.0, 6.5);
+            path.line_to(12.0, 5.5);
+            path.close();
+            path.move_to(12.5, 9.0);
+            path.cubic_to(12.2239, 9.0, 12.0, 9.22386, 12.0, 9.5);
+            path.line_to(12.0, 10.5);
+            path.cubic_to(12.0, 10.7761, 12.2239, 11.0, 12.5, 11.0);
+            path.cubic_to(12.7761, 11.0, 13.0, 10.7761, 13.0, 10.5);
+            path.line_to(13.0, 9.5);
+            path.cubic_to(13.0, 9.22386, 12.7761, 9.0, 12.5, 9.0);
+            path.close();
+            path.move_to(3.0, 5.5);
+            path.cubic_to(3.0, 5.22386, 3.22386, 5.0, 3.5, 5.0);
+            path.cubic_to(3.77614, 5.0, 4.0, 5.22386, 4.0, 5.5);
+            path.line_to(4.0, 6.5);
+            path.cubic_to(4.0, 6.77614, 3.77614, 7.0, 3.5, 7.0);
+            path.cubic_to(3.22386, 7.0, 3.0, 6.77614, 3.0, 6.5);
+            path.line_to(3.0, 5.5);
+            path.close();
+            path.move_to(3.5, 9.0);
+            path.cubic_to(3.22386, 9.0, 3.0, 9.22386, 3.0, 9.5);
+            path.line_to(3.0, 10.5);
+            path.cubic_to(3.0, 10.7761, 3.22386, 11.0, 3.5, 11.0);
+            path.cubic_to(3.77614, 11.0, 4.0, 10.7761, 4.0, 10.5);
+            path.line_to(4.0, 9.5);
+            path.cubic_to(4.0, 9.22386, 3.77614, 9.0, 3.5, 9.0);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
         Kind::Video => vec![{
             let mut path = PathBuilder::new();
             path.move_to(3.5, 3.0);

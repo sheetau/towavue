@@ -273,13 +273,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match intent.scope {
             Scope::Gallery | Scope::GalleryFolder if browsing => {
                 let history = self.gallery_view_active();
-                if (intent.scope == Scope::Gallery) != history
+                if !history
+                    || intent.scope != Scope::Gallery
                     || self.thumbnail_view_target(&path).is_none()
                 {
                     return;
                 }
             }
-            Scope::ThumbnailView if browsing => return,
+            Scope::ThumbnailView if self.gallery_view_active() => return,
             Scope::Gallery | Scope::GalleryFolder => {
                 if (intent.scope == Scope::GalleryFolder) != self.gallery_folder.path.is_some()
                     || self.tabs.gallery() != Some(owner.tab)

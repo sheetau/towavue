@@ -398,7 +398,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         &req.folder,
                         None,
                     );
-                    self.refresh_folder_snapshot_from_disk();
+                    if self.reference_active() && self.thumbnail_view_open {
+                        self.refresh_reference_folder();
+                    } else {
+                        self.refresh_folder_snapshot_from_disk();
+                    }
                 }
                 if !current || count != 1 || report.skipped + report.failed + hidden > 0 {
                     let mut summary =

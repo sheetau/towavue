@@ -428,6 +428,7 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
                         "label".into(),
                         egui::pos2(300.0, 200.0),
                         "September 2026".into(),
+                        1,
                     );
                 },
             );

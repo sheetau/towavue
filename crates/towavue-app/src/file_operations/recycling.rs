@@ -93,7 +93,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         for queue in self.audio_queues.values_mut() {
             queue.refresh_after_relocation();
         }
-        self.refresh_folder_snapshot();
+        if self.reference_active() && self.thumbnail_view_open {
+            self.refresh_reference_folder();
+        } else {
+            self.refresh_folder_snapshot();
+        }
         self.refresh_title();
         self.request_redraw();
     }

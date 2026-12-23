@@ -3292,7 +3292,10 @@ where
         self.trace_burst(towavue_runtime_windows::BurstEvent::FolderApplyPhase, 2);
         let preserve_thumbnail_view =
             self.thumbnail_view.take_preserved_refresh() && self.thumbnail_view_open;
-        if preserve_thumbnail_view || (same_folder && (same_items || self.thumbnail_view_open)) {
+        if self.gallery_view_active()
+            || preserve_thumbnail_view
+            || (same_folder && (same_items || self.thumbnail_view_open))
+        {
             if !same_folder {
                 self.thumbnail_view.cancel_drag();
             }
@@ -10969,6 +10972,9 @@ where
                 self.navigate_image_tab(id, instance, source, path);
             }
             GuardedAction::NavigateFromFolder(path, folder, used_name_fallback) => {
+                if self.gallery_view_active() {
+                    self.switch_thumbnail_source();
+                }
                 if self
                     .folder_snapshot
                     .as_ref()
@@ -12991,8 +12997,6 @@ where
         let gallery_data = gallery.then_some(&self.recent_dates);
         self.thumbnail_view.browse_scope = if gallery {
             thumbnail_menu::Scope::Gallery
-        } else if reference {
-            thumbnail_menu::Scope::GalleryFolder
         } else {
             thumbnail_menu::Scope::ThumbnailView
         };
@@ -13131,6 +13135,7 @@ where
             self.transfer_body(context, body);
         }
         self.thumbnail_view.grid_mode = self.thumbnail_view_is_grid();
+        self.thumbnail_view.timeline = self.thumbnail_header.timeline.clone();
         self.thumbnail_view.reference = reference;
         self.thumbnail_view.show_with_header(
             context,

@@ -346,6 +346,16 @@ fn folder_navigation_uses_recent_path_and_never_imports_a_directory() {
         assert!(!app.reference.pending());
         app.close_thumbnail_view();
     }
+    app.dispatch(ToggleGalleryView);
+    assert!(app.gallery_view_active());
+    app.dispatch(HistoryBack);
+    while app.pending_folder.is_some() {
+        assert!(Instant::now() < end, "history enumeration");
+        app.finish_folder_load();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(app.reference_folder(), Some(recent.as_path()));
+    assert!(app.gallery_view_active());
     app.enqueue_dropped_path(recent.clone());
     app.seal_dropped_paths();
     assert!(app.thumbnail_view_open && !app.gallery_view_active());

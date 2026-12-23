@@ -161,10 +161,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             transfer.sender.is_none()
                 && transfer.source == path
                 && !self.exit_requested
-                && self.tabs.tabs().iter().any(|tab| {
-                    tab.id == transfer.origin
-                        && tab.target.current_path() == Some(&transfer.original)
-                })
+                && if self.tabs.is_reference(transfer.origin) {
+                    self.file_drop.reference_source == Some(transfer.origin)
+                        && self.board(transfer.origin).is_some_and(|board| {
+                            board
+                                .folder
+                                .as_ref()
+                                .map(|f| f.folder_path.as_path())
+                                .or(board.media_folder.as_deref())
+                                == Some(transfer.original.as_path())
+                        })
+                } else {
+                    self.tabs.tabs().iter().any(|tab| {
+                        tab.id == transfer.origin
+                            && tab.target.current_path() == Some(&transfer.original)
+                    })
+                }
         })
     }
 
@@ -188,18 +200,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(crate) fn start_thumbnail_view_transfer(&mut self, path: &Path) {
-        if self.reference_active() {
+        let reference = self.reference_active();
+        if reference {
             self.file_drop.reference_source = self.tabs.active_id();
-            self.close_thumbnail_view();
-            return;
         }
         if self.gallery_view_active() {
+            if reference {
+                self.close_thumbnail_view();
+            }
             return;
         }
-        let Some(tab) = self.tabs.active() else {
+        let Some(origin) = self.tabs.active_id() else {
             return;
         };
-        let Some(original) = tab.target.current_path() else {
+        let Some(original) = (if reference {
+            self.reference_folder()
+        } else {
+            self.tabs.active().and_then(|tab| tab.target.current_path())
+        }) else {
             return;
         };
         let version = Arc::new(OnceLock::new());
@@ -218,11 +236,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             });
         self.file_drop.transfer = Some(Transfer {
             sender: None,
-            origin: tab.id,
-            place: if paths.iter().any(|p| p == original) {
+            origin,
+            place: if !reference && paths.iter().any(|p| p == original) {
                 self.drag_neighbour(original).map(|next| DragPlace {
                     sender: None,
-                    tab: tab.id,
+                    tab: origin,
                     next,
                 })
             } else {
@@ -236,6 +254,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             dwell: None,
             destination: None,
         });
+        // Parking clears the marquee, so capture the complete selection first.
+        if reference {
+            self.close_thumbnail_view();
+        }
     }
 
     pub(crate) fn begin_transfer_frame(&self, ctx: &Context) {
@@ -663,6 +685,37 @@ mod tests {
         assert_eq!(app.path.as_ref(), Some(&new_file));
         app.activate_tab(board);
         assert!(app.thumbnail_view_open);
+
+        // A folder-backed board can lend its files to a media tab. The layer
+        // itself and the unsaved board are never the source of a move.
+        app.reference.media_folder = Some(root.clone());
+        app.show_browser(false);
+        app.start_thumbnail_view_transfer(&source);
+        assert!(!app.thumbnail_view_open);
+        assert!(
+            app.owns_transfer(&source)
+                .is_some_and(|t| t.place.is_none())
+        );
+        app.file_drop.hovering = true;
+        app.file_drop.pointer = DragPointer::Local(Some(point));
+        app.begin_transfer_frame(&ctx);
+        assert!(tab(
+            &ctx,
+            egui::Rect::from_center_size(point, egui::Vec2::splat(24.)),
+            origin
+        ));
+        app.file_drop
+            .transfer
+            .as_mut()
+            .expect("folder transfer")
+            .dwell = Some((Hover::Tab(origin), Instant::now() - Duration::from_secs(1)));
+        app.update_transfer(&ctx);
+        assert_eq!(app.tabs.active_id(), Some(origin));
+        assert!(app.thumbnail_view_open && app.owns_transfer(&source).is_some());
+        app.finish_file_drag();
+        assert_eq!(app.tabs.active_id(), Some(board));
+        assert!(app.thumbnail_view_open && !app.gallery_view_active());
+        assert!(source.is_file());
     }
 
     #[test]

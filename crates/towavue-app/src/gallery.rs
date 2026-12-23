@@ -18,6 +18,49 @@ pub(super) struct FolderSource {
 
 type LocalDate = (u16, u16, u16);
 
+pub(super) fn format_day(date: Option<LocalDate>, language: Language) -> String {
+    date.map_or_else(
+        || Text::DateUnknown.in_language(language).into(),
+        |(year, month, day)| {
+            towavue_core::localization::formatted::calendar_day(
+                language,
+                gallery_rail::month_name(month, language),
+                year,
+                month,
+                day,
+            )
+        },
+    )
+}
+
+#[derive(Default)]
+pub(super) struct Timeline {
+    pub dates: Vec<Option<LocalDate>>,
+    pub months: Vec<(Option<(u16, u16)>, usize)>,
+}
+
+fn month_starts(
+    dates: impl Iterator<Item = Option<LocalDate>>,
+) -> Vec<(Option<(u16, u16)>, usize)> {
+    let mut seen = HashSet::new();
+    dates
+        .enumerate()
+        .filter_map(|(index, date)| {
+            let month = date.map(|(year, month, _)| (year, month));
+            seen.insert(month).then_some((month, index))
+        })
+        .collect()
+}
+
+impl Timeline {
+    pub fn new(dates: Vec<Option<LocalDate>>) -> Self {
+        Self {
+            months: month_starts(dates.iter().copied()),
+            dates,
+        }
+    }
+}
+
 /// Derived UI data only. Invalidate on history delivery/clear; source files are
 /// never queried here. Query/type changes rebuild the filtered projection once.
 #[derive(Default)]
@@ -49,20 +92,7 @@ impl Listing {
 
     pub fn status_date(&self, language: Language) -> Option<String> {
         self.visible_dates.map(|[first, last]| {
-            let format = |date: Option<LocalDate>| {
-                date.map_or_else(
-                    || Text::DateUnknown.in_language(language).into(),
-                    |(year, month, day)| {
-                        towavue_core::localization::formatted::calendar_day(
-                            language,
-                            gallery_rail::month_name(month, language),
-                            year,
-                            month,
-                            day,
-                        )
-                    },
-                )
-            };
+            let format = |date| format_day(date, language);
             if first == last {
                 format(first)
             } else {
@@ -492,17 +522,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                     },
                                 ));
                                 months.clear();
-                                let mut seen = HashSet::new();
                                 if history {
-                                    for (index, path) in filtered.iter().enumerate() {
-                                        let date = self
-                                            .recent_dates
-                                            .get(path)
-                                            .map(|&(year, month, _)| (year, month));
-                                        if seen.insert(date) {
-                                            months.push((date, index));
-                                        }
-                                    }
+                                    *months = month_starts(
+                                        filtered.iter().map(|p| self.recent_dates.get(p).copied()),
+                                    );
                                 }
                                 if !history && !filtered.is_empty() {
                                     // One interactive rail band spans the entire folder.

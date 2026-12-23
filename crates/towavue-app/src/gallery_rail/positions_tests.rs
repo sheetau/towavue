@@ -20,6 +20,17 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         let rail = egui::Rect::from_min_max(point(600.0, 40.0), point(600.0 + WIDTH, 360.0));
         let mut clock = 0.0;
         let content = std::cell::Cell::new(2400.0);
+        let gallery = std::cell::Cell::new(false);
+        let months = [
+            Month {
+                date: Some((2026, 12)),
+                offset: 0.0,
+            },
+            Month {
+                date: Some((2025, 11)),
+                offset: 600.0,
+            },
+        ];
         let mut frame = |selected, snap, events| {
             clock += 1.0 / 60.0;
             let mut offset = 0.0;
@@ -58,6 +69,7 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                         Some(selected),
                         snap,
                         axis,
+                        gallery.get().then_some(&months),
                     );
                     offset = output.state.offset[axis];
                 },
@@ -82,6 +94,22 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         };
         assert_eq!(lines(&output, chrome::FOREGROUND).len(), 1);
         assert_eq!(lines(&output, chrome::MUTED).len(), 1);
+        gallery.set(true);
+        let (history, _) = frame(3, true, vec![]);
+        for color in [chrome::MUTED, chrome::FOREGROUND] {
+            assert!(
+                lines(&history, color)
+                    .iter()
+                    .any(|line| line.min[cross] == rail.min[cross]
+                        && line.max[cross] == rail.center()[cross])
+            );
+        }
+        assert!(
+            lines(&history, chrome::FOREGROUND)
+                .iter()
+                .any(|line| line.size()[cross] == WIDTH)
+        );
+        gallery.set(false);
         let original = lines(&output, chrome::FOREGROUND)[0];
         let (output, _) = frame(7, false, vec![]);
         let gray = lines(&output, chrome::MUTED);

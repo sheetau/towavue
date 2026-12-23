@@ -228,8 +228,11 @@ fn folder_open_and_navigation_start_at_shell_first_after_visiting_a_later_item()
     app.navigate_to_unchecked(later.clone());
     settle(&mut app);
     assert_eq!(app.path.as_ref(), Some(&later));
+    app.show_browser(true);
+    assert!(app.gallery_view_active());
     app.dispatch(CommandId::NextFolder);
     settle(&mut app);
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
     assert_eq!(
         app.path.as_ref(),
         Some(&app.folder_snapshot.as_ref().expect("order").items[0].path)

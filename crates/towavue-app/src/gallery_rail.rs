@@ -117,7 +117,7 @@ struct FocusMarker {
     layout: egui::Id,
 }
 
-/// The thumb tracks the viewport. White follows focus and gray marks the current file.
+/// The thumb tracks the viewport. In Folder view, gray follows focus and white marks the current file.
 #[expect(clippy::too_many_arguments)]
 pub(super) fn show_positions<R>(
     ui: &mut egui::Ui,
@@ -145,15 +145,13 @@ pub(super) fn show_positions<R>(
     let layout = output.id.with((axis, count, maximum.to_bits()));
     let pixel = 1.0 / ui.ctx().pixels_per_point();
     let left = rect.min[cross];
-    let right = if months.is_some() {
-        rect.center()[cross]
-    } else {
-        rect.max[cross]
-    };
-    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
     if let Some(months) = months {
         show_months(ui, output, rect, true, months, axis);
-    } else {
+        return true;
+    }
+    let right = rect.max[cross];
+    let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    {
         let fraction = fraction_at(maximum, output.state.offset[axis]);
         let motion_id = output.id.with("rail-motion");
         if ui
@@ -257,9 +255,6 @@ pub(super) fn show_positions<R>(
         );
     };
     let at = |index: usize| index as f32 / count.saturating_sub(1).max(1) as f32;
-    if let Some(index) = current {
-        line(left, at(index), chrome::MUTED);
-    }
     let marker_id = output.id.with("focus-marker");
     if let Some(index) = selected {
         let target = at(index);
@@ -281,9 +276,12 @@ pub(super) fn show_positions<R>(
             ui.ctx().request_repaint();
         }
         ui.data_mut(|data| data.insert_temp(marker_id, marker));
-        line(left, marker.position, chrome::FOREGROUND);
+        line(left, marker.position, chrome::MUTED);
     } else {
         ui.data_mut(|data| data.remove::<FocusMarker>(marker_id));
+    }
+    if let Some(index) = current {
+        line(left, at(index), chrome::FOREGROUND);
     }
     true
 }

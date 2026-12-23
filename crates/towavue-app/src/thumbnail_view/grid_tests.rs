@@ -367,7 +367,8 @@ fn grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_
                 .iter()
                 .find_map(|shape| match &shape.shape {
                     egui::Shape::Rect(rect)
-                        if rect.fill == crate::chrome::FOREGROUND
+                        if rect.fill == crate::chrome::MUTED
+                            && rect.rect.height() < 2.0
                             && rect.rect.left() > 900.0
                             && rect.rect.width() == crate::gallery_rail::WIDTH =>
                     {
@@ -375,7 +376,7 @@ fn grid_keeps_thumbnail_view_spacing_and_keyboard_target_through_scroll_and_tab_
                     }
                     _ => None,
                 })
-                .expect("white focus marker")
+                .expect("gray focus marker")
         };
         let before_marker = focus_y(&frame(&mut strip, &context, &refreshed, 1.1, vec![]).1);
         assert_eq!(

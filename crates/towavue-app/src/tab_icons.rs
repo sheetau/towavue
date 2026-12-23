@@ -36,7 +36,7 @@ pub(super) fn title_color(ui: &Ui, response: &Response, active: bool) -> Color32
 }
 
 pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
-    if media::paint(ui, rect, kind, color.a()) {
+    if media::paint(ui, rect, kind, color) {
         return;
     }
     crate::fluent::paint(

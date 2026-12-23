@@ -11,8 +11,12 @@ pub(super) fn color(kind: Kind) -> Option<Color32> {
     })
 }
 
-pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, opacity: u8) -> bool {
-    let Some(color) = color(kind) else {
+pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, tint: Color32) -> bool {
+    let color = if kind == Kind::Frame {
+        tint
+    } else if let Some(color) = color(kind) {
+        color.gamma_multiply(f32::from(tint.a()) / 255.0)
+    } else {
         return false;
     };
     let density = ui.ctx().pixels_per_point();
@@ -40,7 +44,6 @@ pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, opacity: u8) -> bool {
     };
     let origin = (rect.center() * density - egui::Vec2::splat(size as f32 * 0.5)).round() / density;
     let bounds = Rect::from_min_size(origin, egui::Vec2::splat(size as f32 / density));
-    let color = color.gamma_multiply(f32::from(opacity) / 255.0);
     ui.painter()
         .rect_filled(bounds, 3, color.gamma_multiply(0.15));
     ui.painter().image(
@@ -56,6 +59,11 @@ pub(super) fn paint(ui: &Ui, rect: Rect, kind: Kind, opacity: u8) -> bool {
 // Retained SVGs in assets/media-icons are the source for these native paths.
 fn render(kind: Kind, size: u32) -> Option<Pixmap> {
     let mut image = Pixmap::new(size, size)?;
+    let transform =
+        Transform::from_scale(size as f32 / 16.0, size as f32 / 16.0).pre_translate(3.0, 3.0);
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
+    paint.anti_alias = true;
     let mut path = PathBuilder::new();
     match kind {
         Kind::Image => {
@@ -81,13 +89,16 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
             path.line_to(8.14, 1.83);
             path.push_circle(3.43, 7.72, 1.57);
         }
+        Kind::Frame => {
+            // Fit the Fluent frame's 1..15 ink bounds to the same 10-point square.
+            let transform = transform
+                .pre_scale(10.0 / 14.0, 10.0 / 14.0)
+                .pre_translate(-1.0, -1.0);
+            crate::fluent::fill(&mut image, kind, &paint, transform);
+            return Some(image);
+        }
         _ => return None,
     }
-    let transform =
-        Transform::from_scale(size as f32 / 16.0, size as f32 / 16.0).pre_translate(3.0, 3.0);
-    let mut paint = Paint::default();
-    paint.set_color_rgba8(255, 255, 255, 255);
-    paint.anti_alias = true;
     image.stroke_path(
         &path.finish()?,
         &paint,
@@ -105,4 +116,24 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
         image.fill_path(&circle, &paint, FillRule::Winding, transform, None);
     }
     Some(image)
+}
+
+#[test]
+fn reference_frame_shares_the_media_gutter_at_each_density() {
+    for size in [16, 20, 24, 32] {
+        let frame = render(Kind::Frame, size).expect("frame");
+        let padding = size * 3 / 16;
+        for axis in 0..2 {
+            let ink = (0..size)
+                .filter(|&i| {
+                    (0..size).any(|j| {
+                        let [x, y] = if axis == 0 { [i, j] } else { [j, i] };
+                        frame.pixel(x, y).expect("pixel in bounds").alpha() > 0
+                    })
+                })
+                .collect::<Vec<_>>();
+            assert_eq!(ink.first(), Some(&padding));
+            assert_eq!(ink.last(), Some(&(size - 1 - padding)));
+        }
+    }
 }

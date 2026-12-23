@@ -2745,7 +2745,8 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     assert!(app.thumbnail_view.background.is_none());
     assert!(app.thumbnail_view_target(&b).is_some());
     app.start_thumbnail_view_transfer(&b);
-    assert!(app.file_drop.transfer.is_none());
+    assert!(app.owns_transfer(&b).is_some());
+    app.finish_file_drag();
     let open_parent = |app: &mut Application<_>, path: &Path| {
         app.handle_thumbnail_menu(crate::thumbnail_menu::Intent {
             owner: app.thumbnail_header.owner,

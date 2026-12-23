@@ -96,12 +96,13 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         assert_eq!(lines(&output, chrome::MUTED).len(), 1);
         gallery.set(true);
         let (history, _) = frame(3, true, vec![]);
+        let (moved, _) = frame(9, true, vec![]);
         for color in [chrome::MUTED, chrome::FOREGROUND] {
+            assert_eq!(lines(&history, color), lines(&moved, color));
             assert!(
                 lines(&history, color)
                     .iter()
-                    .any(|line| line.min[cross] == rail.min[cross]
-                        && line.max[cross] == rail.center()[cross])
+                    .all(|line| line.max[cross] != rail.center()[cross])
             );
         }
         assert!(
@@ -116,10 +117,10 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         let white = lines(&output, chrome::FOREGROUND);
         assert_eq!(gray.len(), 1);
         assert_eq!(white.len(), 1);
-        assert!(white[0].min[axis] > original.min[axis]);
-        assert!(white[0].min[axis] < rail.min[axis] + rail.size()[axis] * 0.7);
+        assert!(gray[0].min[axis] > original.min[axis]);
+        assert!(gray[0].min[axis] < rail.min[axis] + rail.size()[axis] * 0.7);
         assert_eq!(gray[0].size()[cross], white[0].size()[cross]);
-        assert_eq!(gray[0], original);
+        assert_eq!(white[0], original);
         assert!((white[0].size()[axis] - 1.0 / density).abs() < 0.0001);
         let point = point(616.0, 328.0);
         let (output, _) = frame(7, false, vec![egui::Event::PointerMoved(point)]);
@@ -128,9 +129,9 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
             1,
             "hover adds no marker"
         );
-        assert_eq!(lines(&output, chrome::MUTED)[0], gray[0]);
+        assert_eq!(lines(&output, chrome::FOREGROUND)[0], white[0]);
         let (output, _) = frame(7, true, vec![]);
-        let snapped = lines(&output, chrome::FOREGROUND)[0];
+        let snapped = lines(&output, chrome::MUTED)[0];
         assert!(
             (snapped.min[axis] - (rail.min[axis] + rail.size()[axis] * 0.7)).abs() <= 1.0 / density
         );
@@ -152,7 +153,7 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
         }
         assert!(settled > first && settled < 2400.0);
         // A minimum-size thumb keeps its grab offset throughout the
-        // remaining travel, independently of the full-length white marker.
+        // remaining travel, independently of the two position markers.
         content.set(320_000.0);
         let (output, _) = frame(7, true, vec![]);
         let thumb = lines(&output, thumb_color())[0];
@@ -181,8 +182,8 @@ fn document_markers_are_independent_of_hover_and_the_viewport_thumb_eases() {
                 "{axis} {fraction} {offset}"
             );
             assert!((lines(&output, thumb_color())[0].min[axis] - moved[axis] + 3.0).abs() < 0.01);
-            assert_eq!(lines(&output, chrome::FOREGROUND), [snapped]);
-            assert_eq!(lines(&output, chrome::MUTED), [original]);
+            assert_eq!(lines(&output, chrome::MUTED), [snapped]);
+            assert_eq!(lines(&output, chrome::FOREGROUND), [original]);
         }
         frame(7, true, vec![press(grab, false)]);
         content.set(200.0);

@@ -84,7 +84,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab.
+Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
 
 In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas.
 

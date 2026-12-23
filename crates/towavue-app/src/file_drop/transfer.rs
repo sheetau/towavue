@@ -12,7 +12,9 @@ pub(crate) struct Transfer {
     source: PathBuf,
     place: Option<DragPlace>,
     origin: TabId,
-    original: PathBuf,
+    // Only a folder drag has a file-operation context. Gallery can preview
+    // Reference tabs but never starts inspection or offers a filesystem drop.
+    original: Option<PathBuf>,
     paths: Vec<PathBuf>,
     version: Arc<OnceLock<Vec<FileOperationSource>>>,
     preview: Option<(TabId, bool)>,
@@ -161,7 +163,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             transfer.sender.is_none()
                 && transfer.source == path
                 && !self.exit_requested
-                && if self.tabs.is_reference(transfer.origin) {
+                && if transfer.original.is_none() {
+                    self.tabs.tab_ids().any(|tab| tab == transfer.origin)
+                } else if self.tabs.is_reference(transfer.origin) {
                     self.file_drop.reference_source == Some(transfer.origin)
                         && self.board(transfer.origin).is_some_and(|board| {
                             board
@@ -169,12 +173,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 .as_ref()
                                 .map(|f| f.folder_path.as_path())
                                 .or(board.media_folder.as_deref())
-                                == Some(transfer.original.as_path())
+                                == transfer.original.as_deref()
                         })
                 } else {
                     self.tabs.tabs().iter().any(|tab| {
                         tab.id == transfer.origin
-                            && tab.target.current_path() == Some(&transfer.original)
+                            && tab.target.current_path() == transfer.original.as_deref()
                     })
                 }
         })
@@ -204,21 +208,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if reference {
             self.file_drop.reference_source = self.tabs.active_id();
         }
-        if self.gallery_view_active() {
-            if reference {
-                self.close_thumbnail_view();
-            }
-            return;
-        }
         let Some(origin) = self.tabs.active_id() else {
             return;
         };
-        let Some(original) = (if reference {
-            self.reference_folder()
+        let original = if self.gallery_view_active() {
+            None
+        } else if reference {
+            let Some(folder) = self.reference_folder() else {
+                return;
+            };
+            Some(folder)
         } else {
-            self.tabs.active().and_then(|tab| tab.target.current_path())
-        }) else {
-            return;
+            let Some(file) = self.tabs.active().and_then(|tab| tab.target.current_path()) else {
+                return;
+            };
+            Some(file)
         };
         let version = Arc::new(OnceLock::new());
         let captured = version.clone();
@@ -228,25 +232,28 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .thumbnail_view
             .selected_files(path)
             .map_or_else(|| vec![path.to_owned()], <[PathBuf]>::to_vec);
-        let _ =
-            towavue_runtime_windows::inspect_file_operation_sources(paths.clone(), move |result| {
-                if let Ok(source) = result {
-                    let _ = captured.set(source);
-                }
-            });
+        if original.is_some() {
+            let _ = towavue_runtime_windows::inspect_file_operation_sources(
+                paths.clone(),
+                move |result| {
+                    if let Ok(source) = result {
+                        let _ = captured.set(source);
+                    }
+                },
+            );
+        }
         self.file_drop.transfer = Some(Transfer {
             sender: None,
             origin,
-            place: if !reference && paths.iter().any(|p| p == original) {
-                self.drag_neighbour(original).map(|next| DragPlace {
+            place: original
+                .filter(|file| !reference && paths.iter().any(|p| p == *file))
+                .and_then(|file| self.drag_neighbour(file))
+                .map(|next| DragPlace {
                     sender: None,
                     tab: origin,
                     next,
-                })
-            } else {
-                None
-            },
-            original: original.to_owned(),
+                }),
+            original: original.map(Path::to_owned),
             source: path.to_owned(),
             paths,
             version,
@@ -318,6 +325,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             _ => None,
         };
+        let hover = hover.filter(|target| {
+            transfer.original.is_some()
+                || matches!(target, Hover::Tab(tab) if self.tabs.is_reference(*tab))
+        });
         match transfer.dwell(hover, Instant::now()) {
             Some(Hover::Menu(id)) if !egui::Popup::is_id_open(ctx, id) => {
                 egui::Popup::open_id(ctx, id);
@@ -361,6 +372,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 && !self.reference_active()
                 && !self.gallery_view_active()
                 && let Some(tab) = self.tabs.active_id()
+                && transfer.original.is_some()
                 && transfer.version.get().is_some()
                 && (copy || transfer.paths.iter().all(|p| p.parent() != Some(&folder)))
                 && self.active_export.is_none()
@@ -537,7 +549,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if place.is_some() {
             // Moving the displayed file can change the active tab's reader.
             // Return to its neighbour only after the other items have moved.
-            sources.sort_by_key(|s| s.path() == transfer.original);
+            sources.sort_by_key(|s| Some(s.path()) == transfer.original.as_deref());
         }
         let mut remaining = VecDeque::from(sources);
         let Some(source) = remaining.pop_front() else {
@@ -606,6 +618,7 @@ mod tests {
         let ctx = fonts::test_context();
         app.ui_context = Some(ctx.clone());
         let board = app.tabs.open_reference();
+        let other = app.tabs.open_new(root.join("other.jpg"), MediaKind::Image);
         let origin = crate::tab_transfer::tests::install(
             &mut app,
             source.clone(),
@@ -613,11 +626,24 @@ mod tests {
         );
         app.thumbnail_view_open = true;
         let point = pos2(35., 15.);
-        for cancel in [true, false] {
+        app.thumbnail_header.switch_tab(Some(origin), Some(&ctx));
+        for (gallery, cancel) in [(false, true), (true, true), (true, false)] {
+            app.thumbnail_header.set_gallery(gallery);
             app.start_thumbnail_view_transfer(&source);
             app.file_drop.hovering = true;
             app.file_drop.pointer = DragPointer::Local(Some(point));
             app.begin_transfer_frame(&ctx);
+            if gallery {
+                let transfer = app.file_drop.transfer.as_mut().expect("Gallery drag");
+                assert!(transfer.original.is_none() && transfer.place.is_none());
+                transfer.dwell = Some((Hover::Tab(other), Instant::now() - Duration::from_secs(1)));
+                record(&ctx, Hit::Tab(other));
+                app.update_transfer(&ctx);
+                let transfer = app.file_drop.transfer.as_ref().expect("Gallery drag");
+                assert!(transfer.dwell.is_none() && transfer.destination.is_none());
+                assert_eq!(app.tabs.active_id(), Some(origin));
+                assert_eq!(app.drop_label(&source), Text::OpenNewTab);
+            }
             assert!(tab(
                 &ctx,
                 egui::Rect::from_center_size(point, egui::Vec2::splat(24.)),
@@ -632,6 +658,7 @@ mod tests {
                 app.leave_transfer(true);
                 assert_eq!(app.tabs.active_id(), Some(origin));
                 assert!(app.thumbnail_view_open);
+                assert_eq!(app.gallery_view_active(), gallery);
             }
         }
         app.file_drop.position = Some((231, 144));
@@ -732,7 +759,7 @@ mod tests {
             source: root.join("a.jpg"),
             paths: vec![root.join("a.jpg")],
             place: None,
-            original: root.join("a.jpg"),
+            original: Some(root.join("a.jpg")),
             sender: None,
             origin: tab,
             version: Default::default(),

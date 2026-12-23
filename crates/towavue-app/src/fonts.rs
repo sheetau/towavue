@@ -85,7 +85,7 @@ fn definitions(
 }
 
 /// Align the alphabetic baseline in epaint's vertically centered face box
-/// to Figtree's existing baseline, half its 0.70 em cap height below center.
+/// to half of Inter Regular's 1490-unit cap height below center.
 fn align_text_baseline(data: &mut egui::FontData) {
     use skrifa::{
         FontRef, MetadataProvider,
@@ -100,7 +100,7 @@ fn align_text_baseline(data: &mut egui::FontData) {
         let row_height = metrics.ascent - metrics.descent + metrics.leading;
         let baseline_from_center =
             (metrics.ascent - 0.5 * row_height) / f32::from(metrics.units_per_em);
-        data.tweak.y_offset_factor = 0.35 - baseline_from_center;
+        data.tweak.y_offset_factor = (745.0 / 2048.0) - baseline_from_center;
     }
 }
 
@@ -114,19 +114,15 @@ fn definitions_from_data(
             align_text_baseline(std::sync::Arc::make_mut(data));
         }
     }
-    fonts.font_data.insert(
-        "figtree".into(),
-        egui::FontData::from_static(include_bytes!("../assets/fonts/Figtree-Tabular.ttf"))
-            // Figtree: 1000 ascent, -200 descent, 700 cap height per 1000 em.
-            // Center its cap-height reference in the 1200-unit line box.
-            .tweak(egui::FontTweak {
-                y_offset_factor: -0.05,
-                ..Default::default()
-            })
-            .into(),
-    );
+    let mut primary =
+        egui::FontData::from_static(include_bytes!("../assets/fonts/Inter-Tabular.ttf"));
+    align_text_baseline(&mut primary);
+    fonts.font_data.insert("inter".into(), primary.into());
     if let Some(mut data) = japanese {
         align_text_baseline(&mut data);
+        // Yu Gothic UI's ideographic midpoint (724/2048 em for 国) is
+        // slightly below Inter's cap midpoint. Center the two ink boxes.
+        data.tweak.y_offset_factor -= 21.0 / 2048.0;
         fonts
             .font_data
             .insert("japanese-fallback".into(), data.into());
@@ -145,7 +141,7 @@ fn definitions_from_data(
         .families
         .entry(egui::FontFamily::Proportional)
         .or_default()
-        .insert(0, "figtree".into());
+        .insert(0, "inter".into());
     // A Japanese fallback may supply only U+2194, leaving U+2195 to the
     // heavier emoji fallback. Keep both reading arrows in one symbol face.
     let mut arrows = vec!["Hack".into()];
@@ -209,7 +205,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_fallbacks_share_the_figtree_baseline_in_mixed_labels() {
+    fn text_fallbacks_share_the_inter_baseline_in_mixed_labels() {
         let context = egui::Context::default();
         install(&context);
         let installed = &INSTALLED.get().expect("installed fonts").0;
@@ -235,7 +231,9 @@ mod tests {
                             };
                             assert!(
                                 (ink_center(1) - ink_center(0)).abs() * density <= 1.5,
-                                "Japanese ink center at {size}pt / {density}x"
+                                "Japanese ink center at {size}pt / {density}x: {} vs {}",
+                                ink_center(1) * density,
+                                ink_center(0) * density
                             );
                             assert_eq!(ink_center(0), ink_center(2));
                         }
@@ -256,7 +254,7 @@ mod tests {
                             );
                             let glyphs = &galley.rows[0].glyphs;
                             let reference = glyphs[0].pos.y
-                                + size * installed.font_data["figtree"].tweak.y_offset_factor;
+                                + size * installed.font_data["inter"].tweak.y_offset_factor;
                             let baseline = glyphs[1].pos.y + size * face.tweak.y_offset_factor;
                             assert!(
                                 (baseline - reference).abs() * density <= 1.05,
@@ -332,10 +330,7 @@ mod tests {
     fn bundled_ui_font_has_tabular_digits_and_reading_arrows_without_os_fonts() {
         let context = egui::Context::default();
         let fonts = definitions(None, None);
-        assert_eq!(
-            fonts.families[&egui::FontFamily::Proportional][0],
-            "figtree"
-        );
+        assert_eq!(fonts.families[&egui::FontFamily::Proportional][0], "inter");
         context.set_fonts(fonts);
         let _ = context.run_ui(Default::default(), |ui| {
             ui.fonts_mut(|fonts| {

@@ -16,9 +16,9 @@ def main():
     if fontTools.__version__ != "4.59.2":
         raise RuntimeError("Use fonttools==4.59.2 for reproducible font output")
     directory = Path(__file__).resolve().parents[1] / "crates/towavue-app/assets/fonts"
-    source = directory / "source/Figtree-Regular.ttf"
-    if hashlib.sha256(source.read_bytes()).hexdigest() != "9acc05654630d37003d6368c7bb33e3cc57b5dd3d9f9b4a753891016527112cf":
-        raise RuntimeError("Figtree source hash changed")
+    source = directory / "source/Inter-Regular.ttf"
+    if hashlib.sha256(source.read_bytes()).hexdigest() != "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82":
+        raise RuntimeError("Inter source hash changed")
     font = TTFont(source, recalcTimestamp=False)
     substitutions = {}
     for feature in font["GSUB"].table.FeatureList.FeatureRecord:
@@ -39,17 +39,17 @@ def main():
             for codepoint, glyph in digits.items():
                 if codepoint in table.cmap:
                     table.cmap[codepoint] = glyph
-    license_text = (directory / "OFL-Figtree.txt").read_text(encoding="utf-8")
+    license_text = (directory / "OFL-Inter.txt").read_text(encoding="utf-8")
     names = {
         0: license_text.splitlines()[0],
-        1: "Towavue Figtree Tabular",
+        1: "Towavue Inter Tabular",
         2: "Regular",
-        3: "TowavueFigtreeTabular-Regular-1.000",
-        4: "Towavue Figtree Tabular Regular",
-        6: "TowavueFigtreeTabular-Regular",
+        3: "TowavueInterTabular-Regular-4.001",
+        4: "Towavue Inter Tabular Regular",
+        6: "TowavueInterTabular-Regular",
         13: license_text,
         14: "https://openfontlicense.org/",
-        16: "Towavue Figtree Tabular",
+        16: "Towavue Inter Tabular",
         17: "Regular",
     }
     for name_id, value in names.items():
@@ -58,13 +58,13 @@ def main():
     output = BytesIO()
     font.save(output)
     data = output.getvalue()
-    destination = directory / "Figtree-Tabular.ttf"
+    destination = directory / "Inter-Tabular.ttf"
     if args.check:
         if destination.read_bytes() != data:
             raise RuntimeError("Bundled font differs from reproducible output")
     else:
         destination.write_bytes(data)
-    print(f"Figtree tnum: advance={advances.pop()}, bytes={len(data)}, sha256={hashlib.sha256(data).hexdigest()}")
+    print(f"Inter tnum: advance={advances.pop()}, bytes={len(data)}, sha256={hashlib.sha256(data).hexdigest()}")
 
 
 if __name__ == "__main__":

@@ -1,21 +1,19 @@
 # Bundled UI fonts
 
-The app embeds Figtree for interface text and reads Japanese and other installed text faces from Windows. Figtree's capital letters sit at the center of a UI row, with the baseline 0.35 em below its center. Text fallbacks use their own ascent, descent and line gap to share that baseline in mixed-script labels. This adjustment preserves glyph sizes, widths and row heights.
+The app embeds Inter for interface text and reads Japanese and other installed text faces from Windows. The baseline sits 745 units below the row center at 2048 units per em, centering Inter's 1490-unit capital height. Each text face uses its own ascent, descent and line gap to align with that baseline. The Japanese fallback moves up by a further 21 units per 2048 em to center the ink of Yu Gothic UI ideographs alongside Inter capitals. These offsets preserve glyph sizes, widths and row heights.
 
-## Figtree
+## Inter
 
-- Author: The Figtree Project Authors; project by Erik Kennedy.
-- Project: https://github.com/erikdkennedy/figtree
-- License: [SIL Open Font License 1.1](OFL-Figtree.txt), copyright 2022 The Figtree Project Authors.
-- Original: `source/Figtree-Regular.ttf`, copied unchanged from the owner's monapad `src/font/Figtree-Regular.ttf`, version `1.000; ttfautohint (v1.8.4.7-5d5b)`.
-- Original SHA-256: `9acc05654630d37003d6368c7bb33e3cc57b5dd3d9f9b4a753891016527112cf`.
-- Embedded derivative: `Figtree-Tabular.ttf`, SHA-256 `8c9ea38b7b414dc3a2884343671f4e9c4a92a015541a00ad30fd60a3a2d18ed3`.
+The [Inter 4.1 release](https://github.com/rsms/inter/releases/tag/v4.1) supplies the original font and [SIL Open Font License 1.1](OFL-Inter.txt), copyright 2016 The Inter Project Authors.
 
-The derivative maps U+0030..U+0039 to the original font's `tnum` glyphs, all with advance 623 font units. Other character mappings, outlines and metrics are preserved. Its internal family is `Towavue Figtree Tabular`; copyright/license metadata is included. No endorsement by the original authors is implied. egui 0.35.0 does shape text, but its pinned shaping call supplies an empty feature list; it does not expose a per-font `tnum` setting. This is not a replacement monospaced font.
+| File | SHA-256 |
+| --- | --- |
+| [Original Regular](source/Inter-Regular.ttf) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| [Embedded derivative](Inter-Tabular.ttf) | `993a5b4fe16bab8eaa06c4b2b6bbb43ae03c7bc394647602daae32b93b19ae1d` |
 
-The upstream license was retrieved at commit `032dfa7fe219ef3a02890d6d3add84eacc9aebfe`. The local monapad font is an older file; it is not claimed to match that commit's current TTF.
+The original is an unchanged copy of `extras/ttf/Inter-Regular.ttf` from `Inter-4.1.zip` (font version `4.001;git-9221beed3`). egui 0.35.0 shapes text with an empty feature list and has no per-font `tnum` setting. The derivative maps U+0030..U+0039 to the original font's `tnum` glyphs, each with an advance of 1328 font units. It preserves the other character mappings, outlines and metrics. The internal family is `Towavue Inter Tabular` and includes copyright and license metadata.
 
-Rebuild or verify from the retained original using the pinned, development-only tool:
+Use the pinned development tool to rebuild or verify the derivative from the retained original.
 
 ```powershell
 python -m pip install --target target/font-tools "fonttools==4.59.2"

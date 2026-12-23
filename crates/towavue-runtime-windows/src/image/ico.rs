@@ -158,10 +158,10 @@ mod tests {
     #[test]
     fn alternatives_are_not_animation_and_preview_reads_only_the_largest() {
         let decode_all = |limit, preview| decode(Cursor::new(ICON), limit, &|| true, preview);
-        let frames = decode_all(1024 * 1024, false).expect("DIB icon");
+        let frames = decode_all(1024 * 1024, false).expect("mixed PNG and DIB icon");
         assert_eq!(
             frames.iter().map(|f| f.width).collect::<Vec<_>>(),
-            [256, 128, 64, 48, 32, 16]
+            [256, 128, 64, 48, 32, 24, 20, 16]
         );
         for frame in &frames {
             assert!(frame.rgba.as_chunks::<4>().0.iter().any(|p| p[3] == 0));

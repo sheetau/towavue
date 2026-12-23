@@ -394,26 +394,14 @@ pub(super) fn filters(
             .iter()
             .find(|(_, kind)| kind == current)
             .map_or(labels[0].0, |(label, _)| *label);
-        // Anchor the exact shaped run that will be painted. Re-wrapping a
-        // measured string can change its width with fractional advances.
-        let galley = ui.painter().layout_no_wrap(
-            label.into(),
-            FontId::proportional(crate::chrome::TEXT_LG),
-            crate::chrome::FOREGROUND,
+        let response = crate::status_bar::item_at(
+            ui,
+            rect.with_min_x((rect.right() - crate::status_bar::width(ui, label)).max(rect.left())),
+            egui::RichText::new(label)
+                .size(crate::chrome::TEXT_LG)
+                .color(crate::chrome::FOREGROUND),
+            true,
         );
-        let width = galley.size().x + 2.0 * crate::chrome::TAB_PADDING;
-        let response = if width <= rect.width() {
-            crate::status_bar::item_at(ui, rect.with_min_x(rect.right() - width), galley, true)
-        } else {
-            crate::status_bar::item_at(
-                ui,
-                rect,
-                egui::RichText::new(label)
-                    .size(crate::chrome::TEXT_LG)
-                    .color(crate::chrome::FOREGROUND),
-                true,
-            )
-        };
         crate::welcome::filter_menu::show(&response, |ui, chosen| {
             for (i, (label, kind)) in labels.iter().enumerate() {
                 if visible[i]

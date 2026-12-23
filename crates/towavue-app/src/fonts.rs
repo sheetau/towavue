@@ -85,7 +85,7 @@ fn definitions(
 }
 
 /// Align the alphabetic baseline in epaint's vertically centered face box
-/// to half of Zed Sans Regular's 735-unit cap height below center.
+/// to half of IBM Plex Sans Regular's 698-unit cap height below center.
 fn align_text_baseline(data: &mut egui::FontData) {
     use skrifa::{
         FontRef, MetadataProvider,
@@ -100,7 +100,10 @@ fn align_text_baseline(data: &mut egui::FontData) {
         let row_height = metrics.ascent - metrics.descent + metrics.leading;
         let baseline_from_center =
             (metrics.ascent - 0.5 * row_height) / f32::from(metrics.units_per_em);
-        data.tweak.y_offset_factor = (367.5 / 1000.0) - baseline_from_center;
+        data.tweak.y_offset_factor = (349.0 / 1000.0) - baseline_from_center;
+        // epaint snaps the baseline and glyph offset separately. Keep
+        // small ideographs on the same pixel row as adjacent capitals.
+        data.tweak.y_offset = 0.4;
     }
 }
 
@@ -115,14 +118,13 @@ fn definitions_from_data(
         }
     }
     let mut primary =
-        egui::FontData::from_static(include_bytes!("../assets/fonts/zed-sans-extended.ttf"));
+        egui::FontData::from_static(include_bytes!("../assets/fonts/IBMPlexSans-Regular.ttf"));
     align_text_baseline(&mut primary);
-    fonts.font_data.insert("zed-sans".into(), primary.into());
+    fonts
+        .font_data
+        .insert("ibm-plex-sans".into(), primary.into());
     if let Some(mut data) = japanese {
         align_text_baseline(&mut data);
-        // Keep 12-point Yu Gothic UI off the preceding pixel when epaint
-        // rounds each face's baseline and raster offset separately.
-        data.tweak.y_offset = 0.125;
         fonts
             .font_data
             .insert("japanese-fallback".into(), data.into());
@@ -141,7 +143,7 @@ fn definitions_from_data(
         .families
         .entry(egui::FontFamily::Proportional)
         .or_default()
-        .insert(0, "zed-sans".into());
+        .insert(0, "ibm-plex-sans".into());
     // A Japanese fallback may supply only U+2194, leaving U+2195 to the
     // heavier emoji fallback. Keep both reading arrows in one symbol face.
     let mut arrows = vec!["Hack".into()];
@@ -205,7 +207,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn text_fallbacks_share_the_zed_sans_baseline_in_mixed_labels() {
+    fn text_fallbacks_share_the_ibm_plex_sans_baseline_in_mixed_labels() {
         let context = egui::Context::default();
         install(&context);
         let installed = &INSTALLED.get().expect("installed fonts").0;
@@ -255,11 +257,13 @@ mod tests {
                                 egui::Color32::WHITE,
                             );
                             let glyphs = &galley.rows[0].glyphs;
-                            let reference = glyphs[0].pos.y
-                                + size * installed.font_data["zed-sans"].tweak.y_offset_factor;
-                            let baseline = glyphs[1].pos.y
-                                + size * face.tweak.y_offset_factor
-                                + face.tweak.y_offset;
+                            let baseline_at = |index: usize, face: &egui::FontData| {
+                                glyphs[index].pos.y
+                                    + size * face.tweak.y_offset_factor
+                                    + face.tweak.y_offset
+                            };
+                            let reference = baseline_at(0, &installed.font_data["ibm-plex-sans"]);
+                            let baseline = baseline_at(1, face);
                             if (baseline - reference).abs() * density > 1.05 {
                                 deviations.push(format!(
                                     "{name} at {size}pt / {density}x: {baseline} vs {reference}"
@@ -338,7 +342,7 @@ mod tests {
         let fonts = definitions(None, None);
         assert_eq!(
             fonts.families[&egui::FontFamily::Proportional][0],
-            "zed-sans"
+            "ibm-plex-sans"
         );
         context.set_fonts(fonts);
         let _ = context.run_ui(Default::default(), |ui| {

@@ -1,16 +1,17 @@
 # Bundled UI font
 
-The app embeds [Zed Sans Extended Regular](zed-sans-extended.ttf) and uses installed Windows fonts for Japanese and other fallback text. The [Zed Fonts 1.2.0 release](https://github.com/zed-industries/zed-fonts/releases/tag/1.2.0) calls the normal-width face “Extended”. Its digits already share an advance of 600 units per 1000 em. The app uses the original font without remapping glyphs.
+The app embeds [IBM Plex Sans Regular](IBMPlexSans-Regular.ttf) for interface text and uses installed Windows fonts for Japanese and other fallback text. All ten decimal digits have the same advance of 600 units per 1000 em in the original font.
 
-The shared baseline sits 367.5 units below the row center at 1000 units per em, centering the 735-unit capital height. Each face uses its own ascent, descent and line gap. The Japanese fallback adds a 0.125-point offset to compensate for separate baseline and raster rounding at small sizes.
+The 698-unit capital height sets the baseline 349 units below the row center at 1000 units per em. Each face uses its own ascent, descent and line gap. A shared 0.4-point downward adjustment compensates for separate baseline and glyph rounding at small sizes without changing glyph widths.
 
 ## Source and verification
 
-Copy `zed-sans-extended.ttf` unchanged from `zed-app-fonts-1.2.0.zip`. The font reports internal version 1.0.0. The [SIL Open Font License 1.1](OFL-Zed-Sans.md) comes from the [same release](https://github.com/zed-industries/zed-fonts/blob/fe25e4b8a101e7b1dd61f68c137cf4759be8b627/LICENSE.md), copyright 2015–2021 Renzhi Li.
+The [font and license in Zed 1.32.0](https://github.com/zed-industries/zed/tree/53049128656d3c46bf910399794d78b2ae83c10e/assets/fonts/ibm-plex-sans) supply the unmodified `IBMPlexSans-Regular.ttf` (version 3.005) and [SIL Open Font License 1.1](OFL-IBM-Plex-Sans.txt), copyright 2017 IBM Corp.
 
-| File | SHA-256 |
-| --- | --- |
-| `zed-app-fonts-1.2.0.zip` | `11ced02d43f122fcc9c5edbe248ff3308d015b038acc2d1743f8da776eabad02` |
-| `zed-sans-extended.ttf` | `7307ee01d2de6ecc403c7c4198e059f2b47ff70efdb8734b40281ec3025fcec6` |
+The SHA-256 of the bundled font is `975dcda37d80f038dcd143c22e33ca2d97a0cc5a929aace1c749153b0fe1afa5`. Run the following command from the repository root to verify the file.
 
-Run `Get-FileHash -Algorithm SHA256 -LiteralPath crates/towavue-app/assets/fonts/zed-sans-extended.ttf` from the repository root to verify the bundled file. Cargo builds need no font processing or downloads.
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath crates/towavue-app/assets/fonts/IBMPlexSans-Regular.ttf
+```
+
+Cargo builds need no font processing or downloads.

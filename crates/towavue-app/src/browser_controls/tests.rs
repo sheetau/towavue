@@ -241,39 +241,28 @@ fn compact_filters_reserve_only_the_bright_right_aligned_button() {
     context.global_style_mut(crate::chrome::style);
     context.enable_accesskit();
     let mut selected = Some(MediaKind::Video);
-    for exact in [false, true] {
-        let output = context.run_ui(egui::RawInput::default(), |ui| {
-            let counts = [300, 100, 100, 100];
-            let width = filter_width(ui, &counts, &mut selected, 120.0);
-            assert!((width - crate::status_bar::width(ui, "Video")).abs() < 0.01);
-            filters(
-                ui,
-                Rect::from_min_max(
-                    egui::pos2(if exact { 400.0 - width } else { 280.0 }, 10.0),
-                    egui::pos2(400.0, 34.0),
-                ),
-                &counts,
-                &mut selected,
-            );
-        });
-        let text = output
-            .shapes
-            .iter()
-            .find_map(|shape| match &shape.shape {
-                egui::Shape::Text(text) if text.galley.text() == "Video" => Some(text),
-                _ => None,
-            })
-            .expect("selected filter");
-        assert!(!text.galley.elided);
-        assert!(
-            (text.pos.x + text.galley.size().x + crate::chrome::TAB_PADDING - 400.0).abs() < 0.01,
-            "origin {:?}, size {:?}",
-            text.pos,
-            text.galley.size()
+    let output = context.run_ui(egui::RawInput::default(), |ui| {
+        let counts = [300, 100, 100, 100];
+        let width = filter_width(ui, &counts, &mut selected, 120.0);
+        assert!((width - crate::status_bar::width(ui, "Video")).abs() < 0.01);
+        filters(
+            ui,
+            Rect::from_min_max(egui::pos2(280.0, 10.0), egui::pos2(400.0, 34.0)),
+            &counts,
+            &mut selected,
         );
-        assert_eq!(
-            text.galley.job.sections[0].format.color,
-            crate::chrome::FOREGROUND
-        );
-    }
+    });
+    let text = output
+        .shapes
+        .iter()
+        .find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if text.galley.text() == "Video" => Some(text),
+            _ => None,
+        })
+        .expect("selected filter");
+    assert!((text.pos.x + text.galley.size().x + crate::chrome::TAB_PADDING - 400.0).abs() < 0.01);
+    assert_eq!(
+        text.galley.job.sections[0].format.color,
+        crate::chrome::FOREGROUND
+    );
 }

@@ -86,7 +86,9 @@ Shortcuts depend on the active media and mode. Menus show available commands; cu
 
 Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab.
 
-Right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image.
+In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas.
+
+Right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image. In Reference, Ctrl+V places it on the canvas and Ctrl+Shift+V pastes it into a new tab.
 
 The Gallery tab, both thumbnail views and the file picker support [file search expressions](docs/SEARCH.md), including OR, NOT, quoted phrases, wildcards, extension/type filters and Gallery visit dates.
 

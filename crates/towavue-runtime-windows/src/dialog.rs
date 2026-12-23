@@ -15,25 +15,27 @@ use windows::Win32::UI::Controls::{
 };
 use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
 use windows::Win32::UI::Shell::{
-    FILEOPENDIALOGOPTIONS, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_OVERWRITEPROMPT,
-    FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog,
-    IFileSaveDialog, SIGDN_FILESYSPATH,
+    FILEOPENDIALOGOPTIONS, FOS_ALLOWMULTISELECT, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM,
+    FOS_OVERWRITEPROMPT, FOS_PATHMUSTEXIST, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog,
+    IFileOpenDialog, IFileSaveDialog, SIGDN_FILESYSPATH,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetCursorPos, IDCANCEL, IDNO, IDOK, IDRETRY, IDYES, IsIconic, IsWindowVisible,
     MB_DEFBUTTON2, MB_DEFBUTTON3, MB_ICONWARNING, MB_OK, MB_RETRYCANCEL, MB_YESNOCANCEL,
     MessageBoxW, SW_RESTORE, ShowWindow,
 };
-use windows::core::PCWSTR;
 #[cfg(test)]
 use windows::core::w;
+use windows::core::{Interface, PCWSTR};
 
 const IDCANCEL_EXPORT: i32 = 101;
 const ERROR_CANCELLED_HRESULT: u32 = 0x8007_04c7;
 
 mod about;
 mod caption_icon;
+mod open_target;
 pub use about::{AboutEvent, AboutResponse, show_about};
+use open_target::{OPEN_TARGET, SAME_TAB};
 
 #[derive(Debug, Error)]
 pub enum DialogError {
@@ -144,6 +146,46 @@ pub fn pick_path_at(
         move || {
             let _owner = owner;
             dialog_thread(language, native_owner, kind, location.as_deref())
+        },
+        notify,
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileOpenTarget {
+    Tab,
+    SameTab,
+    Window,
+}
+
+pub struct FileOpenChoice {
+    pub target: FileOpenTarget,
+    pub paths: Vec<PathBuf>,
+}
+
+/// Keep the owner alive through Show and copy all selected paths out of the STA.
+pub fn pick_files_at(
+    language: Language,
+    owner: Arc<impl HasWindowHandle + Send + Sync + 'static>,
+    location: Option<PathBuf>,
+    reference: bool,
+    notify: impl FnOnce(Result<Option<FileOpenChoice>, DialogError>) + Send + 'static,
+) -> Result<(), DialogError> {
+    let native_owner = dialog_owner(owner.as_ref())?;
+    start_dialog_worker(
+        move || {
+            let _owner = owner;
+            // SAFETY: the dialog and its Shell items never leave the initialized worker.
+            unsafe {
+                OleInitialize(None)?;
+                let _apartment = DialogApartment;
+                show_open_paths(
+                    language,
+                    OpenMode::Files { reference },
+                    HWND(native_owner as *mut _),
+                    location.as_deref(),
+                )
+            }
         },
         notify,
     )
@@ -801,7 +843,8 @@ fn dialog_thread(
                 show_initialized_dialog(language, false, owner_handle, location)
             }
             FileDialogKind::OpenSubtitle => {
-                show_initialized_open_dialog(language, false, true, owner_handle, None)
+                show_open_paths(language, OpenMode::Subtitle, owner_handle, None)
+                    .map(|paths| paths.and_then(|mut choice| choice.paths.pop()))
             }
             FileDialogKind::RenameFile { source } => {
                 show_relocation_dialog(language, &source, owner_handle, false)
@@ -932,24 +975,64 @@ unsafe fn show_initialized_dialog(
     owner: HWND,
     location: Option<&std::path::Path>,
 ) -> Result<Option<PathBuf>, DialogError> {
-    unsafe { show_initialized_open_dialog(language, folder, false, owner, location) }
+    let mode = if folder {
+        OpenMode::Folder
+    } else {
+        OpenMode::File
+    };
+    unsafe { show_open_paths(language, mode, owner, location) }
+        .map(|paths| paths.and_then(|mut choice| choice.paths.pop()))
 }
 
-unsafe fn show_initialized_open_dialog(
+#[derive(Clone, Copy)]
+enum OpenMode {
+    File,
+    Files { reference: bool },
+    Folder,
+    Subtitle,
+}
+
+impl OpenMode {
+    fn options(self) -> FILEOPENDIALOGOPTIONS {
+        let base = FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST;
+        match self {
+            Self::Folder => base | FOS_PICKFOLDERS,
+            Self::Files { .. } => base | FOS_ALLOWMULTISELECT,
+            Self::File | Self::Subtitle => base,
+        }
+    }
+}
+
+unsafe fn show_open_paths(
     language: Language,
-    folder: bool,
-    subtitles: bool,
+    mode: OpenMode,
     owner: HWND,
     location: Option<&std::path::Path>,
-) -> Result<Option<PathBuf>, DialogError> {
+) -> Result<Option<FileOpenChoice>, DialogError> {
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_ALL)?;
-        let mut options: FILEOPENDIALOGOPTIONS =
-            FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST;
-        if folder {
-            options |= FOS_PICKFOLDERS;
-        }
-        dialog.SetOptions(options)?;
+        dialog.SetOptions(mode.options())?;
+
+        let choices = [
+            (FileOpenTarget::Tab, Text::OpenNewTab),
+            (FileOpenTarget::SameTab, Text::OpenSameTab),
+            (FileOpenTarget::Window, Text::OpenNewWindow),
+        ];
+        debug_assert_eq!(choices[(SAME_TAB - 1) as usize].0, FileOpenTarget::SameTab);
+        let dropdown = if matches!(mode, OpenMode::Files { .. }) {
+            let controls: windows::Win32::UI::Shell::IFileDialogCustomize = dialog.cast()?;
+            controls.EnableOpenDropDown(OPEN_TARGET)?;
+            // The Shell uses the first item as the Open button's default.
+            for (index, (_, label)) in choices.iter().enumerate() {
+                let text = wide(label.in_language(language));
+                controls.AddControlItem(OPEN_TARGET, index as u32 + 1, PCWSTR(text.as_ptr()))?;
+            }
+            Some(controls)
+        } else {
+            None
+        };
+        let folder = matches!(mode, OpenMode::Folder);
+        let subtitles = matches!(mode, OpenMode::Subtitle);
         // A recent folder may have disappeared. Keep the Shell default in that case.
         if let Some(location) = location {
             let _ = set_dialog_folder(&dialog, location);
@@ -978,7 +1061,18 @@ unsafe fn show_initialized_open_dialog(
             );
             dialog.SetTitle(PCWSTR(title.as_ptr()))?;
         }
-        if let Err(error) = dialog.Show(Some(owner)) {
+        let cookie = if matches!(mode, OpenMode::Files { reference: false }) {
+            let events: windows::Win32::UI::Shell::IFileDialogEvents =
+                open_target::OpenEvents.into();
+            Some(dialog.Advise(&events)?)
+        } else {
+            None
+        };
+        let result = dialog.Show(Some(owner));
+        if let Some(cookie) = cookie {
+            dialog.Unadvise(cookie)?;
+        }
+        if let Err(error) = result {
             if error.code().0 as u32 == ERROR_CANCELLED_HRESULT {
                 return Ok(None);
             }
@@ -986,18 +1080,39 @@ unsafe fn show_initialized_open_dialog(
         }
         #[cfg(feature = "presentation-verification")]
         trace_dialog_stage("show_returned");
-        let item = dialog.GetResult()?;
-        let value = item.GetDisplayName(SIGDN_FILESYSPATH)?;
-        let path = value.to_string().map(PathBuf::from);
-        CoTaskMemFree(Some(value.0.cast()));
+        let target = if let Some(controls) = dropdown {
+            let id = controls.GetSelectedControlItem(OPEN_TARGET)?;
+            choices
+                .get(id.wrapping_sub(1) as usize)
+                .ok_or_else(|| {
+                    windows::core::Error::from(windows::Win32::Foundation::E_UNEXPECTED)
+                })?
+                .0
+        } else {
+            FileOpenTarget::Tab
+        };
+        // GetResults also handles a single choice. Keep the Shell order and
+        // publish only complete batches, never a prefix after a COM error.
+        let paths = {
+            let results = dialog.GetResults()?;
+            let count = results.GetCount()?;
+            let mut paths = Vec::with_capacity(count as usize);
+            for index in 0..count {
+                let item = results.GetItemAt(index)?;
+                let value = item.GetDisplayName(SIGDN_FILESYSPATH)?;
+                let path = value.to_string().map(PathBuf::from);
+                CoTaskMemFree(Some(value.0.cast()));
+                paths.push(path?);
+            }
+            paths
+        };
         #[cfg(feature = "presentation-verification")]
         {
             trace_dialog_stage("selection_ready");
-            drop(item);
             drop(dialog);
             trace_dialog_stage("dialog_released");
         }
-        Ok(Some(path?))
+        Ok((!paths.is_empty()).then_some(FileOpenChoice { target, paths }))
     }
 }
 
@@ -1053,6 +1168,28 @@ mod tests {
         assert_eq!(fs::read_to_string(&picker)?, recent);
         assert_eq!(fs::read_to_string(&resume)?, positions);
         fs::remove_dir_all(root)
+    }
+
+    #[test]
+    fn only_batch_media_picker_enables_multiple_choices() {
+        for mode in [
+            OpenMode::File,
+            OpenMode::Files { reference: false },
+            OpenMode::Files { reference: true },
+            OpenMode::Folder,
+            OpenMode::Subtitle,
+        ] {
+            let options = mode.options();
+            assert_eq!(
+                (options & FOS_ALLOWMULTISELECT).0 != 0,
+                matches!(mode, OpenMode::Files { .. })
+            );
+            assert_eq!(
+                (options & FOS_PICKFOLDERS).0 != 0,
+                matches!(mode, OpenMode::Folder)
+            );
+            assert_eq!(options & FOS_FILEMUSTEXIST, FOS_FILEMUSTEXIST);
+        }
     }
 
     #[test]

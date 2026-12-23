@@ -169,6 +169,7 @@ pub enum CommandId {
     ToggleFolderPin,
     CopyImage,
     PasteImage,
+    PasteImageNewTab,
     ResizeImage,
     ToggleImageInterpolation,
     ToggleImageMinification,
@@ -404,6 +405,7 @@ impl CommandId {
             Self::LastImage => "last_image",
             Self::CopyImage => "copy_image",
             Self::PasteImage => "paste_image",
+            Self::PasteImageNewTab => "paste_image_new_tab",
             Self::ResizeImage => "resize_image",
             Self::CycleAudioRepeat => "cycle_audio_repeat",
             Self::CycleAudioTrack => "cycle_audio_track",
@@ -699,6 +701,7 @@ impl CommandDefinition {
     pub fn is_enabled(self, context: CommandContext) -> bool {
         use CommandId::*;
         match self.id {
+            PasteImageNewTab => return context.reference,
             ArrangeReference => return context.reference && context.reference_selection > 1,
             FitReferenceSelection => return context.reference && context.reference_selection > 0,
             ResetReferenceTransform => return context.reference && context.reference_images,
@@ -1086,6 +1089,7 @@ const ANY_MEDIA: &[MediaKind] = &[MediaKind::Image, MediaKind::Video, MediaKind:
 const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::OpenFile, &[]),
     command(CommandId::PasteImage, &[]),
+    command(CommandId::PasteImageNewTab, &[]),
     command(CommandId::ToggleFullscreen, &[]),
     command(CommandId::OpenFolder, &[]),
     command(CommandId::OpenReference, &[]),

@@ -172,7 +172,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
         Text::MenuEdit,
         &[
             &[Undo, Redo],
-            &[CopyImage, PasteImage],
+            &[CopyImage, PasteImage, PasteImageNewTab],
             &[
                 ArrangeReference,
                 FitReferenceSelection,

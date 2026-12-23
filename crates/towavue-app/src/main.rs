@@ -529,6 +529,7 @@ enum AppEvent {
         u64,
         Result<towavue_runtime_windows::PreviewImage, String>,
     ),
+    OpenFilesFinished(Result<Option<towavue_runtime_windows::FileOpenChoice>, DialogError>),
     DialogFinished(Result<Option<PathBuf>, DialogError>),
     SavePickerConfirmed(u64, Result<PromptResponse, DialogError>),
     NativeSaveFolder(Option<PathBuf>),
@@ -4006,6 +4007,7 @@ where
             }
             AppEvent::FileDeleteConfirmed(..) => {} // WindowHost owns the delete transaction.
             AppEvent::FileOperationFinished(..) => {} // WindowHost owns cross-window completion.
+            AppEvent::OpenFilesFinished(result) => self.finish_open_files(result),
             AppEvent::DialogFinished(result) => self.finish_dialog(result),
             AppEvent::SavePickerConfirmed(serial, result) => {
                 self.save_picker_confirmed(serial, result)
@@ -9037,7 +9039,8 @@ where
             CommandId::RotateFineCounterclockwise => self.step_rotation(false),
             CommandId::ResizeVideo => self.open_video_resize(),
             CommandId::EditSpeed => self.open_speed_edit(),
-            CommandId::PasteImage => self.paste_image(),
+            CommandId::PasteImage => self.paste_image(false),
+            CommandId::PasteImageNewTab => self.paste_image(true),
             CommandId::CopyImage => {
                 if self.image_copy.is_some() {
                     self.set_status(
@@ -10016,6 +10019,26 @@ where
                     position: winit::dpi::PhysicalPosition::new(f64::from(x), f64::from(y)),
                 },
             );
+        }
+    }
+
+    fn finish_open_files(
+        &mut self,
+        result: Result<Option<towavue_runtime_windows::FileOpenChoice>, DialogError>,
+    ) {
+        if !matches!(self.pending_dialog, Some(DialogIntent::OpenFile)) {
+            return;
+        }
+        match result {
+            Ok(Some(choice)) => {
+                self.refresh_pointer_position();
+                self.file_dialog_return_focus = None;
+                self.pending_dialog = None;
+                self.open_picked_files(choice);
+                self.request_redraw();
+            }
+            Ok(None) => self.finish_dialog(Ok(None)),
+            Err(error) => self.finish_dialog(Err(error)),
         }
     }
 

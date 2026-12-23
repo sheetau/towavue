@@ -40,6 +40,7 @@ pub use catalog::Text;
 pub const fn command_text(command: CommandId) -> Text {
     match command {
         CommandId::OpenFile => Text::CommandOpenFile,
+        CommandId::PasteImageNewTab => Text::CommandPasteImageNewTab,
         CommandId::PasteImage => Text::CommandPasteImage,
         CommandId::ToggleFullscreen => Text::CommandToggleFullscreen,
         CommandId::ResizeViewFit => Text::ResizeViewFit,

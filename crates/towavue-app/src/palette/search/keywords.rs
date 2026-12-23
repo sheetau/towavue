@@ -219,7 +219,7 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
             "explorer|show in folder|file location|open containing folder|エクスプローラー|保存場所|ファイルの場所を開く|открыть папку файла|показать в папке|abrir ubicación del archivo|mostrar en carpeta"
         }
         CopyImage => "copy pixels|clipboard image|copy current frame|画像コピー|フレームをコピー",
-        PasteImage => "clipboard|import clipboard|貼り付け|クリップボード",
+        PasteImage | PasteImageNewTab => "clipboard|import clipboard|貼り付け|クリップボード",
         ResizeImage => "resample image|image dimensions|image resolution|画像サイズ|解像度変更",
         ResizeVideo => "resample video|video dimensions|video resolution|動画サイズ|動画解像度",
         ToggleImageInterpolation => {

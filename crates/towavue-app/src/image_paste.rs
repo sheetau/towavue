@@ -17,7 +17,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .is_some_and(|tab| matches!(tab.target, TabTarget::UntitledImage))
     }
 
-    pub(super) fn paste_image(&mut self) {
+    pub(super) fn paste_image(&mut self, new_tab: bool) {
         let display_language = self.language();
         if self.modal_input_blocked() || self.active_export.is_some() {
             return;
@@ -28,8 +28,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         match ImagePasteJob::start(move |result| notify(AppEvent::ImagePasted(serial, result))) {
             Ok(job) => {
                 self.image_paste.pending = Some(job);
-                self.image_paste.reference =
-                    self.tabs.reference().filter(|_| self.reference_active());
+                self.image_paste.reference = self.tabs.reference().filter(|_| !new_tab);
                 self.set_status(
                     localization::Text::PastingImage
                         .in_language(display_language)
@@ -153,9 +152,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let mut entered = self.entered_shortcut.clone();
         entered.push(stroke.clone());
-        self.shortcuts
-            .all(CommandId::PasteImage)
-            .iter()
+        [CommandId::PasteImage, CommandId::PasteImageNewTab]
+            .into_iter()
+            .filter(|id| *id == CommandId::PasteImage || self.reference_active())
+            .flat_map(|id| self.shortcuts.all(id))
             .any(|binding| {
                 binding.strokes().starts_with(&entered)
                     || binding.strokes().starts_with(std::slice::from_ref(stroke))

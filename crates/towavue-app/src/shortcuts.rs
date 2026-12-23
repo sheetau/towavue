@@ -143,6 +143,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::ArrangeReference, "Shift+A"),
         (CommandId::ResetReferenceTransform, "Shift+0"),
         (CommandId::PasteImage, "Ctrl+V"),
+        (CommandId::PasteImageNewTab, "Ctrl+Shift+V"),
         (CommandId::ResizeImage, "Ctrl+R"),
         (CommandId::ResizeVideo, "Ctrl+R"),
         (CommandId::FreeRotateImage, "Ctrl+Shift+R"),
@@ -642,6 +643,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                         | CommandId::SeekBackwardLarge
                         | CommandId::SeekForwardLarge
                         | CommandId::PasteImage
+                        | CommandId::PasteImageNewTab
                         | CommandId::FreeRotateImage
                         | CommandId::FreeRotateVideo
                         | CommandId::RotateFineClockwise
@@ -1226,6 +1228,11 @@ mod tests {
         )
         .expect("explicit removal");
         assert!(removed.all(CommandId::PasteImage).is_empty());
+        for key in ["Ctrl+Shift+V", "Ctrl+Shift+V X"] {
+            let custom =
+                parse(&format!("open_file = {key}\n"), defaults()).expect("custom paste key");
+            assert!(custom.all(CommandId::PasteImageNewTab).is_empty());
+        }
         let custom = parse("paste_image = Ctrl+K V\n", defaults()).expect("custom paste");
         assert_eq!(
             parse(&serialize(&custom), defaults()).expect("roundtrip"),

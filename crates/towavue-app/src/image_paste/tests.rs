@@ -262,6 +262,13 @@ fn untitled_switch_close_and_paste_shortcut_preserve_document_and_text_ownership
     );
     let stroke = "Ctrl+V".parse().expect("stroke");
     assert!(app.owns_paste_shortcut(&stroke));
+    let new_tab = "Ctrl+Shift+V".parse().expect("new tab paste");
+    assert!(!app.owns_paste_shortcut(&new_tab));
+    app.open_reference();
+    assert!(app.owns_paste_shortcut(&stroke) && app.owns_paste_shortcut(&new_tab));
+    let board = app.tabs.reference().expect("board");
+    app.close_tab_unchecked(board);
+    app.activate_tab(first);
     let context = app.ui_context.clone().expect("context");
     let mut text = String::new();
     let _ = context.run_ui(egui::RawInput::default(), |ui| {
@@ -270,7 +277,7 @@ fn untitled_switch_close_and_paste_shortcut_preserve_document_and_text_ownership
         });
     });
     assert!(
-        !app.owns_paste_shortcut(&stroke),
+        !app.owns_paste_shortcut(&stroke) && !app.owns_paste_shortcut(&new_tab),
         "text editor retains Ctrl+V"
     );
     app.request_guarded(GuardedAction::CloseTab(first));

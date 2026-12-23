@@ -143,10 +143,11 @@ pub use decode::{
     adjacent_video_frame, edited_video_frame_png, probe_audio_tracks, source_video_frame_png,
 };
 pub use dialog::{
-    AboutEvent, AboutResponse, DeleteConfirmation, DialogError, FileDialogKind, PromptButtons,
-    PromptResponse, SavePickerFormats, check_save_picker_target, confirm_file_delete,
-    cursor_position_in_window, pick_path, pick_path_at, pick_reference_save, pick_save_as,
-    prepare_save_picker, request_native_save_folder, show_about, show_prompt, show_restart_failure,
+    AboutEvent, AboutResponse, DeleteConfirmation, DialogError, FileDialogKind, FileOpenChoice,
+    FileOpenTarget, PromptButtons, PromptResponse, SavePickerFormats, check_save_picker_target,
+    confirm_file_delete, cursor_position_in_window, pick_files_at, pick_path, pick_path_at,
+    pick_reference_save, pick_save_as, prepare_save_picker, request_native_save_folder, show_about,
+    show_prompt, show_restart_failure,
 };
 pub use export::{
     AudioChannels, AudioExportOptions, AudioNormalization, ExportDialogRequest, ExportError,

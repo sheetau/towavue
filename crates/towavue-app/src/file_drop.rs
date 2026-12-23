@@ -421,6 +421,48 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
     }
 
+    pub(super) fn open_picked_files(&mut self, choice: towavue_runtime_windows::FileOpenChoice) {
+        use towavue_runtime_windows::FileOpenTarget;
+        let paths = choice.paths;
+        let Some(first) = paths.first() else {
+            return;
+        };
+        if choice.target == FileOpenTarget::Window {
+            if paths.len() == 1 {
+                self.pending_window_launches.push(first.clone());
+            } else {
+                self.pending_selection_windows.push(paths);
+            }
+        } else if choice.target == FileOpenTarget::SameTab && self.reference_active() {
+            // Queue the whole image batch on the original board before opening
+            // any selected .ref documents can change the active tab.
+            let (documents, images): (Vec<_>, Vec<_>) =
+                paths.into_iter().partition(|p| reference::is_reference(p));
+            if !images.is_empty() {
+                self.close_thumbnail_view();
+                self.reference_paths(images, None);
+            }
+            for path in documents {
+                self.open_viewed(path, true);
+            }
+        } else if choice.target == FileOpenTarget::SameTab {
+            if paths.len() == 1 {
+                self.handle_recent_action(menu::RecentAction::Open(
+                    first.clone(),
+                    towavue_runtime_windows::RecentKind::File,
+                    menu::OpenTarget::Replace,
+                ));
+            }
+        } else {
+            for target in Self::selection_targets(paths, self.groups_dropped_images()) {
+                match target {
+                    DropTarget::Images(images) => self.open_dropped_images(images),
+                    DropTarget::Path(path) => self.open_external(path, false),
+                }
+            }
+        }
+    }
+
     // Context-menu opens use the same ordering and image grouping as drops,
     // but deliberately bypass the Reference canvas and its insertion target.
     pub(super) fn open_selection_tabs(&mut self, paths: Vec<PathBuf>, background: bool) {
@@ -675,6 +717,79 @@ mod tests {
         assert_eq!(app.drop_label(&root.join("clip.srt")), Text::DropSubtitle);
         assert_eq!(app.drop_label(&root), Text::DropOpen);
         assert_eq!(app.tabs.active_id(), Some(active));
+    }
+
+    #[test]
+    fn native_open_files_preserves_order_grouping_and_reference_batch_ownership() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::tests::native_open_files_preserves_order_grouping_and_reference_batch_ownership",
+        ) else {
+            return;
+        };
+        let paths = vec![root.join("second.bmp"), root.join("first.bmp")];
+        for path in &paths {
+            tab_transfer::tests::bitmap(path);
+        }
+        use towavue_runtime_windows::{FileOpenChoice, FileOpenTarget};
+        let choice = |target| {
+            Ok(Some(FileOpenChoice {
+                target,
+                paths: paths.clone(),
+            }))
+        };
+        for group in [true, false] {
+            let mut app = Application::new(None, |_| {}).expect("app");
+            app.group_dropped_images = group;
+            app.pending_dialog = Some(DialogIntent::OpenFile);
+            app.finish_open_files(choice(FileOpenTarget::Tab));
+            assert!(app.pending_dialog.is_none());
+            assert_eq!(app.tabs.tabs().len(), if group { 1 } else { 2 });
+            if group {
+                let listing = app.folder_snapshot.as_ref().expect("selection");
+                assert!(listing.is_image_selection());
+                assert!(listing.items.iter().map(|i| &i.path).eq(&paths));
+            }
+            let count = app.tabs.len();
+            app.finish_open_files(choice(FileOpenTarget::Tab));
+            assert_eq!(app.tabs.len(), count, "late completion");
+            app.pending_dialog = Some(DialogIntent::OpenFile);
+            app.finish_open_files(choice(FileOpenTarget::Window));
+            assert_eq!(app.pending_selection_windows, std::slice::from_ref(&paths));
+            assert_eq!(app.tabs.len(), count);
+            let tab = app.tabs.active_id();
+            app.pending_dialog = Some(DialogIntent::OpenFile);
+            app.finish_open_files(choice(FileOpenTarget::SameTab));
+            assert_eq!(app.tabs.active_id(), tab);
+            assert_eq!(app.tabs.len(), count);
+            assert!(app.pending_guard.is_none());
+        }
+        let (tx, rx) = std::sync::mpsc::channel();
+        let mut app = Application::new(None, move |event| {
+            let _ = tx.send(event);
+        })
+        .expect("app");
+        app.open_reference();
+        let board = app.tabs.reference().expect("new board");
+        app.open_reference_browser();
+        app.pending_dialog = Some(DialogIntent::OpenFile);
+        app.finish_open_files(Ok(None));
+        assert!(app.thumbnail_view_open && !app.reference.pending());
+        app.pending_dialog = Some(DialogIntent::OpenFile);
+        app.finish_open_files(choice(FileOpenTarget::SameTab));
+        assert!(!app.thumbnail_view_open);
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if let AppEvent::ReferenceLoaded(id, batch) = rx
+                .recv_timeout(end.saturating_duration_since(std::time::Instant::now()))
+                .expect("import")
+            {
+                assert_eq!(id, board);
+                app.finish_reference_load(id, batch);
+                break;
+            }
+        }
+        assert_eq!(app.reference.len(), 2);
+        assert_eq!(app.reference.origin.as_ref(), paths.first());
     }
 
     #[test]

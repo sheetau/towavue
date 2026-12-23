@@ -35,7 +35,11 @@ filtered, including Gallery history and manually grouped images.
 
 ## Search Everything
 
-The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File, Open Folder and Save As use the index when available. Turn off **File > Use Everything for file dialogs** to open Windows dialogs by default. The icons beside the search field also open the corresponding Windows dialogs. In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
+The Search Everything command queries the running index, including directories and supported media across drives. Plain terms match the full path, so a folder name and a filename can be entered as separate terms. This picker accepts native Everything expressions such as `folder: holiday` and `ext:jpg;png beach`. Open File, Open Folder and Save As use the index when available. Turn off **File > Use Everything for file dialogs** to open Windows dialogs by default. The icons beside the search field also open the corresponding Windows dialogs.
+
+In the Windows Open File dialog, use Ctrl or Shift to select multiple files. Select the arrow on the Open button to change the destination. **Open in same tab** accepts one file in a regular tab. In Reference it places one or more images on the canvas. **Open in new window** sends the selection to one window.
+
+In Save As, edit the file name, select an extension and choose a destination folder. Press Enter to save in the selected folder. The source folder is selected initially for file-backed documents. **File > Search Everything** opens the global picker directly with Ctrl+Alt+P.
 
 | Expression | Meaning |
 |---|---|

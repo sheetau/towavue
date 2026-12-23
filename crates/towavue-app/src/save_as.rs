@@ -364,6 +364,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             *suggested_name = name;
             location = path;
         }
+        if matches!(kind, FileDialogKind::OpenFile) {
+            return towavue_runtime_windows::pick_files_at(
+                self.language(),
+                window,
+                location,
+                self.reference_active(),
+                move |result| notify(AppEvent::OpenFilesFinished(result)),
+            );
+        }
         towavue_runtime_windows::pick_path_at(
             self.language(),
             window,

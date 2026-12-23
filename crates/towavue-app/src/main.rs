@@ -2620,9 +2620,12 @@ where
         handoff: Option<image_handoff::ImageHandoff>,
     ) {
         self.park_reference_browser(true);
+        // Carry an open browser across a folder open before playback chooses
+        // its initial paused state. Ordinary tab changes restore their own view.
         let reopen_thumbnail_view = self
             .thumbnail_header
-            .switch_tab(self.tabs.active_id(), self.ui_context.as_ref());
+            .switch_tab(self.tabs.active_id(), self.ui_context.as_ref())
+            || (self.thumbnail_view_open && self.path_route == path_history::Route::OpenFolder);
         if let Some(id) = self.tabs.active_id() {
             if Some(id) != self.displayed_tab {
                 self.finish_path_gesture(None);
@@ -2665,8 +2668,6 @@ where
             {
                 self.folder_snapshot = None;
             }
-            // A fresh destination starts closed except when a thumbnail move
-            // replaced the sender's document while another tab was active.
             self.thumbnail_view_open = reopen_thumbnail_view;
             self.thumbnail_view_return_focus = None;
             self.reading_mode = false;
@@ -3142,9 +3143,16 @@ where
                             used_name_fallback,
                         ));
                     } else {
-                        self.with_path_route(path_history::Route::Managed, |app| {
+                        let browsing = self.thumbnail_view_open;
+                        self.with_path_route(path_history::Route::OpenFolder, |app| {
                             app.open_viewed(path.clone(), false)
                         });
+                        if browsing
+                            && self.path.as_ref() == Some(&path)
+                            && self.gallery_view_active()
+                        {
+                            self.switch_thumbnail_source();
+                        }
                     }
                     if self.path.as_ref() == Some(&path) {
                         if !replacing {
@@ -11008,7 +11016,7 @@ where
                 {
                     self.folder_snapshot = None;
                 }
-                self.with_path_route(path_history::Route::Managed, |app| {
+                self.with_path_route(path_history::Route::OpenFolder, |app| {
                     app.navigate_to_unchecked(path)
                 });
                 self.record_folder_navigation(folder.clone());

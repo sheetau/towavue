@@ -201,6 +201,78 @@ fn folder_notices_use_names_and_distinguish_missing_children_from_empty_children
 }
 
 #[test]
+fn palette_folder_open_keeps_the_browser_across_new_and_existing_tabs() {
+    let Some(root) = tests::isolated_test_root(
+        "folder_navigation::tests::palette_folder_open_keeps_the_browser_across_new_and_existing_tabs",
+    ) else {
+        return;
+    };
+    let a = root.join("a");
+    let b = root.join("b");
+    for folder in [&a, &b] {
+        std::fs::create_dir(folder).expect("fixture");
+    }
+    tab_transfer::tests::bitmap(&a.join("first.bmp"));
+    // Only audio folders reuse an existing tab. One silent PCM sample is enough.
+    std::fs::write(
+        b.join("first.wav"),
+        b"RIFF\x26\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data\x02\0\0\0\0\0",
+    ).expect("audio fixture");
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let open = |folder: &Path| {
+        menu::RecentAction::Open(
+            folder.to_owned(),
+            towavue_runtime_windows::RecentKind::Folder,
+            menu::OpenTarget::Tab,
+        )
+    };
+    app.handle_recent_action(open(&a));
+    settle(&mut app);
+    assert!(!app.thumbnail_view_open);
+    let first = app.tabs.active_id().expect("first tab");
+    app.show_browser(true);
+    app.handle_recent_action(open(&b));
+    settle(&mut app);
+    assert_ne!(app.tabs.active_id(), Some(first));
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+
+    app.close_thumbnail_view();
+    app.activate_tab(first);
+    settle(&mut app);
+    assert!(app.gallery_view_active(), "sender keeps Gallery");
+    app.show_browser(false);
+    app.handle_recent_action(open(&b));
+    settle(&mut app);
+    assert_eq!(app.tabs.tabs().len(), 2);
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+
+    app.show_browser(true);
+    app.handle_recent_action(open(&b));
+    settle(&mut app);
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+    app.handle_recent_action(menu::RecentAction::Open(
+        a.clone(),
+        towavue_runtime_windows::RecentKind::Folder,
+        menu::OpenTarget::Replace,
+    ));
+    settle(&mut app);
+    assert_eq!(
+        app.path.as_deref().and_then(Path::parent),
+        Some(a.as_path())
+    );
+    assert_eq!(app.tabs.tabs().len(), 2);
+    assert!(app.thumbnail_view_open && !app.gallery_view_active());
+
+    let c = root.join("c");
+    std::fs::create_dir(&c).expect("fixture");
+    tab_transfer::tests::bitmap(&c.join("first.bmp"));
+    app.handle_recent_action(open(&c));
+    app.close_thumbnail_view();
+    settle(&mut app);
+    assert!(!app.thumbnail_view_open, "closing during lookup wins");
+}
+
+#[test]
 fn folder_open_and_navigation_start_at_shell_first_after_visiting_a_later_item() {
     let Some(root) = tests::isolated_test_root(
         "folder_navigation::tests::folder_open_and_navigation_start_at_shell_first_after_visiting_a_later_item",

@@ -14,6 +14,8 @@ pub(super) enum Route {
     Direct,
     // A folder or Back/Forward request commits its own target after loading.
     Managed,
+    // Opening a folder may also activate another media tab.
+    OpenFolder,
     Scrub,
     Key(Key),
 }
@@ -38,7 +40,7 @@ impl History {
             self.finish();
         }
         match route {
-            Route::Managed => (),
+            Route::Managed | Route::OpenFolder => (),
             Route::Direct => self.visit(path),
             Route::Scrub | Route::Key(_) => {
                 // Keep the origin and its forward branch intact until release.

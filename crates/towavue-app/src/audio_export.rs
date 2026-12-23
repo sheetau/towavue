@@ -111,7 +111,8 @@ impl AudioExportDialog {
                                     let response = ui
                                         .scope(|ui| {
                                             chrome::flat_buttons(ui);
-                                            ui.checkbox(
+                                            chrome::menu_checkbox(
+                                                ui,
                                                 &mut checked,
                                                 audio_preview::track_label(
                                                     display_language,

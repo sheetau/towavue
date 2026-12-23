@@ -642,6 +642,21 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        Kind::Checkmark => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(13.8639, 3.65511);
+            path.cubic_to(14.0533, 3.85606, 14.0439, 4.17251, 13.8429, 4.36191);
+            path.line_to(5.91309, 11.8358);
+            path.cubic_to(5.67573, 12.0595, 5.30311, 12.0526, 5.07417, 11.8203);
+            path.line_to(2.39384, 9.09995);
+            path.cubic_to(2.20003, 8.90325, 2.20237, 8.58667, 2.39907, 8.39286);
+            path.cubic_to(2.59578, 8.19905, 2.91235, 8.2014, 3.10616, 8.3981);
+            path.line_to(5.51192, 10.8398);
+            path.line_to(13.1571, 3.63419);
+            path.cubic_to(13.358, 3.44479, 13.6745, 3.45416, 13.8639, 3.65511);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
         Kind::Frame => vec![{
             let mut path = PathBuilder::new();
             path.move_to(4.0, 1.5);

@@ -115,21 +115,13 @@ fn checkbox_mark(ui: &Ui, response: &Response, center: egui::Pos2, checked: bool
         egui::StrokeKind::Inside,
     );
     if checked {
-        check_mark(ui, center, visuals.fg_stroke);
+        crate::fluent::paint(
+            ui,
+            egui::Rect::from_center_size(center, egui::Vec2::splat(12.0)),
+            crate::fluent::Kind::Checkmark,
+            visuals.fg_stroke.color,
+        );
     }
-}
-
-pub(crate) fn check_mark(ui: &Ui, center: egui::Pos2, stroke: egui::Stroke) {
-    let icon =
-        egui::Rect::from_center_size(center, egui::Vec2::splat(ui.spacing().icon_width_inner));
-    ui.painter().add(egui::Shape::line(
-        vec![
-            egui::pos2(icon.left(), icon.center().y),
-            egui::pos2(icon.center().x, icon.bottom()),
-            egui::pos2(icon.right(), icon.top()),
-        ],
-        stroke,
-    ));
 }
 
 /// Resolve pointer, keyboard and open-submenu feedback to one row per popup.
@@ -414,7 +406,27 @@ mod tests {
                     backgrounds.len() <= 1,
                     "at most one row background at {density}"
                 );
-                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Path(path) if path.points.len() == 3)), "checked state still paints");
+                let mark = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| {
+                        crate::fluent::painted(&context, &s.shape, crate::fluent::Kind::Checkmark)
+                    })
+                    .expect("Fluent checkmark");
+                let square = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if r.fill == crate::chrome::BORDER
+                                && r.rect.contains(mark.calc_bounds().center()) =>
+                        {
+                            Some(r.rect)
+                        }
+                        _ => None,
+                    })
+                    .expect("checkbox");
+                assert!(square.contains_rect(mark.calc_bounds()));
                 (bounds, backgrounds.first().copied())
             };
             draw(vec![]);

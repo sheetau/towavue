@@ -5,6 +5,8 @@ Unmodified Microsoft Fluent System Icons SVGs from commit
 are bundled with the upstream [MIT license](LICENSE) and [NOTICE](NOTICE).
 `upstream.json` records each original path and SHA-256, including both notices.
 
+Regular Checkmark uses the standard 16-point icon area in the palette
+and a centered 12-point area inside checkboxes.
 The 16-unit filled Play/Pause/Previous/Next artwork serves both UI transport
 and taskbar buttons. Regular Arrow Repeat All/Arrow Repeat 1/Arrow Shuffle,
 Arrow Repeat All Off, Arrow Shuffle Off and Clock Pause serve playback modes.

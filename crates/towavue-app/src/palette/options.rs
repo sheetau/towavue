@@ -305,16 +305,20 @@ impl CommandPalette {
                             )));
                         }
                     } else if row.current {
-                        crate::chrome::check_mark(
+                        crate::fluent::paint(
                             ui,
-                            egui::pos2(
-                                rect.right() - crate::chrome::PADDING as f32 - 10.0,
-                                rect.center().y,
+                            egui::Rect::from_center_size(
+                                egui::pos2(
+                                    rect.right() - crate::chrome::PADDING as f32 - 10.0,
+                                    rect.center().y,
+                                ),
+                                egui::Vec2::splat(crate::chrome::ICON_SIZE),
                             ),
+                            crate::fluent::Kind::Checkmark,
                             if selected {
-                                ui.visuals().selection.stroke
+                                crate::chrome::FOREGROUND
                             } else {
-                                ui.visuals().widgets.inactive.fg_stroke
+                                crate::chrome::MUTED
                             },
                         );
                     }

@@ -37,6 +37,7 @@ pub(crate) enum Kind {
     DocumentArrowRight,
     FolderOpen,
     Folder,
+    Checkmark,
     Frame,
     #[cfg(test)]
     ImageMultipleOff,
@@ -123,12 +124,19 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
 pub(crate) fn paint_icon(painter: &egui::Painter, rect: Rect, kind: Kind, color: Color32) {
     let points = match kind {
         Kind::TabDismiss | Kind::Circle => 8.0,
+        Kind::Checkmark if rect.width() < 16.0 => 12.0,
         _ => 16.0,
     };
     let density = painter.ctx().pixels_per_point();
     let size = (points * density).round().clamp(1.0, 256.0) as u32;
     // Reuse each glyph across controls and tints, replacing its texture on DPI changes.
     let id = egui::Id::new(("fluent-icon", kind));
+    // Checkbox and palette marks may be visible together at different sizes.
+    let id = if points == 12.0 {
+        id.with("checkbox")
+    } else {
+        id
+    };
     let cached = painter
         .ctx()
         .data(|data| data.get_temp::<(u32, TextureHandle)>(id));
@@ -174,10 +182,12 @@ pub(crate) fn painted<'a>(
         return None;
     };
     let id = egui::Id::new(("fluent-icon", kind));
-    context
-        .data(|data| data.get_temp::<(u32, TextureHandle)>(id))
-        .filter(|(_, texture)| texture.id() == mesh.texture_id)
-        .map(|_| mesh.as_ref())
+    [id, id.with("checkbox")].into_iter().find_map(|key| {
+        context
+            .data(|data| data.get_temp::<(u32, TextureHandle)>(key))
+            .filter(|(_, texture)| texture.id() == mesh.texture_id)
+            .map(|_| mesh.as_ref())
+    })
 }
 
 #[cfg(test)]
@@ -286,6 +296,7 @@ mod tests {
             Kind::Shuffle,
             Kind::ShuffleOff,
             Kind::Image,
+            Kind::Checkmark,
             Kind::Frame,
             Kind::ImageMultipleOff,
             Kind::ImageMultiple,

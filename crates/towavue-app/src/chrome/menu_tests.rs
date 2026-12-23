@@ -127,12 +127,21 @@ fn menu_rows_have_symmetric_padding_unclipped_corners_and_square_check_slots() {
                 let check = output
                     .shapes
                     .iter()
-                    .find_map(|shape| match &shape.shape {
-                        egui::Shape::Path(path) if path.points.len() == 3 => Some(path),
-                        _ => None,
+                    .find_map(|shape| {
+                        crate::fluent::painted(
+                            &context,
+                            &shape.shape,
+                            crate::fluent::Kind::Checkmark,
+                        )
                     })
-                    .expect("test fixture");
-                assert!((check.points[1].x - row.left() - row.height() * 0.5).abs() < 0.1);
+                    .expect("Fluent checkmark")
+                    .calc_bounds();
+                let slot = egui::pos2(row.left() + row.height() * 0.5, row.center().y);
+                let expected = (slot * density - egui::Vec2::splat(6.0 * density)).round();
+                assert!((check.min * density).distance(expected) < 0.01);
+                assert!(
+                    (check.size() * density - egui::Vec2::splat(12.0 * density)).length() < 0.01
+                );
                 let text = output
                     .shapes
                     .iter()

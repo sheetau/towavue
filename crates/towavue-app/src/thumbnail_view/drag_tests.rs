@@ -3019,6 +3019,145 @@ pub(crate) fn hardware_drag_cancel<N: Fn(AppEvent) + Send + Sync + 'static>(
 }
 
 #[test]
+fn a_palette_press_cannot_start_a_swipe_after_the_overlay_disappears() {
+    let context = crate::fonts::test_context();
+    let mut state = swipe::State::default();
+    let mut offset = 200.;
+    let mut frame = |events, palette| {
+        let _ = context.run_ui(input(events), |ui| {
+            if palette {
+                swipe::block_for_frame(&context);
+            }
+            let id = ui.id().with("underlying-view");
+            let response = ui.interact(ui.max_rect(), id, egui::Sense::drag());
+            assert!(response.enabled(), "Gallery remains accessible");
+            state.update_vertical(&response, id, &mut offset, 1000., false);
+        });
+        offset
+    };
+    let start = egui::pos2(300., 280.);
+    let end = egui::pos2(300., 150.);
+    frame(vec![egui::Event::PointerMoved(start)], false);
+    frame(vec![], false);
+    frame(vec![pointer(start, true)], true);
+    assert_eq!(frame(vec![egui::Event::PointerMoved(end)], false), 200.);
+    assert_eq!(frame(vec![pointer(end, false)], false), 200.);
+    assert_eq!(frame(vec![], false), 200.);
+    assert_eq!(
+        frame(
+            vec![
+                pointer(start, true),
+                egui::Event::PointerMoved(end),
+                pointer(end, false)
+            ],
+            true
+        ),
+        200.
+    );
+    assert_eq!(frame(vec![], false), 200.);
+}
+
+#[test]
+fn palette_drag_cannot_move_the_covered_folder_or_leave_momentum() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "thumbnail_view::drag_tests::palette_drag_cannot_move_the_covered_folder_or_leave_momentum",
+    ) else {
+        return;
+    };
+    let mut listing = snapshot(&root);
+    for index in 3..100 {
+        let mut item = listing.items[0].clone();
+        item.identity = ShellIdentity::new(vec![index as u8]);
+        item.path = root.join(format!("{index}.png"));
+        listing.items.push(item);
+    }
+    for grid in [true, false] {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(chrome::style);
+        let mut app = Application::new(None, |_| {}).expect("app");
+        app.ui_context = Some(context.clone());
+        let path = listing.items[42].path.clone();
+        let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+        app.displayed_tab = Some(tab);
+        app.path = Some(path);
+        app.media_kind = Some(MediaKind::Image);
+        app.folder_snapshot = Some(listing.clone());
+        app.thumbnail_grid = grid;
+        app.thumbnail_view_open = true;
+        let frame = |app: &mut Application<_>, events| {
+            let mut actions = vec![];
+            let _ = context.run_ui(input(events), |ui| app.draw_ui(ui, &mut actions));
+            for action in actions {
+                app.handle_ui_action(action);
+            }
+            app.thumbnail_view.scroll_offset
+        };
+        for _ in 0..4 {
+            frame(&mut app, vec![]);
+        }
+        for child in [false, true] {
+            let before = frame(&mut app, vec![]);
+            assert!(before > 0.0);
+            app.dispatch_command(CommandId::ToggleCommandPalette, false);
+            if child {
+                assert!(app.begin_palette_options(CommandId::MediaOrder));
+            }
+            for _ in 0..3 {
+                frame(&mut app, vec![]);
+            }
+            let rect = context
+                .memory(|m| m.area_rect("command-palette"))
+                .expect("palette");
+            let start = rect.center();
+            let end = start
+                - if grid {
+                    egui::vec2(0., 60.)
+                } else {
+                    egui::vec2(90., 0.)
+                };
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(start), pointer(start, true)],
+            );
+            frame(
+                &mut app,
+                vec![egui::Event::PointerMoved(start.lerp(end, 0.5))],
+            );
+            frame(&mut app, vec![egui::Event::PointerMoved(end)]);
+            assert!(app.palette_open);
+            if child {
+                frame(&mut app, vec![pointer(end, false)]);
+            }
+            app.cancel_command_overlay();
+            if !child {
+                frame(&mut app, vec![pointer(end, false)]);
+            }
+            for _ in 0..15 {
+                let after = frame(&mut app, vec![]);
+                assert!(
+                    (after - before).abs() < 0.5,
+                    "grid={grid}, child={child}: {before} -> {after}"
+                );
+            }
+        }
+        // A fresh press on the uncovered background must still scroll.
+        let (point, delta) = if grid {
+            (egui::pos2(20., 400.), egui::vec2(0., 70.))
+        } else {
+            (egui::pos2(680., 105.), egui::vec2(70., 0.))
+        };
+        frame(&mut app, vec![egui::Event::PointerMoved(point)]);
+        let before = frame(&mut app, vec![pointer(point, true)]);
+        let after = frame(&mut app, vec![egui::Event::PointerMoved(point - delta)]);
+        frame(&mut app, vec![pointer(point - delta, false)]);
+        assert!(
+            (after - before - 70.).abs() < 1.,
+            "fresh swipe grid={grid}: {before} -> {after}"
+        );
+    }
+}
+
+#[test]
 fn thumbnail_view_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum() {
     let Some(root) = crate::tests::isolated_test_root(
         "thumbnail_view::drag_tests::thumbnail_view_pending_order_and_deliveries_do_not_interrupt_swipes_or_momentum",

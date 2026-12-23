@@ -57,11 +57,19 @@ impl Held {
 pub(crate) struct State {
     scope: Option<Scope>,
     last_frame: Option<u64>,
-    blocked: bool,
+    press_origin: Option<egui::Pos2>,
     pub(crate) exclusions: Vec<Rect>,
     pointer: Option<Held>,
     coast: Option<(f64, f32, f32)>,
     carry: Option<(f64, f32)>,
+}
+
+// Keep the palette's press away from all underlying scroll surfaces,
+// including discarded passes after the palette closed. Gallery controls
+// must stay enabled for accessibility and ordinary outside clicks.
+pub(crate) fn block_for_frame(context: &egui::Context) {
+    let frame = context.cumulative_frame_nr();
+    context.data_mut(|data| data.insert_temp(egui::Id::new("palette-swipe-block"), frame));
 }
 
 impl State {
@@ -122,9 +130,9 @@ impl State {
         if self.last_frame == Some(frame) {
             return;
         }
-        let (pointer, events, time) =
-            context.input(|input| (input.pointer.clone(), input.events.clone(), input.time));
-        let interrupted = crate::cursor::pointer_gestures_cancelled(context)
+        let interrupted = context
+            .data(|data| data.get_temp::<u64>(egui::Id::new("palette-swipe-block")) == Some(frame))
+            || crate::cursor::pointer_gestures_cancelled(context)
             || context.input(|input| {
                 !input.focused
                     || input.events.iter().any(|event| {
@@ -138,57 +146,56 @@ impl State {
             });
         let changed = self.scope.as_ref() != Some(&scope)
             || self.last_frame.is_some_and(|last| frame > last + 1);
+        self.scope = Some(scope);
+        self.last_frame = Some(frame);
         if changed || !response.enabled() || recenter || interrupted {
             self.pointer = None;
             self.coast = None;
             self.carry = None;
-            self.blocked = pointer.primary_down();
-        }
-        self.scope = Some(scope);
-        self.last_frame = Some(frame);
-        if changed || !response.enabled() || recenter || interrupted {
+            self.press_origin = None;
             return;
         }
-        let blocked = self.blocked;
-        self.blocked &= pointer.primary_down();
+        let (pointer, events, time) =
+            context.input(|input| (input.pointer.clone(), input.events.clone(), input.time));
         let (press, release) =
             crate::view_drag_button_positions(response, egui::PointerButton::Primary);
+        // A palette can disappear before button-up. Only accept a drag after
+        // this viewport saw its own press, never a later global press_origin
+        // or drag-stopped response from another layer.
+        if pointer.primary_pressed() {
+            self.press_origin = press.filter(|p| !self.exclusions.iter().any(|r| r.contains(*p)));
+        }
+        let origin = self.press_origin;
+        if !pointer.primary_down() {
+            self.press_origin = None;
+        }
         // A press brakes immediately. Only a new background swipe may reuse the
         // remaining speed, and only if it releases promptly in the same direction.
         if pointer.any_pressed() {
             self.carry = self.coast.take().and_then(|(started, speed, _)| {
                 let remaining = remaining_speed(speed, time - started);
-                (!blocked
-                    && press.is_some_and(|origin| {
-                        !self.exclusions.iter().any(|rect| rect.contains(origin))
-                    })
-                    && remaining.abs() >= MIN_SPEED)
+                (press.is_some() && origin.is_some() && remaining.abs() >= MIN_SPEED)
                     .then_some((time, remaining))
             });
         }
         // egui may not retain a drag owner when a complete gesture arrives in
         // one frame. Use the last presented hit regions, never borrow a card
         // or scrollbar press just because the release lies over empty space.
-        let batched = press.zip(release).filter(|(origin, end)| {
-            origin.distance_sq(*end) > 36.0
-                && !self.exclusions.iter().any(|rect| rect.contains(*origin))
-        });
-        let owns_drag = !blocked
+        let batched = press
+            .zip(release)
+            .is_some_and(|(start, end)| start.distance_sq(end) > 36.0);
+        let owns_drag = origin.is_some()
             && (response.dragged_by(egui::PointerButton::Primary)
                 || response.drag_stopped_by(egui::PointerButton::Primary)
-                || batched.is_some()
+                || batched
                 || self.pointer.is_some());
         let starts_here = self.pointer.is_none() && press.is_some();
         if owns_drag && self.pointer.is_none() {
-            self.pointer = batched
-                .map(|(origin, _)| origin)
-                .or(press)
-                .or_else(|| pointer.press_origin())
-                .map(|point| Held {
-                    point,
-                    time,
-                    edge_velocity: None,
-                });
+            self.pointer = origin.map(|point| Held {
+                point,
+                time,
+                edge_velocity: None,
+            });
         }
         if owns_drag && let Some(mut held) = self.pointer {
             let mut previous = held.point;

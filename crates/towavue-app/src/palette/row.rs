@@ -90,7 +90,13 @@ impl Keycaps {
     }
 
     pub fn paint(&self, ui: &egui::Ui, rect: egui::Rect, selected: bool) {
-        let painter = ui.painter().with_clip_rect(ui.clip_rect().intersect(rect));
+        // A fitted run ends exactly at the last rounded cap. Leave its
+        // antialiasing fringe inside the parent clip, even at fractional DPI.
+        let painter = if rect.width() + 0.01 >= self.width() {
+            ui.painter().clone()
+        } else {
+            ui.painter().with_clip_rect(rect)
+        };
         let mut x = rect.right() - self.1;
         for (text, cap) in &self.0 {
             let padding = if *cap { 4.0 } else { 3.0 };

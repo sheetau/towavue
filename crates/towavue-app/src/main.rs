@@ -4839,6 +4839,9 @@ where
             }
         }
         let modal_blocked = self.modal_input_blocked();
+        if self.palette_open || self.save_picker.is_some() {
+            thumbnail_view::swipe::block_for_frame(&context);
+        }
         self.update_cancel_key(&context, actions);
         list_navigation::block_for_frame(
             &context,

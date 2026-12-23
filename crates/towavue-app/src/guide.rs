@@ -623,6 +623,7 @@ mod tests {
             context.global_style_mut(|style| style.animation_time = 0.0);
             for (width, height, density) in [
                 (640.0, 360.0, 1.0),
+                (640.0, 360.0, 1.25),
                 (310.0, 196.0, 1.25),
                 (230.0, 170.0, 2.0),
             ] {
@@ -647,6 +648,18 @@ mod tests {
                         draw();
                     }
                     let out = draw();
+                    if width >= 640.0 {
+                        for shape in &out.shapes {
+                            if let egui::Shape::Rect(cap) = &shape.shape
+                                && cap.fill == chrome::KEY_ACTIVE
+                            {
+                                assert!(
+                                    shape.clip_rect.right() >= cap.rect.right() + 0.5 / density,
+                                    "keycap must have room for its right edge on page {page}"
+                                );
+                            }
+                        }
+                    }
                     fn find_rect(shape: &egui::Shape, fill: egui::Color32) -> Option<egui::Rect> {
                         match shape {
                             egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),

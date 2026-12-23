@@ -790,7 +790,38 @@ mod tests {
             app.pinned_folders().as_slice(),
             &[other.clone(), folder.clone()]
         );
+        let held = frame(&mut app, window, vec![]);
+        for shape in &held.shapes {
+            match &shape.shape {
+                egui::Shape::Rect(bg) if bg.fill == crate::chrome::HOVER => {
+                    assert!(!bg.rect.contains(start) && !bg.rect.contains(end));
+                }
+                egui::Shape::Text(t) if matches!(t.galley.text(), "Folder" | "Second") => {
+                    let expected = if t.galley.text() == "Folder" {
+                        crate::chrome::FOREGROUND
+                    } else {
+                        crate::chrome::MUTED
+                    };
+                    assert_eq!(t.galley.job.sections[0].format.color, expected);
+                }
+                _ => {}
+            }
+        }
+        frame(
+            &mut app,
+            window,
+            vec![egui::Event::Key {
+                key: egui::Key::Escape,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+        );
+        assert_eq!(app.pinned_folders()[0], folder);
+        frame(&mut app, window, vec![egui::Event::PointerMoved(end)]);
         frame(&mut app, window, vec![press(end, false)]);
+        assert_eq!(app.pinned_folders()[0], folder);
         assert!(app.gallery_folder.path.is_none());
         app.set_folder_pin(other, false);
         click(&mut app, "Folder", egui::accesskit::Role::CheckBox);

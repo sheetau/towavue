@@ -622,7 +622,10 @@ pub(super) fn gallery_status(
                                 folders.len(),
                                 |ui, range| {
                                     use crate::menu::pins;
-                                    let dragged = pins::dragged_path(ui, folders);
+                                    let (dragged, cancel) = pins::pin_drag(ui, folders);
+                                    if let Some(pins::Action::Move(from, to)) = cancel {
+                                        choice = Some(GalleryFolderAction::Move(from, to));
+                                    }
                                     for path in &folders[range] {
                                         let (_, action) = pins::row(
                                             ui,

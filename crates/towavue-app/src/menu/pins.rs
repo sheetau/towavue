@@ -98,7 +98,8 @@ pub(crate) fn rows(ui: &mut egui::Ui, paths: &[PathBuf], available: f32) -> (Opt
     let mut items = Vec::new();
     let mut action = None;
     crate::logo_menu::drag::scroll(ui, salt, height, |ui| {
-        let dragged = dragged_path(ui, paths);
+        let (dragged, cancel) = pin_drag(ui, paths);
+        action = cancel;
         for path in paths {
             let (response, choice) = row(ui, path, dragged, None);
             items.push((response.id, response.enabled()));
@@ -122,12 +123,56 @@ fn drag_id(ui: &egui::Ui, path: &std::path::Path) -> egui::Id {
     ui.id().with(("reorder-pin", path))
 }
 
-pub(crate) fn dragged_path<'a>(ui: &egui::Ui, paths: &'a [PathBuf]) -> Option<&'a PathBuf> {
-    let id = ui.ctx().dragged_id()?;
-    if !ui.input(|i| i.pointer.primary_down()) {
-        return None;
+/// The live order is shared by all windows. Undo only this drag's move
+/// so that an unrelated pin or removal is never rolled back with it.
+pub(crate) fn pin_drag<'a>(
+    ui: &egui::Ui,
+    paths: &'a [PathBuf],
+) -> (Option<&'a PathBuf>, Option<Action>) {
+    let key = ui.id().with("pin-drag-start");
+    // egui clears dragged_id before layout on Escape. The stopped ID
+    // still identifies the owner, including when button-up follows in
+    // this input batch. A release before Escape already committed the move.
+    let cancel = ui.input(|i| {
+        i.events.iter().find_map(|event| match event {
+            egui::Event::PointerButton {
+                button: egui::PointerButton::Primary,
+                pressed: false,
+                ..
+            } => Some(false),
+            egui::Event::Key {
+                key: egui::Key::Escape,
+                pressed: true,
+                modifiers,
+                ..
+            } if modifiers.is_none() => Some(true),
+            _ => None,
+        }) == Some(true)
+    });
+    let owner = if cancel {
+        ui.ctx().drag_stopped_id()
+    } else {
+        ui.ctx()
+            .dragged_id()
+            .filter(|_| ui.input(|i| i.pointer.primary_down()))
+    };
+    let Some((index, source)) =
+        owner.and_then(|id| paths.iter().enumerate().find(|(_, p)| drag_id(ui, p) == id))
+    else {
+        ui.data_mut(|data| data.remove::<usize>(key));
+        return (None, None);
+    };
+    let start = ui.data_mut(|data| *data.get_temp_mut_or_insert_with(key, || index));
+    if cancel {
+        ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        ui.data_mut(|data| data.remove::<usize>(key));
+        let target = &paths[start.min(paths.len() - 1)];
+        return (
+            None,
+            (source != target).then(|| Action::Move(source.clone(), target.clone())),
+        );
     }
-    paths.iter().find(|path| drag_id(ui, path) == id)
+    (Some(source), None)
 }
 
 pub(crate) fn row(
@@ -153,7 +198,15 @@ pub(crate) fn row(
     );
     let label = crate::folder_navigation::folder_name(path);
     let row = if let Some(mut checked) = checked {
-        crate::chrome::menu_checkbox(&mut name, &mut checked, label)
+        let mut text = egui::RichText::new(label);
+        if let Some(source) = dragged {
+            text = text.color(if source == path {
+                crate::chrome::FOREGROUND
+            } else {
+                crate::chrome::MUTED
+            });
+        }
+        crate::chrome::menu_checkbox(&mut name, &mut checked, text)
     } else {
         name.add_sized(
             name.available_size(),
@@ -176,7 +229,7 @@ pub(crate) fn row(
         },
         |source| source == path,
     );
-    if hovered {
+    if checked.is_none() && hovered {
         ui.painter().set(
             background,
             egui::Shape::rect_filled(rect, 3, crate::chrome::HOVER),
@@ -285,5 +338,22 @@ fn dragging_a_pin_keeps_the_popup_and_one_full_width_highlight() {
     assert_eq!(highlights.len(), 1, "{highlights:?}");
     assert!(highlights[0].contains(pin.center()) && highlights[0].contains(end));
     assert_eq!(frame(vec![button(end, false)]).1, None);
+    assert!(bounds(&frame(vec![]).0, "First").contains(end));
+    frame(vec![button(end, true)]);
+    assert!(matches!(
+        frame(vec![Event::PointerMoved(start)]).1,
+        Some(Action::Move(..))
+    ));
+    frame(vec![]);
+    let (_, cancel) = frame(vec![Event::Key {
+        key: egui::Key::Escape,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: Modifiers::NONE,
+    }]);
+    assert!(matches!(cancel, Some(Action::Move(..))));
+    assert_eq!(frame(vec![Event::PointerMoved(start)]).1, None);
+    assert_eq!(frame(vec![button(start, false)]).1, None);
     assert!(bounds(&frame(vec![]).0, "First").contains(end));
 }

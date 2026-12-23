@@ -11,6 +11,20 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const HEADER: &str = "towavue viewing preferences v1";
 const QUIET: Duration = Duration::from_millis(200);
 
+/// Move a pin into the target row while retaining the order of all other rows.
+pub fn move_pinned_folder(pins: &mut [PathBuf], folder: &Path, target: &Path) -> bool {
+    let index = |p: &Path| pins.iter().position(|pin| pin == p);
+    let (Some(from), Some(to)) = (index(folder), index(target)) else {
+        return false;
+    };
+    if from < to {
+        pins[from..=to].rotate_left(1);
+    } else if from > to {
+        pins[to..=from].rotate_right(1);
+    }
+    from != to
+}
+
 /// Stable keys and validated scalar values; no UI or native objects are stored.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum ViewPreference {
@@ -165,7 +179,7 @@ type Records = BTreeMap<&'static str, Record>;
 struct Mailbox {
     pending: Records,
     pins: Arc<Vec<PathBuf>>,
-    pin_edits: Vec<(PathBuf, bool)>,
+    pin_edits: Vec<pins::Edit>,
     current: Records,
     changed: Option<Instant>,
     observed: u128,
@@ -287,19 +301,20 @@ impl ViewPreferences {
     }
 
     pub fn set_folder_pin(&self, folder: PathBuf, pinned: bool) {
+        self.edit_pin(pins::Edit::Set(folder, pinned));
+    }
+
+    pub fn move_folder_pin(&self, folder: PathBuf, target: PathBuf) {
+        self.edit_pin(pins::Edit::Move(folder, target));
+    }
+
+    fn edit_pin(&self, edit: pins::Edit) {
         let mut mailbox = self.shared.0.lock().expect("view preference mailbox");
-        if folder.as_os_str().is_empty() || mailbox.pins.contains(&folder) == pinned {
-            return;
+        if edit.apply(Arc::make_mut(&mut mailbox.pins)) {
+            mailbox.pin_edits.push(edit);
+            mailbox.changed = Some(Instant::now());
+            self.shared.1.notify_one();
         }
-        let pins = Arc::make_mut(&mut mailbox.pins);
-        if pinned {
-            pins.insert(0, folder.clone());
-        } else {
-            pins.retain(|path| path != &folder);
-        }
-        mailbox.pin_edits.push((folder, pinned));
-        mailbox.changed = Some(Instant::now());
-        self.shared.1.notify_one();
     }
 
     pub fn gallery_folder(&self) -> Option<PathBuf> {

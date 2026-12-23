@@ -629,6 +629,14 @@ mod tests {
         let context = crate::fonts::test_context();
         frame(&context, &mut app.palette, vec![]);
         frame(&context, &mut app.palette, vec![key(egui::Key::ArrowDown)]);
+        app.use_pinned_folder(Action::Move(second.clone(), first.clone()));
+        app.palette.sync_pins(app.pinned_folders());
+        let reordered = app.palette.step.as_ref().expect("reordered");
+        assert_eq!(reordered.selected, Some(0));
+        assert_eq!(
+            reordered.rows[0].value,
+            Value::Pin(Action::Open(second.clone(), false))
+        );
         app.palette
             .sync_pins(std::sync::Arc::new(vec![second.clone()]));
         assert_eq!(

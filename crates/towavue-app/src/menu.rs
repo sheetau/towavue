@@ -120,8 +120,8 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 OpenFile,
                 OpenFolder,
                 OpenGallery,
-                PinnedFolders,
                 OpenReference,
+                PinnedFolders,
             ],
             &[
                 GoToFile,
@@ -503,22 +503,28 @@ fn show_items(
             }
             for id in *group {
                 if *id == OpenReference {
-                    let response = reference_submenu(ui, requested, recent, &mut chosen);
-                    items.push((response.id, response.enabled()));
-                    if response.gained_focus() {
-                        response.scroll_to_me(None);
-                    }
-                    continue;
-                }
-                if *id == PinnedFolders {
                     for response in [
                         recent_submenu(ui, requested, ancestor, recent),
-                        pins::submenu(ui, requested, ancestor, recent),
+                        reference_submenu(
+                            ui,
+                            requested,
+                            recent,
+                            &mut chosen,
+                            shortcuts.label(OpenReference, context),
+                        ),
                     ] {
                         items.push((response.id, response.enabled()));
                         if response.gained_focus() {
                             response.scroll_to_me(None);
                         }
+                    }
+                    continue;
+                }
+                if *id == PinnedFolders {
+                    let response = pins::submenu(ui, requested, ancestor, recent);
+                    items.push((response.id, response.enabled()));
+                    if response.gained_focus() {
+                        response.scroll_to_me(None);
                     }
                     continue;
                 }
@@ -750,6 +756,7 @@ fn reference_submenu(
     requested: Option<egui::Id>,
     recent: &mut MenuData<'_>,
     chosen: &mut Option<CommandId>,
+    shortcut: String,
 ) -> egui::Response {
     let category = ui.next_auto_id();
     if requested == Some(category) || crate::logo_menu::drag::submenu(ui, category) {
@@ -763,7 +770,9 @@ fn reference_submenu(
             .iter()
             .filter(|p| towavue_core::is_reference(p))
             .take(RECENT_MENU_LIMIT);
-        let mut width = sizing::text_width(ui, text(ui.ctx(), Text::NewReference));
+        let mut width = sizing::text_width(ui, text(ui.ctx(), Text::NewReference))
+            + sizing::text_width(ui, &shortcut)
+            + 2.0 * ui.spacing().item_spacing.x;
         for path in paths.clone() {
             width = width.max(sizing::text_width(
                 ui,
@@ -782,7 +791,13 @@ fn reference_submenu(
                 .min(340.)
                 .min(ui.available_width()),
         );
-        if ui.button(text(ui.ctx(), Text::NewReference)).clicked() {
+        if ui
+            .add(
+                egui::Button::new(text(ui.ctx(), Text::NewReference))
+                    .shortcut_text(shortcut_text(ui, shortcut, true)),
+            )
+            .clicked()
+        {
             *chosen = Some(CommandId::OpenReference);
             ui.close();
         }
@@ -1096,6 +1111,10 @@ impl MenuKeyboard {
     }
 
     pub(crate) fn finish(self, ui: &egui::Ui, rows: Vec<(egui::Id, bool)>) {
+        self.finish_rows(ui, rows, true);
+    }
+
+    fn finish_rows(self, ui: &egui::Ui, rows: Vec<(egui::Id, bool)>, paint: bool) {
         // Keep logical availability separate from popup sizing passes. Disabled
         // leaf rows still participate in painting, but never in traversal.
         let items: Vec<_> = rows
@@ -1140,7 +1159,9 @@ impl MenuKeyboard {
                 }
             });
         }
-        self.rows.finish(ui, &rows);
+        if paint {
+            self.rows.finish(ui, &rows);
+        }
         let pass = ui.ctx().cumulative_pass_nr();
         let selected = requested_focus.or_else(|| {
             ui.memory(|memory| items.iter().find(|id| memory.has_focus(**id)).copied())
@@ -1424,8 +1445,10 @@ mod tests {
             };
             if label == "Pinned folders" {
                 let recent = node("Open Recent").1.bounds().expect("recent bounds");
+                let reference = node("Open Reference").1.bounds().expect("reference bounds");
                 let pins = node(label).1.bounds().expect("pin bounds");
-                assert!(pins.y0 >= recent.y1 && pins.y0 - recent.y1 < 5.);
+                assert!(reference.y0 >= recent.y1);
+                assert!(pins.y0 >= reference.y1 && pins.y0 - reference.y1 < 5.);
             }
             let id = node(label).0;
             let (_, action) = frame(vec![egui::Event::AccessKitActionRequest(ActionRequest {

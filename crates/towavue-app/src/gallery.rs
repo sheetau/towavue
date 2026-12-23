@@ -147,10 +147,24 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             store.set_folder_pin(folder, pinned);
         } else {
             let pins = std::sync::Arc::make_mut(&mut self.local_pins);
-            pins.retain(|pin| *pin != folder);
-            if pinned {
-                pins.insert(0, folder);
+            if !pinned {
+                pins.retain(|pin| *pin != folder);
+            } else if !pins.contains(&folder) {
+                pins.push(folder);
             }
+        }
+        self.request_redraw();
+    }
+
+    pub(super) fn move_folder_pin(&mut self, folder: PathBuf, target: PathBuf) {
+        if let Some(store) = &self.view_preferences {
+            store.move_folder_pin(folder, target);
+        } else {
+            towavue_runtime_windows::move_pinned_folder(
+                std::sync::Arc::make_mut(&mut self.local_pins).as_mut_slice(),
+                &folder,
+                &target,
+            );
         }
         self.request_redraw();
     }
@@ -433,6 +447,10 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                 }
                 self.set_gallery_folder(folder);
                 ui.ctx().request_discard("Change Gallery folder");
+            }
+            Some(GalleryFolderAction::Move(folder, target)) => {
+                self.move_folder_pin(folder, target);
+                ui.ctx().request_discard("Reorder Gallery pins");
             }
             Some(GalleryFolderAction::Unpin(folder)) => {
                 self.set_folder_pin(folder, false);
@@ -728,6 +746,9 @@ mod tests {
         click(&mut app, "Gallery", egui::accesskit::Role::Button);
         click(&mut app, "Gallery", egui::accesskit::Role::CheckBox);
         app.set_folder_pin(folder.clone(), true);
+        let other = root.join("Second");
+        app.set_folder_pin(other.clone(), true);
+        assert_eq!(app.pinned_folders()[0], folder);
         click(&mut app, "Gallery", egui::accesskit::Role::Button);
         frame(&mut app, window, vec![]);
         let menu = frame(&mut app, window, vec![]);
@@ -736,6 +757,42 @@ mod tests {
             egui::Shape::Text(t) if t.galley.text() == "Folder" && !t.galley.elided)),
             "the actual folder name must fit beside its unpin button"
         );
+        let point = |name: &str| {
+            let bounds = menu
+                .platform_output
+                .accesskit_update
+                .as_ref()
+                .expect("menu")
+                .nodes
+                .iter()
+                .find(|(_, n)| {
+                    n.label() == Some(name) && n.role() == egui::accesskit::Role::CheckBox
+                })
+                .and_then(|(_, n)| n.bounds())
+                .expect("pin bounds");
+            egui::pos2(
+                (bounds.x0 + bounds.x1) as f32 / 2.,
+                (bounds.y0 + bounds.y1) as f32 / 2.,
+            )
+        };
+        let start = point("Folder");
+        let end = point("Second");
+        let press = |pos, pressed| egui::Event::PointerButton {
+            pos,
+            pressed,
+            button: egui::PointerButton::Primary,
+            modifiers: egui::Modifiers::NONE,
+        };
+        frame(&mut app, window, vec![egui::Event::PointerMoved(start)]);
+        frame(&mut app, window, vec![press(start, true)]);
+        frame(&mut app, window, vec![egui::Event::PointerMoved(end)]);
+        assert_eq!(
+            app.pinned_folders().as_slice(),
+            &[other.clone(), folder.clone()]
+        );
+        frame(&mut app, window, vec![press(end, false)]);
+        assert!(app.gallery_folder.path.is_none());
+        app.set_folder_pin(other, false);
         click(&mut app, "Folder", egui::accesskit::Role::CheckBox);
         assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
         let pending = frame(&mut app, window, vec![]);

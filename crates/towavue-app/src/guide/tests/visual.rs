@@ -28,7 +28,7 @@ fn localized_guide_reaches_gpu() {
                 assert!(crate::fonts::install(&context));
                 context.global_style_mut(chrome::style);
                 context.global_style_mut(|style| style.animation_time = 0.0);
-                for page in 0..4 {
+                for page in 0..5 {
                     let guide = sample(language, page);
                     for pass in 0..4 {
                         let input = egui::RawInput {

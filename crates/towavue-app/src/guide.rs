@@ -5,7 +5,7 @@ use crate::palette::Keycaps;
 pub(super) struct Guide {
     marker: Option<PathBuf>,
     language: Language,
-    pages: [Page; 4],
+    pages: [Page; 5],
     page: usize,
     body_size: std::cell::Cell<Option<(f32, f32, f32)>>,
 }
@@ -117,7 +117,7 @@ pub(super) fn marker(root: &Path, executable: &Path) -> PathBuf {
     })
 }
 
-fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
+fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 5] {
     use CommandId::*;
     let t = |text: Text| text.in_language(language);
     let key = |id: CommandId| {
@@ -126,7 +126,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
             .map(ToString::to_string)
             .unwrap_or_else(|| {
                 let menu = match id {
-                    OpenFile | GoToFile | OpenGallery => Text::File,
+                    OpenFile | GoToFile | OpenGallery | OpenReference => Text::File,
                     _ => Text::MenuView,
                 };
                 format!(
@@ -161,6 +161,15 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
     } else {
         Text::GuideVideoMouse
     };
+    let mut recent = line(GoToFile, Text::GuideRecent);
+    if !bindings.all(GoToFile).is_empty() {
+        recent.shortcut = bindings
+            .all(GoToFile)
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(" / ");
+    }
     let rows = [
         (
             Text::GuideFind,
@@ -177,7 +186,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
             Text::GuideOpen,
             vec![
                 line(OpenFile, Text::CommandOpenFile),
-                line(GoToFile, Text::GuideRecent),
+                recent,
                 Row::text(t(Text::GuideFilters)),
             ],
         ),
@@ -208,6 +217,14 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 4] {
                 line(ToggleReadingMode, Text::GuideReading),
                 line(ToggleTimeline, Text::GuideTimeline),
                 Row::text(t(video)),
+            ],
+        ),
+        (
+            Text::Reference,
+            vec![
+                line(OpenReference, Text::NewReference),
+                Row::text(t(Text::GuideReference)),
+                Row::text(t(Text::GuideReferenceSave)),
             ],
         ),
     ];
@@ -377,7 +394,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 mod tests {
     use super::*;
 
-    fn page_text(language: Language, bindings: &ShortcutBindings) -> [(String, String); 4] {
+    fn page_text(language: Language, bindings: &ShortcutBindings) -> [(String, String); 5] {
         pages(language, bindings).map(|page| {
             (
                 page.title,
@@ -401,13 +418,14 @@ mod tests {
         ] {
             let guide = page_text(language, &bindings);
             assert!(guide[0].1.contains("Ctrl+Shift+P"));
-            for token in ["Ctrl+O", "Ctrl+P", "folder:", "@"] {
+            for token in ["Ctrl+O", "Ctrl+P / Ctrl+T", "folder:", "@"] {
                 assert!(guide[1].1.contains(token));
             }
             for token in ["Shift+Tab", "Ctrl+Left", "Ctrl+Right", "A / D"] {
                 assert!(guide[2].1.contains(token), "{token}: {}", guide[2].1);
             }
             assert!(guide[3].1.contains("Ctrl+E"));
+            assert!(guide[4].1.contains("Ctrl+N") && guide[4].1.contains(".ref"));
             let speed = if language == Language::Japanese {
                 "2倍速"
             } else {
@@ -418,7 +436,7 @@ mod tests {
                 assert_eq!(
                     title,
                     &format!(
-                        "{} · {}/4",
+                        "{} · {}/5",
                         Text::CommandWelcome.in_language(language),
                         index + 1
                     )
@@ -583,7 +601,7 @@ mod tests {
         app.guide_action(Action::Interrupted);
         assert!(!app.modal_input_blocked() && !marker.exists());
         app.open_guide(Some(marker.clone()));
-        for _ in 0..4 {
+        for _ in 0..5 {
             app.handle_ui_action(UiAction::Guide(Action::Next));
         }
         assert!(!app.modal_input_blocked() && marker.exists());
@@ -612,7 +630,7 @@ mod tests {
                 let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
                 let mut guide = sample(language, 0);
                 let mut first = None;
-                for page in [0, 1, 2, 3, 2, 0] {
+                for page in [0, 1, 2, 3, 4, 2, 0] {
                     guide.page = page;
                     let draw = || {
                         context.run_ui(
@@ -649,7 +667,7 @@ mod tests {
                     assert_eq!(*expected, geometry, "{language:?} {page} {width}");
                     for label in [
                         Text::GuideBack,
-                        if page == 3 {
+                        if page == 4 {
                             Text::GuideFinish
                         } else {
                             Text::GuideNext

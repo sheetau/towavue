@@ -9,7 +9,8 @@ use towavue_core::{CommandId, KeySequence, ShortcutBindings};
 mod editor;
 pub use editor::save_command;
 
-const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v20";
+const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v21";
+const ADD_TAB_BINDING_HEADER: &str = "# towavue shortcuts v20";
 const SEARCH_EVERYTHING_BINDING_HEADER: &str = "# towavue shortcuts v19";
 const UNBOUND_SEARCH_HEADER: &str = "# towavue shortcuts v18";
 const PORTABLE_BINDING_HEADER: &str = "# towavue shortcuts v17";
@@ -75,6 +76,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::ReopenClosedTab, "Ctrl+Shift+T"),
         (CommandId::NextTab, "Ctrl+Tab"),
         (CommandId::OpenGallery, "Ctrl+E"),
+        (CommandId::OpenReference, "Ctrl+N"),
         (CommandId::PreviousTab, "Ctrl+Shift+Tab"),
         (CommandId::TogglePause, "Space"),
         (CommandId::PlayTimeSelection, "Shift+Space"),
@@ -243,9 +245,13 @@ pub fn defaults() -> ShortcutBindings {
 
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
-    let add_tab_bindings = text
+    let reference_bindings = text
         .lines()
         .any(|line| line.trim() == CURRENT_BINDING_HEADER);
+    let add_tab_bindings = reference_bindings
+        || text
+            .lines()
+            .any(|line| line.trim() == ADD_TAB_BINDING_HEADER);
     let current_bindings = add_tab_bindings
         || text
             .lines()
@@ -359,6 +365,11 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
             })?;
         declared.insert(command);
         if sequence.trim().is_empty() {
+            // Generated v20 files had no default for New Reference.
+            if !reference_bindings && add_tab_bindings && command == CommandId::OpenReference {
+                declared.remove(&command);
+                continue;
+            }
             if !current_search_bindings
                 && matches!(
                     command,
@@ -652,6 +663,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                         | CommandId::SearchEverything
                         | CommandId::GoToFile
                         | CommandId::OpenGallery
+                        | CommandId::OpenReference
                         | CommandId::OpenRecentFolder
                         | CommandId::FocusSearch
                         | CommandId::SearchCurrentFiles
@@ -1207,6 +1219,34 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn new_reference_inherits_only_a_free_default_and_respects_explicit_removal() {
+        let old = format!("{ADD_TAB_BINDING_HEADER}\nopen_reference = \n");
+        let id = CommandId::OpenReference;
+        let inherited = parse(&old, defaults()).expect("v20");
+        assert_eq!(
+            inherited.get(id).expect("new reference").to_string(),
+            "Ctrl+N"
+        );
+        for custom in ["Ctrl+N", "Ctrl+N X"] {
+            let text = format!("{old}open_file = {custom}\n");
+            assert!(
+                parse(&text, defaults())
+                    .expect("custom command")
+                    .all(id)
+                    .is_empty()
+            );
+        }
+        let mut removed = defaults();
+        removed.remove(id);
+        assert!(
+            parse(&serialize(&removed), defaults())
+                .expect("roundtrip")
+                .all(id)
+                .is_empty()
+        );
     }
 
     #[test]

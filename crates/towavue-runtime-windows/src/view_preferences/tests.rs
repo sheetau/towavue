@@ -225,8 +225,27 @@ fn pins_merge_by_path_across_hosts_and_survive_history_independently() {
     let reopened = open();
     let pins = reopened.pinned_folders();
     assert_eq!(pins.len(), 32);
-    assert_eq!(pins[..2], [other, newest]);
-    assert!(!pins.contains(&PathBuf::from(r"C:\写真\17")));
+    assert_eq!(pins[30..], [newest.clone(), other.clone()]);
+    let first = pins[0].clone();
+    let second = pins[1].clone();
+    let concurrent = open();
+    reopened.move_folder_pin(newest.clone(), first.clone());
+    reopened.move_folder_pin(first.clone(), second.clone());
+    assert_eq!(
+        reopened.pinned_folders()[..3],
+        [newest.clone(), second.clone(), first.clone()]
+    );
+    assert_eq!(pins[0], first, "an existing snapshot stays immutable");
     assert_eq!(reopened.gallery_folder(), None);
+    drop(reopened);
+    concurrent.set_folder_pin(other.clone(), false);
+    concurrent.move_folder_pin(second, other.clone());
+    drop(concurrent);
+    let persisted = open().pinned_folders();
+    assert_eq!(persisted.len(), 31);
+    assert_eq!(persisted[0], newest);
+    assert_eq!(persisted[2], first);
+    assert!(!persisted.contains(&other));
+    assert!(!pins.contains(&PathBuf::from(r"C:\写真\17")));
     assert!(!fixture.path().exists());
 }

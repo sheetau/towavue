@@ -90,11 +90,21 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
             path.push_circle(3.43, 7.72, 1.57);
         }
         Kind::Frame => {
-            // Fit the Fluent frame's 1..15 ink bounds to the same 10-point square.
-            let transform = transform
-                .pre_scale(10.0 / 14.0, 10.0 / 14.0)
-                .pre_translate(-1.0, -1.0);
-            crate::fluent::fill(&mut image, kind, &paint, transform);
+            // Snap the two strokes of Fluent Frame to whole pixels, then
+            // mirror their bounds so both gutters and both axes match.
+            let pad = (size * 3 + 8) / 16;
+            let span = size - 2 * pad;
+            let start = ((span * 2 + 7) / 14).max(1);
+            let width = ((span + 7) / 14).max(1);
+            let stroke = |i: u32| (start..start + width).contains(&i.min(span - 1 - i));
+            for y in 0..span {
+                for x in 0..span {
+                    if stroke(x) || stroke(y) {
+                        image.pixels_mut()[((pad + y) * size + pad + x) as usize] =
+                            tiny_skia::Color::WHITE.to_color_u8().premultiply();
+                    }
+                }
+            }
             return Some(image);
         }
         _ => return None,
@@ -120,9 +130,17 @@ fn render(kind: Kind, size: u32) -> Option<Pixmap> {
 
 #[test]
 fn reference_frame_shares_the_media_gutter_at_each_density() {
-    for size in [16, 20, 24, 32] {
+    for size in [16, 18, 20, 22, 24, 28, 32, 40, 48, 64] {
         let frame = render(Kind::Frame, size).expect("frame");
-        let padding = size * 3 / 16;
+        let padding = (size * 3 + 8) / 16;
+        for y in 0..size {
+            for x in 0..size {
+                let pixel = frame.pixel(x, y).expect("pixel");
+                assert!(matches!(pixel.alpha(), 0 | 255));
+                assert_eq!(Some(pixel), frame.pixel(size - 1 - x, y));
+                assert_eq!(Some(pixel), frame.pixel(y, x));
+            }
+        }
         for axis in 0..2 {
             let ink = (0..size)
                 .filter(|&i| {

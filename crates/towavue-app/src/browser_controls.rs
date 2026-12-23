@@ -485,6 +485,7 @@ pub(super) enum GalleryFolderAction {
     Select(Option<PathBuf>),
     OpenTab(PathBuf),
     Unpin(PathBuf),
+    Move(PathBuf, PathBuf),
 }
 
 pub(super) fn folder_pin(ui: &mut Ui, rect: Rect, path: &std::path::Path) -> Response {
@@ -620,35 +621,32 @@ pub(super) fn gallery_status(
                                 row_height,
                                 folders.len(),
                                 |ui, range| {
+                                    use crate::menu::pins;
+                                    let dragged = pins::dragged_path(ui, folders);
                                     for path in &folders[range] {
-                                        let (rect, _) = ui.allocate_exact_size(
-                                            egui::vec2(ui.available_width(), row_height),
-                                            egui::Sense::hover(),
+                                        let (_, action) = pins::row(
+                                            ui,
+                                            path,
+                                            dragged,
+                                            Some(folder == Some(path.as_path())),
                                         );
-                                        let split = (rect.right() - pin_width).max(rect.left());
-                                        let mut name = ui.new_child(
-                                            egui::UiBuilder::new()
-                                                .id_salt(path)
-                                                .max_rect(rect.with_max_x(split)),
-                                        );
-                                        let row = crate::chrome::menu_checkbox(
-                                            &mut name,
-                                            &mut (folder == Some(path.as_path())),
-                                            crate::folder_navigation::folder_name(path),
-                                        )
-                                        .help_path(path);
-                                        let pin = folder_pin(ui, rect.with_min_x(split), path);
-                                        if pin.clicked() {
-                                            choice = Some(GalleryFolderAction::Unpin(path.clone()));
-                                        } else if row.middle_clicked() {
-                                            choice =
-                                                Some(GalleryFolderAction::OpenTab(path.clone()));
-                                            ui.close();
-                                        } else if row.clicked() {
-                                            choice = Some(GalleryFolderAction::Select(Some(
-                                                path.clone(),
-                                            )));
-                                            ui.close();
+                                        if let Some(action) = action {
+                                            choice = Some(match action {
+                                                pins::Action::Move(from, to) => {
+                                                    GalleryFolderAction::Move(from, to)
+                                                }
+                                                pins::Action::Unpin(path) => {
+                                                    GalleryFolderAction::Unpin(path)
+                                                }
+                                                pins::Action::Open(path, background) => {
+                                                    ui.close();
+                                                    if background {
+                                                        GalleryFolderAction::OpenTab(path)
+                                                    } else {
+                                                        GalleryFolderAction::Select(Some(path))
+                                                    }
+                                                }
+                                            });
                                         }
                                     }
                                 },

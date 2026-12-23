@@ -1,6 +1,5 @@
-//! One length-prefixed UTF-16 path per pin, newest first. No filesystem probes.
+//! One length-prefixed UTF-16 path per pin, in display order. No filesystem probes.
 use super::*;
-use std::collections::HashSet;
 use std::io::BufRead;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 
@@ -42,21 +41,40 @@ pub(super) fn read(path: &Path) -> io::Result<Vec<PathBuf>> {
     Ok(pins)
 }
 
-pub(super) fn write(path: &Path, edits: Vec<(PathBuf, bool)>) -> io::Result<()> {
+pub(super) enum Edit {
+    Set(PathBuf, bool),
+    Move(PathBuf, PathBuf),
+}
+
+impl Edit {
+    pub(super) fn apply(&self, pins: &mut Vec<PathBuf>) -> bool {
+        match self {
+            Self::Set(folder, true) if !folder.as_os_str().is_empty() && !pins.contains(folder) => {
+                pins.push(folder.clone());
+                true
+            }
+            Self::Set(folder, false) => {
+                let old = pins.len();
+                pins.retain(|path| path != folder);
+                pins.len() != old
+            }
+            Self::Set(_, true) => false,
+            Self::Move(folder, target) => super::move_pinned_folder(pins, folder, target),
+        }
+    }
+}
+
+pub(super) fn write(path: &Path, edits: Vec<Edit>) -> io::Result<()> {
     let _lock = write_lock(path)?;
-    // Merge only touched paths so another process can add independent pins.
-    let old = read(path)?;
-    let mut seen = HashSet::new();
-    let pins = edits
-        .into_iter()
-        .rev()
-        .chain(old.into_iter().map(|path| (path, true)));
+    // Replay by identity on the latest file. An old window must neither
+    // resurrect removed pins nor drop independent additions from other hosts.
+    let mut pins = read(path)?;
+    for edit in edits {
+        edit.apply(&mut pins);
+    }
     replace(path, |output| {
         output.write_all(MAGIC)?;
-        for (folder, pinned) in pins {
-            if !seen.insert(folder.clone()) || !pinned {
-                continue;
-            }
+        for folder in pins {
             let wide: Vec<_> = folder.as_os_str().encode_wide().collect();
             if !(1..=32767).contains(&wide.len()) || wide.contains(&0) {
                 return Err(invalid());

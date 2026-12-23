@@ -70,6 +70,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 | Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
 | Toggle Folder view / Gallery view / reading mode / timeline            | F / G / B / T                                                             |
 | Open gallery                                                           | Ctrl+E                                                                    |
+| New Reference                                                          | Ctrl+N                                                                    |
 | Resize window and media to 25%, 50%, 100% or 200% / fit current zoom   | Alt+1 through Alt+4 / Alt+5                                               |
 | Previous / next file in the folder, across media types                 | Shift+Tab / Tab                                                           |
 | Back / forward in this tab's path history                              | Alt+Left / Alt+Right                                                      |
@@ -84,7 +85,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
+Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
 
 In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas.
 

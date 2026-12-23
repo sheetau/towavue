@@ -7,18 +7,20 @@ use std::path::PathBuf;
 pub(crate) enum Action {
     Open(PathBuf, bool),
     Unpin(PathBuf),
+    Move(PathBuf, PathBuf),
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn use_pinned_folder(&mut self, action: Action) {
         let path = match &action {
-            Action::Open(path, _) | Action::Unpin(path) => path,
+            Action::Open(path, _) | Action::Unpin(path) | Action::Move(path, _) => path,
         };
         if self.modal_input_blocked() || !self.pinned_folders().contains(path) {
             return;
         }
         match action {
             Action::Unpin(path) => self.set_folder_pin(path, false),
+            Action::Move(path, target) => self.move_folder_pin(path, target),
             Action::Open(path, background) => {
                 if self.reference_active() {
                     self.open_folder_path(path);
@@ -96,57 +98,192 @@ pub(crate) fn rows(ui: &mut egui::Ui, paths: &[PathBuf], available: f32) -> (Opt
     let mut items = Vec::new();
     let mut action = None;
     crate::logo_menu::drag::scroll(ui, salt, height, |ui| {
+        let dragged = dragged_path(ui, paths);
         for path in paths {
-            let (rect, _) = ui.allocate_exact_size(
-                egui::vec2(ui.available_width(), button),
-                egui::Sense::hover(),
-            );
-            let split = (rect.right() - button).max(rect.left());
-            let background = ui.painter().add(egui::Shape::Noop);
-            let mut name = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt(path)
-                    .max_rect(rect.with_max_x(split)),
-            );
-            let row = name
-                .add_sized(
-                    name.available_size(),
-                    egui::Button::new((
-                        crate::folder_navigation::folder_name(path),
-                        egui::Atom::grow(),
-                    ))
-                    .gap(0.)
-                    .fill(egui::Color32::TRANSPARENT)
-                    .truncate(),
-                )
-                .help_path(path);
-            let pin = crate::browser_controls::folder_pin(ui, rect.with_min_x(split), path);
-            // Paint one menu highlight but keep independent open and unpin hit targets.
-            let visuals = ui.style().interact(
-                if pin.hovered() || pin.has_focus() || pin.is_pointer_button_down_on() {
-                    &pin
-                } else {
-                    &row
-                },
-            );
-            ui.painter().set(
-                background,
-                egui::Shape::rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill),
-            );
-            items.push((row.id, row.enabled()));
-            if row.gained_focus() {
-                row.scroll_to_me(None);
+            let (response, choice) = row(ui, path, dragged, None);
+            items.push((response.id, response.enabled()));
+            if response.gained_focus() {
+                response.scroll_to_me(None);
             }
-            if crate::logo_menu::drag::clicked(&pin) {
-                action = Some(Action::Unpin(path.clone()));
-            } else if row.middle_clicked() || crate::logo_menu::drag::clicked(&row) {
-                action = Some(Action::Open(path.clone(), row.middle_clicked()));
+            if choice.is_some() {
+                action = choice;
             }
         }
     });
-    keyboard.finish(ui, items);
-    if action.is_some() {
+    // These rows paint one highlight spanning both the label and unpin button.
+    keyboard.finish_rows(ui, items, false);
+    if matches!(action, Some(Action::Open(..) | Action::Unpin(_))) {
         ui.close();
     }
     (action, back)
+}
+
+fn drag_id(ui: &egui::Ui, path: &std::path::Path) -> egui::Id {
+    ui.id().with(("reorder-pin", path))
+}
+
+pub(crate) fn dragged_path<'a>(ui: &egui::Ui, paths: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    let id = ui.ctx().dragged_id()?;
+    if !ui.input(|i| i.pointer.primary_down()) {
+        return None;
+    }
+    paths.iter().find(|path| drag_id(ui, path) == id)
+}
+
+pub(crate) fn row(
+    ui: &mut egui::Ui,
+    path: &PathBuf,
+    dragged: Option<&PathBuf>,
+    checked: Option<bool>,
+) -> (egui::Response, Option<Action>) {
+    let height = ui.spacing().interact_size.y;
+    let (rect, _) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), height),
+        egui::Sense::hover(),
+    );
+    // The drag owner follows the path across slots. Clicks still belong to
+    // the two child controls, including their keyboard and accessibility actions.
+    ui.interact(rect, drag_id(ui, path), egui::Sense::drag());
+    let split = (rect.right() - height).max(rect.left());
+    let background = ui.painter().add(egui::Shape::Noop);
+    let mut name = ui.new_child(
+        egui::UiBuilder::new()
+            .id_salt(path)
+            .max_rect(rect.with_max_x(split)),
+    );
+    let label = crate::folder_navigation::folder_name(path);
+    let row = if let Some(mut checked) = checked {
+        crate::chrome::menu_checkbox(&mut name, &mut checked, label)
+    } else {
+        name.add_sized(
+            name.available_size(),
+            egui::Button::new((label, egui::Atom::grow()))
+                .gap(0.)
+                .fill(egui::Color32::TRANSPARENT)
+                .truncate(),
+        )
+    }
+    .help_path(path);
+    let pin = crate::browser_controls::folder_pin(ui, rect.with_min_x(split), path);
+    let hovered = dragged.map_or_else(
+        || {
+            row.hovered()
+                || pin.hovered()
+                || row.has_focus()
+                || pin.has_focus()
+                || row.is_pointer_button_down_on()
+                || pin.is_pointer_button_down_on()
+        },
+        |source| source == path,
+    );
+    if hovered {
+        ui.painter().set(
+            background,
+            egui::Shape::rect_filled(rect, 3, crate::chrome::HOVER),
+        );
+    }
+    let action = if let Some(source) = dragged {
+        (source != path && ui.rect_contains_pointer(rect))
+            .then(|| Action::Move(source.clone(), path.clone()))
+    } else if crate::logo_menu::drag::clicked(&pin) {
+        Some(Action::Unpin(path.clone()))
+    } else if row.middle_clicked() || crate::logo_menu::drag::clicked(&row) {
+        Some(Action::Open(path.clone(), row.middle_clicked()))
+    } else {
+        None
+    };
+    (row, action)
+}
+
+#[test]
+fn dragging_a_pin_keeps_the_popup_and_one_full_width_highlight() {
+    use egui::{Event, Modifiers, PointerButton, accesskit};
+    let context = crate::fonts::test_context();
+    context.enable_accesskit();
+    context.global_style_mut(crate::chrome::style);
+    // Compare the row color independently of the popup's opening fade.
+    context.global_style_mut(|style| style.animation_time = 0.0);
+    let mut pins = ["First", "Second", "Third"].map(|name| PathBuf::from("C:/pins").join(name));
+    let mut frame = |events| {
+        let mut action = None;
+        let out = context.run_ui(
+            egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(720., 500.),
+                )),
+                ..Default::default()
+            },
+            |ui| {
+                let opener = ui.button("Pins");
+                egui::Popup::menu(&opener).show(|ui| {
+                    action = rows(ui, &pins, 340.).0;
+                });
+            },
+        );
+        if let Some(Action::Move(from, to)) = &action {
+            assert!(towavue_runtime_windows::move_pinned_folder(
+                &mut pins, from, to
+            ));
+        }
+        (out, action)
+    };
+    let bounds = |out: &egui::FullOutput, name: &str| {
+        let b = out
+            .platform_output
+            .accesskit_update
+            .as_ref()
+            .expect("tree")
+            .nodes
+            .iter()
+            .find(|(_, n)| n.label() == Some(name) && n.role() == accesskit::Role::Button)
+            .and_then(|(_, n)| n.bounds())
+            .unwrap_or_else(|| panic!("bounds for {name}"));
+        egui::Rect::from_min_max(
+            egui::pos2(b.x0 as f32, b.y0 as f32),
+            egui::pos2(b.x1 as f32, b.y1 as f32),
+        )
+    };
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        pressed,
+        button: PointerButton::Primary,
+        modifiers: Modifiers::NONE,
+    };
+    frame(vec![]);
+    let open = bounds(&frame(vec![]).0, "Pins").center();
+    frame(vec![Event::PointerMoved(open), button(open, true)]);
+    frame(vec![button(open, false)]);
+    frame(vec![]);
+    let menu = frame(vec![]).0;
+    let start = bounds(&menu, "First").center();
+    let end = bounds(&menu, "Third").center();
+    frame(vec![Event::PointerMoved(start)]);
+    frame(vec![button(start, true)]);
+    assert!(matches!(
+        frame(vec![Event::PointerMoved(end)]).1,
+        Some(Action::Move(..))
+    ));
+    let (held, action) = frame(vec![]);
+    assert_eq!(action, None);
+    assert!(bounds(&held, "First").contains(end));
+    let pin = bounds(&held, "Unpin folder: First");
+    let highlights = held
+        .shapes
+        .iter()
+        .filter_map(|shape| match &shape.shape {
+            egui::Shape::Rect(r)
+                if r.fill == crate::chrome::HOVER
+                    && r.rect.min.y >= bounds(&held, "Second").min.y - 1. =>
+            {
+                Some(r.rect)
+            }
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(highlights.len(), 1, "{highlights:?}");
+    assert!(highlights[0].contains(pin.center()) && highlights[0].contains(end));
+    assert_eq!(frame(vec![button(end, false)]).1, None);
+    assert!(bounds(&frame(vec![]).0, "First").contains(end));
 }

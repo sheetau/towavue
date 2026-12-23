@@ -1247,6 +1247,8 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::GuideKind => "Solo archivos del mismo tipo",
         Text::GuideImages => "Imagen anterior / siguiente",
         Text::GuideDrag => "En vídeo o audio, arrastra el botón de reproducción a izquierda o derecha sin esperar y suéltalo para cambiar de archivo.",
+        Text::GuideReference => "Arrastra o pega imágenes en el lienzo. Muévelas, cambia su tamaño y gíralas para comparar los detalles.",
+        Text::GuideReferenceSave => "Guarda el lienzo en un archivo .ref para conservar las imágenes y su disposición.",
         Text::GuideTools => "Atajos útiles",
         Text::GuideGallery => "La pestaña de galería es la pantalla de inicio",
         Text::GuideGalleryView => "Archivos recientes en la vista de galería",

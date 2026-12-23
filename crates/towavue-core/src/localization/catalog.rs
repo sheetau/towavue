@@ -1275,6 +1275,8 @@ messages! {
     GuideKind => ("Same media type", "同じ種類のファイルだけを移動", "Только файлы того же типа"),
     GuideImages => ("Previous / next image", "前の画像／次の画像", "Предыдущее / следующее изображение"),
     GuideDrag => ("For video or audio, drag the play button left or right and release to switch files.", "動画・音声では再生ボタンを押してすぐ左右にドラッグし、離すと前後のファイルに移動します。", "Для видео и аудио сразу потяните кнопку воспроизведения влево или вправо и отпустите, чтобы сменить файл."),
+    GuideReference => ("Drag or paste images onto a canvas. Move, resize and rotate them to compare details side by side.", "複数の画像を並べて見比べられます。キャンバスに画像をドラッグするか貼り付けて、位置や大きさ、角度を調整します。", "Перетащите или вставьте изображения на холст. Перемещайте их, меняйте размер и поворачивайте, чтобы сравнить детали."),
+    GuideReferenceSave => ("Save the canvas as a .ref file to keep the images and their layout together.", "キャンバスを .ref ファイルに保存すると、画像と配置をまとめて残せます。", "Сохраните холст в файле .ref вместе с изображениями и их расположением."),
     GuideTools => ("Useful shortcuts", "覚えておくと便利な操作", "Полезные сочетания клавиш"),
     GuideGallery => ("The Gallery tab is your home screen.", "ギャラリータブがホーム画面です", "Вкладка галереи — главный экран"),
     GuideGalleryView => ("Gallery view shows recently opened files.", "ギャラリー表示で最近開いたファイルを一覧表示", "Недавние файлы в галерее"),

@@ -195,12 +195,13 @@ impl Background {
             if let Some((_, order)) = choices.order_change {
                 chosen = Some(Choice::Order(order));
             }
-            let reload = ui.add_enabled(
+            let reload = menu::shortcut_button(
+                ui,
+                &mut items,
                 self.reload,
-                egui::Button::new(Text::CommandReloadFolderOrder.in_language(language))
-                    .shortcut_text(menu::shortcut_text(ui, self.shortcut.clone(), self.reload)),
+                egui::Button::new(Text::CommandReloadFolderOrder.in_language(language)),
+                self.shortcut.clone(),
             );
-            items.push((reload.id, reload.enabled()));
             if reload.clicked() {
                 chosen = Some(Choice::Reload);
             }

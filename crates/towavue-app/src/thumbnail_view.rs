@@ -1519,7 +1519,7 @@ impl ThumbnailView {
                         indices.push(target);
                     }
                     let row_height = ui.fonts_mut(|fonts| {
-                        fonts.row_height(&FontId::proportional(crate::hover_help::TEXT_SIZE))
+                        fonts.row_height(&FontId::proportional(crate::chrome::TEXT_SM))
                     });
                     // Reserve a stable caption band independent of aspect or filename.
                     // Compact windows elide sooner so the position above stays visible.
@@ -5331,7 +5331,7 @@ mod tests {
                             .job
                             .sections
                             .iter()
-                            .all(|section| section.format.font_id.size == crate::chrome::TEXT_MD)
+                            .all(|section| section.format.font_id.size == crate::chrome::TEXT_SM)
                     );
                     assert!(
                         (title.pos.x - bounds.x0 as f32 + indicator::GAP).abs() <= 1.0 / density

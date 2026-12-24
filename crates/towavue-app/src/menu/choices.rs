@@ -345,7 +345,7 @@ pub(super) fn submenu(
             let button = if shortcut.is_empty() {
                 button.right_text(arrow)
             } else {
-                button.right_text((shortcut_text(ui, shortcut, enabled), arrow))
+                button.right_text((shortcut_text(shortcut), arrow))
             };
             crate::chrome::submenu_button(ui, button, |ui| {
                 let keyboard = MenuKeyboard::begin(ui);

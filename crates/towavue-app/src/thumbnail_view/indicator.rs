@@ -16,7 +16,14 @@ pub(super) fn caption(
     width: f32,
     rows: usize,
 ) -> std::sync::Arc<egui::Galley> {
-    crate::hover_help::filename_galley(ui, text, crate::chrome::FOREGROUND, width, rows)
+    crate::hover_help::filename_galley(
+        ui,
+        text,
+        crate::chrome::FOREGROUND,
+        width,
+        rows,
+        crate::chrome::TEXT_SM,
+    )
 }
 
 /// One rectangle in content coordinates, independent of keyboard ownership.

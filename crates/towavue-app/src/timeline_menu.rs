@@ -224,12 +224,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 let shortcut = action.command().map_or_else(String::new, |command| {
                     self.shortcuts.label(command, self.command_context())
                 });
-                let response = ui.add_enabled(
+                let response = menu::shortcut_button(
+                    ui,
+                    &mut items,
                     enabled,
-                    egui::Button::new(title)
-                        .shortcut_text(menu::shortcut_text(ui, shortcut, enabled)),
+                    egui::Button::new(title),
+                    shortcut,
                 );
-                items.push((response.id, response.enabled()));
                 if response.clicked() {
                     chosen = Some(action);
                     ui.close();

@@ -31,10 +31,10 @@ pub fn frame(style: &egui::Style) -> egui::Frame {
 
 /// Use the last legal break that fits. If a single run is wider than a
 /// whole row, fill the available space up to a grapheme boundary instead.
-fn soft_breaks(ui: &Ui, paragraph: &str, width: f32, limit: usize) -> Vec<usize> {
+fn soft_breaks(ui: &Ui, paragraph: &str, width: f32, limit: usize, size: f32) -> Vec<usize> {
     let measured = ui.painter().layout_no_wrap(
         paragraph.to_owned(),
-        egui::FontId::proportional(TEXT_SIZE),
+        egui::FontId::proportional(size),
         egui::Color32::WHITE,
     );
     let Some(row) = measured.rows.first().filter(|row| row.size.x > width) else {
@@ -82,15 +82,12 @@ pub(crate) fn filename_galley(
     color: egui::Color32,
     width: f32,
     rows: usize,
+    size: f32,
 ) -> std::sync::Arc<egui::Galley> {
     let width = width.max(1.0);
     let job = |text| {
-        let mut job = egui::text::LayoutJob::simple(
-            text,
-            egui::FontId::proportional(TEXT_SIZE),
-            color,
-            width,
-        );
+        let mut job =
+            egui::text::LayoutJob::simple(text, egui::FontId::proportional(size), color, width);
         // The last visible row can use its full width before the ellipsis.
         job.wrap.break_anywhere = true;
         job.wrap.max_rows = rows;
@@ -108,7 +105,7 @@ pub(crate) fn filename_galley(
         if remaining == 0 {
             wrapped.push_str(paragraph);
         } else {
-            let ends = soft_breaks(ui, paragraph, width, remaining);
+            let ends = soft_breaks(ui, paragraph, width, remaining, size);
             let mut ends = ends.into_iter().peekable();
             for (index, ch) in paragraph.chars().enumerate() {
                 if ends.next_if_eq(&index).is_some() {
@@ -136,7 +133,7 @@ pub(crate) fn filename_galley(
 }
 
 pub fn filename(ui: &Ui, text: String, width: f32) -> std::sync::Arc<egui::Galley> {
-    filename_galley(ui, text, ui.visuals().text_color(), width, 4)
+    filename_galley(ui, text, ui.visuals().text_color(), width, 4, TEXT_SIZE)
 }
 
 pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
@@ -146,6 +143,7 @@ pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
         ui.visuals().text_color(),
         ui.available_width(),
         usize::MAX,
+        TEXT_SIZE,
     );
     ui.add(egui::Label::new(galley));
 }
@@ -322,8 +320,14 @@ mod tests {
                         + 1.0;
                     for rows in [2, 3, 4] {
                         let name = format!("{prefix}{}WW.png", "WWWWWW".repeat(rows - 2));
-                        let galley =
-                            filename_galley(ui, name.clone(), egui::Color32::WHITE, width, rows);
+                        let galley = filename_galley(
+                            ui,
+                            name.clone(),
+                            egui::Color32::WHITE,
+                            width,
+                            rows,
+                            TEXT_SIZE,
+                        );
                         assert_eq!(galley.rows.len(), rows);
                         assert_eq!(galley.rows[0].text(), prefix);
                         assert!(!galley.elided, "{name} at {density}");
@@ -364,8 +368,14 @@ mod tests {
                         .x
                         + 1.0;
                     let text = format!("1\n{name}");
-                    let galley =
-                        filename_galley(ui, text.clone(), egui::Color32::WHITE, width, usize::MAX);
+                    let galley = filename_galley(
+                        ui,
+                        text.clone(),
+                        egui::Color32::WHITE,
+                        width,
+                        usize::MAX,
+                        TEXT_SIZE,
+                    );
                     assert_eq!(galley.text(), text);
                     assert!(galley.rows[0].ends_with_newline);
                     assert_eq!(galley.rows[1].text(), expected, "{name} at {density}");

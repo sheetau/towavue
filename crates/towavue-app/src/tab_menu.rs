@@ -202,25 +202,23 @@ pub fn show(
             } else {
                 definition.title_in(crate::localization::language(ui.ctx()))
             };
-            let response = ui.add_enabled(
+            let response = crate::menu::shortcut_button(
+                ui,
+                &mut items,
                 enabled,
-                egui::Button::new(title).shortcut_text(crate::menu::shortcut_text(
-                    ui,
-                    shortcuts.label(
-                        *command,
-                        towavue_core::CommandContext {
-                            media_kind: tabs
-                                .tabs()
-                                .iter()
-                                .find(|tab| tab.id == target)
-                                .map(|tab| tab.target.media_kind()),
-                            ..Default::default()
-                        },
-                    ),
-                    enabled,
-                )),
+                egui::Button::new(title),
+                shortcuts.label(
+                    *command,
+                    towavue_core::CommandContext {
+                        media_kind: tabs
+                            .tabs()
+                            .iter()
+                            .find(|tab| tab.id == target)
+                            .map(|tab| tab.target.media_kind()),
+                        ..Default::default()
+                    },
+                ),
             );
-            items.push((response.id, response.enabled()));
             if response.clicked() {
                 chosen = Some(*command);
                 ui.close();

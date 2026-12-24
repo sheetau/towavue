@@ -12,7 +12,7 @@ The 16-unit filled Play/Pause/Previous/Next artwork serves both UI transport
 and taskbar buttons. Regular Arrow Repeat All/Arrow Repeat 1/Arrow Shuffle,
 Arrow Repeat All Off, Arrow Shuffle Off and Clock Pause serve playback modes.
 Image/Filmstrip Play/Music Note 2 serve Gallery filters and media-tab/recent-file decorations;
-Image Multiple identifies Gallery view and the Gallery tab. Filmstrip identifies Folder view. Frame identifies the Reference tab. Arrow Turn Bidirectional Down Right supplies the eight orientations of the Reference rotation cursor. Key Command opens the command palette in the main menu. Add also opens the file picker beside the last tab. Keyboard serves the shortcut settings tab and key recorder. Arrow Sort Down Lines, Dismiss, Edit and Add serve its precedence, clear and binding controls.
+Image Multiple identifies Gallery view and the Gallery tab. Folder Open Vertical identifies Folder view in the status bar. Frame identifies the Reference tab. Arrow Turn Bidirectional Down Right supplies the eight orientations of the Reference rotation cursor. Key Command opens the command palette in the main menu. Add also opens the file picker beside the last tab. Keyboard serves the shortcut settings tab and key recorder. Arrow Sort Down Lines, Dismiss, Edit and Add serve its precedence, clear and binding controls.
 Link and Link Off, rotated 90 degrees at rasterization, serve the Resize
 aspect-ratio toggle. Link Off's smallest upstream artwork is 20 units; the
 generator normalizes its coordinates to the shared 16-unit drawing space.

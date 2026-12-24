@@ -442,7 +442,7 @@ impl Browser {
                 let (icon, label) = if self.gallery {
                     (crate::fluent::Kind::ImageMultiple, Text::ShowFolderView)
                 } else {
-                    (crate::fluent::Kind::Filmstrip, Text::ShowGallery)
+                    (crate::fluent::Kind::FolderOpenVertical, Text::ShowGallery)
                 };
                 let opacity = ui.opacity();
                 let toggle = ui

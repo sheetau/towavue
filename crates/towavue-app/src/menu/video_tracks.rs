@@ -36,7 +36,7 @@ pub(super) fn submenu(
                 });
             }
             let button = egui::Button::new(text(ui.ctx(), Text::VideoTracks)).right_text((
-                shortcut_text(ui, shortcuts.label(CycleVideoTrack, context), enabled),
+                shortcut_text(shortcuts.label(CycleVideoTrack, context)),
                 crate::chrome::chevron(),
             ));
             crate::chrome::submenu_button(ui, button, |ui| {

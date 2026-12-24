@@ -37,7 +37,7 @@ pub(super) fn submenu(
                 });
             }
             let button = egui::Button::new(text(ui.ctx(), Text::AudioTracks)).right_text((
-                shortcut_text(ui, shortcuts.label(CycleAudioTrack, context), enabled),
+                shortcut_text(shortcuts.label(CycleAudioTrack, context)),
                 crate::chrome::chevron(),
             ));
             crate::chrome::submenu_button(ui, button, |ui| {

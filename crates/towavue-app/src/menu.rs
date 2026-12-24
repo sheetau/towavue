@@ -20,8 +20,33 @@ mod subtitles;
 mod video_tracks;
 pub(crate) use choices::Choices;
 
-pub(crate) fn shortcut_text(_ui: &egui::Ui, label: String, _enabled: bool) -> egui::RichText {
+fn shortcut_text(label: String) -> egui::RichText {
     egui::RichText::new(label).color(crate::chrome::DISABLED)
+}
+
+/// Register the row at creation so the shared menu pass handles keyboard
+/// focus and shortcut colors for every command, including nested menus.
+pub(crate) fn shortcut_button(
+    ui: &mut egui::Ui,
+    items: &mut Vec<(egui::Id, bool)>,
+    enabled: bool,
+    button: egui::Button<'_>,
+    shortcut: String,
+) -> egui::Response {
+    let width = (ui.available_width()
+        - 2.0 * ui.spacing().button_padding.x
+        - 2.0 * ui.spacing().item_spacing.x
+        - 40.0)
+        .max(0.0);
+    let response = ui.add_enabled(
+        enabled,
+        button.shortcut_text(shortcut_text(shortcut).atom_max_width(width)),
+    );
+    items.push((response.id, response.enabled()));
+    if response.gained_focus() {
+        response.scroll_to_me(None);
+    }
+    response
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -614,31 +639,24 @@ fn show_items(
                     .find(|definition| definition.id == *id)
                     .expect("menu command is registered");
                 let enabled = definition.is_enabled(context);
-                let shortcut_width = (ui.available_width()
-                    - 2.0 * ui.spacing().button_padding.x
-                    - 2.0 * ui.spacing().item_spacing.x
-                    - 40.0)
-                    .max(0.0);
                 let title = if *id == ToggleFolderPin && recent.choices.folder_pinned {
                     Text::UnpinFolder.in_language(language(ui.ctx()))
                 } else {
                     definition.title_in(language(ui.ctx()))
                 };
                 let title = recent.choices.original_files.title(*id, title);
-                let button = egui::Button::new(title).shortcut_text(
-                    shortcut_text(ui, shortcuts.label(*id, context), enabled)
-                        .atom_max_width(shortcut_width),
+                let response = shortcut_button(
+                    ui,
+                    &mut items,
+                    enabled,
+                    egui::Button::new(title),
+                    shortcuts.label(*id, context),
                 );
-                let response = ui.add_enabled(enabled, button);
                 if let Some(hint) = recent.choices.original_files.hint(*id, language(ui.ctx())) {
                     response
                         .clone()
                         .on_disabled_hover_text(&hint)
                         .on_hover_text(hint);
-                }
-                items.push((response.id, response.enabled()));
-                if response.gained_focus() {
-                    response.scroll_to_me(None);
                 }
                 if crate::logo_menu::drag::clicked(&response) {
                     chosen = Some(*id);
@@ -764,7 +782,7 @@ fn reference_submenu(
         egui::containers::menu::MenuState::mark_shown(ui.ctx(), id);
         egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = Some(id));
     }
-    crate::chrome::menu_button(ui, text(ui.ctx(), Text::CommandOpenReference), |ui| {
+    let menu = crate::chrome::menu_button(ui, text(ui.ctx(), Text::CommandOpenReference), |ui| {
         let paths = recent
             .files
             .iter()
@@ -791,13 +809,12 @@ fn reference_submenu(
                 .min(340.)
                 .min(ui.available_width()),
         );
-        if ui
-            .add(
-                egui::Button::new(text(ui.ctx(), Text::NewReference))
-                    .shortcut_text(shortcut_text(ui, shortcut, true)),
-            )
-            .clicked()
-        {
+        let keyboard = MenuKeyboard::begin(ui);
+        let back = keyboard.left;
+        let mut items = Vec::new();
+        let button = egui::Button::new(text(ui.ctx(), Text::NewReference));
+        let response = shortcut_button(ui, &mut items, true, button, shortcut);
+        if crate::logo_menu::drag::clicked(&response) {
             *chosen = Some(CommandId::OpenReference);
             ui.close();
         }
@@ -808,11 +825,11 @@ fn reference_submenu(
             }
             any = true;
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if ui
+            let response = ui
                 .add(egui::Button::new(name.as_ref()).truncate())
-                .on_hover_text(path.display().to_string())
-                .clicked()
-            {
+                .on_hover_text(path.display().to_string());
+            items.push((response.id, response.enabled()));
+            if crate::logo_menu::drag::clicked(&response) {
                 recent.action = Some(RecentAction::Open(
                     path.clone(),
                     towavue_runtime_windows::RecentKind::File,
@@ -823,16 +840,21 @@ fn reference_submenu(
         }
         if any {
             crate::chrome::separator(ui);
-            if ui
-                .button(text(ui.ctx(), Text::ClearRecentlyOpened))
-                .clicked()
-            {
+            let response = ui.button(text(ui.ctx(), Text::ClearRecentlyOpened));
+            items.push((response.id, response.enabled()));
+            if crate::logo_menu::drag::clicked(&response) {
                 recent.action = Some(RecentAction::ClearReferences);
                 ui.close();
             }
         }
-    })
-    .response
+        keyboard.finish(ui, items);
+        back
+    });
+    if menu.inner == Some(true) {
+        egui::containers::menu::MenuState::from_ui(ui, |state, _| state.open_item = None);
+        menu.response.request_focus();
+    }
+    menu.response
 }
 
 fn recent_submenu(
@@ -1851,6 +1873,10 @@ mod tests {
         let mut shortcuts = ShortcutBindings::default();
         shortcuts.set(OpenFile, "Ctrl+K Ctrl+O".parse().expect("custom shortcut"));
         shortcuts.set(ExportAs, "Ctrl+Alt+E".parse().expect("disabled shortcut"));
+        shortcuts.set(
+            OpenReference,
+            "Ctrl+Alt+R".parse().expect("reference shortcut"),
+        );
         // Keep the disabled Save As row visible while View still requires scrolling.
         let height = 16.0 * (crate::chrome::CONTROL_HEIGHT + crate::chrome::ITEM_GAP);
         let mut time = 0.0;
@@ -1968,6 +1994,17 @@ mod tests {
         assert!(search.y < text_position(&output, "File").expect("File").y);
         assert_eq!(click(&mut frame, search), [ToggleCommandPalette]);
         assert!(text_position(&frame(vec![]).0, "Search").is_none());
+
+        click(&mut frame, egui::pos2(20.0, 15.0));
+        click(&mut frame, file);
+        let parent = text_position(&frame(vec![]).0, "Open Reference").expect("Reference menu");
+        click(&mut frame, parent);
+        let (output, _) = frame(vec![]);
+        let new = text_position(&output, "New Reference").expect("new reference row");
+        assert_eq!(color(&output, "Ctrl+Alt+R"), disabled);
+        let hovered = frame(vec![egui::Event::PointerMoved(new)]).0;
+        assert_eq!(color(&hovered, "Ctrl+Alt+R"), crate::chrome::FAINT);
+        assert_eq!(click(&mut frame, new), [OpenReference]);
     }
 
     fn text_position(output: &egui::FullOutput, label: &str) -> Option<egui::Pos2> {

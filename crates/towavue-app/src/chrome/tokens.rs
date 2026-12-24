@@ -21,12 +21,13 @@ pub const THUMBNAIL_VIEW_BACKDROP: Color32 = Color32::from_black_alpha(204);
 
 pub const RADIUS_XS: u8 = 3;
 pub const RADIUS_SM: u8 = 6;
-pub const TEXT_SM: f32 = 9.0;
-pub const TEXT_MD: f32 = 11.0;
-pub const TEXT_LG: f32 = 12.0;
+pub const TEXT_SM: f32 = 10.0;
+pub const TEXT_MD: f32 = 12.0;
+pub const TEXT_LG: f32 = 13.0;
 pub const ITEM_GAP: f32 = 2.0;
 pub const MENU_PADDING: i8 = 3;
 pub const PADDING: i8 = 5;
-pub const CONTROL_HEIGHT: f32 = 22.0;
+pub const ITEM_PADDING: i8 = 7;
+pub const CONTROL_HEIGHT: f32 = ROW_HEIGHT;
 pub const ROW_HEIGHT: f32 = 24.0;
 pub const ICON_SIZE: f32 = 16.0;

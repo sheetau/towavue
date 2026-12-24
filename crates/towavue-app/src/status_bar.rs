@@ -5,6 +5,8 @@ mod drag_slider;
 // Retain the previous in-button previews and localized hints during evaluation.
 pub(super) const DRAG_SLIDERS: bool = true;
 
+const EXPORT_MIN_WIDTH: f32 = 100.0;
+
 #[cfg(test)]
 mod tests;
 
@@ -416,7 +418,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 - self.video_track_controls_width(ui)
                                 - 54.0
                                 - if self.active_export.is_some() {
-                                    100.0
+                                    EXPORT_MIN_WIDTH
                                 } else {
                                     0.0
                                 })
@@ -557,8 +559,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         self.draw_icon_entries(ui, actions);
                     }
                     let remaining = ui.available_width();
-                    let budget = if self.active_export.is_some() {
-                        (remaining * 0.52).min((remaining - 82.0).max(0.0))
+                    // Even the first metadata field must yield to Cancel and the
+                    // progress label when compact transport controls leave little space.
+                    let exporting = self.active_export.is_some() && self.export_error.is_none();
+                    let budget = if exporting {
+                        (remaining * 0.52)
+                            .min((remaining - EXPORT_MIN_WIDTH - chrome::ITEM_GAP).max(0.0))
                     } else {
                         remaining * 0.52
                     };
@@ -573,7 +579,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             } else {
                                 chrome::ITEM_GAP
                             };
-                        if next > budget && (!fields.is_empty() || next > remaining) {
+                        if next > budget && (exporting || !fields.is_empty() || next > remaining) {
                             break;
                         }
                         fields.push((field, field_width));
@@ -703,9 +709,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             let reference_width = self.reference_active().then(|| width(ui, &text));
                             let reading_hint = !DRAG_SLIDERS && self.reading_drag.is_some();
                             let label: egui::WidgetText = if let Some(hint) = &reading_adjustment {
-                                hint.layout(12.0).into()
+                                hint.layout(chrome::TEXT_LG).into()
                             } else if reading_hint {
-                                fonts::reading_hint(&text, 12.0, color).into()
+                                fonts::reading_hint(&text, chrome::TEXT_LG, color).into()
                             } else if let Some(job) = self.hold_progress_label(&text) {
                                 job.into()
                             } else {

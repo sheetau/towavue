@@ -195,8 +195,7 @@ impl CommandPalette {
                 field.format(value),
                 field.unit()
             );
-            let (_, rect) =
-                ui.allocate_space(egui::vec2(ui.available_width(), crate::chrome::ROW_HEIGHT));
+            let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), RESULT_HEIGHT));
             let background = ui.painter().add(egui::Shape::Noop);
             let response = row_button(ui, rect, true, egui::Atoms::new(label.as_str()))
                 .help_text(field.hint().in_language(language));
@@ -245,10 +244,8 @@ impl CommandPalette {
                     row::heading(ui, localization::text(ui.ctx(), label));
                 }
                 for (index, (original, row)) in matches.iter().enumerate() {
-                    let (_, rect) = ui.allocate_space(egui::vec2(
-                        ui.available_width(),
-                        crate::chrome::ROW_HEIGHT,
-                    ));
+                    let (_, rect) =
+                        ui.allocate_space(egui::vec2(ui.available_width(), RESULT_HEIGHT));
                     let pin = match &row.value {
                         Value::Pin(crate::menu::pins::Action::Open(path, _)) => Some(path),
                         _ => None,
@@ -277,7 +274,7 @@ impl CommandPalette {
                                 ui,
                                 rect.with_max_x(
                                     rect.right()
-                                        - crate::chrome::PADDING as f32
+                                        - crate::chrome::ITEM_PADDING as f32
                                         - if pin.is_some() { 20. } else { 0. },
                                 ),
                                 selected,
@@ -288,7 +285,7 @@ impl CommandPalette {
                     ui.painter()
                         .set(background, row_background(ui, rect, &response, selected));
                     if let Some(path) = pin {
-                        let right = rect.right() - crate::chrome::PADDING as f32;
+                        let right = rect.right() - crate::chrome::ITEM_PADDING as f32;
                         let button = crate::browser_controls::folder_pin(
                             ui,
                             rect.with_min_x(right - 20.).with_max_x(right),
@@ -309,7 +306,7 @@ impl CommandPalette {
                             ui,
                             egui::Rect::from_center_size(
                                 egui::pos2(
-                                    rect.right() - crate::chrome::PADDING as f32 - 10.0,
+                                    rect.right() - crate::chrome::ITEM_PADDING as f32 - 10.0,
                                     rect.center().y,
                                 ),
                                 egui::Vec2::splat(crate::chrome::ICON_SIZE),

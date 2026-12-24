@@ -19,7 +19,7 @@ pub fn actions_with_emphasis(
     super::flat_buttons(ui);
     ui.spacing_mut().item_spacing = egui::vec2(super::PADDING as f32, super::ITEM_GAP);
     ui.spacing_mut().interact_size.y = super::CONTROL_HEIGHT;
-    ui.spacing_mut().button_padding = egui::vec2(super::PADDING as f32, 2.0);
+    ui.spacing_mut().button_padding = egui::vec2(super::ITEM_PADDING as f32, 2.0);
     let gap = ui.spacing().item_spacing;
     let font = egui::TextStyle::Button.resolve(ui.style());
     let height = (ui.text_style_height(&egui::TextStyle::Button)
@@ -268,7 +268,7 @@ pub fn paged_modal_body<R>(
     }
     ui.spacing_mut().item_spacing = egui::vec2(super::PADDING as f32, super::PADDING as f32);
     ui.spacing_mut().interact_size.y = super::CONTROL_HEIGHT;
-    ui.spacing_mut().button_padding = egui::vec2(super::PADDING as f32, 2.0);
+    ui.spacing_mut().button_padding = egui::vec2(super::ITEM_PADDING as f32, 2.0);
     // Reset the Area's remembered maximum to permit growth, without reserving
     // empty width. The body and footer determine the minimum on every pass.
     ui.set_max_width(MAX_CONTENT_WIDTH.min((bounds.width() - FRAME_SPACE).max(1.0)));
@@ -408,13 +408,9 @@ mod tests {
                                 );
                             }
                         }
-                        assert!(
-                            (ui.min_rect().bottom()
-                                - buttons.last().expect("footer").rect.bottom()
-                                - 1.0)
-                                .abs()
-                                <= 1.0 / density
-                        );
+                        let last = buttons.last().expect("footer").rect;
+                        assert_eq!(last.height(), super::super::CONTROL_HEIGHT);
+                        assert!((ui.min_rect().bottom() - last.bottom()).abs() <= 1.0 / density);
                     });
                 }
             }

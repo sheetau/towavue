@@ -68,10 +68,8 @@ impl CommandPalette {
                         .map(ToString::to_string)
                         .collect::<Vec<_>>()
                         .join(" / ");
-                    let (_, row) = ui.allocate_space(egui::vec2(
-                        ui.available_width(),
-                        crate::chrome::ROW_HEIGHT,
-                    ));
+                    let (_, row) =
+                        ui.allocate_space(egui::vec2(ui.available_width(), RESULT_HEIGHT));
                     let mut row_ui = ui.new_child(
                         egui::UiBuilder::new()
                             .id_salt(("command-row", definition.id))

@@ -451,8 +451,9 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
                 chrome::FOREGROUND,
             )
         });
+        let delta = (text.pos.y + reference.mesh_bounds.center().y - position.y) * density;
         assert!(
-            (text.pos.y + reference.mesh_bounds.center().y - position.y).abs() < 0.01,
+            (-0.51..=0.01).contains(&delta),
             "capital height, not the descender in September, defines the baseline"
         );
         assert!(

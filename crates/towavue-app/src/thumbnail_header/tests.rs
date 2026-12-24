@@ -1536,7 +1536,7 @@ fn browser_menus_expand_after_loading_align_labels_and_retain_address_input() {
         output = frame(&context, &mut browser, size, vec![]).0;
     }
     let first = node(&output, "folder00");
-    let last = node(&output, "folder23");
+    let last = node(&output, "folder20");
     assert!(
         last.bottom() - first.top() > 500.0,
         "loading height must not constrain the menu"
@@ -2394,7 +2394,10 @@ fn folder_status_menus_size_to_their_current_message() {
                 });
             }
             assert!(
-                (measured.0 - measured.1 - (10.0 + 2.0 * f32::from(chrome::MENU_PADDING))).abs()
+                (measured.0
+                    - measured.1
+                    - (2.0 * f32::from(chrome::ITEM_PADDING + chrome::MENU_PADDING)))
+                .abs()
                     <= 2.0 / density,
                 "message width plus row padding and frame: {measured:?}"
             );

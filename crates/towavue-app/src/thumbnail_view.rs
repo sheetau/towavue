@@ -1763,7 +1763,13 @@ impl ThumbnailView {
                                     thumbnail_tint(item.kind),
                                 );
                                 if let Some(duration) = duration {
-                                    draw_duration(ui, rect, *duration, 10.0, true);
+                                    draw_duration(
+                                        ui,
+                                        rect,
+                                        *duration,
+                                        crate::chrome::TEXT_SM,
+                                        true,
+                                    );
                                 }
                             }
                             _ if deleted => {
@@ -2352,7 +2358,7 @@ fn thumbnail_view_label(path: &Path, deleted: bool, language: localization::Lang
 }
 
 fn draw_gallery_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
-    draw_duration(ui, rect, duration, 11.0, true);
+    draw_duration(ui, rect, duration, crate::chrome::TEXT_MD, true);
 }
 
 fn duration_background(rect: Rect, size: Vec2, gallery: bool) -> Rect {

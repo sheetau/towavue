@@ -276,7 +276,10 @@ pub(super) fn entry_selector<T: Copy + PartialEq>(
                     ui.set_width(width.ceil().min(ui.available_width()));
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                     egui::ScrollArea::vertical()
-                        .max_height((rect.top() - ui.ctx().content_rect().top() - 12.0).max(22.0))
+                        .max_height(
+                            (rect.top() - ui.ctx().content_rect().top() - 12.0)
+                                .max(crate::chrome::CONTROL_HEIGHT),
+                        )
                         .show_popup_styled(ui, f32::from(ui.spacing().menu_margin.right), |ui| {
                             for (id, label) in choices {
                                 let mut checked = Some(id) == selected;

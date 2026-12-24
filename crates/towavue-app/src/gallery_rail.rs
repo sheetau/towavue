@@ -617,6 +617,5 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String, ax
     );
     let content = outer - frame.total_margin();
     painter.add(frame.paint(content));
-    let text_origin = content.min + egui::vec2(0.0, crate::hover_help::text_offset(ui));
-    painter.galley(text_origin, galley, chrome::FOREGROUND);
+    painter.galley(content.min, galley, chrome::FOREGROUND);
 }

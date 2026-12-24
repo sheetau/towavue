@@ -468,12 +468,17 @@ pub(super) fn show_status(
         chrome::FOREGROUND,
     );
     if let Some(gesture) = gesture {
-        gesture.append_to(&mut message, 12.0);
-        fonts::append_reading_hint(&mut message, " · ", 12.0, chrome::FOREGROUND);
+        gesture.append_to(&mut message, chrome::TEXT_LG);
+        fonts::append_reading_hint(&mut message, " · ", chrome::TEXT_LG, chrome::FOREGROUND);
         gesture.append_to(&mut tooltip, 14.0);
         fonts::append_reading_hint(&mut tooltip, "\n", 14.0, chrome::FOREGROUND);
     }
-    fonts::append_reading_hint(&mut message, &parts.join(" · "), 12.0, chrome::FOREGROUND);
+    fonts::append_reading_hint(
+        &mut message,
+        &parts.join(" · "),
+        chrome::TEXT_LG,
+        chrome::FOREGROUND,
+    );
     fonts::append_reading_hint(&mut tooltip, &parts.join("\n"), 14.0, chrome::FOREGROUND);
     if !export.cancelling && export.encoded.is_zero() {
         context.request_repaint_after(Duration::from_secs(1));

@@ -306,15 +306,24 @@ mod tests {
                                     .max_height(80.0)
                                     .auto_shrink([false, false])
                                     .vertical_scroll_offset(offset)
-                                    .show_rows_popup_styled(ui, 3.0, 22.0, 20, |ui, indices| {
-                                        for index in indices {
-                                            let (rect, _) = ui.allocate_exact_size(
-                                                egui::vec2(140.0, 22.0),
-                                                egui::Sense::hover(),
-                                            );
-                                            rows.push((index, rect, ui.clip_rect()));
-                                        }
-                                    });
+                                    .show_rows_popup_styled(
+                                        ui,
+                                        3.0,
+                                        crate::chrome::CONTROL_HEIGHT,
+                                        20,
+                                        |ui, indices| {
+                                            for index in indices {
+                                                let (rect, _) = ui.allocate_exact_size(
+                                                    egui::vec2(
+                                                        140.0,
+                                                        crate::chrome::CONTROL_HEIGHT,
+                                                    ),
+                                                    egui::Sense::hover(),
+                                                );
+                                                rows.push((index, rect, ui.clip_rect()));
+                                            }
+                                        },
+                                    );
                             })
                             .expect("menu")
                             .response

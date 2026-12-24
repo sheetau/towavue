@@ -118,7 +118,7 @@ pub fn menu_style(style: &mut egui::Style) {
             .insert(text, egui::FontId::proportional(TEXT_MD));
     }
     style.spacing.interact_size.y = CONTROL_HEIGHT;
-    style.spacing.button_padding = egui::vec2(5.0, 2.0);
+    style.spacing.button_padding = egui::vec2(ITEM_PADDING as f32, 2.0);
     style.spacing.item_spacing.y = ITEM_GAP;
     flat_widget_visuals(&mut style.visuals.widgets);
 }

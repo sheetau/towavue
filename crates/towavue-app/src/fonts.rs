@@ -66,6 +66,7 @@ pub fn install_prepared(
         (fonts, available)
     });
     context.set_fonts(fonts.clone());
+    context.add_plugin(CapAlignment::default());
     *available
 }
 
@@ -193,10 +194,84 @@ pub fn append_reading_hint(
     }
 }
 
+// Font metrics align the faces, but the atlas rounds ink and line height
+// independently. Measure the same flat capital once per scale, never the
+// label itself: a descender or a different language must not move a row.
+#[derive(Default)]
+struct CapAlignment {
+    density: f32,
+    offsets: [f32; 3],
+}
+
+impl egui::Plugin for CapAlignment {
+    fn debug_name(&self) -> &'static str {
+        "CapAlignment"
+    }
+
+    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+        use crate::chrome::{TEXT_LG, TEXT_MD, TEXT_SM};
+        let density = ui.pixels_per_point();
+        if density != self.density {
+            self.density = density;
+            self.offsets = [TEXT_SM, TEXT_MD, TEXT_LG].map(|size| {
+                let cap = ui.painter().layout_no_wrap(
+                    "H".into(),
+                    egui::FontId::proportional(size),
+                    egui::Color32::WHITE,
+                );
+                (cap.size().y * 0.5 - cap.mesh_bounds.center().y) * density
+            });
+        }
+    }
+
+    fn output_hook(&mut self, _: &egui::Context, output: &mut egui::FullOutput) {
+        if self.density != output.pixels_per_point || self.density == 0.0 {
+            return;
+        }
+        for clipped in &mut output.shapes {
+            self.align(&mut clipped.shape);
+        }
+    }
+}
+
+impl CapAlignment {
+    fn align(&self, shape: &mut egui::Shape) {
+        use crate::chrome::{TEXT_LG, TEXT_MD, TEXT_SM};
+        match shape {
+            egui::Shape::Vec(shapes) => {
+                for shape in shapes {
+                    self.align(shape);
+                }
+            }
+            egui::Shape::Text(text) if text.angle == 0.0 && text.galley.rows.len() == 1 => {
+                let Some(section) = text.galley.job.sections.first() else {
+                    return;
+                };
+                let font = &section.format.font_id;
+                if font.family != egui::FontFamily::Proportional {
+                    return;
+                }
+                let offset = match font.size {
+                    TEXT_SM => self.offsets[0],
+                    TEXT_MD => self.offsets[1],
+                    TEXT_LG => self.offsets[2],
+                    _ => return,
+                };
+                // Work in half pixels to preserve odd target heights and absorb
+                // fractional-DPI noise. An exact tie leaves the extra pixel below.
+                let y = text.pos.y * self.density + offset;
+                text.pos.y = ((2.0 * y).round() * 0.5).floor() / self.density;
+            }
+            _ => {}
+        }
+    }
+}
+
 #[cfg(test)]
 pub fn test_context() -> egui::Context {
     let context = egui::Context::default();
     context.set_fonts(definitions(None, None));
+    context.add_plugin(CapAlignment::default());
     context
 }
 
@@ -431,6 +506,7 @@ mod fallback_tests {
         }
         let owned = egui::Context::default();
         owned.set_fonts(owned_definitions);
+        owned.add_plugin(CapAlignment::default());
         let catalog: String = concat!(
             include_str!("../../towavue-core/src/localization/catalog.rs"),
             include_str!("../../towavue-core/src/localization/formatted.rs"),

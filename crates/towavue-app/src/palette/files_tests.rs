@@ -273,8 +273,10 @@ fn file_icons_follow_the_setting_and_folder_icons_are_always_visible() {
                     .and_then(|(_, node)| node.bounds())
                     .expect("file row");
                 assert!(
-                    (icon.calc_bounds().left() - row.x0 as f32 - f32::from(crate::chrome::PADDING))
-                        .abs()
+                    (icon.calc_bounds().left()
+                        - row.x0 as f32
+                        - f32::from(crate::chrome::ITEM_PADDING))
+                    .abs()
                         < 1.0,
                     "icon shares the ordinary label inset"
                 );
@@ -901,16 +903,12 @@ fn filename_priority_and_full_row_background_survive_hover_and_selection() {
                     assert!(label.galley.size().x <= body.width() * 0.8 + 1.0 / density);
                     if long {
                         assert!(label.galley.elided);
+                        // Folder and file rows both reserve the leading icon and inset.
+                        let text_width = body.right() - label.pos.x;
                         assert!(
-                            label.galley.size().x
-                                > (body.width()
-                                    - if folders {
-                                        0.0
-                                    } else {
-                                        crate::chrome::TAB_AUDIO_WIDTH
-                                    })
-                                    * 0.6,
-                            "filename receives priority over the long parent"
+                            label.galley.size().x > text_width * 0.6,
+                            "filename receives priority over the long parent: {body:?}, {label_pos:?}, {text_width}, {:?}",
+                            label.galley.size()
                         );
                     } else if width == 600.0 {
                         assert!(
@@ -932,7 +930,10 @@ fn filename_priority_and_full_row_background_survive_hover_and_selection() {
                                 body.max
                                     + egui::vec2(
                                         crate::chrome::ICON_SIZE
-                                            + 2.0 * crate::chrome::PADDING as f32,
+                                            + f32::from(
+                                                crate::chrome::ITEM_PADDING
+                                                    + crate::chrome::PADDING,
+                                            ),
                                         0.0,
                                     ),
                             );
@@ -1620,7 +1621,7 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     let language = localization::language(&context);
     let name = bounds(Text::SavePickerName.in_language(language));
     let extension = bounds(Text::SavePickerExtension.in_language(language));
-    assert_eq!((name.height(), extension.height()), (22.0, 22.0));
+    assert_eq!((name.height(), extension.height()), (24.0, 24.0));
     assert_eq!(extension.x0 - name.x1, 2.0);
     assert!(
         nodes

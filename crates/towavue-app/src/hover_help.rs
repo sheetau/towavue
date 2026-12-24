@@ -18,35 +18,9 @@ pub fn style(ui: &mut Ui) {
     ui.style_mut().override_font_id = Some(egui::FontId::proportional(TEXT_SIZE));
 }
 
-/// Use one cap-height reference so descenders never move a help label's baseline.
-pub fn text_offset(ui: &Ui) -> f32 {
-    let reference = ui.painter().layout_no_wrap(
-        "H".into(),
-        egui::FontId::proportional(TEXT_SIZE),
-        ui.visuals().text_color(),
-    );
-    reference.size().y * 0.5 - reference.mesh_bounds.center().y
-}
-
 pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
     style(ui);
-    let offset = text_offset(ui);
-    let layer = ui.layer_id();
-    let start = ui
-        .ctx()
-        .graphics_mut(|graphics| graphics.entry(layer).next_idx());
-    let result = add(ui);
-    ui.ctx().graphics_mut(|graphics| {
-        let list = graphics.entry(layer);
-        for index in start.0..list.next_idx().0 {
-            list.mutate_shape(egui::layers::ShapeIdx(index), |shape| {
-                if let egui::Shape::Text(text) = &mut shape.shape {
-                    text.pos.y += offset;
-                }
-            });
-        }
-    });
-    result
+    add(ui)
 }
 
 pub fn frame(style: &egui::Style) -> egui::Frame {

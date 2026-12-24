@@ -393,7 +393,7 @@ mod tests {
                 assert_eq!(2.0 * ring.radius, square.width());
                 assert_eq!(text.pos.x, checkbox_label.pos.x);
                 assert!(
-                    (bounds.right() - text.pos.x - text.galley.size().x - 5.0).abs()
+                    (bounds.right() - text.pos.x - text.galley.size().x - 7.0).abs()
                         <= 1.0 / density
                 );
                 assert_eq!(

@@ -93,7 +93,10 @@ fn recording_button_only_paints_a_background_on_hover() {
         let context = fonts::test_context();
         context.global_style_mut(chrome::style);
         context.set_pixels_per_point(density);
-        let rect = egui::Rect::from_min_size(egui::pos2(30.0, 30.0), egui::Vec2::splat(22.0));
+        let rect = egui::Rect::from_min_size(
+            egui::pos2(30.0, 30.0),
+            egui::Vec2::splat(crate::chrome::CONTROL_HEIGHT),
+        );
         for pointer in [egui::pos2(200.0, 100.0), rect.center()] {
             for _ in 0..2 {
                 let output = context.run_ui(
@@ -615,7 +618,10 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
             let record = rect("Record keys");
             let sort = rect("Sort by precedence");
             let clear = rect("Clear keybindings search input");
-            assert_eq!(record.size(), egui::Vec2::splat(22.0));
+            assert_eq!(
+                record.size(),
+                egui::Vec2::splat(crate::chrome::CONTROL_HEIGHT)
+            );
             assert_eq!(sort.left() - record.right(), 1.0);
             assert_eq!(clear.left() - sort.right(), 1.0);
             assert!(clear.right() <= width - 10.0);

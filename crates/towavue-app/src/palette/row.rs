@@ -5,8 +5,10 @@ pub(super) fn category(ui: &mut egui::Ui, label: &str) {
 }
 
 pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(ui.available_width(), 16.0), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(
+        egui::vec2(ui.available_width(), HEADING_HEIGHT),
+        egui::Sense::hover(),
+    );
     let galley = egui::WidgetText::from(
         egui::RichText::new(label)
             .size(crate::chrome::TEXT_SM)
@@ -15,11 +17,14 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
     .into_galley(
         ui,
         Some(egui::TextWrapMode::Truncate),
-        (rect.width() - 2.0 * f32::from(crate::chrome::PADDING)).max(0.0),
+        (rect.width() - 2.0 * f32::from(crate::chrome::ITEM_PADDING)).max(0.0),
         egui::TextStyle::Small,
     );
-    let pos =
-        rect.left_center() + egui::vec2(f32::from(crate::chrome::PADDING), -galley.size().y * 0.5);
+    let pos = rect.left_center()
+        + egui::vec2(
+            f32::from(crate::chrome::ITEM_PADDING),
+            -galley.size().y * 0.5,
+        );
     ui.painter().galley(pos, galley, crate::chrome::FAINT);
     response.help_text(label);
 }
@@ -133,7 +138,7 @@ pub(super) struct RowActions {
 
 impl RowActions {
     pub fn new(row: egui::Rect, remove: bool, configure: bool) -> Self {
-        let mut right = row.right() - crate::chrome::PADDING as f32;
+        let mut right = row.right() - crate::chrome::ITEM_PADDING as f32;
         let mut slot = |visible: bool| {
             visible.then(|| {
                 let rect = egui::Rect::from_center_size(
@@ -166,8 +171,9 @@ pub(super) fn row_button(
 ) -> egui::Response {
     // RowActions reserves the outer right inset before laying out actions.
     // Keep the matching left inset inside the body button.
-    atoms
-        .push_left(egui::Atom::default().atom_size(egui::vec2(crate::chrome::PADDING as f32, 0.0)));
+    atoms.push_left(
+        egui::Atom::default().atom_size(egui::vec2(crate::chrome::ITEM_PADDING as f32, 0.0)),
+    );
     crate::chrome::flat_buttons(ui);
     let foreground = ui.visuals().widgets.inactive.fg_stroke.color;
     let hovered = ui.visuals().widgets.hovered.fg_stroke.color;
@@ -293,7 +299,7 @@ mod tests {
                 .expect("focused query")
                 .cursor_rect;
             assert!(
-                (caret.center().x - panel.left() - 27.0).abs() <= 1.5 / density,
+                (caret.center().x - panel.left() - 29.0).abs() <= 1.5 / density,
                 "caret {caret:?}, panel {panel:?}, density {density}"
             );
         }
@@ -305,8 +311,11 @@ mod tests {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             context.global_style_mut(crate::chrome::style);
-            let rows = [0.0, 26.0].map(|y| {
-                egui::Rect::from_min_size(egui::pos2(20.0, 30.0 + y), egui::vec2(240.0, 24.0))
+            let rows = [0.0, RESULT_HEIGHT + crate::chrome::ITEM_GAP].map(|y| {
+                egui::Rect::from_min_size(
+                    egui::pos2(20.0, 30.0 + y),
+                    egui::vec2(240.0, RESULT_HEIGHT),
+                )
             });
             let mut output = egui::FullOutput::default();
             for _ in 0..3 {

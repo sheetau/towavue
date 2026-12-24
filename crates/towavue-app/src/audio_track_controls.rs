@@ -283,7 +283,7 @@ impl Controls<'_> {
                                 egui::ScrollArea::vertical()
                                     .max_height(
                                         (rect.top() - ui.ctx().content_rect().top() - 12.0)
-                                            .max(22.0),
+                                            .max(crate::chrome::CONTROL_HEIGHT),
                                     )
                                     .show_popup_styled(
                                         ui,

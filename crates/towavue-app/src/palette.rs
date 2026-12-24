@@ -31,6 +31,9 @@ mod row;
 pub(super) use row::Keycaps;
 use row::{RowActions, label_gap, overlay_scroll_bar, row_button, row_icon};
 
+const RESULT_HEIGHT: f32 = 30.0;
+const HEADING_HEIGHT: f32 = 20.0;
+
 struct PresentedResults {
     paint: crate::paint_snapshot::PaintSnapshot,
     origin: egui::Pos2,
@@ -588,8 +591,8 @@ impl CommandPalette {
                         [(ui.available_width() - actions_width).max(1.0), height],
                         egui::TextEdit::singleline(&mut self.query)
                             .frame(egui::Frame::NONE.inner_margin(egui::Margin {
-                                left: crate::chrome::PADDING,
-                                right: crate::chrome::PADDING,
+                                left: crate::chrome::ITEM_PADDING,
+                                right: crate::chrome::ITEM_PADDING,
                                 top: 0,
                                 bottom: 0,
                             }))
@@ -1062,9 +1065,9 @@ impl CommandPalette {
                     .to_owned()
                 })
             });
-        let row_height = crate::chrome::ROW_HEIGHT;
+        let row_height = RESULT_HEIGHT;
         let gap = crate::chrome::ITEM_GAP;
-        let category_height = 16.0;
+        let category_height = HEADING_HEIGHT;
         let groups: Vec<_> = (0..paths.len().max(1))
             .filter_map(|index| {
                 let label = if self.everything && exact_count > 0 && index == 0 {
@@ -1307,7 +1310,7 @@ impl CommandPalette {
                         .help_path(path);
                     if let Some(kind) = icon {
                         let slot = egui::Rect::from_min_size(
-                            body.min + egui::vec2(crate::chrome::PADDING as f32, 0.0),
+                            body.min + egui::vec2(crate::chrome::ITEM_PADDING as f32, 0.0),
                             egui::vec2(16.0, body.height()),
                         );
                         let color = if selected_row {
@@ -1406,7 +1409,9 @@ impl CommandPalette {
 
 fn file_label_widths(ui: &egui::Ui, width: f32, name: &str, group: &str) -> (f32, f32, f32) {
     let gaps = if group.is_empty() { 1.0 } else { 2.0 };
-    let available = (width - 6.0 - gaps * ui.spacing().icon_spacing).max(0.0);
+    let available =
+        (width - f32::from(crate::chrome::ITEM_PADDING) - gaps * ui.spacing().icon_spacing)
+            .max(0.0);
     let measure = |text: egui::WidgetText| {
         text.into_galley(
             ui,
@@ -1482,7 +1487,7 @@ fn navigate_enabled(
             index,
             enabled.len(),
             height,
-            crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP,
+            RESULT_HEIGHT + crate::chrome::ITEM_GAP,
         );
         // A page measures physical rows, including disabled commands. Clamp at the
         // ends, then find an enabled target without wrapping to the opposite edge.
@@ -2573,9 +2578,7 @@ mod tests {
                     .pos
                     .y;
                 assert!(
-                    (file_y - folder_y - (crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP))
-                        .abs()
-                        < 1.0
+                    (file_y - folder_y - (RESULT_HEIGHT + crate::chrome::ITEM_GAP)).abs() < 1.0
                 );
                 frame(
                     &mut palette,
@@ -2774,13 +2777,19 @@ mod tests {
                         if index > old_index {
                             let expected = old_position.y
                                 + (index - old_index) as f32
-                                    * (crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP);
-                            let row_margin =
-                                (crate::chrome::ROW_HEIGHT - selected.galley.size().y) * 0.5;
+                                    * (RESULT_HEIGHT + crate::chrome::ITEM_GAP);
+                            let row_margin = (RESULT_HEIGHT - selected.galley.size().y) * 0.5;
+                            // Command rows scroll inside the actual viewport. The popup's
+                            // extended paint clip includes the outer bottom padding as well.
+                            let bottom = if mode == 0 {
+                                selected_clip.top() + palette.list_height - crate::chrome::ITEM_GAP
+                            } else {
+                                selected_clip.bottom()
+                            };
                             if expected + selected_clip.top() - clip.top()
                                 + selected.galley.size().y
                                 + row_margin
-                                <= selected_clip.bottom()
+                                <= bottom
                             {
                                 assert!(
                                     (selected.pos.y - expected - selected_clip.top() + clip.top())
@@ -2816,8 +2825,9 @@ mod tests {
                         if index < old_index {
                             let expected = old_y
                                 - (old_index - index) as f32
-                                    * (crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP);
-                            if expected - 4.0 >= clip.top() {
+                                    * (RESULT_HEIGHT + crate::chrome::ITEM_GAP);
+                            let row_margin = (RESULT_HEIGHT - selected.galley.size().y) * 0.5;
+                            if expected - row_margin >= clip.top() + crate::chrome::ITEM_GAP {
                                 assert!(
                                     (selected.pos.y - expected - selected_clip.top() + clip.top())
                                         .abs()
@@ -3400,15 +3410,13 @@ mod tests {
                 if mode != 0 {
                     assert_eq!(
                         end,
-                        (palette.list_height
-                            / (crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP))
-                            .floor() as usize
+                        (palette.list_height / (RESULT_HEIGHT + crate::chrome::ITEM_GAP)).floor()
+                            as usize
                     );
                 }
                 frame(&mut palette, vec![key(egui::Key::PageUp)]);
                 if mode == 0 {
-                    let page = (palette.list_height
-                        / (crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP))
+                    let page = (palette.list_height / (RESULT_HEIGHT + crate::chrome::ITEM_GAP))
                         .floor()
                         .max(1.0) as usize;
                     assert!(palette.selected.expect("enabled command") <= end.saturating_sub(page));

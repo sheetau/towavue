@@ -1851,7 +1851,8 @@ mod tests {
         let mut shortcuts = ShortcutBindings::default();
         shortcuts.set(OpenFile, "Ctrl+K Ctrl+O".parse().expect("custom shortcut"));
         shortcuts.set(ExportAs, "Ctrl+Alt+E".parse().expect("disabled shortcut"));
-        let height = 350.0 + crate::chrome::ROW_HEIGHT + crate::chrome::ITEM_GAP;
+        // Keep the disabled Save As row visible while View still requires scrolling.
+        let height = 16.0 * (crate::chrome::CONTROL_HEIGHT + crate::chrome::ITEM_GAP);
         let mut time = 0.0;
         let mut frame = |events| {
             let mut chosen = Vec::new();

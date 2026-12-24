@@ -111,10 +111,28 @@ fn gallery_and_thumbnail_view_durations_are_centered_and_audio_pixels_are_tinted
                             panic!("backdrop before duration text");
                         };
                         assert_eq!(background.fill, crate::chrome::TRACK.gamma_multiply(0.6));
+                        let inset = background.rect.shrink2(egui::vec2(4.0, 2.0));
+                        assert!((inset.size() - text.galley.size()).length() < 0.001);
+                        assert!((inset.left() - text.pos.x).abs() < 0.001);
+                        let font = &text.galley.job.sections[0].format.font_id;
                         assert_eq!(
-                            background.rect,
-                            Rect::from_min_size(text.pos, text.galley.size())
-                                .expand2(egui::vec2(4.0, 2.0))
+                            font.size,
+                            if gallery {
+                                crate::chrome::TEXT_MD
+                            } else {
+                                crate::chrome::TEXT_SM
+                            }
+                        );
+                        let cap = context.fonts_mut(|fonts| {
+                            fonts.layout_no_wrap("H".into(), font.clone(), Color32::WHITE)
+                        });
+                        // Image edges may be fractional. Verify the snapped capital
+                        // center against the badge without moving the image anchor.
+                        let delta =
+                            (text.pos.y + cap.mesh_bounds.center().y - inset.center().y) * density;
+                        assert!(
+                            (-0.76..=0.26).contains(&delta),
+                            "duration cap offset: {delta}"
                         );
                         assert_eq!(
                             background.corner_radius,

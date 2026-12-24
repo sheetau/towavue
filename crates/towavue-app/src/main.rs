@@ -18458,7 +18458,7 @@ mod tests {
                             }
                             _ => None,
                         })
-                        .expect("status progress label");
+                        .unwrap_or_else(|| panic!("missing progress label for mode {mode}, size {size:?}, fullscreen {fullscreen}"));
                     assert!(hint.pos.y >= size.y - chrome::STATUS_HEIGHT);
                     assert!(
                         hint.pos.y + hint.galley.rect.bottom() <= size.y,

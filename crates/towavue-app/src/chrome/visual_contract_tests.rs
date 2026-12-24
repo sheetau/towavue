@@ -70,26 +70,50 @@ fn modal_actions_center_visible_text_and_put_cancel_on_the_right() {
 }
 
 #[test]
-fn inter_cap_height_is_centered_at_all_shared_sizes_and_densities() {
+fn capital_ink_leaves_an_odd_spare_pixel_below_the_label() {
     for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
         let context = crate::fonts::test_context();
         context.set_pixels_per_point(density);
-        let _ = context.run_ui(Default::default(), |ui| {
+        context.global_style_mut(style);
+        let mut labels = Vec::new();
+        let output = context.run_ui(Default::default(), |ui| {
             for size in [TEXT_SM, TEXT_MD, TEXT_LG] {
-                let text = ui.painter().layout_no_wrap(
-                    "H".into(),
-                    egui::FontId::proportional(size),
-                    FOREGROUND,
-                );
-                // Glyph atlas bounds and line height round independently. Actual
-                // button centering above retains the one-physical-pixel check.
-                assert!(
-                    (text.mesh_bounds.center().y - text.size().y * 0.5).abs() <= 1.25 / density,
-                    "size={size}, density={density}, ink={:?}, line={:?}",
-                    text.mesh_bounds,
-                    text.size()
-                );
+                for height in [20.0, CONTROL_HEIGHT, 30.0] {
+                    // Use integral physical edges, including odd pixel heights at fractional DPI.
+                    let top = 80.0 * labels.len() as f32;
+                    let bounds = Rect::from_min_size(
+                        egui::pos2(0.0, top / density),
+                        egui::vec2(100.0, (height * density).round() / density),
+                    );
+                    ui.painter().text(
+                        bounds.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "H",
+                        egui::FontId::proportional(size),
+                        FOREGROUND,
+                    );
+                    labels.push((size, bounds));
+                }
             }
         });
+        let texts = output
+            .shapes
+            .iter()
+            .filter_map(|s| match &s.shape {
+                egui::Shape::Text(t) => Some(t),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(texts.len(), labels.len());
+        for (text, (size, bounds)) in texts.into_iter().zip(labels) {
+            let ink = text.galley.mesh_bounds;
+            let origin = (text.pos.y * density).round();
+            let above = origin + ((ink.top() - bounds.top()) * density).round();
+            let below = ((bounds.bottom() - ink.bottom()) * density).round() - origin;
+            assert!(
+                (0.0..=1.0).contains(&(below - above)),
+                "size={size}, density={density}, bounds={bounds:?}, above={above}, below={below}"
+            );
+        }
     }
 }

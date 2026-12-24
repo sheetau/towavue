@@ -150,9 +150,9 @@ fn menu_rows_have_symmetric_padding_unclipped_corners_and_square_check_slots() {
                         _ => None,
                     })
                     .expect("test fixture");
-                assert!((text.pos.x - row.left() - row.height() - 5.0).abs() <= 1.0 / density);
+                assert!((text.pos.x - row.left() - row.height() - 7.0).abs() <= 1.0 / density);
                 assert!(
-                    (row.right() - text.pos.x - text.galley.size().x - 5.0).abs() <= 1.0 / density
+                    (row.right() - text.pos.x - text.galley.size().x - 7.0).abs() <= 1.0 / density
                 );
             }
         }
@@ -168,7 +168,10 @@ fn menu_backgrounds_preserve_antialiasing_and_clip_partial_rows_at_the_viewport(
                 context.set_pixels_per_point(density);
                 context.global_style_mut(style);
                 let viewport = Rect::from_min_max(egui::pos2(20.0, 40.0), egui::pos2(180.0, 100.0));
-                let row = Rect::from_min_size(egui::pos2(30.0, top), egui::vec2(140.0, 22.0));
+                let row = Rect::from_min_size(
+                    egui::pos2(30.0, top),
+                    egui::vec2(140.0, crate::chrome::CONTROL_HEIGHT),
+                );
                 let mut output = egui::FullOutput::default();
                 for _ in 0..3 {
                     output = context.run_ui(Default::default(), |ui| {

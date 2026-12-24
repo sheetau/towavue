@@ -107,6 +107,13 @@ fn capital_ink_leaves_an_odd_spare_pixel_below_the_label() {
         assert_eq!(texts.len(), labels.len());
         for (text, (size, bounds)) in texts.into_iter().zip(labels) {
             let ink = text.galley.mesh_bounds;
+            // The atlas encloses the unhinted outline in whole pixels.
+            let cap_height = (size * density * 1490.0 / 2048.0).ceil();
+            assert_eq!(
+                (ink.height() * density).round(),
+                cap_height,
+                "size={size}, density={density}"
+            );
             let origin = (text.pos.y * density).round();
             let above = origin + ((ink.top() - bounds.top()) * density).round();
             let below = ((bounds.bottom() - ink.bottom()) * density).round() - origin;

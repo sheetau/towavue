@@ -65,9 +65,16 @@ pub fn install_prepared(
         }
         (fonts, available)
     });
-    context.set_fonts(fonts.clone());
-    context.add_plugin(CapAlignment::default());
+    set_ui_fonts(context, fonts.clone());
     *available
+}
+
+fn set_ui_fonts(context: &egui::Context, fonts: egui::FontDefinitions) {
+    // Grid fitting stretches Inter capitals at 13 px. Keep the original
+    // outlines for all UI faces, including fallbacks, at every display scale.
+    context.all_styles_mut(|style| style.visuals.text_options.font_hinting = false);
+    context.set_fonts(fonts);
+    context.add_plugin(CapAlignment::default());
 }
 
 #[cfg(test)]
@@ -270,8 +277,7 @@ impl CapAlignment {
 #[cfg(test)]
 pub fn test_context() -> egui::Context {
     let context = egui::Context::default();
-    context.set_fonts(definitions(None, None));
-    context.add_plugin(CapAlignment::default());
+    set_ui_fonts(&context, definitions(None, None));
     context
 }
 
@@ -505,8 +511,7 @@ mod fallback_tests {
             *data = std::sync::Arc::new(owned);
         }
         let owned = egui::Context::default();
-        owned.set_fonts(owned_definitions);
-        owned.add_plugin(CapAlignment::default());
+        set_ui_fonts(&owned, owned_definitions);
         let catalog: String = concat!(
             include_str!("../../towavue-core/src/localization/catalog.rs"),
             include_str!("../../towavue-core/src/localization/formatted.rs"),

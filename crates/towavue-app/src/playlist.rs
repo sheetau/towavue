@@ -306,8 +306,7 @@ impl Playlist {
                                                 - duration_width - number_width - gap * 2.0).max(0.0),
                                             egui::TextStyle::Button,
                                         );
-                                        // Optical centering: raise all columns by one physical pixel.
-                                        let y = response.rect.center().y - 1.0 / ui.ctx().pixels_per_point();
+                                        let y = response.rect.center().y;
                                         let painter = ui.painter();
                                         painter.galley(
                                             egui::pos2(response.rect.left() + padding + number_width + gap, y - text.size().y * 0.5),
@@ -1204,10 +1203,18 @@ mod tests {
                                 .expect("original caption")
                                 .1;
                             assert_eq!(text.pos, original, "hover/press must not shift text");
+                            let cap = context.fonts_mut(|fonts| {
+                                fonts.layout_no_wrap(
+                                    "H".into(),
+                                    text.galley.job.sections[0].format.font_id.clone(),
+                                    crate::chrome::FOREGROUND,
+                                )
+                            });
+                            let offset = (text.pos.y + cap.mesh_bounds.center().y - row.center().y)
+                                * density;
                             assert!(
-                                (text.pos.y + text.galley.size().y * 0.5 - row.center().y).abs()
-                                    <= 1.0 / density,
-                                "centered filename and duration at {density}"
+                                (-0.51..=0.01).contains(&offset),
+                                "centered filename and duration at {density}: {offset}"
                             );
                         }
                     }

@@ -313,7 +313,7 @@ where
         } else {
             label.clone()
         };
-        if crate::status_bar::item(ui, egui::RichText::new(shown).size(chrome::TEXT_LG), true)
+        if crate::status_bar::item(ui, egui::RichText::new(shown).size(chrome::TEXT_MD), true)
             .help_text(label)
             .clicked()
         {
@@ -786,7 +786,7 @@ mod tests {
                 .sections
                 .iter()
                 .all(|section| section.format.font_id
-                    == egui::FontId::proportional(chrome::TEXT_LG)
+                    == egui::FontId::proportional(chrome::TEXT_MD)
                     && (section.format.color == chrome::MUTED
                         || section.format.color == egui::Color32::PLACEHOLDER))
         );

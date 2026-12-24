@@ -17716,8 +17716,17 @@ mod tests {
                         "text {:?}, label {label:?}",
                         text.pos
                     );
+                    // Tab titles align the visible capitals, including for labels
+                    // with descenders. The line box can have asymmetric padding.
+                    let font = &text.galley.job.sections[0].format.font_id;
+                    assert_eq!(font.size, chrome::TEXT_MD);
+                    let cap = context.fonts_mut(|fonts| {
+                        fonts.layout_no_wrap("H".into(), font.clone(), egui::Color32::WHITE)
+                    });
+                    let center = text.pos.y + cap.mesh_bounds.center().y;
                     assert!(
-                        (text.pos.y + text.galley.size().y * 0.5 - 16.0).abs() <= 1.0 / density
+                        (center - label.center().y).abs() <= 1.0 / density,
+                        "tab capital center {center}, label {label:?}, density {density}"
                     );
                     let close_glyph = output
                         .shapes

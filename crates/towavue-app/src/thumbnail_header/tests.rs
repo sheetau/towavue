@@ -545,7 +545,7 @@ fn arriving_child_metadata_does_not_temporarily_elide_ancestors() {
         frame(&context, &mut browser, size, vec![]);
         std::thread::sleep(std::time::Duration::from_millis(2));
     }
-    let font = egui::TextStyle::Body.resolve(&context.global_style());
+    let font = egui::FontId::proportional(chrome::TEXT_MD);
     let width: f32 = context.fonts_mut(|fonts| {
         root.ancestors()
             .map(|path| {
@@ -578,6 +578,7 @@ fn arriving_child_metadata_does_not_temporarily_elide_ancestors() {
     // fresh root result without painting, then apply it on the next frame to
     // reproduce arrival before layout deterministically.
     browser.prefetch = prefetch::Prefetch::default();
+    browser.current_has_children = false;
     browser.prefetch.prioritize(&root);
     let worker = browser.worker.as_mut().expect("folder worker");
     worker.request(None);
@@ -1287,6 +1288,88 @@ fn cached_listing(
         truncated: false,
         unavailable: false,
     }));
+}
+
+#[test]
+fn current_chevron_survives_palette_and_tab_changes_until_a_fresh_listing() {
+    let context = context(1.0);
+    let folder = Path::new("C:/Pictures");
+    let mut tabs = towavue_core::TabSet::default();
+    let a = tabs.open_new(folder.join("a.jpg"), MediaKind::Image);
+    let b = tabs.open_new(folder.join("b.jpg"), MediaKind::Image);
+    let mut browser = Browser::default();
+    browser.switch_tab(Some(a), Some(&context));
+    browser.sync_folder(folder, &context);
+    cached_listing(
+        &mut browser,
+        folder,
+        vec![towavue_runtime_windows::BrowserFolder {
+            path: folder.join("Branch"),
+            has_children: None,
+        }],
+    );
+    for _ in 0..3 {
+        browser.hide(Some(&context));
+        assert!(browser.cache.is_empty());
+        assert!(browser.has_children(folder));
+    }
+    browser.switch_tab(Some(b), Some(&context));
+    browser.sync_folder(folder, &context);
+    assert!(!browser.has_children(folder));
+    browser.switch_tab(Some(a), Some(&context));
+    assert!(browser.has_children(folder));
+    browser.sync_folder(Path::new("C:/Other"), &context);
+    assert!(!browser.has_children(&browser.folder));
+    browser.sync_folder(folder, &context);
+    browser.current_has_children = true;
+    cached_listing(&mut browser, folder, vec![]);
+    browser.hide(Some(&context));
+    assert!(!browser.has_children(folder));
+}
+
+#[test]
+fn taller_breadcrumb_submenu_stays_above_root_bottom() {
+    for density in [1.0, 1.25, 2.0] {
+        let context = context(density);
+        let mut browser = Browser::default();
+        let folder = Path::new("C:/Parent/Current");
+        browser.sync_folder(folder, &context);
+        let branch = folder.join("Branch");
+        cached_listing(
+            &mut browser,
+            folder,
+            vec![towavue_runtime_windows::BrowserFolder {
+                path: branch.clone(),
+                has_children: Some(true),
+            }],
+        );
+        cached_listing(
+            &mut browser,
+            &branch,
+            (0..4)
+                .map(|i| towavue_runtime_windows::BrowserFolder {
+                    path: branch.join(format!("Child{i}")),
+                    has_children: Some(false),
+                })
+                .collect(),
+        );
+        let size = egui::vec2(640.0, 260.0);
+        let settle = |browser: &mut Browser| {
+            for _ in 0..3 {
+                frame(&context, browser, size, vec![]);
+            }
+            frame(&context, browser, size, vec![]).0
+        };
+        let opener = node(&settle(&mut browser), "Subfolders: Current");
+        click(&context, &mut browser, size, opener.center());
+        let arrow = node(&settle(&mut browser), "Subfolders: Branch");
+        click(&context, &mut browser, size, arrow.center());
+        let child = node(&settle(&mut browser), "Child3");
+        assert!(
+            (child.bottom() - arrow.bottom()).abs() <= 1.0 / density,
+            "{density}: {child:?} vs {arrow:?}"
+        );
+    }
 }
 
 #[test]

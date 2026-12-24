@@ -18,6 +18,7 @@ pub(super) struct View {
     gallery: bool,
     alternate: Option<Box<crate::thumbnail_view::View>>,
     folder: PathBuf,
+    current_has_children: bool,
     query: String,
     filter: Option<MediaKind>,
     search_focused: bool,
@@ -79,6 +80,7 @@ pub(super) struct Browser {
     search_id: Option<egui::Id>,
     restore_search_focus: bool,
     folder: PathBuf,
+    current_has_children: bool,
     pub query: String,
     pub filter: Option<MediaKind>,
     order: towavue_core::ListingOrder,
@@ -89,7 +91,7 @@ pub(super) struct Browser {
     prepare_pointer: Option<egui::Pos2>,
     worker_failed: bool,
     menu_open: Option<egui::Id>,
-    menu_floor: f32,
+    menu_bounds: Option<Rect>,
     source: Option<SourceKey>,
     projected: Option<Arc<FolderSnapshot>>,
     projected_query: String,
@@ -124,6 +126,7 @@ impl Browser {
                     gallery: self.gallery,
                     alternate: self.alternate.take(),
                     folder: std::mem::take(&mut self.folder),
+                    current_has_children: self.current_has_children,
                     query: std::mem::take(&mut self.query),
                     filter: self.filter.take(),
                     search_focused: self.search_focused,
@@ -138,6 +141,7 @@ impl Browser {
         self.gallery = view.gallery;
         self.alternate = view.alternate;
         self.folder = view.folder;
+        self.current_has_children = view.current_has_children;
         self.query = view.query;
         self.filter = view.filter;
         self.search_focused = view.search_focused;
@@ -189,6 +193,9 @@ impl Browser {
         if let Some(worker) = &mut self.worker {
             worker.request(None);
         }
+        // Opening the palette also hides the browser. Drop Shell work and
+        // listings without losing the tab's last confirmed chevron.
+        self.current_has_children = self.has_children(&self.folder);
         self.cache.clear();
         self.prefetch = prefetch::Prefetch::default();
         self.prepare_after = None;
@@ -200,6 +207,7 @@ impl Browser {
             // The query belongs to the tab. Only the listing belongs to the folder.
             self.hide(Some(context));
             self.folder = folder.to_owned();
+            self.current_has_children = false;
             self.source = None;
             self.projected = None;
         }
@@ -366,7 +374,7 @@ impl Browser {
                     );
                     ui.set_clip_rect(header);
                 }
-                ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_LG));
+                ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_MD));
                 let content = header.shrink(3.0);
                 let search_id = ui.id().with(("thumbnail_view-search", self.tab));
                 // The idle path can elide ancestors. Reserve the editor and its
@@ -524,13 +532,13 @@ impl Browser {
                             slot,
                             if self.notice.is_some() {
                                 egui::RichText::new(name)
-                                    .size(chrome::TEXT_LG)
+                                    .size(chrome::TEXT_MD)
                                     .color(chrome::FOREGROUND)
                             } else if available {
-                                egui::RichText::new(name).size(chrome::TEXT_LG)
+                                egui::RichText::new(name).size(chrome::TEXT_MD)
                             } else {
                                 egui::RichText::new(name)
-                                    .size(chrome::TEXT_LG)
+                                    .size(chrome::TEXT_MD)
                                     .color(chrome::DISABLED)
                             },
                             available && self.notice.is_none(),
@@ -586,7 +594,13 @@ impl Browser {
         target: &mut Option<Action>,
     ) -> f32 {
         let language = localization::language(ui.ctx());
-        self.menu_floor = ui.ctx().content_rect().top() + chrome::TITLE_HEIGHT;
+        // All root menus open upward from the same edge of the address bar.
+        let screen = ui.ctx().content_rect();
+        self.menu_bounds = Some(
+            screen
+                .with_max_y(outer.top())
+                .with_min_y((screen.top() + chrome::TITLE_HEIGHT).min(outer.top())),
+        );
         let available = outer.width().max(0.0);
         let mut paths: Vec<_> = self
             .folder
@@ -601,7 +615,7 @@ impl Browser {
                 ui.painter()
                     .layout_no_wrap(
                         text,
-                        egui::TextStyle::Body.resolve(ui.style()),
+                        egui::FontId::proportional(chrome::TEXT_MD),
                         chrome::FOREGROUND,
                     )
                     .size()
@@ -657,7 +671,7 @@ impl Browser {
                         .rev()
                         .map(|(path, _)| (path.as_path(), Some(true)))
                         .collect();
-                    self.folder_rows(ui, &entries, 0, target);
+                    self.folder_rows(ui, &entries, 0, false, target);
                 });
             x = rect.right();
         }
@@ -799,9 +813,13 @@ impl Browser {
             || self
                 .cache
                 .iter()
-                .find(|listing| listing.path == path)
+                .find(|listing| listing.path == path && !listing.unavailable)
                 .map_or_else(
-                    || self.prefetch.children(path) == Some(true),
+                    || {
+                        self.prefetch
+                            .children(path)
+                            .unwrap_or(self.current_has_children)
+                    },
                     |listing| !listing.folders.is_empty(),
                 )
     }
@@ -842,6 +860,7 @@ impl Browser {
                 self.cache.remove(0);
             }
             self.cache.push(result);
+            self.current_has_children = self.has_children(&self.folder);
         }
         let result = self
             .cache
@@ -931,10 +950,7 @@ impl Browser {
                 (entry.path.as_path(), children)
             })
             .collect();
-        self.folder_rows(ui, &entries, depth, target);
-        if listing.truncated {
-            ui.label(Text::ThumbnailViewFolderLimit.in_language(language));
-        }
+        self.folder_rows(ui, &entries, depth, listing.truncated, target);
     }
 
     fn folder_rows(
@@ -942,39 +958,45 @@ impl Browser {
         ui: &mut Ui,
         entries: &[(&Path, Option<bool>)],
         depth: usize,
+        truncated: bool,
         target: &mut Option<Action>,
     ) {
         let language = localization::language(ui.ctx());
         let margin = egui::Frame::popup(ui.style()).total_margin().sum();
-        let screen = ui.ctx().content_rect();
+        let screen = self.menu_bounds.unwrap_or_else(|| ui.ctx().content_rect());
         let available = egui::vec2(
             ui.available_width().min(screen.width() - margin.x),
-            screen.bottom() - self.menu_floor - margin.y,
+            screen.height() - margin.y,
         )
         .max(Vec2::splat(1.0));
         let labels: Vec<_> = entries
             .iter()
             .map(|(path, _)| crate::folder_navigation::folder_name(path))
             .collect();
+        let limit = Text::ThumbnailViewFolderLimit.in_language(language);
+        let row_width = |label: &str| {
+            ui.painter()
+                .layout_no_wrap(
+                    label.into(),
+                    egui::TextStyle::Button.resolve(ui.style()),
+                    chrome::FOREGROUND,
+                )
+                .size()
+                .x
+                + 2.0 * ui.spacing().button_padding.x
+        };
         let width = entries
             .iter()
             .zip(&labels)
             .map(|((_, children), label)| {
-                ui.painter()
-                    .layout_no_wrap(
-                        label.clone(),
-                        egui::TextStyle::Button.resolve(ui.style()),
-                        chrome::FOREGROUND,
-                    )
-                    .size()
-                    .x
-                    + 2.0 * ui.spacing().button_padding.x
+                row_width(label)
                     + if *children == Some(true) && depth < 63 {
                         chrome::SEARCH_BUTTON_SIZE
                     } else {
                         0.0
                     }
             })
+            .chain(truncated.then(|| row_width(limit)))
             .fold(32.0, f32::max)
             .min(if depth == 0 {
                 screen.width() - margin.x
@@ -987,16 +1009,22 @@ impl Browser {
         ui.set_width(width);
         egui::ScrollArea::vertical()
             .id_salt("folder-cascade")
+            .min_scrolled_height(1.0)
             .max_height(available.y)
             .show_rows_popup_styled(
                 ui,
                 f32::from(ui.spacing().menu_margin.right),
                 chrome::SEARCH_BUTTON_SIZE,
-                entries.len(),
+                entries.len() + usize::from(truncated),
                 |ui, range| {
                     let rows = chrome::MenuRows::new(ui);
                     let mut ids = Vec::new();
                     for index in range {
+                        // Keep the limit notice inside the scroll budget as the final row.
+                        if index == entries.len() {
+                            ui.add_enabled(false, egui::Button::new(limit).truncate());
+                            continue;
+                        }
                         let (path, presence) = entries[index];
                         let children = presence == Some(true);
                         let label = &labels[index];
@@ -1051,7 +1079,7 @@ impl Browser {
                             chrome::submenu(
                                 ui,
                                 &arrow,
-                                Some(self.menu_floor),
+                                self.menu_bounds,
                                 Some(arrow.rect.left()),
                                 |ui| self.directory_menu(ui, path, depth + 1, target),
                             );

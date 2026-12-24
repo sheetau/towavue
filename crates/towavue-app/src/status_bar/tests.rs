@@ -134,6 +134,10 @@ fn status_access_uses_commands_and_path_menu_ignores_notifications() {
             .any(|action| matches!(action, UiAction::Command(CommandId::CoverWindow)))
     );
     let output = frame(&mut app, vec![]).0;
+    assert!(output.shapes.iter().any(|shape| matches!(
+        &shape.shape, egui::Shape::Text(text) if text.galley.job.text == "Smooth"
+            && text.galley.job.sections[0].format.font_id.size == chrome::TEXT_MD
+    )));
     let smooth = target(&output, "Smooth");
     assert!(click(&mut app, smooth).1.iter().any(|action| matches!(
         action,

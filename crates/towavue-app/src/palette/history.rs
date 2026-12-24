@@ -38,10 +38,9 @@ impl CommandPalette {
             .map(Choice::Command);
         let context = ui.ctx().clone();
         overlay_scroll_bar(ui);
-        let height = (context.content_rect().height() - 90.0).clamp(40.0, 264.0);
         let output = egui::ScrollArea::vertical()
             .auto_shrink([false, true])
-            .max_height(height)
+            .min_scrolled_height(1.0)
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 if matches.is_empty() {

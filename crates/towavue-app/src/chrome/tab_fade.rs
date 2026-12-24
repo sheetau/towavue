@@ -51,7 +51,7 @@ pub fn tab_title_layout(
         rect
     };
     if ui.is_rect_visible(rect) {
-        let text = egui::RichText::new(label);
+        let text = egui::RichText::new(label).size(TEXT_MD);
         let text = if active { text.color(FOREGROUND) } else { text };
         let galley = egui::WidgetText::from(text).into_galley(
             ui,
@@ -68,7 +68,7 @@ pub fn tab_title_layout(
             };
             let prefix = ui.painter().layout_no_wrap(
                 format!("{:.0}%", level * 100.0),
-                egui::TextStyle::Button.resolve(ui.style()),
+                egui::FontId::proportional(TEXT_MD),
                 color.gamma_multiply(opacity),
             );
             let width = prefix.size().x;
@@ -210,6 +210,10 @@ mod tests {
                         assert_eq!(text.1, rect);
                         let text_left = left + if audio { 0.0 } else { TAB_PADDING };
                         assert_eq!(text.0.pos.x, text_left);
+                        assert_eq!(
+                            text.0.galley.job.sections[0].format.font_id.size,
+                            crate::chrome::TEXT_MD
+                        );
                         let fade = output
                             .shapes
                             .iter()

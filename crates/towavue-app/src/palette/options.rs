@@ -227,11 +227,10 @@ impl CommandPalette {
             .flatten()
             .map(|index| matches[index].1.value.clone());
         overlay_scroll_bar(ui);
-        let height = (ui.ctx().content_rect().height() - 120.0).clamp(40.0, 264.0);
         let output = egui::ScrollArea::vertical()
             .id_salt("palette-options")
             .auto_shrink([false, true])
-            .max_height(height)
+            .min_scrolled_height(1.0)
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 if matches.is_empty() {

@@ -63,7 +63,7 @@ pub fn submenu_button<R>(
 pub fn submenu<R>(
     ui: &Ui,
     button: &Response,
-    floor: Option<f32>,
+    bounds: Option<egui::Rect>,
     left_anchor: Option<f32>,
     content: impl FnOnce(&mut Ui) -> R,
 ) -> Option<InnerResponse<R>> {
@@ -97,11 +97,8 @@ pub fn submenu<R>(
         set_open = Some(true);
         MenuState::from_id(ui.ctx(), parent_id, |state| state.open_item = None);
     }
-    let screen = ui.ctx().content_rect();
-    let floor = floor
-        .unwrap_or(screen.top())
-        .max(screen.top())
-        .min(screen.bottom());
+    let screen = bounds.unwrap_or_else(|| ui.ctx().content_rect());
+    let floor = screen.top();
     // Area's retained response can still include a wider loading/sizing pass.
     // Use the completed content bounds from the preceding pass, which match
     // Frame's painted border rather than Area's retained extent or a scroll
@@ -171,6 +168,14 @@ pub fn submenu<R>(
             inner
         });
     if let Some(popup) = &popup {
+        // A loading row may have grown into a full list. Reposition using
+        // the newly measured height before presenting the cascade.
+        if bounds.is_some()
+            && popup.response.rect.bottom() > screen.bottom() + 0.5
+            && popup.response.rect.top() > floor + 0.5
+        {
+            ui.ctx().request_discard("breadcrumb submenu grew");
+        }
         let deepest = MenuState::is_deepest_open_sub_menu(ui.ctx(), id);
         let outside = deepest && popup.response.clicked_elsewhere() && parent.clicked_elsewhere();
         let inside = deepest

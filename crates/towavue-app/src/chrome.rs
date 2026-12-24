@@ -450,11 +450,21 @@ pub fn button(ui: &mut Ui, icon: Icon, label: &str) -> egui::Response {
     button_with_sense(ui, icon, label, egui::Sense::click(), 24.0).help_text(label)
 }
 
+/// Center key labels and separators on the painted background. Pixel
+/// rounding can shift the midpoint of an odd-height box by half a pixel.
+pub(super) fn keycap_rect(ui: &Ui, center: Pos2, size: egui::Vec2) -> Rect {
+    let mut rect = Rect::from_center_size(center, size);
+    let density = ui.pixels_per_point();
+    rect.min.y = rect.min.y.round_to_pixels(density);
+    rect.max.y = rect.max.y.round_to_pixels(density);
+    rect
+}
+
 /// Keep the status control inside the shared row height.
 pub(super) fn status_text_button_size(ui: &Ui, label: &str) -> egui::Vec2 {
     let text = ui.painter().layout_no_wrap(
         label.into(),
-        egui::FontId::proportional(crate::chrome::TEXT_LG),
+        egui::FontId::proportional(crate::chrome::TEXT_MD),
         FOREGROUND,
     );
     egui::vec2((text.size().x + 12.0).max(54.0), STATUS_BUTTON_SIZE)

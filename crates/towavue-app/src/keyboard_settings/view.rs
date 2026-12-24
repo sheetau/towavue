@@ -610,12 +610,14 @@ fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
         let mut left = rect.center().x - used * 0.5;
         for (galley, cap, size) in row {
+            let bounds = chrome::keycap_rect(
+                ui,
+                egui::pos2(left + size * 0.5, rect.center().y),
+                egui::vec2(size, galley.size().y + 6.0),
+            );
             if cap {
                 ui.painter().rect(
-                    egui::Rect::from_center_size(
-                        egui::pos2(left + size * 0.5, rect.center().y),
-                        egui::vec2(size, galley.size().y + 6.0),
-                    ),
+                    bounds,
                     3.0,
                     chrome::BACKGROUND,
                     egui::Stroke::new(1.0, chrome::BORDER),
@@ -624,7 +626,7 @@ fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {
             }
             let origin = egui::pos2(
                 left + if cap { 5.0 } else { 0.0 },
-                rect.center().y - galley.size().y * 0.5,
+                bounds.center().y - galley.size().y * 0.5,
             );
             ui.painter().galley(origin, galley, chrome::MUTED);
             left += size + 4.0;

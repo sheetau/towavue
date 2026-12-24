@@ -432,7 +432,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             &mut self.gallery_search,
             &mut self.gallery_filter,
             egui::RichText::new(notice.clone().unwrap_or(date))
-                .size(crate::chrome::TEXT_LG)
+                .size(crate::chrome::TEXT_MD)
                 .color(if notice.is_some() {
                     crate::chrome::FOREGROUND
                 } else {
@@ -921,7 +921,7 @@ mod tests {
             fonts
                 .layout_no_wrap(
                     "Gallery".into(),
-                    egui::FontId::proportional(crate::chrome::TEXT_LG),
+                    egui::FontId::proportional(crate::chrome::TEXT_MD),
                     crate::chrome::MUTED,
                 )
                 .size()

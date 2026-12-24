@@ -86,9 +86,7 @@ impl FilePreview {
 pub(super) fn reserve(ui: &mut Ui) -> Option<(egui::Rect, egui::Response)> {
     // Keep several result rows available in small windows. Loading, errors and
     // aspect-ratio changes use the same reserved area, so the list never jumps.
-    let remaining = (ui.ctx().content_rect().bottom() - ui.cursor().top() - 8.0)
-        .min(ui.available_height())
-        .max(0.0);
+    let remaining = ui.available_height().max(0.0);
     let height = (remaining - 88.0).clamp(0.0, crate::media_preview::SIZE.y);
     (height >= 1.0).then(|| {
         ui.add_space((crate::chrome::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0));

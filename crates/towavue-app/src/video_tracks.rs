@@ -176,7 +176,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         ui.painter()
             .layout_no_wrap(
                 label,
-                egui::FontId::proportional(chrome::TEXT_LG),
+                egui::FontId::proportional(chrome::TEXT_MD),
                 chrome::MUTED,
             )
             .size()
@@ -241,7 +241,7 @@ pub(super) fn entry_selector<T: Copy + PartialEq>(
                 .painter()
                 .layout_no_wrap(
                     label.clone(),
-                    egui::FontId::proportional(chrome::TEXT_LG),
+                    egui::FontId::proportional(chrome::TEXT_MD),
                     chrome::MUTED,
                 )
                 .size()

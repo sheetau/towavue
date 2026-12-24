@@ -31,6 +31,7 @@ mod row;
 pub(super) use row::Keycaps;
 use row::{RowActions, label_gap, overlay_scroll_bar, row_button, row_icon};
 
+const MAX_HEIGHT: f32 = 400.0;
 const RESULT_HEIGHT: f32 = 30.0;
 const HEADING_HEIGHT: f32 = 20.0;
 
@@ -139,7 +140,7 @@ impl Default for CommandPalette {
             index_preview: None,
             fresh: true,
             ime_composing: false,
-            list_height: 264.0,
+            list_height: MAX_HEIGHT,
             presented: None,
             preview: None,
         }
@@ -516,6 +517,8 @@ impl CommandPalette {
             .corner_radius(context.global_style().visuals.menu_corner_radius)
             .shadow(context.global_style().visuals.popup_shadow);
         let top = (top + 6.0).clamp(viewport.top(), viewport.bottom());
+        let height = (viewport.height() - 2.0 * (top - viewport.top())).clamp(1.0, MAX_HEIGHT);
+        let bounds = viewport.with_min_y(top).with_max_y(top + height);
         let left = viewport.center().x - (content_width + frame.total_margin().sum().x) * 0.5;
         use crate::chrome::PopupWindow as _;
         egui::Window::new(Text::PaletteTitle.in_language(language))
@@ -523,7 +526,9 @@ impl CommandPalette {
             .order(egui::Order::Foreground)
             .fade_in(false)
             .fixed_pos(egui::pos2(left, top))
-            .constrain_to(viewport.with_min_y(top))
+            .constrain_to(bounds)
+            .min_height(0.0)
+            .max_height(height)
             .title_bar(false)
             .collapsible(false)
             .resizable(false)
@@ -535,7 +540,11 @@ impl CommandPalette {
                 }
                 ui.spacing_mut().scroll.fade.strength = 0.0;
                 ui.visuals_mut().disabled_alpha = 1.0;
+                // Resize retains the previous window's constrained height. Restore the
+                // full content budget and clip on every pass, including after growth.
                 ui.set_width(content_width);
+                ui.set_max_height((height - frame.total_margin().sum().y).max(1.0));
+                ui.set_clip_rect(bounds);
                 ui.spacing_mut().item_spacing =
                     egui::vec2(crate::chrome::PADDING as f32, crate::chrome::ITEM_GAP);
                 ui.style_mut().override_font_id =
@@ -763,15 +772,10 @@ impl CommandPalette {
                 {
                     // Repaint the settled rows without registering obsolete hit targets.
                     // The input stays live, including when a shortcut changes picker kind.
-                    let height = previous
-                        .size
-                        .y
-                        .min((viewport.bottom() - origin.y - frame.total_margin().bottom).max(0.0));
+                    let height = previous.size.y.min(ui.available_height().max(0.0));
                     let delta = origin - previous.origin;
                     // Use each recorded scroll clip, including the scrollbar in the frame padding.
-                    let painter = context
-                        .layer_painter(ui.layer_id())
-                        .with_clip_rect(viewport);
+                    let painter = context.layer_painter(ui.layer_id()).with_clip_rect(bounds);
                     for entry in &previous.paint.shapes {
                         let mut shape = entry.shape.clone();
                         if delta != egui::Vec2::ZERO {
@@ -1127,16 +1131,13 @@ impl CommandPalette {
         } else {
             row_top(paths.len() - 1) + row_height
         };
-        // The window can constrain the inner height before reaching the screen edge.
-        // Use the same effective viewport as ScrollArea when revealing a selected row.
-        let height = (ui.ctx().content_rect().bottom() - ui.cursor().top() - 8.0)
-            .clamp(1.0, 264.0)
-            .min(ui.available_height().max(1.0));
+        let height = ui.available_height().max(1.0);
         let scroll_salt = ("quick-open-results", folders, scope);
         overlay_scroll_bar(ui);
         let mut scroll = egui::ScrollArea::vertical()
             .auto_shrink([false, true])
             .id_salt(scroll_salt)
+            .min_scrolled_height(1.0)
             .max_height(height);
         // Anchored windows can settle over several frames at fractional densities.
         // Keep the selection visible when that layout reduces the viewport.
@@ -2678,6 +2679,45 @@ mod tests {
     }
 
     #[test]
+    fn palette_recovers_full_height_after_shrinking_with_the_window() {
+        let paths: Vec<_> = (0..80)
+            .map(|i| PathBuf::from(format!("C:/media/item-{i:03}.png")))
+            .collect();
+        let sources = OpenSources {
+            files: &paths,
+            ..Default::default()
+        };
+        for density in [1.0, 1.25, 2.0] {
+            for files in [false, true] {
+                let context = crate::fonts::test_context();
+                context.global_style_mut(|style| {
+                    crate::chrome::style(style);
+                    style.animation_time = 0.0;
+                });
+                let mut palette = CommandPalette::default();
+                if files {
+                    palette.open_files(false);
+                }
+                for height in [720.0, 240.0, 720.0, 320.0, 720.0] {
+                    let layout = (egui::vec2(640.0, height), 32.0, density);
+                    for _ in 0..4 {
+                        open_frame_at(&context, &mut palette, sources, vec![], layout);
+                    }
+                    let panel = context
+                        .memory(|m| m.area_rect("command-palette"))
+                        .expect("open palette");
+                    let expected = (height - 76.0).min(400.0);
+                    assert!(
+                        (panel.top() - 38.0).abs() <= 1.0
+                            && (panel.height() - expected).abs() <= 1.0,
+                        "{layout:?} files={files} panel={panel:?} expected={expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn picker_keyboard_reveals_only_at_edges_and_wraps_virtual_rows() {
         let mut reverse_coverage = (false, false);
         for size in [egui::vec2(600.0, 400.0), egui::vec2(240.0, 180.0)] {
@@ -2804,7 +2844,20 @@ mod tests {
                             }
                         }
                     }
-                    assert!(unchanged_visible_steps > 0 && edge_steps > 0);
+                    assert!(
+                        edge_steps > 0,
+                        "no forward scroll: {mode} {size:?} {density}"
+                    );
+                    // With symmetric margins a compact viewport can fit a heading
+                    // and just one whole result. Every move may cross an edge.
+                    if palette.list_height
+                        >= HEADING_HEIGHT + 2.0 * (RESULT_HEIGHT + crate::chrome::ITEM_GAP)
+                    {
+                        assert!(
+                            unchanged_visible_steps > 0,
+                            "no in-view moves: {mode} {size:?} {density}"
+                        );
+                    }
                     let mut reverse_visible = 0;
                     let mut reverse_edges = 0;
                     for _ in 0..steps {

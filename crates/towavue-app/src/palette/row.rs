@@ -106,12 +106,14 @@ impl Keycaps {
         for (text, cap) in &self.0 {
             let padding = if *cap { 4.0 } else { 3.0 };
             let width = text.size().x + padding * 2.0;
+            let bounds = crate::chrome::keycap_rect(
+                ui,
+                egui::pos2(x + width * 0.5, rect.center().y),
+                egui::vec2(width, text.size().y + 2.0),
+            );
             if *cap {
                 painter.rect_filled(
-                    egui::Rect::from_center_size(
-                        egui::pos2(x + width * 0.5, rect.center().y),
-                        egui::vec2(width, text.size().y + 2.0),
-                    ),
+                    bounds,
                     crate::chrome::RADIUS_XS,
                     if selected {
                         crate::chrome::KEY_ACTIVE
@@ -121,7 +123,7 @@ impl Keycaps {
                 );
             }
             painter.galley(
-                egui::pos2(x + padding, rect.center().y - text.size().y * 0.5),
+                egui::pos2(x + padding, bounds.center().y - text.size().y * 0.5),
                 text.clone(),
                 crate::chrome::MUTED,
             );
@@ -302,6 +304,48 @@ mod tests {
                 (caret.center().x - panel.left() - 29.0).abs() <= 1.5 / density,
                 "caret {caret:?}, panel {panel:?}, density {density}"
             );
+        }
+    }
+
+    #[test]
+    fn keycap_capitals_center_on_the_rounded_background() {
+        for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let context = crate::fonts::test_context();
+            context.set_pixels_per_point(density);
+            context.global_style_mut(crate::chrome::style);
+            for height in [RESULT_HEIGHT, crate::chrome::CONTROL_HEIGHT] {
+                let output = context.run_ui(Default::default(), |ui| {
+                    let row = egui::Rect::from_min_size(
+                        egui::pos2(30.0, 70.0),
+                        egui::vec2(120.0, height),
+                    );
+                    Keycaps::new(ui, "H", true).paint(ui, row, true);
+                });
+                let bounds = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r) if r.fill == crate::chrome::KEY_ACTIVE => Some(r.rect),
+                        _ => None,
+                    })
+                    .expect("key background");
+                let ink = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == "H" => {
+                            Some(t.galley.mesh_bounds.translate(t.pos.to_vec2()))
+                        }
+                        _ => None,
+                    })
+                    .expect("key label");
+                let above = ((ink.top() - bounds.top()) * density).round();
+                let below = ((bounds.bottom() - ink.bottom()) * density).round();
+                assert!(
+                    (0.0..=1.0).contains(&(below - above)),
+                    "{density}x height={height} above={above} below={below}"
+                );
+            }
         }
     }
 

@@ -20,6 +20,7 @@ pub(super) fn notice_row<R>(
         egui::UiBuilder::new().max_rect(ui.max_rect().shrink2(egui::vec2(inset, 0.0))),
         |ui| {
             chrome::flat_buttons(ui);
+            ui.style_mut().override_font_id = Some(egui::FontId::proportional(chrome::TEXT_MD));
             ui.spacing_mut().item_spacing.x = 5.0;
             ui.spacing_mut().button_padding = egui::Vec2::ZERO;
             ui.spacing_mut().interact_size = egui::Vec2::splat(chrome::STATUS_BUTTON_SIZE);
@@ -32,7 +33,7 @@ pub(super) fn width(ui: &egui::Ui, text: &str) -> f32 {
     ui.painter()
         .layout_no_wrap(
             text.into(),
-            egui::FontId::proportional(chrome::TEXT_LG),
+            egui::FontId::proportional(chrome::TEXT_MD),
             chrome::MUTED,
         )
         .size()
@@ -50,7 +51,7 @@ pub(super) fn item(
         ui,
         Some(egui::TextWrapMode::Extend),
         f32::INFINITY,
-        egui::FontId::proportional(chrome::TEXT_LG),
+        egui::FontId::proportional(chrome::TEXT_MD),
     );
     let (rect, _) = ui.allocate_exact_size(
         egui::vec2(
@@ -93,7 +94,7 @@ pub(super) fn item_at_tinted(
         ui,
         Some(egui::TextWrapMode::Truncate),
         (rect.width() - 2.0 * chrome::TAB_PADDING).max(0.0),
-        egui::FontId::proportional(chrome::TEXT_LG),
+        egui::FontId::proportional(chrome::TEXT_MD),
     );
     let mut rect = rect;
     if !text.is_empty() {
@@ -243,7 +244,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     ui.spacing_mut().button_padding = egui::Vec2::ZERO;
                     chrome::surface_hover(ui);
                     ui.style_mut().override_font_id =
-                        Some(egui::FontId::proportional(chrome::TEXT_LG));
+                        Some(egui::FontId::proportional(chrome::TEXT_MD));
                     if self.thumbnail_view_open {
                         return;
                     }
@@ -381,7 +382,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         let compact = ui.max_rect().width() < 340.0;
                         let mut time_text = egui::text::LayoutJob::default();
                         let format = egui::TextFormat {
-                            font_id: egui::FontId::proportional(crate::chrome::TEXT_LG),
+                            font_id: egui::FontId::proportional(crate::chrome::TEXT_MD),
                             color: Color32::PLACEHOLDER,
                             ..Default::default()
                         };
@@ -472,7 +473,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             item(
                                 ui,
                                 RichText::new(format!("{:.0}%", self.playback_volume() * 100.0))
-                                    .size(chrome::TEXT_LG),
+                                    .size(chrome::TEXT_MD),
                                 true,
                             )
                         }
@@ -550,7 +551,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 );
                         }
                         if let Some(position) = &info.image_position
-                            && item(ui, RichText::new(position).size(chrome::TEXT_LG), true)
+                            && item(ui, RichText::new(position).size(chrome::TEXT_MD), true)
                                 .help_text(info.folder_tooltip())
                                 .clicked()
                         {
@@ -709,14 +710,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             let reference_width = self.reference_active().then(|| width(ui, &text));
                             let reading_hint = !DRAG_SLIDERS && self.reading_drag.is_some();
                             let label: egui::WidgetText = if let Some(hint) = &reading_adjustment {
-                                hint.layout(chrome::TEXT_LG).into()
+                                hint.layout(chrome::TEXT_MD).into()
                             } else if reading_hint {
-                                fonts::reading_hint(&text, chrome::TEXT_LG, color).into()
+                                fonts::reading_hint(&text, chrome::TEXT_MD, color).into()
                             } else if let Some(job) = self.hold_progress_label(&text) {
                                 job.into()
                             } else {
                                 RichText::new(text)
-                                    .size(crate::chrome::TEXT_LG)
+                                    .size(crate::chrome::TEXT_MD)
                                     .color(if path_link {
                                         Color32::PLACEHOLDER
                                     } else {
@@ -784,7 +785,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     item_at(
                                         ui,
                                         rect,
-                                        RichText::new(&path).size(chrome::TEXT_LG).color(color),
+                                        RichText::new(&path).size(chrome::TEXT_MD).color(color),
                                         false,
                                     )
                                     .help_text(path);
@@ -794,7 +795,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                 if item_at(
                                     ui,
                                     folder_rect,
-                                    RichText::new(name).size(chrome::TEXT_LG),
+                                    RichText::new(name).size(chrome::TEXT_MD),
                                     true,
                                 )
                                 .help_text(folder.map_or_else(
@@ -903,10 +904,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         )
                                     {
                                         RichText::new(text)
-                                            .size(chrome::TEXT_LG)
+                                            .size(chrome::TEXT_MD)
                                             .color(chrome::FOREGROUND)
                                     } else {
-                                        RichText::new(text).size(chrome::TEXT_LG)
+                                        RichText::new(text).size(chrome::TEXT_MD)
                                     },
                                     action.is_some(),
                                 );

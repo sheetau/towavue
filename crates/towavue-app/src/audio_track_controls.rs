@@ -125,7 +125,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .painter()
             .layout_no_wrap(
                 label,
-                egui::FontId::proportional(chrome::TEXT_LG),
+                egui::FontId::proportional(chrome::TEXT_MD),
                 chrome::MUTED,
             )
             .size()
@@ -212,7 +212,7 @@ impl Controls<'_> {
             .show(ui, |ui| {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = if multiple { 2.0 } else { 5.0 };
-                    let font = egui::FontId::proportional(chrome::TEXT_LG);
+                    let font = egui::FontId::proportional(chrome::TEXT_MD);
                     let text_width = ui
                         .painter()
                         .layout_no_wrap(label.clone(), font.clone(), chrome::MUTED)

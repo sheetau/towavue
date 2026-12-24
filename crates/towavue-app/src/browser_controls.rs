@@ -145,7 +145,7 @@ fn text_button(
         color
     };
     let text = egui::RichText::new(label)
-        .size(crate::chrome::TEXT_LG)
+        .size(crate::chrome::TEXT_MD)
         .color(color);
     let galley = egui::WidgetText::from(text).into_galley(
         ui,
@@ -268,7 +268,7 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
             egui::pos2((close.left() - 2.0).max(input.left()), input.bottom()),
         );
         let response = ui.place(text_rect, |ui: &mut Ui| {
-            ui.style_mut().override_font_id = Some(FontId::proportional(crate::chrome::TEXT_LG));
+            ui.style_mut().override_font_id = Some(FontId::proportional(crate::chrome::TEXT_MD));
             ui.spacing_mut().text_edit_width = f32::INFINITY;
             ui.visuals_mut().override_text_color = Some(crate::chrome::FOREGROUND);
             crate::resize::unframed_text_input_with_id(ui, id, "", query)
@@ -398,7 +398,7 @@ pub(super) fn filters(
         // measured string can change its width with fractional advances.
         let galley = ui.painter().layout_no_wrap(
             label.into(),
-            FontId::proportional(crate::chrome::TEXT_LG),
+            FontId::proportional(crate::chrome::TEXT_MD),
             crate::chrome::FOREGROUND,
         );
         let width = galley.size().x + 2.0 * crate::chrome::TAB_PADDING;
@@ -409,7 +409,7 @@ pub(super) fn filters(
                 ui,
                 rect,
                 egui::RichText::new(label)
-                    .size(crate::chrome::TEXT_LG)
+                    .size(crate::chrome::TEXT_MD)
                     .color(crate::chrome::FOREGROUND),
                 true,
             )
@@ -442,7 +442,7 @@ pub(super) fn filters(
             label,
             0.0,
             egui::TextFormat {
-                font_id: FontId::proportional(crate::chrome::TEXT_LG),
+                font_id: FontId::proportional(crate::chrome::TEXT_MD),
                 color: if selected {
                     crate::chrome::FOREGROUND
                 } else {
@@ -455,7 +455,7 @@ pub(super) fn filters(
             &format!(" {}", counts[index]),
             0.0,
             egui::TextFormat {
-                font_id: FontId::proportional(crate::chrome::TEXT_LG),
+                font_id: FontId::proportional(crate::chrome::TEXT_MD),
                 color: if selected {
                     crate::chrome::MUTED
                 } else if ui.is_enabled()
@@ -580,7 +580,7 @@ pub(super) fn gallery_status(
             .painter()
             .layout_no_wrap(
                 title.clone(),
-                FontId::proportional(crate::chrome::TEXT_LG),
+                FontId::proportional(crate::chrome::TEXT_MD),
                 crate::chrome::MUTED,
             )
             .size()

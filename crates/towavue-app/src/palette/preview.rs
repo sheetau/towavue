@@ -83,20 +83,31 @@ impl FilePreview {
     }
 }
 
-pub(super) fn reserve(ui: &mut Ui) -> Option<(egui::Rect, egui::Response)> {
-    // Keep several result rows available in small windows. Loading, errors and
-    // aspect-ratio changes use the same reserved area, so the list never jumps.
-    let remaining = ui.available_height().max(0.0);
-    let height = (remaining - 88.0).clamp(0.0, crate::media_preview::SIZE.y);
-    (height >= 1.0).then(|| {
-        ui.add_space((crate::chrome::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0));
-        let result = ui.allocate_exact_size(
-            egui::vec2(ui.available_width(), height),
-            egui::Sense::hover(),
-        );
-        ui.add_space((crate::chrome::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0));
-        result
-    })
+const DIVIDER: f32 = 1.0;
+
+pub(super) fn column_width(content_width: f32) -> f32 {
+    // Preserve a usable search field and result labels on compact windows.
+    let width = crate::media_preview::SIZE.y + DIVIDER;
+    if content_width - width < 140.0 {
+        0.0
+    } else {
+        width
+    }
+}
+
+pub(super) fn reserve(ui: &mut Ui, column: f32) -> (egui::Rect, egui::Response) {
+    let left = ui.min_rect().expand(f32::from(crate::chrome::PADDING));
+    ui.painter().vline(
+        left.right() + DIVIDER * 0.5,
+        left.y_range(),
+        egui::Stroke::new(DIVIDER, crate::chrome::BORDER),
+    );
+    let rect = egui::Rect::from_min_max(
+        left.right_top() + egui::vec2(DIVIDER, 0.0),
+        left.right_bottom() + egui::vec2(column, 0.0),
+    );
+    let response = ui.interact(rect, ui.id().with("file-preview"), egui::Sense::hover());
+    (rect, response)
 }
 
 pub(super) fn paint(
@@ -126,25 +137,27 @@ pub(super) fn paint(
     match texture {
         Some(Ok(texture)) => {
             let size = texture.size_vec2();
-            let height = rect.height().min(crate::media_preview::SIZE.y);
+            let height = rect.height().min(rect.width());
             let kind = MediaKind::from_path(path);
-            let target = if kind == Some(MediaKind::Audio) {
-                let waveform = size * (height / size.y);
-                egui::Rect::from_center_size(
-                    rect.center(),
-                    egui::vec2(waveform.x, waveform.y * 0.5),
-                )
+            let fitted = if kind == Some(MediaKind::Audio) {
+                egui::vec2(rect.width(), height * 0.5)
             } else {
-                let width = rect.width().min(height * 1.6);
-                let scale = (width / size.x).min(height / size.y);
-                let image_rect = egui::Rect::from_center_size(rect.center(), size * scale);
-                crate::transparency::thumbnail(&painter, image_rect);
-                image_rect
+                size * (rect.width() / size.x).min(height / size.y)
             };
-            painter.image(
+            let radius = ui.visuals().menu_corner_radius.ne.saturating_sub(1);
+            let mut column = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+            column.shrink_clip_rect(rect);
+            crate::media_preview::image_rounded(
+                &column,
                 texture.id(),
-                target,
+                egui::Rect::from_center_size(rect.center(), fitted),
                 egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                rect,
+                egui::CornerRadius {
+                    ne: radius,
+                    se: radius,
+                    ..Default::default()
+                },
                 kind.map_or(egui::Color32::WHITE, crate::thumbnail_view::thumbnail_tint),
             );
         }
@@ -164,21 +177,22 @@ pub(super) fn paint(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::tests::{key, open_frame_at, picker_text};
+    use crate::palette::tests::{key, open_frame_at, panel_rect, picker_text};
     use crate::palette::{CommandPalette, OpenSources};
     use std::os::windows::process::CommandExt;
     use std::time::{Duration, Instant};
 
     #[test]
-    fn preview_limits_wide_images_and_videos_but_preserves_waveform_geometry() {
+    fn preview_fits_images_in_a_square_and_fills_the_column_with_waveforms() {
         for (kind, dimensions, slot_size, expected) in [
-            ("png", [40, 80], [300.0, 160.0], [54.0, 108.0]),
-            ("png", [160, 100], [300.0, 160.0], [172.8, 108.0]),
-            ("mp4", [160, 90], [300.0, 160.0], [172.8, 97.2]),
-            ("png", [400, 40], [300.0, 160.0], [172.8, 17.28]),
+            ("png", [40, 80], [108.0, 260.0], [54.0, 108.0]),
+            ("png", [160, 100], [108.0, 260.0], [108.0, 67.5]),
+            ("mp4", [160, 90], [108.0, 160.0], [108.0, 60.75]),
+            ("png", [400, 40], [108.0, 160.0], [108.0, 10.8]),
             ("png", [400, 40], [100.0, 108.0], [100.0, 10.0]),
-            ("png", [400, 40], [300.0, 60.0], [96.0, 9.6]),
-            ("wav", [240, 80], [300.0, 160.0], [324.0, 54.0]),
+            ("png", [40, 80], [108.0, 60.0], [30.0, 60.0]),
+            ("wav", [240, 80], [108.0, 160.0], [108.0, 54.0]),
+            ("png", [100, 100], [108.0, 108.0], [108.0, 108.0]),
         ] {
             let context = crate::fonts::test_context();
             let texture = context.load_texture(
@@ -209,17 +223,19 @@ mod tests {
                 })
                 .expect("preview pixels");
             assert!((bounds.size() - egui::Vec2::from(expected)).length() < 0.01);
-            if kind != "wav" {
-                assert!(slot.expand(0.01).contains_rect(bounds));
-            }
-            assert_eq!(clip, slot);
+            assert!(slot.expand(0.01).contains_rect(bounds));
+            assert!(slot.expand(0.01).contains_rect(clip));
             assert!(bounds.center().distance(slot.center()) < 0.01);
         }
     }
 
     #[test]
     fn picker_preview_tracks_selection_and_leaves_results_inside_small_windows() {
-        for size in [egui::vec2(640.0, 480.0), egui::vec2(240.0, 180.0)] {
+        for size in [
+            egui::vec2(640.0, 480.0),
+            egui::vec2(420.0, 260.0),
+            egui::vec2(240.0, 180.0),
+        ] {
             for density in [1.0, 1.25, 2.0] {
                 let context = crate::fonts::test_context();
                 context.enable_accesskit();
@@ -267,18 +283,24 @@ mod tests {
                     let preview = tree.nodes.iter().find(|(_, node)| {
                         node.label() == Some(format!("Preview: {name}").as_str())
                     });
-                    if size.y > 200.0 {
-                        let bounds = preview
-                            .expect("preview above results")
-                            .1
-                            .bounds()
-                            .expect("bounds");
-                        assert!(bounds.y1 as f32 <= row.top());
+                    if size.x < 300.0 {
                         assert!(
-                            (bounds.y1 - bounds.y0 - f64::from(crate::media_preview::SIZE.y)).abs()
-                                <= 1.0
+                            preview.is_none(),
+                            "keep the results usable below the minimum window size"
                         );
+                        continue;
                     }
+                    let bounds = preview
+                        .expect("preview beside results")
+                        .1
+                        .bounds()
+                        .expect("bounds");
+                    let panel = panel_rect(&output, &context);
+                    assert!(bounds.x0 as f32 >= row.right());
+                    assert!((bounds.x1 as f32 - panel.right() + 1.0).abs() < 1.1);
+                    assert!((bounds.y0 as f32 - panel.top() - 1.0).abs() < 1.1);
+                    assert!((bounds.y1 as f32 - panel.bottom() + 1.0).abs() < 1.1);
+                    assert!((bounds.width() - f64::from(crate::media_preview::SIZE.y)).abs() < 1.0);
                 }
                 // Filtering to nothing and entering command/folder modes removes the preview.
                 for query in ["absent", ">"] {
@@ -578,7 +600,9 @@ mod tests {
                             ..Default::default()
                         },
                         |ui| {
-                            let slot = reserve(ui);
+                            ui.set_width(size.x - 135.0);
+                            ui.set_min_height(120.0);
+                            let slot = Some(reserve(ui, 109.0));
                             paint(
                                 ui,
                                 Some(&path),

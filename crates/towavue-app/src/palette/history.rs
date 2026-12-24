@@ -42,6 +42,7 @@ impl CommandPalette {
             .auto_shrink([false, true])
             .min_scrolled_height(1.0)
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
+                row::clip_to_divider(ui);
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 if matches.is_empty() {
                     row::heading(ui, text(ui.ctx(), Text::NoMatchingCommands));

@@ -12,6 +12,8 @@ pub const MUTED: Color32 = Color32::from_gray(0x75);
 pub const FOREGROUND: Color32 = Color32::from_gray(0xe0);
 pub const ACTIVE_TAB: Color32 = SURFACE;
 pub const BORDER: Color32 = SURFACE;
+pub const KEYCAP_BORDER: Color32 = KEY_ACTIVE;
+pub const KEYCAP_SELECTED_BORDER: Color32 = DISABLED;
 pub const TRACK: Color32 = DISABLED;
 pub const SURFACE_HOVER: Color32 = SURFACE;
 

@@ -31,7 +31,13 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
 
 /// Key names have caps; chord separators remain ordinary text. The width is
 /// measured once and reserved in the row so long names cannot overlap actions.
-pub(crate) struct Keycaps(Vec<(std::sync::Arc<egui::Galley>, bool)>, f32);
+pub(crate) struct Keycaps(Vec<KeyPart>, f32);
+
+struct KeyPart {
+    label: std::sync::Arc<egui::Galley>,
+    size: egui::Vec2,
+    cap: bool,
+}
 
 // A slash or plus can itself be a key. Split alternatives first, then chord
 // boundaries; a trailing plus is the literal Plus key, not a separator.
@@ -69,24 +75,28 @@ impl Keycaps {
         } else {
             crate::chrome::MUTED
         };
-        let parts = key_parts(label);
-        let parts: Vec<_> = parts
+        let parts: Vec<_> = key_parts(label)
             .into_iter()
             .map(|(text, cap)| {
-                (
+                let layout = |size| {
                     ui.painter().layout_no_wrap(
                         text.into(),
-                        egui::FontId::proportional(crate::chrome::TEXT_MD),
+                        egui::FontId::proportional(size),
                         color,
-                    ),
+                    )
+                };
+                // Preserve the original key boxes, wrapping and action spacing
+                // while placing the smaller glyphs in the center of each slot.
+                let size = layout(crate::chrome::TEXT_MD).size()
+                    + egui::vec2(if cap { 8.0 } else { 6.0 }, 2.0);
+                KeyPart {
+                    label: layout(crate::chrome::TEXT_SM),
+                    size,
                     cap,
-                )
+                }
             })
             .collect();
-        let width = parts
-            .iter()
-            .map(|(galley, cap)| galley.size().x + if *cap { 8.0 } else { 6.0 })
-            .sum();
+        let width = parts.iter().map(|part| part.size.x).sum();
         Self(parts, width)
     }
 
@@ -103,31 +113,31 @@ impl Keycaps {
             ui.painter().with_clip_rect(rect)
         };
         let mut x = rect.right() - self.1;
-        for (text, cap) in &self.0 {
-            let padding = if *cap { 4.0 } else { 3.0 };
-            let width = text.size().x + padding * 2.0;
+        let border = if selected {
+            crate::chrome::KEYCAP_SELECTED_BORDER
+        } else {
+            crate::chrome::KEYCAP_BORDER
+        };
+        for part in &self.0 {
             let bounds = crate::chrome::keycap_rect(
                 ui,
-                egui::pos2(x + width * 0.5, rect.center().y),
-                egui::vec2(width, text.size().y + 2.0),
+                egui::pos2(x + part.size.x * 0.5, rect.center().y),
+                part.size,
             );
-            if *cap {
-                painter.rect_filled(
+            if part.cap {
+                painter.rect_stroke(
                     bounds,
                     crate::chrome::RADIUS_XS,
-                    if selected {
-                        crate::chrome::KEY_ACTIVE
-                    } else {
-                        crate::chrome::SURFACE
-                    },
+                    egui::Stroke::new(1.0, border),
+                    egui::StrokeKind::Inside,
                 );
             }
             painter.galley(
-                egui::pos2(x + padding, bounds.center().y - text.size().y * 0.5),
-                text.clone(),
+                bounds.center() - part.label.size() * 0.5,
+                part.label.clone(),
                 crate::chrome::MUTED,
             );
-            x += width;
+            x += part.size.x;
         }
     }
 }
@@ -222,6 +232,13 @@ pub(super) fn row_icon(
     .inner
 }
 
+// Let scrolling rows paint through the gap below the search divider.
+// The options list has its own fixed category heading above it instead.
+pub(super) fn clip_to_divider(ui: &mut egui::Ui) {
+    let clip = ui.clip_rect();
+    ui.set_clip_rect(clip.with_min_y(clip.top() - crate::chrome::ITEM_GAP));
+}
+
 // ScrollArea paints and registers the floating bar after its children, so its
 // full hit region takes priority over row actions beneath it without a gutter.
 pub(super) fn overlay_scroll_bar(ui: &mut egui::Ui) {
@@ -308,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn keycap_capitals_center_on_the_rounded_background() {
+    fn keycap_capitals_center_inside_the_rounded_outline() {
         for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
@@ -325,10 +342,15 @@ mod tests {
                     .shapes
                     .iter()
                     .find_map(|s| match &s.shape {
-                        egui::Shape::Rect(r) if r.fill == crate::chrome::KEY_ACTIVE => Some(r.rect),
+                        egui::Shape::Rect(r)
+                            if r.fill == egui::Color32::TRANSPARENT
+                                && r.stroke.color == crate::chrome::KEYCAP_SELECTED_BORDER =>
+                        {
+                            Some(r.rect)
+                        }
                         _ => None,
                     })
-                    .expect("key background");
+                    .expect("key outline");
                 let ink = output
                     .shapes
                     .iter()
@@ -430,6 +452,16 @@ mod tests {
                         _ => None,
                     })
                     .expect("keycap");
+                assert_eq!(
+                    cap.galley.job.sections[0].format.font_id.size,
+                    crate::chrome::TEXT_SM
+                );
+                let border = egui::Color32::from_gray(if index == 0 { 0x2a } else { 0x1f });
+                assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                    egui::Shape::Rect(r) if r.fill == egui::Color32::TRANSPARENT
+                        && r.stroke == egui::Stroke::new(1.0, border)
+                        && r.rect.contains(cap.pos + cap.galley.size() * 0.5))));
+
                 assert_eq!(
                     cap.galley.job.sections[0].format.color,
                     if index == 0 {

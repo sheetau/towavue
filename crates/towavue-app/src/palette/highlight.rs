@@ -34,6 +34,14 @@ fn ranges(text: &str, query: &str) -> Vec<Range<usize>> {
 }
 
 pub(super) fn label(text: &str, query: &str, size: f32, color: Color32) -> Atom<'static> {
+    matched(text, query, size, color, true)
+}
+
+pub(super) fn path(text: &str, query: &str, color: Color32) -> Atom<'static> {
+    matched(text, query, crate::chrome::TEXT_SM, color, false)
+}
+
+fn matched(text: &str, query: &str, size: f32, color: Color32, bold: bool) -> Atom<'static> {
     let hits = ranges(text, query);
     if hits.is_empty() {
         return egui::RichText::new(text).size(size).color(color).into();
@@ -66,7 +74,9 @@ pub(super) fn label(text: &str, query: &str, size: f32, color: Color32) -> Atom<
                 args.available_size.x,
                 args.fallback_font,
             );
-            crate::chrome::embolden_foreground(&mut galley, size);
+            if bold {
+                crate::chrome::embolden_foreground(&mut galley, size);
+            }
             egui::IntoSizedResult {
                 intrinsic_size: galley.intrinsic_size(),
                 sized: egui::SizedAtomKind::Text(galley),
@@ -91,6 +101,33 @@ mod tests {
             std::slice::from_ref(&(0..8))
         );
         assert!(ranges("Playback rate", "fast").is_empty());
+    }
+
+    #[test]
+    fn path_matches_change_color_without_duplicating_glyphs() {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(crate::chrome::style);
+        let output = context.run_ui(Default::default(), |ui| {
+            ui.add(egui::Button::new(path(
+                "C:/media/files",
+                "media",
+                crate::chrome::MUTED,
+            )));
+        });
+        let text = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Text(t) if t.galley.text() == "C:/media/files" => Some(t),
+                _ => None,
+            })
+            .expect("path");
+        let original = context.fonts_mut(|fonts| fonts.layout_job((*text.galley.job).clone()));
+        assert_eq!(text.galley.num_vertices, original.num_vertices);
+        assert_eq!(
+            text.galley.job.sections[1].format.color,
+            crate::chrome::FOREGROUND
+        );
     }
 
     #[test]

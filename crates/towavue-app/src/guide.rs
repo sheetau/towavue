@@ -551,7 +551,7 @@ mod tests {
             out.shapes
                 .iter()
                 .filter(
-                    |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == chrome::KEY_ACTIVE)
+                    |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == egui::Color32::TRANSPARENT && r.stroke.color == chrome::KEYCAP_SELECTED_BORDER)
                 )
                 .count(),
             3
@@ -651,7 +651,7 @@ mod tests {
                     if width >= 640.0 {
                         for shape in &out.shapes {
                             if let egui::Shape::Rect(cap) = &shape.shape
-                                && cap.fill == chrome::KEY_ACTIVE
+                                && cap.stroke.color == chrome::KEYCAP_SELECTED_BORDER
                             {
                                 assert!(
                                     shape.clip_rect.right() >= cap.rect.right() + 0.5 / density,

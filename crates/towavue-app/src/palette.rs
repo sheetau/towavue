@@ -116,6 +116,7 @@ pub struct CommandPalette {
     ime_composing: bool,
     list_height: f32,
     presented: Option<PresentedResults>,
+    preview_column: bool,
     preview: Option<preview::FilePreview>,
 }
 
@@ -142,6 +143,7 @@ impl Default for CommandPalette {
             ime_composing: false,
             list_height: MAX_HEIGHT,
             presented: None,
+            preview_column: false,
             preview: None,
         }
     }
@@ -325,6 +327,7 @@ impl CommandPalette {
 
     pub fn clear_presented_results(&mut self) {
         self.presented = None;
+        self.preview_column = false;
     }
 
     pub fn reset(&mut self) {
@@ -334,6 +337,7 @@ impl CommandPalette {
             preview,
             index_preview: self.index_preview.take(),
             presented: self.presented.take(),
+            preview_column: self.preview_column,
             ..Self::default()
         };
     }
@@ -542,7 +546,14 @@ impl CommandPalette {
                 ui.visuals_mut().disabled_alpha = 1.0;
                 // Resize retains the previous window's constrained height. Restore the
                 // full content budget and clip on every pass, including after growth.
-                ui.set_width(content_width);
+                // Keep the last settled split while a search is pending, including
+                // its live input. The outer frame always keeps its original width.
+                let column = if self.preview_column && self.picker != PickerMode::Rename {
+                    preview::column_width(content_width)
+                } else {
+                    0.0
+                };
+                ui.set_width(content_width - column);
                 ui.set_max_height((height - frame.total_margin().sum().y).max(1.0));
                 ui.set_clip_rect(bounds);
                 ui.spacing_mut().item_spacing =
@@ -573,22 +584,13 @@ impl CommandPalette {
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     if self.step.is_some() {
-                        let (_, rect) = ui.allocate_space(egui::vec2(
-                            crate::chrome::ICON_SIZE,
-                            crate::chrome::ROW_HEIGHT,
-                        ));
-                        back = row_icon(
-                            ui,
-                            egui::Rect::from_center_size(
-                                rect.center(),
-                                egui::Vec2::splat(crate::chrome::ICON_SIZE),
-                            ),
-                            crate::fluent::Kind::ChevronLeft,
-                        )
-                        .on_hover_text(Text::CommandHistoryBack.in_language(language))
-                        .clicked();
+                        let (_, rect) =
+                            ui.allocate_space(egui::vec2(crate::chrome::ICON_SIZE, RESULT_HEIGHT));
+                        back = row_icon(ui, rect, crate::fluent::Kind::ChevronLeft)
+                            .on_hover_text(Text::CommandHistoryBack.in_language(language))
+                            .clicked();
                     }
-                    let height = crate::chrome::ROW_HEIGHT;
+                    let height = RESULT_HEIGHT;
                     let actions_width = if self.picker != PickerMode::General {
                         height
                     } else if self.everything {
@@ -732,6 +734,13 @@ impl CommandPalette {
                     self.hidden_paths.clear();
                     self.removed_selection = None;
                 }
+                let (_, divider) = ui.allocate_space(egui::vec2(ui.available_width(), 1.0));
+                let padding = f32::from(crate::chrome::PADDING);
+                ui.painter().hline(
+                    divider.left() - padding..=divider.right() + padding,
+                    divider.center().y,
+                    egui::Stroke::new(1.0, crate::chrome::BORDER),
+                );
                 let origin = ui.cursor().min;
                 let density = context.pixels_per_point();
                 let pending = !(self.suggest_saved_folders()
@@ -790,6 +799,7 @@ impl CommandPalette {
                 }
                 let first =
                     context.graphics_mut(|graphics| graphics.entry(ui.layer_id()).next_idx());
+                let mut show_preview = false;
                 chosen = if let Some(step) = &self.step {
                     row::category(ui, &step.title);
                     self.show_options(ui, navigation, enter.is_some(), query_changed)
@@ -803,9 +813,19 @@ impl CommandPalette {
                         query_changed,
                     )
                 } else {
-                    self.show_files(ui, &sources, navigation, enter, query_changed)
-                        .map(Choice::Open)
+                    let (action, has_files) =
+                        self.show_files(ui, &sources, navigation, enter, query_changed, column);
+                    show_preview = has_files;
+                    action.map(Choice::Open)
                 };
+                ui.set_min_width(content_width);
+                if self.preview_column != show_preview {
+                    self.preview_column = show_preview;
+                    if chosen.is_none() && preview::column_width(content_width) > 0.0 {
+                        context
+                            .request_discard("Fit the search field and results beside the preview");
+                    }
+                }
                 if !pending && !ui.is_sizing_pass() {
                     self.presented = Some(PresentedResults {
                         paint: crate::paint_snapshot::PaintSnapshot::capture(
@@ -834,7 +854,8 @@ impl CommandPalette {
         navigation: Navigation,
         enter: Option<egui::Modifiers>,
         query_changed: bool,
-    ) -> Option<RecentAction> {
+        column: f32,
+    ) -> (Option<RecentAction>, bool) {
         let language = localization::language(ui.ctx());
         let folders = self.folder_mode();
         let scope = self.search_scope();
@@ -1006,8 +1027,6 @@ impl CommandPalette {
         let selection_moved = self.selected != selected;
         self.selected = selected;
         self.selected_path = selected.map(|index| paths[index].clone());
-        // Reserve the card before laying out rows, then paint it with this
-        // frame's hovered row without changing the keyboard/Enter selection.
         let kind_for = |index: usize| {
             if folders
                 || !self.everything && index >= folder_start
@@ -1019,12 +1038,10 @@ impl CommandPalette {
                 RecentKind::File
             }
         };
-        let preview_slot = (self.picker != PickerMode::Subtitle
+        let has_files = self.picker != PickerMode::Subtitle
             && !folders
             && selected.is_some()
-            && (0..paths.len()).any(|index| kind_for(index) == RecentKind::File))
-        .then(|| preview::reserve(ui))
-        .flatten();
+            && (0..paths.len()).any(|index| kind_for(index) == RecentKind::File);
         let mut hovered_index = None;
         let mut chosen = enter.zip(selected).map(|(modifiers, index)| {
             RecentAction::Open(
@@ -1035,7 +1052,7 @@ impl CommandPalette {
         });
         if paths.is_empty() && sources.can_search && search.is_none() && self.file_query().is_some()
         {
-            return None;
+            return (None, false);
         }
         let status = search
             .and_then(|result| {
@@ -1187,6 +1204,7 @@ impl CommandPalette {
             ui,
             f32::from(crate::chrome::PADDING),
             |ui, viewport| {
+                row::clip_to_divider(ui);
                 let origin = ui.cursor().min;
                 ui.set_min_height(total_height);
                 if separate_status && let Some(status) = &status {
@@ -1286,10 +1304,9 @@ impl CommandPalette {
                         .atom_max_width(name_width)
                         .atom_shrink(false),
                         label_gap(ui),
-                        highlight::label(
+                        highlight::path(
                             &location,
                             &query,
-                            crate::chrome::TEXT_SM,
                             if selected_row {
                                 crate::chrome::MUTED
                             } else {
@@ -1384,6 +1401,9 @@ impl CommandPalette {
             },
         );
         self.list_height = output.inner_rect.height();
+        // The list determines the height. Hover changes the preview only,
+        // leaving the keyboard selection and Enter target untouched.
+        let preview_slot = (has_files && column > 0.0).then(|| preview::reserve(ui, column));
         let preview_path = hovered_index
             .or(selected)
             .filter(|&index| kind_for(index) == RecentKind::File)
@@ -1404,7 +1424,7 @@ impl CommandPalette {
         } else {
             preview::paint(ui, preview_path, None, preview_slot);
         }
-        chosen
+        (chosen, has_files)
     }
 }
 
@@ -1783,8 +1803,7 @@ mod tests {
             )
             .0;
             verify(&initial, &result.paths[0]);
-            // The preview reserves space above the list. Target a mounted row,
-            // not a fixed Y coordinate that can land on that preview instead.
+            // Target a mounted row inside the scrollable side of the split.
             let row = initial
                 .platform_output
                 .accesskit_update
@@ -3158,7 +3177,7 @@ mod tests {
                 .read_response("command-palette-query".into())
                 .expect("search widget")
                 .rect;
-            assert!((search.height() - crate::chrome::ROW_HEIGHT).abs() <= 1.0);
+            assert!((search.height() - RESULT_HEIGHT).abs() <= 1.0);
             assert!(
                 search.width() >= panel.width() - 24.0,
                 "full-width search: {search:?} inside {panel:?} at {size:?}"

@@ -1113,8 +1113,32 @@ fn command_history_returns_hidden_removal_width_and_keeps_removal_independent() 
         let shortcut =
             crate::shortcuts::defaults().label(CommandId::OpenFolder, CommandContext::default());
         let last_key = shortcut.split(['+', ' ']).next_back().expect("last key");
-        let (text, _) = picker_text(&output, last_key).expect("shortcut keycap");
-        assert!((gear.left() - text.pos.x - text.galley.size().x - 9.0).abs() <= 1.0 / density);
+        // Open file and Open folder can end in the same key. Measure the
+        // hovered command's own outline against its gear, not another row.
+        let key_center = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text() == last_key && hovered.contains(t.pos) => {
+                    Some(t.pos + t.galley.size() * 0.5)
+                }
+                _ => None,
+            })
+            .expect("hovered shortcut keycap");
+        let cap = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Rect(cap)
+                    if cap.stroke.color == crate::chrome::KEYCAP_BORDER
+                        && cap.rect.contains(key_center) =>
+                {
+                    Some(cap.rect)
+                }
+                _ => None,
+            })
+            .expect("shortcut outline");
+        assert!((gear.left() - cap.right() - 5.0).abs() <= 1.0 / density);
         // The exposed portion still invokes removal, before the bar scrolls it away.
         let point = egui::pos2(remove.left() + 2.0, remove.center().y);
         render(&mut palette, vec![egui::Event::PointerMoved(point)]);
@@ -1427,6 +1451,7 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
         let input = bounds(Text::SearchEverything.in_language(localization::language(&context)));
         let file = bounds(Text::CommandOpenFile.in_language(localization::language(&context)));
         let folder = bounds(Text::CommandOpenFolder.in_language(localization::language(&context)));
+        assert_eq!(input.height(), f64::from(RESULT_HEIGHT));
         for button in [file, folder] {
             assert_eq!(button.width(), button.height());
             assert_eq!((button.y0, button.y1), (input.y0, input.y1));
@@ -1442,6 +1467,24 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
         };
         let settled = height();
         let initial = super::tests::panel_rect(&output, &context);
+        let (_, clip) = picker_text(&output, "0.png").expect("first result");
+        let divider = output
+            .shapes
+            .iter()
+            .find_map(|entry| match &entry.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if stroke.color == crate::chrome::BORDER
+                        && points[0].y == points[1].y
+                        && points[1].x - points[0].x > 300.0 =>
+                {
+                    Some(points)
+                }
+                _ => None,
+            })
+            .expect("search divider");
+        assert!((divider[0].x - initial.left() - 1.0).abs() < 0.1);
+        assert!((divider[0].y - input.y1 as f32 - crate::chrome::ITEM_GAP - 0.5).abs() < 0.1);
+        assert!((clip.top() - divider[0].y - 0.5).abs() < 0.1);
         for events in [
             vec![egui::Event::Text("missing".into())],
             vec![],
@@ -1477,25 +1520,29 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
             skipped: 0,
             error: None,
         };
+        let empty_sources = OpenSources {
+            search: Some(&empty),
+            ..Default::default()
+        };
         for _ in 0..3 {
-            frame(
-                &mut palette,
-                OpenSources {
-                    search: Some(&empty),
-                    ..Default::default()
-                },
-                vec![],
-            );
+            frame(&mut palette, empty_sources, vec![]);
         }
         assert!(
             height() < settled - 50.0,
             "completed empty search can shrink"
         );
-        for (button, browse) in [(file, false), (folder, true)] {
-            let pos = egui::pos2(
-                (button.x0 + button.x1) as f32 * 0.5,
-                (button.y0 + button.y1) as f32 * 0.5,
+        // Empty results release the preview column. The browse buttons now sit
+        // at the right edge of the full-width input row.
+        for (command, browse) in [
+            (Text::CommandOpenFile, false),
+            (Text::CommandOpenFolder, true),
+        ] {
+            let empty_frame = frame(&mut palette, empty_sources, vec![]).0;
+            let pos = button_position(
+                &empty_frame,
+                command.in_language(localization::language(&context)),
             );
+            assert!(pos.x > folder.x1 as f32);
             let events = [true, false].map(|pressed| egui::Event::PointerButton {
                 pos,
                 pressed,

@@ -148,11 +148,10 @@ impl SaveForm {
             let width = ui.spacing().combo_width.min(ui.available_width() * 0.4);
             ui.spacing_mut().text_edit_width =
                 (ui.available_width() - width - chrome::ITEM_GAP).max(1.0);
-            let name = crate::resize::text_input(
+            let name = crate::resize::unframed_text_input(
                 ui,
                 Text::SavePickerName.in_language(language),
                 &mut self.name,
-                "",
             );
             if name.changed()
                 && let Some(ext) = self.input().extension().and_then(|s| s.to_str())

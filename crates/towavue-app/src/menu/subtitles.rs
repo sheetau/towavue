@@ -126,19 +126,10 @@ pub(super) fn submenu(
                 let response = super::numeric::row(
                     ui,
                     Text::SubtitleDelay,
-                    egui::DragValue::new(&mut delay)
-                        .range(f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0)
-                        .speed(0.1)
-                        .fixed_decimals(1)
-                        .suffix(" s")
-                        .custom_parser(|text| {
-                            text.trim()
-                                .trim_end_matches('s')
-                                .trim()
-                                .parse::<f64>()
-                                .ok()
-                                .filter(|number| number.is_finite())
-                        }),
+                    &mut delay,
+                    f64::from(i32::MIN) / 10.0..=f64::from(i32::MAX) / 10.0,
+                    1,
+                    "s",
                 )
                 .help_text(text(ui.ctx(), Text::SubtitleDelayHelp));
                 ui.data_mut(|data| data.insert_temp(delay_key, response.id));
@@ -177,11 +168,10 @@ pub(super) fn submenu(
                             super::numeric::row(
                                 ui,
                                 label,
-                                egui::DragValue::new(&mut value)
-                                    .range(if scale { 50.0..=300.0 } else { 0.0..=50.0 })
-                                    .speed(1.0)
-                                    .fixed_decimals(0)
-                                    .suffix(" %"),
+                                &mut value,
+                                if scale { 50.0..=300.0 } else { 0.0..=50.0 },
+                                0,
+                                "%",
                             )
                         })
                         .inner;

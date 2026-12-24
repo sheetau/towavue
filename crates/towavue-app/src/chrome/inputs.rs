@@ -27,7 +27,9 @@ pub fn text_edit(ui: &mut Ui, editor: egui::TextEdit<'_>, multiline: bool) -> eg
                     ui.spacing().text_edit_width.min(ui.available_width()),
                     INPUT_HEIGHT,
                 ],
-                editor.vertical_align(egui::Align::Center),
+                editor
+                    .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
+                    .vertical_align(egui::Align::Center),
             )
         }
     })
@@ -71,7 +73,7 @@ fn numeric_editor(
             input_style(ui);
             ui.spacing_mut().interact_size = egui::vec2(width, INPUT_HEIGHT);
             ui.style_mut().drag_value_text_style = egui::TextStyle::Body;
-            ui.spacing_mut().button_padding.y = 2.0;
+            ui.spacing_mut().button_padding = egui::vec2(f32::from(super::ITEM_PADDING), 2.0);
             ui.visuals_mut().widgets.inactive.weak_bg_fill = ui.visuals().extreme_bg_color;
             ui.visuals_mut().widgets.hovered.bg_stroke = Stroke::NONE;
             ui.visuals_mut().widgets.hovered.weak_bg_fill = SURFACE;
@@ -89,6 +91,9 @@ fn numeric_editor(
                                 if !value.is_finite())
                     });
                 });
+                if let Some(response) = edit_number(ui, value, &range, decimals, "") {
+                    return response;
+                }
                 ui.add(
                     egui::DragValue::from_get_set(|next| {
                         if let Some(next) = next.filter(|v| v.is_finite()) {
@@ -99,10 +104,7 @@ fn numeric_editor(
                     .range(range)
                     .speed(if decimals == 0 { 1.0 } else { 0.1 })
                     .fixed_decimals(decimals)
-                    .suffix((egui::Atom::grow(), suffix))
-                    .custom_parser(|text| {
-                        text.trim().parse::<f64>().ok().filter(|v| v.is_finite())
-                    }),
+                    .suffix((egui::Atom::grow(), suffix)),
                 )
             })
             .inner
@@ -111,4 +113,105 @@ fn numeric_editor(
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_label(label));
     response
+}
+
+/// DragValue disables clipping in keyboard mode. Keep its button and drag handling,
+/// but use a scrolling editor with the same ID and spin-button actions on focus.
+pub(crate) fn edit_number(
+    ui: &mut Ui,
+    value: &mut f64,
+    range: &std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+) -> Option<egui::Response> {
+    use egui::accesskit::{Action, ActionData};
+    let id = ui.next_auto_id();
+    if !ui.is_enabled() || !ui.memory(|mem| mem.has_focus(id)) {
+        ui.data_mut(|data| data.remove::<String>(id.with("numeric-text")));
+        return None;
+    }
+    let step = if decimals == 0 { 1.0 } else { 0.1 };
+    let before = *value;
+    let (min, max) = (*range.start(), *range.end());
+    let delta = ui.input_mut(|input| {
+        input.consume_accesskit_action_requests(id, |request| {
+            if let Some(ActionData::NumericValue(number)) = request.data
+                && request.action == Action::SetValue
+            {
+                if number.is_finite() {
+                    *value = number.clamp(min, max);
+                }
+                return true;
+            }
+            false
+        });
+        let up = input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp)
+            + input.num_accesskit_action_requests(id, Action::Increment);
+        let down = input.count_and_consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown)
+            + input.num_accesskit_action_requests(id, Action::Decrement);
+        up as f64 - down as f64
+    });
+    if delta != 0.0 {
+        *value = egui::emath::round_to_decimals(*value + step * delta, decimals).clamp(min, max);
+    }
+
+    let key = id.with("numeric-text");
+    let previous = ui.data_mut(|data| data.remove_temp::<String>(key));
+    let entered = previous.is_none() || ui.memory(|mem| !mem.had_focus_last_frame(id));
+    let mut text = previous
+        .filter(|_| !entered && *value == before)
+        .unwrap_or_else(|| {
+            ui.style()
+                .number_formatter
+                .format(*value, decimals..=decimals)
+        });
+    if entered {
+        let mut state = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        state
+            .cursor
+            .set_char_range(Some(egui::text::CCursorRange::two(
+                egui::text::CCursor::default(),
+                egui::text::CCursor::new(text.chars().count()),
+            )));
+        state.store(ui.ctx(), id);
+    }
+    let size = ui.spacing().interact_size;
+    let mut response = ui.add(
+        egui::TextEdit::singleline(&mut text)
+            .id(id)
+            .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
+            .min_size(size)
+            .desired_width(size.x)
+            .vertical_align(egui::Align::Center)
+            .font(ui.style().drag_value_text_style.clone()),
+    );
+    if response.changed() {
+        let raw = text.trim().strip_suffix(unit).unwrap_or(text.trim()).trim();
+        if let Ok(number) = raw.replace('−', "-").parse::<f64>()
+            && number.is_finite()
+        {
+            *value = number.clamp(min, max);
+        }
+    }
+    if ui.memory(|mem| mem.has_focus(id)) {
+        ui.data_mut(|data| data.insert_temp(key, text));
+    }
+    // An incomplete edit (e.g. just a minus sign) is not a setting change.
+    response
+        .flags
+        .set(egui::response::Flags::CHANGED, *value != before);
+    response.widget_info(|| egui::WidgetInfo::drag_value(true, *value));
+    ui.ctx().accesskit_node_builder(id, |node| {
+        node.set_min_numeric_value(min);
+        node.set_max_numeric_value(max);
+        node.set_numeric_value_step(step);
+        node.add_action(Action::SetValue);
+        if *value < max {
+            node.add_action(Action::Increment);
+        }
+        if *value > min {
+            node.add_action(Action::Decrement);
+        }
+    });
+    Some(response)
 }

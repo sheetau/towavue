@@ -1483,7 +1483,7 @@ fn everything_browse_buttons_share_the_input_row_and_pending_search_keeps_height
             })
             .expect("search divider");
         assert!((divider[0].x - initial.left() - 1.0).abs() < 0.1);
-        assert!((divider[0].y - input.y1 as f32 - crate::chrome::ITEM_GAP - 0.5).abs() < 0.1);
+        assert!((divider[0].y - input.y1 as f32 - 5.0 - 0.5).abs() < 0.1);
         assert!((clip.top() - divider[0].y - 0.5).abs() < 0.1);
         for events in [
             vec![egui::Event::Text("missing".into())],
@@ -1670,6 +1670,15 @@ fn save_picker_edits_the_name_and_selects_an_unindexed_destination() {
     let extension = bounds(Text::SavePickerExtension.in_language(language));
     assert_eq!((name.height(), extension.height()), (24.0, 24.0));
     assert_eq!(extension.x0 - name.x1, 2.0);
+    let caption = format!("{}:", Text::SavePickerName.in_language(language));
+    let caption = picker_text(&output, &caption).expect("name label").0;
+    assert!((name.x0 as f32 - caption.pos.x - caption.galley.size().x - 2.0).abs() <= 1.0);
+    let value = picker_text(&output, "sample.v2-export.JPEG")
+        .expect("name value")
+        .0;
+    assert!((value.pos.x - name.x0 as f32 - 7.0).abs() <= 1.0);
+    let folder_search = bounds(Text::CommandExportAs.in_language(language));
+    assert_eq!(folder_search.y0 - name.y1, 5.0);
     assert!(
         nodes
             .iter()

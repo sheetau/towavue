@@ -426,6 +426,21 @@ fn numeric_rotation_dialog_validates_accessible_input_apply_and_escape_without_m
         .map(|(id, _)| *id)
         .expect("angle field");
     let set = |text: &str| crate::video_rotation::tests::numeric_access(input, text);
+    let modal_width =
+        || context.memory(|mem| mem.area_rect("free-rotate-image").expect("modal").width());
+    let initial = modal_width();
+    let long = "9".repeat(128);
+    frame(&mut dialog, vec![egui::Event::Paste(long.clone())]);
+    let (_, editing) = frame(&mut dialog, vec![]);
+    assert_eq!(modal_width(), initial);
+    assert!(
+        editing
+            .shapes
+            .iter()
+            .any(|shape| matches!(&shape.shape, egui::Shape::Text(t)
+        if t.galley.text() == long && t.pos.x < shape.clip_rect.left()
+            && t.pos.x + t.galley.size().x <= shape.clip_rect.right() + 1.0))
+    );
     for value in ["NaN", "inf"] {
         let before = dialog.angle.clone();
         let (action, _) = frame(&mut dialog, vec![set(value)]);

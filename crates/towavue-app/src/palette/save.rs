@@ -146,11 +146,23 @@ impl SaveForm {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = chrome::ITEM_GAP;
             let width = ui.spacing().combo_width.min(ui.available_width() * 0.4);
+            let label = Text::SavePickerName.in_language(language);
+            ui.add_space(f32::from(chrome::ITEM_PADDING));
+            let caption = egui::RichText::new(format!("{label}:")).color(chrome::FOREGROUND);
+            ui.allocate_ui(
+                egui::vec2(
+                    (ui.available_width() - width).max(0.0) * 0.5,
+                    chrome::INPUT_HEIGHT,
+                ),
+                |ui| ui.add(egui::Label::new(caption).truncate()),
+            );
+
             ui.spacing_mut().text_edit_width =
                 (ui.available_width() - width - chrome::ITEM_GAP).max(1.0);
-            let name = crate::resize::unframed_text_input(
+            let name = crate::resize::unframed_text_input_with_id(
                 ui,
-                Text::SavePickerName.in_language(language),
+                ui.make_persistent_id(label),
+                label,
                 &mut self.name,
             );
             if name.changed()

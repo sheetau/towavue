@@ -16,6 +16,7 @@ pub(crate) enum Kind {
     Speaker,
     SpeakerMute,
     Settings,
+    #[cfg(test)]
     Dismiss,
     TabDismiss,
     KeyCommand,

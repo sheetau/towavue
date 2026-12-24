@@ -27,7 +27,7 @@ fn numeric_values_stay_left_aligned_when_entering_text_edit_mode() {
                 })
                 .expect("numeric text");
             assert!(
-                text.pos.x - control.left() < 12.0,
+                (text.pos.x - control.left() - 7.0).abs() <= 1.0 / density,
                 "left-aligned value at {density}, editing={editing}"
             );
             assert!((control.height() - INPUT_HEIGHT).abs() <= 1.0 / density);

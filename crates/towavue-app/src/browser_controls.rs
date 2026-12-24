@@ -252,10 +252,11 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
         editing |= opened;
     }
     if editing {
+        let gap = f32::from(crate::chrome::PADDING);
         let input = Rect::from_min_max(
             egui::pos2(rect.left() + 26.0, rect.top()),
             egui::pos2(
-                (rect.left() + 26.0 + SEARCH_MAX + 29.0).min(rect.right()),
+                (rect.left() + 26.0 + SEARCH_MAX + gap + 24.0).min(rect.right()),
                 rect.top() + 24.0,
             ),
         );
@@ -264,8 +265,8 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
             egui::vec2(24.0, 24.0),
         );
         let text_rect = Rect::from_min_max(
-            input.min + egui::vec2(crate::chrome::TAB_PADDING - 4.0, 0.0),
-            egui::pos2((close.left() - 2.0).max(input.left()), input.bottom()),
+            input.min,
+            egui::pos2((close.left() - gap).max(input.left()), input.bottom()),
         );
         let response = ui.place(text_rect, |ui: &mut Ui| {
             ui.style_mut().override_font_id = Some(FontId::proportional(crate::chrome::TEXT_MD));
@@ -300,7 +301,7 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
         let close_button = crate::status_bar::icon_at(
             ui,
             close,
-            crate::fluent::Kind::Dismiss,
+            crate::fluent::Kind::TabDismiss,
             false,
             crate::localization::text(ui.ctx(), crate::localization::Text::Cancel),
         );

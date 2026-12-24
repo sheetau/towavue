@@ -179,11 +179,7 @@ pub(super) fn icon_at(
     } else {
         chrome::MUTED
     };
-    if kind == fluent::Kind::Dismiss {
-        chrome::paint_close(ui, rect, color);
-    } else {
-        fluent::paint(ui, rect, kind, color);
-    }
+    fluent::paint(ui, rect, kind, color);
     response.widget_info(|| {
         egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
     });

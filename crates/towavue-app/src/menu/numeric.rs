@@ -71,9 +71,15 @@ pub(super) fn row_width(ui: &egui::Ui, title: Text, sample: &str) -> f32 {
         + 12.0
 }
 
-/// One hit target for the entire row. Keep DragValue's own keyboard editor,
-/// parsing and accessibility actions when the user switches to text input.
-pub(super) fn row(ui: &mut egui::Ui, title: Text, editor: egui::DragValue<'_>) -> egui::Response {
+/// Keep the entire row as one hit target in both drag and text modes.
+pub(super) fn row(
+    ui: &mut egui::Ui,
+    title: Text,
+    value: &mut f64,
+    range: std::ops::RangeInclusive<f64>,
+    decimals: usize,
+    unit: &str,
+) -> egui::Response {
     let name = text(ui.ctx(), title);
     let label = egui::RichText::new(name)
         .text_style(egui::TextStyle::Button)
@@ -84,7 +90,17 @@ pub(super) fn row(ui: &mut egui::Ui, title: Text, editor: egui::DragValue<'_>) -
         .scope(|ui| {
             ui.style_mut().drag_value_text_style = egui::TextStyle::Button;
             ui.spacing_mut().interact_size.x = ui.available_width();
-            ui.add(editor.prefix(label))
+            if let Some(response) = crate::chrome::edit_number(ui, value, &range, decimals, unit) {
+                return response;
+            }
+            ui.add(
+                egui::DragValue::new(value)
+                    .range(range)
+                    .speed(if decimals == 0 { 1.0 } else { 0.1 })
+                    .fixed_decimals(decimals)
+                    .suffix(format!(" {unit}"))
+                    .prefix(label),
+            )
         })
         .inner;
     ui.ctx()
@@ -117,18 +133,19 @@ pub(super) fn seek(
         let back = keyboard.as_ref().is_some_and(|keyboard| keyboard.left);
         let sample = format!("{} {}", field.bounds().end(), field.unit());
         ui.set_width(width.min(row_width(ui, title, &sample)));
-        let mut number = i32::from(*value);
+        let mut number = f64::from(*value);
+        let bounds = field.bounds();
         let response = row(
             ui,
             title,
-            egui::DragValue::new(&mut number)
-                .range(field.bounds())
-                .speed(1.0)
-                .fixed_decimals(0)
-                .suffix(format!(" {}", field.unit())),
+            &mut number,
+            f64::from(*bounds.start())..=f64::from(*bounds.end()),
+            0,
+            field.unit(),
         )
         .help_text(text(ui.ctx(), field.hint()));
         ui.data_mut(|data| data.insert_temp(key, response.id));
+        let number = number.round() as i32;
         if response.changed() && field.bounds().contains(&number) {
             *value = number as u16;
             settings.change = Some((field, number));
@@ -153,13 +170,13 @@ mod tests {
             context.global_style_mut(crate::chrome::style);
             let title = Text::SubtitleFontSize;
             let name = text(&context, title);
-            let mut value = 123;
+            let mut value = 123.0;
             let mut rect = egui::Rect::NOTHING;
             let mut render = || {
                 context.run_ui(egui::RawInput::default(), |ui| {
                     crate::chrome::menu(ui);
                     ui.set_width(300.0);
-                    rect = row(ui, title, egui::DragValue::new(&mut value).suffix(" %")).rect;
+                    rect = row(ui, title, &mut value, 50.0..=300.0, 0, "%").rect;
                 })
             };
             render();

@@ -1008,6 +1008,11 @@ impl WindowHost {
         // Release bound/deferred swap-chain references while the HWND is still owned.
         self.windows.retain(|_, app| {
             if app.exit_requested {
+                // Hide after saving placement, while the caption subclass and the last
+                // presented frame are still intact. Other owners may retain the HWND.
+                if let Some(window) = &app.window {
+                    window.set_visible(false);
+                }
                 if let Some(renderer) = app.renderer.take() {
                     renderer.release_surface();
                 }

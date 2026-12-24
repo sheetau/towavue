@@ -1115,6 +1115,7 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        #[cfg(test)]
         Kind::Dismiss => vec![{
             let mut path = PathBuilder::new();
             path.move_to(2.58859, 2.71569);

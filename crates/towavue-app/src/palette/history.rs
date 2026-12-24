@@ -168,7 +168,7 @@ impl CommandPalette {
                     if let Some(close_rect) = row_actions.remove {
                         let remove = ui
                             .push_id(("remove-command", definition.id), |ui| {
-                                row_icon(ui, close_rect, crate::fluent::Kind::Dismiss)
+                                row_icon(ui, close_rect, crate::fluent::Kind::TabDismiss)
                             })
                             .inner
                             .help_text(text(ui.ctx(), Text::RemoveRecentlyUsed));

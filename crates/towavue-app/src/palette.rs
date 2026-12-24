@@ -557,7 +557,7 @@ impl CommandPalette {
                 ui.set_max_height((height - frame.total_margin().sum().y).max(1.0));
                 ui.set_clip_rect(bounds);
                 ui.spacing_mut().item_spacing =
-                    egui::vec2(crate::chrome::PADDING as f32, crate::chrome::ITEM_GAP);
+                    egui::Vec2::splat(f32::from(crate::chrome::PADDING));
                 ui.style_mut().override_font_id =
                     Some(egui::FontId::proportional(crate::chrome::TEXT_MD));
                 let previous_query = self.query.clone();
@@ -735,6 +735,7 @@ impl CommandPalette {
                     self.removed_selection = None;
                 }
                 let (_, divider) = ui.allocate_space(egui::vec2(ui.available_width(), 1.0));
+                ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 let padding = f32::from(crate::chrome::PADDING);
                 ui.painter().hline(
                     divider.left() - padding..=divider.right() + padding,
@@ -1355,7 +1356,7 @@ impl CommandPalette {
                         };
                         let remove = ui
                             .push_id(("remove-path", path), |ui| {
-                                row_icon(ui, close_rect, crate::fluent::Kind::Dismiss)
+                                row_icon(ui, close_rect, crate::fluent::Kind::TabDismiss)
                             })
                             .inner
                             .help_text(label);
@@ -2899,7 +2900,9 @@ mod tests {
                                 - (old_index - index) as f32
                                     * (RESULT_HEIGHT + crate::chrome::ITEM_GAP);
                             let row_margin = (RESULT_HEIGHT - selected.galley.size().y) * 0.5;
-                            if expected - row_margin >= clip.top() + crate::chrome::ITEM_GAP {
+                            if expected - row_margin
+                                >= clip.top() + f32::from(crate::chrome::PADDING)
+                            {
                                 assert!(
                                     (selected.pos.y - expected - selected_clip.top() + clip.top())
                                         .abs()
@@ -3060,7 +3063,20 @@ mod tests {
                         )
                         .0;
                     }
-                    for path in &paths {
+                    for (index, path) in paths.iter().enumerate() {
+                        // The smallest viewport virtualizes the second row below the
+                        // divider. Reveal it before checking its painted text.
+                        if index > 0 && palette.list_height < 2.0 * RESULT_HEIGHT {
+                            output = open_frame_at(
+                                &context,
+                                &mut palette,
+                                sources,
+                                vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)],
+                                (size, 0.0, density),
+                            )
+                            .0;
+                            assert_eq!(palette.selected_path.as_ref(), Some(path));
+                        }
                         let (name, clip) = picker_text(
                             &output,
                             &path

@@ -395,7 +395,7 @@ impl KeyboardSettings {
                 icon(
                     ui,
                     buttons[0],
-                    fluent::Kind::Dismiss,
+                    fluent::Kind::TabDismiss,
                     Text::ClearKeybindingSearch.in_language(display_language),
                     false,
                     Some("Escape"),
@@ -535,7 +535,7 @@ pub(super) fn icon(
         fluent::Kind::Keyboard | fluent::Kind::ArrowSortDownLines
     );
     let hovered = response.hovered() || response.has_focus();
-    if glyph != fluent::Kind::Dismiss && hovered {
+    if glyph != fluent::Kind::TabDismiss && hovered {
         ui.painter()
             .rect_filled(rect, chrome::INPUT_RADIUS, chrome::SURFACE_HOVER);
     }

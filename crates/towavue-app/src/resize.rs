@@ -439,7 +439,8 @@ fn text_input_rows_with_id(
     let editor = if framed {
         editor
     } else {
-        editor.frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 2)))
+        editor
+            .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(chrome::ITEM_PADDING, 2)))
     };
     let mut response = ui
         .scope(|ui| {
@@ -448,7 +449,12 @@ fn text_input_rows_with_id(
             } else {
                 crate::chrome::TRACK
             });
-            chrome::text_edit(ui, editor.id(id).hint_text(label), rows > 1)
+            let editor = if matches!(frame, InputFrame::Header) {
+                editor
+            } else {
+                editor.hint_text(label)
+            };
+            chrome::text_edit(ui, editor.id(id), rows > 1)
         })
         .inner;
     response.widget_info(|| {

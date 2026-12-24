@@ -89,6 +89,7 @@ fn native_host_restores_only_initial_window_and_remembers_accepted_visible_close
                 assert!(app.pending_guard.is_some() && !app.exit_requested);
                 host.remove_closed();
                 assert_eq!(host.windows.len(), 2);
+                assert_eq!(window.is_visible(), Some(true));
                 let app = host.windows.get_mut(&first).expect("guarded owner");
                 app.resolve_guard(GuardDecision::Cancel);
                 assert!(!app.exit_requested);
@@ -118,6 +119,11 @@ fn native_host_restores_only_initial_window_and_remembers_accepted_visible_close
                 assert!(host.windows[&first].exit_requested);
                 host.remove_closed();
                 assert!(host.windows.is_empty());
+                assert_eq!(
+                    window.is_visible(),
+                    Some(false),
+                    "retained HWND must already be hidden"
+                );
                 drop(host);
                 assert_eq!(
                     WindowPlacementPreferences::open(path)

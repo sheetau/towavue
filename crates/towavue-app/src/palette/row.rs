@@ -236,7 +236,7 @@ pub(super) fn row_icon(
 // The options list has its own fixed category heading above it instead.
 pub(super) fn clip_to_divider(ui: &mut egui::Ui) {
     let clip = ui.clip_rect();
-    ui.set_clip_rect(clip.with_min_y(clip.top() - crate::chrome::ITEM_GAP));
+    ui.set_clip_rect(clip.with_min_y(clip.top() - f32::from(crate::chrome::PADDING)));
 }
 
 // ScrollArea paints and registers the floating bar after its children, so its

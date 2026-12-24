@@ -46,6 +46,7 @@ pub use tokens::*;
 mod theme;
 pub use theme::{configure_input, flat_buttons, menu, menu_style, style, surface_hover};
 mod inputs;
+pub(crate) use inputs::edit_number;
 pub use inputs::{integer_input, number_input, text_edit};
 pub const TITLE_HEIGHT: f32 = 32.0;
 pub const STATUS_HEIGHT: f32 = 30.0;
@@ -167,11 +168,6 @@ pub(super) fn progress_track(rect: Rect, radius: f32, density: f32) -> Rect {
     rect.shrink2(egui::vec2(radius, 0.0))
         .with_max_y(bottom)
         .with_min_y(bottom - 1.0 / density)
-}
-
-/// Full-size close artwork for browser search.
-pub(super) fn paint_close(ui: &Ui, rect: Rect, color: Color32) {
-    crate::fluent::paint(ui, rect, crate::fluent::Kind::Dismiss, color);
 }
 
 pub struct TitleLayout {

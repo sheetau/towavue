@@ -41,12 +41,25 @@ fn soft_breaks(ui: &Ui, paragraph: &str, width: f32, limit: usize, size: f32) ->
         return Vec::new();
     };
     let glyphs = &row.glyphs;
-    let Some(breaks) = towavue_runtime_windows::text_breaks(paragraph) else {
+    let Some(mut breaks) = towavue_runtime_windows::text_breaks(paragraph) else {
         return Vec::new();
     };
     if breaks.lines.last() != Some(&glyphs.len()) {
         return Vec::new();
     }
+    // Explorer keeps punctuation inside a filename token. ICU also offers breaks
+    // at hyphens and on either side of an em dash, which can strand a short prefix.
+    // Keep spaces and script-specific boundaries (including Japanese kinsoku).
+    let dash = |c| matches!(c, '-' | '\u{2010}'..='\u{2015}' | '\u{2212}');
+    breaks.lines.retain(|&end| {
+        if end == glyphs.len() {
+            return true;
+        }
+        let left = glyphs[end - 1].chr;
+        let right = glyphs[end].chr;
+        left.is_whitespace()
+            || !(dash(left) || dash(right) || left.is_ascii_graphic() && right.is_ascii_graphic())
+    });
     let mut result = Vec::new();
     let mut start = 0;
     while start < glyphs.len() && result.len() < limit {
@@ -306,7 +319,7 @@ mod tests {
             let context = crate::fonts::test_context();
             context.set_pixels_per_point(density);
             let _ = context.run_ui(Default::default(), |ui| {
-                for separator in ["_", ".", "W"] {
+                for separator in ["_", ".", "W", "-", "–", "—"] {
                     let prefix = format!("A{separator}WWWWWW");
                     let width = ui
                         .painter()
@@ -350,10 +363,10 @@ mod tests {
                 for (name, fits, expected) in [
                     ("North beautiful day", "North beaut", "North "),
                     ("A-Blue River.mp4", "A-Blue Riv", "A-Blue "),
-                    ("A Blue-River.mp4", "A Blue-Riv", "A Blue-"),
-                    ("A-WWWWWWWW.png", "A-WWWWWW", "A-"),
-                    ("A-Dreaming.png", "A-Dream", "A-"),
-                    ("Paris-Seine-night.jpg", "Paris-Seine-ni", "Paris-Seine-"),
+                    ("A Blue-River.mp4", "A Blue-Riv", "A "),
+                    ("A-WWWWWWWW.png", "A-WWWWWW", "A-WWWWWW"),
+                    ("A-Dreaming.png", "A-Dream", "A-Dream"),
+                    ("Paris-Seine-night.jpg", "Paris-Seine-ni", "Paris-Seine-ni"),
                     ("空と「青い海」.jpg", "空と「", "空と"),
                     ("星空、夜の写真.jpg", "星空", "星"),
                 ] {

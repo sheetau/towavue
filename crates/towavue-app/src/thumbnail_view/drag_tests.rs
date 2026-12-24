@@ -1802,7 +1802,11 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
     let rect = card(&output, &name);
     let current_card = card(&output, "source.png");
     let outline = current_card.expand(3.0 / density);
-    let brackets = current_card.expand(indicator::GAP);
+    use egui::emath::GuiRounding;
+    let brackets = current_card
+        .round_to_pixels(density)
+        .expand(((indicator::GAP * density).round() + density.round()) / density);
+    let arms = indicator::bracket_arms(&output);
     assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
         egui::Shape::Rect(r) if r.rect == outline && r.fill == Color32::TRANSPARENT
             && r.stroke == egui::Stroke::new(1.0, crate::chrome::FOREGROUND)
@@ -1813,9 +1817,13 @@ fn unified_target_trial(root: &Path, density: f32, discard: bool) {
         brackets.left_bottom(),
         brackets.right_bottom(),
     ] {
-        assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-            egui::Shape::Path(path) if path.points.len() == 3 && path.points[1].distance(corner) < 0.01)),
-            "resting brackets retain their original inset");
+        assert_eq!(
+            arms.iter()
+                .filter(|arm| arm.expand(0.001).contains(corner))
+                .count(),
+            2,
+            "both arms meet at the expected pixel gap"
+        );
     }
     assert_eq!(context.pixels_per_point(), density);
     for _ in 0..2 {

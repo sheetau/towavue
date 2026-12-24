@@ -1709,13 +1709,7 @@ impl ThumbnailView {
                             let bounds = if item.kind != MediaKind::Audio
                                 && matches!(preview, Some(Ok(_)))
                             {
-                                // Unlike filled rectangles, texture meshes include a pixel center
-                                // on the leading edge and exclude it on the trailing edge. Match
-                                // that coverage at half pixels without rescaling the image.
-                                let edge = |p: egui::Pos2| {
-                                    (p * density - Vec2::splat(0.5)).ceil() / density
-                                };
-                                Rect::from_min_max(edge(rect.min), edge(rect.max))
+                                indicator::texture_bounds(rect, density)
                             } else {
                                 rect
                             };
@@ -1819,13 +1813,15 @@ impl ThumbnailView {
                         towavue_runtime_windows::paint_selection_outline(ui.painter(), rect);
                     }
                     if let Some(index) = selected_index {
-                        let bounds = self.indicator.paint(ui, card_rect(index), origin);
+                        let item = &snapshot.items[index];
+                        let textured = item.kind != MediaKind::Audio
+                            && matches!(self.previews.get(&item.path), Some(Ok(_)));
+                        let bounds = self.indicator.paint(ui, card_rect(index), origin, textured);
                         let width = if grid {
                             indicator::caption_width(bounds.left(), rail.left())
                         } else {
                             indicator::TEXT_WIDTH
                         };
-                        let item = &snapshot.items[index];
                         let (position, name) = if let Some(timeline) = &self.timeline {
                             (
                                 crate::gallery::format_day(timeline.dates[index], language),

@@ -72,7 +72,13 @@ pub fn install_prepared(
 fn set_ui_fonts(context: &egui::Context, fonts: egui::FontDefinitions) {
     // Grid fitting stretches Inter capitals at 13 px. Keep the original
     // outlines for all UI faces, including fallbacks, at every display scale.
-    context.all_styles_mut(|style| style.visuals.text_options.font_hinting = false);
+    context.all_styles_mut(|style| {
+        style.visuals.text_options.font_hinting = false;
+        // Match the within-line metrics of painter text and the capital used
+        // for calibration. Inheriting the widget layout can round the same
+        // glyph to different rows in a horizontal bar and a vertical menu.
+        style.override_text_valign = Some(egui::TextFormat::default().valign);
+    });
     context.set_fonts(fonts);
     context.add_plugin(CapAlignment::default());
 }
@@ -128,9 +134,6 @@ fn definitions_from_data(
     fonts.font_data.insert("inter".into(), primary.into());
     if let Some(mut data) = japanese {
         align_text_baseline(&mut data);
-        // Yu Gothic UI's ideographic midpoint (724/2048 em for 国) is
-        // slightly below Inter's cap midpoint. Center the two ink boxes.
-        data.tweak.y_offset_factor -= 21.0 / 2048.0;
         fonts
             .font_data
             .insert("japanese-fallback".into(), data.into());
@@ -284,6 +287,52 @@ pub fn test_context() -> egui::Context {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn widgets_and_painter_text_share_the_same_ink_bounds() {
+        use crate::chrome::{TEXT_LG, TEXT_MD, TEXT_SM};
+        let context = egui::Context::default();
+        install(&context);
+        context.global_style_mut(crate::chrome::style);
+        for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            context.set_pixels_per_point(density);
+            let _ = context.run_ui(Default::default(), |ui| {
+                let compare = |ui: &mut egui::Ui| {
+                    for size in [TEXT_SM, TEXT_MD, TEXT_LG] {
+                        for label in [
+                            "ギャラリー",
+                            "ピン留め",
+                            "2026年12月25日",
+                            "画像 123",
+                            "Gallery",
+                            "Galería",
+                            "Галерея",
+                        ] {
+                            let reference = ui.painter().layout_no_wrap(
+                                label.into(),
+                                egui::FontId::proportional(size),
+                                egui::Color32::WHITE,
+                            );
+                            let widget =
+                                egui::WidgetText::from(egui::RichText::new(label).size(size))
+                                    .into_galley(
+                                        ui,
+                                        Some(egui::TextWrapMode::Truncate),
+                                        500.0,
+                                        egui::TextStyle::Body,
+                                    );
+                            assert_eq!(
+                                widget.mesh_bounds, reference.mesh_bounds,
+                                "{label} at {size}pt / {density}x"
+                            );
+                        }
+                    }
+                };
+                ui.vertical(compare);
+                ui.horizontal_centered(compare);
+            });
+        }
+    }
 
     #[test]
     fn text_fallbacks_share_the_inter_baseline_in_mixed_labels() {

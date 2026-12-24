@@ -1,6 +1,6 @@
 # Bundled UI fonts
 
-The app embeds Inter for interface text and reads Japanese and other installed text faces from Windows. The baseline sits 745 units below the row center at 2048 units per em, centering Inter's 1490-unit capital height. Each text face uses its own ascent, descent and line gap to align with that baseline. The Japanese fallback moves up by a further 21 units per 2048 em to center the ink of Yu Gothic UI ideographs alongside Inter capitals. These offsets preserve glyph sizes, widths and row heights. At the shared UI sizes, single-line labels also use the rasterized H at the current display scale to resolve pixel rounding. An odd spare pixel goes below the capitals.
+The app embeds Inter for interface text and reads Japanese and other installed text faces from Windows. The baseline sits 745 units below the row center at 2048 units per em, centering Inter's 1490-unit capital height. Each text face uses its own ascent, descent and line gap to align with that baseline. Baseline alignment preserves glyph sizes, widths and row heights. Widgets and directly painted text use the same vertical alignment within each line so the surrounding layout cannot shift a glyph by a pixel. At the shared UI sizes, single-line labels also use the rasterized H at the current display scale to resolve pixel rounding. An odd spare pixel goes below the capitals.
 
 ## Inter
 

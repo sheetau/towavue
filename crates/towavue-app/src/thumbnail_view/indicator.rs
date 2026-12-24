@@ -26,6 +26,14 @@ pub(super) fn caption(
     )
 }
 
+// Unlike filled rectangles, texture meshes include a pixel center on the
+// leading edge and exclude it on the trailing edge. Match that coverage
+// at half pixels without rescaling the image.
+pub(super) fn texture_bounds(rect: Rect, density: f32) -> Rect {
+    let edge = |p: egui::Pos2| (p * density - Vec2::splat(0.5)).ceil() / density;
+    Rect::from_min_max(edge(rect.min), edge(rect.max))
+}
+
 /// One rectangle in content coordinates, independent of keyboard ownership.
 /// Scrolling translates it with the thumbnails; changing selection interpolates
 /// both position and aspect ratio without retaining an outgoing indicator.
@@ -43,13 +51,13 @@ impl Indicator {
         self.snap_frame = None;
     }
 
-    pub fn paint(&mut self, ui: &egui::Ui, target: Rect, origin: egui::Pos2) -> Rect {
+    pub fn paint(&mut self, ui: &egui::Ui, card: Rect, origin: egui::Pos2, textured: bool) -> Rect {
         let time = ui.input(|input| input.time);
         let elapsed = self
             .time
             .map_or(0.0, |last| (time - last).clamp(0.0, 1.0 / 30.0));
         self.time = Some(time);
-        let target = target.translate(-origin.to_vec2()).expand(GAP);
+        let target = card.translate(-origin.to_vec2());
         let frame = ui.ctx().cumulative_frame_nr();
         if self.rect.is_none() || self.viewport != Some(ui.clip_rect().size()) {
             self.viewport = Some(ui.clip_rect().size());
@@ -73,29 +81,96 @@ impl Indicator {
             ui.ctx().request_repaint();
         }
         self.rect = Some(rect);
-        let rect = rect.translate(origin.to_vec2());
+        // Keep interpolation continuous. Snap only in screen space, using the
+        // original card at rest to avoid a round trip across a half-pixel tie.
+        let screen = if rect == target {
+            card
+        } else {
+            rect.translate(origin.to_vec2())
+        };
+        let density = ui.pixels_per_point();
+        let bounds = if textured {
+            texture_bounds(screen, density)
+        } else {
+            use egui::emath::GuiRounding;
+            screen.round_to_pixels(density)
+        };
+        let rect = bounds.expand((GAP * density).round() / density);
+        let length = (5.0 * density).round().max(1.0) / density;
+        let thickness = density.round().max(1.0) / density;
+        let mut mesh = egui::Mesh::default();
         for (corner, direction) in [
             (rect.left_top(), egui::vec2(1.0, 1.0)),
             (rect.right_top(), egui::vec2(-1.0, 1.0)),
             (rect.left_bottom(), egui::vec2(1.0, -1.0)),
             (rect.right_bottom(), egui::vec2(-1.0, -1.0)),
         ] {
-            ui.painter().add(egui::Shape::line(
-                vec![
-                    corner + egui::vec2(direction.x * 5.0, 0.0),
-                    corner,
-                    corner + egui::vec2(0.0, direction.y * 5.0),
-                ],
-                egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
-            ));
+            let outer = corner - direction * thickness;
+            for size in [egui::vec2(length, thickness), egui::vec2(thickness, length)] {
+                mesh.add_colored_rect(
+                    Rect::from_two_pos(outer, outer + size * direction),
+                    crate::chrome::FOREGROUND,
+                );
+            }
         }
+        ui.painter().add(egui::Shape::mesh(mesh));
         rect
     }
 }
 
 #[cfg(test)]
+pub(super) fn bracket_arms(output: &egui::FullOutput) -> Vec<Rect> {
+    let mut arms = Vec::new();
+    for shape in &output.shapes {
+        if let egui::Shape::Mesh(mesh) = &shape.shape
+            && mesh.vertices.len() == 32
+            && mesh
+                .vertices
+                .iter()
+                .all(|v| v.color == crate::chrome::FOREGROUND && v.uv == egui::epaint::WHITE_UV)
+        {
+            for quad in mesh.vertices.as_chunks::<4>().0 {
+                arms.push(Rect::from_two_pos(quad[0].pos, quad[3].pos));
+            }
+        }
+    }
+    arms
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bracket_gap_tracks_the_covered_texels_at_fractional_positions() {
+        for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let context = crate::fonts::test_context();
+            context.set_pixels_per_point(density);
+            let _ = context.run_ui(Default::default(), |ui| {
+                for fraction in [0.0, 0.25, 0.5, 0.75] {
+                    let card = Rect::from_min_max(
+                        egui::pos2(80.0 + fraction, 75.5) / density,
+                        egui::pos2(200.5, 134.0 + fraction) / density,
+                    );
+                    let drawn =
+                        Indicator::default().paint(ui, card, egui::pos2(-2134.77, 45.2), true);
+                    let gap = (GAP * density).round();
+                    let shift = if fraction > 0.5 { 1.0 } else { 0.0 };
+                    for (edge, expected) in [
+                        (drawn.left(), 80.0 + shift - gap),
+                        (drawn.top(), 75.0 - gap),
+                        (drawn.right(), 200.0 + gap),
+                        (drawn.bottom(), 134.0 + shift + gap),
+                    ] {
+                        assert!(
+                            (edge * density - expected).abs() < 0.001,
+                            "{card:?} at {density}x"
+                        );
+                    }
+                }
+            });
+        }
+    }
 
     #[test]
     fn tab_view_restores_its_indicator_without_interpolating_from_another_tab() {
@@ -122,7 +197,7 @@ mod tests {
                     ..Default::default()
                 },
                 |ui| {
-                    drawn = strip.indicator.paint(ui, target, egui::Pos2::ZERO);
+                    drawn = strip.indicator.paint(ui, target, egui::Pos2::ZERO, false);
                 },
             );
             drawn
@@ -202,23 +277,17 @@ mod tests {
                         }
                     },
                 );
-                let corners: Vec<_> = output
-                    .shapes
-                    .iter()
-                    .filter_map(|shape| match &shape.shape {
-                        egui::Shape::Path(path)
-                            if path.points.len() == 3 && path.stroke.width == 1.0 =>
-                        {
-                            Some(path)
-                        }
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(corners.len(), 4, "one persistent set of four corners");
-                for corner in corners {
-                    for pair in corner.points.windows(2) {
-                        assert!((pair[0].distance(pair[1]) - 5.0).abs() < 0.01);
+                let arms = bracket_arms(&output);
+                assert_eq!(arms.len(), 8, "one persistent set of four corners");
+                for arm in arms {
+                    for edge in [arm.left(), arm.right(), arm.top(), arm.bottom()] {
+                        let px = edge * density;
+                        assert!((px - px.round()).abs() < 0.001);
                     }
+                    assert!(
+                        (arm.size().max_elem() * density - (5.0 * density).round()).abs() < 0.001
+                    );
+                    assert!((arm.size().min_elem() * density - density.round()).abs() < 0.001);
                 }
                 output
             };

@@ -1186,7 +1186,10 @@ fn update_session_round_trip_keeps_order_uncommitted_edits_and_paste_until_all_w
     };
     let path = root.join("日本 語.bmp");
     crate::tab_transfer::tests::bitmap(&path);
-    let (mut old, first, second) = host();
+    let (mut old, second, first) = host();
+    // The later-created window was active at restart and should be restored
+    // as the primary window without reordering either window's tabs.
+    old.last_active_window = Some(first);
     let id = attach(&mut old, first, &path, true);
     let app = old.windows.get_mut(&first).expect("first");
     app.image_view.zoom = ZoomMode::Custom(1.75);

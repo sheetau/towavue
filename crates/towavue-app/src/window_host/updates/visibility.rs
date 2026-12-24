@@ -48,6 +48,7 @@ impl HiddenWindows {
     }
 
     pub(super) fn restore(self, host: &mut WindowHost) {
+        let mut foreground = None;
         for hidden in self.windows {
             let Some(app) = host.windows.get_mut(&hidden.key) else {
                 continue;
@@ -76,6 +77,11 @@ impl HiddenWindows {
             }
             window.set_visible(true);
             window.request_redraw();
+            // hide() sorted the active window last.
+            foreground = Some(window.clone());
+        }
+        if let Some(window) = foreground {
+            let _ = towavue_runtime_windows::activate_window(window.as_ref());
         }
     }
 }

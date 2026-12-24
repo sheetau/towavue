@@ -60,7 +60,7 @@ pub(super) struct Snapshot(Vec<Window>);
 impl Snapshot {
     pub(super) fn capture(host: &WindowHost) -> Result<Self> {
         let mut windows = Vec::new();
-        for app in host.windows.values() {
+        for (&key, app) in &host.windows {
             // A deleted document's recovery controls depend on a live Shell
             // transaction. Keep that window open until recovery is resolved.
             if !app.deleted_sources.is_empty() {
@@ -112,6 +112,11 @@ impl Snapshot {
                 });
             }
             windows.push(Window { selected, tabs });
+            // The first window receives the saved placement and the startup
+            // activation request. Preserve peer order and the journal format.
+            if Some(key) == host.last_active_window {
+                windows.rotate_right(1);
+            }
         }
         Ok(Self(windows))
     }

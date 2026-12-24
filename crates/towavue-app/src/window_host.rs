@@ -312,6 +312,7 @@ impl WindowHost {
         {
             self.startup_device = None;
         }
+        let mut foreground = None;
         for app in self
             .windows
             .values_mut()
@@ -321,6 +322,9 @@ impl WindowHost {
                 Ok(()) => {
                     device = app.renderer.as_ref().map(FrameRenderer::graphics_device);
                     if visible {
+                        if foreground.is_none() {
+                            foreground = app.window.clone();
+                        }
                         app.render_ready_launch_image();
                     }
                 }
@@ -331,6 +335,12 @@ impl WindowHost {
                     app.exit_requested = true;
                 }
             }
+        }
+        // Showing a previously hidden HWND may leave it inactive. A restored
+        // batch puts the last active document first. Request focus only once,
+        // after all siblings have been shown, never on later event-loop wakes.
+        if let Some(window) = foreground {
+            let _ = towavue_runtime_windows::activate_window(window.as_ref());
         }
     }
 
@@ -634,11 +644,14 @@ impl WindowHost {
         let moved = started.and_then(|()| self.move_tab(source, destination, request, 0));
         match moved {
             Ok(_) => {
-                self.windows[&destination]
+                let window = self.windows[&destination]
                     .window
                     .as_ref()
-                    .expect("started window")
-                    .set_visible(visible);
+                    .expect("started window");
+                window.set_visible(visible);
+                if visible {
+                    let _ = towavue_runtime_windows::activate_window(window.as_ref());
+                }
                 Ok(destination)
             }
             Err(error) => {

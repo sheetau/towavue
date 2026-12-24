@@ -5,6 +5,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetWindowThreadProcessId, IsIconic, IsWindowVisible, SetForegroundWindow,
 };
 
+/// Pass the caller's foreground permission to a newly launched replacement
+/// or update helper. Windows may refuse or revoke it on subsequent user input.
+pub fn allow_child_activation(child: &std::process::Child) {
+    use windows::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow;
+    // SAFETY: the child handle remains owned by the caller during this call.
+    unsafe {
+        let _ = AllowSetForegroundWindow(child.id());
+    }
+}
+
 /// Best-effort activation on the window's UI thread, without synthetic keyboard input.
 /// Hidden/minimized windows stay unchanged. A refused foreground request is normal;
 /// callers must not undo a completed tab transfer or attempt to steal focus.

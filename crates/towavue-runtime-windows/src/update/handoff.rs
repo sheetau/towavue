@@ -191,6 +191,7 @@ impl UpdateStore {
                 return Err(error);
             }
         };
+        crate::allow_child_activation(&child);
         let mut pending = PendingHandoff {
             child,
             store: self.clone(),

@@ -33,6 +33,9 @@ public static class TowavueReleaseHandoff {
             : "towavue-update-error-v1\n" + owned.Reason + "\n" + owned.Argument + "\n" + owned.Message;
     }
 
+    [DllImport("user32.dll")]
+    static extern bool AllowSetForegroundWindow(int processId);
+
     [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
     static extern SafeFileHandle CreateFileW(string path, uint access, uint share,
         IntPtr security, uint creation, uint flags, IntPtr template);
@@ -231,7 +234,10 @@ public static class TowavueReleaseHandoff {
                     UseShellExecute = false, WorkingDirectory = installation
                 };
                 start.EnvironmentVariables["TOWAVUE_UPDATE_RESULT"] = completed ? "success" : "failed";
-                using (var restarted = Process.Start(start)) { }
+                using (var restarted = Process.Start(start)) {
+                    // A refused request must not change the installation result.
+                    if (restarted != null) AllowSetForegroundWindow(restarted.Id);
+                }
             }
             return completed ? 0 : 20;
         } catch (Exception error) {

@@ -270,7 +270,9 @@ fn run() -> Result<(), Box<dyn Error>> {
                     .env("TOWAVUE_UPDATE_RESULT", "success")
                     .env("TOWAVUE_UPDATE_PREVIEW", "complete");
             }
-            command.spawn().map(|_| ())
+            command.spawn().map(|child| {
+                towavue_runtime_windows::allow_child_activation(&child);
+            })
         });
         if let Err(error) = &result {
             towavue_runtime_windows::show_restart_failure(language, &error.to_string());

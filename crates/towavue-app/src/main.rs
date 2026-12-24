@@ -4806,6 +4806,7 @@ where
     }
 
     fn draw_ui(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
+        hover_help::constrain_width(root.ctx());
         self.begin_transfer_frame(root.ctx());
         self.observe_file_clipboard(root.ctx());
         tab_icons::set(root.ctx(), self.shows_tab_icons());
@@ -15247,25 +15248,23 @@ mod tests {
             assert_eq!(row.bounds(), bounds, "overlay must not change row layout");
             assert_eq!(frame(&mut app, vec![click()]).1.is_empty(), blocked);
             let pos = egui::pos2(200.0, 88.0);
-            let mut tooltip_visible = false;
+            let mut highlighted = false;
             for _ in 0..3 {
                 let (output, actions) = frame(&mut app, vec![egui::Event::PointerMoved(pos)]);
                 assert!(actions.is_empty());
-                tooltip_visible |= output.shapes.iter().any(|shape| {
+                highlighted |= output.shapes.iter().any(|shape| {
+                    matches!(&shape.shape, egui::Shape::Rect(rect)
+                        if rect.rect.contains(pos) && rect.fill == chrome::FLOATING_BACKGROUND)
+                });
+                assert!(!output.shapes.iter().any(|shape| {
                     matches!(&shape.shape, egui::Shape::Text(text)
                         if text.galley.text() == "003.wav"
                             && context.layer_id_at(text.pos).is_some_and(|layer| layer.order == egui::Order::Tooltip))
-                });
-                if blocked {
-                    assert!(
-                        !tooltip_visible,
-                        "no background tooltip for modal overlay {overlay}"
-                    );
-                }
+                }), "playlist rows do not open tooltips");
             }
             if overlay == 1 {
                 assert!(
-                    tooltip_visible,
+                    highlighted,
                     "uncovered rows keep hover feedback while a palette is open"
                 );
             }
@@ -19977,8 +19976,46 @@ mod tests {
                     })
                     .count();
                 if images == if reading { 2 } else { 1 } {
-                    assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                        egui::Shape::Text(text) if text.galley.text().contains(if reading { "1–2 / 3  z-current.png" } else { "2 / 3  a-next.png" }))));
+                    let expected = if reading {
+                        "1–2 / 3  z-current.png"
+                    } else {
+                        "2 / 3  a-next.png"
+                    };
+                    let caption = output
+                        .shapes
+                        .iter()
+                        .find_map(|shape| match &shape.shape {
+                            egui::Shape::Text(text) if text.galley.text().contains(expected) => {
+                                Some(text)
+                            }
+                            _ => None,
+                        })
+                        .expect("image seek caption");
+                    let card = output
+                        .shapes
+                        .iter()
+                        .flat_map(|shape| match &shape.shape {
+                            egui::Shape::Vec(shapes) => shapes.as_slice(),
+                            shape => std::slice::from_ref(shape),
+                        })
+                        .find_map(|shape| match shape {
+                            egui::Shape::Rect(rect)
+                                if rect.rect.contains(caption.pos)
+                                    && (rect.rect.width() - media_preview::SIZE.x - 2.0).abs()
+                                        <= 1.0 =>
+                            {
+                                Some(rect)
+                            }
+                            _ => None,
+                        })
+                        .expect("image preview card");
+                    let left =
+                        card.rect.left() + card.stroke.width + f32::from(hover_help::PADDING);
+                    assert!(
+                        (caption.pos.x - left).abs() <= 1.0,
+                        "{:?} vs {left}",
+                        caption.pos
+                    );
                     break;
                 }
                 assert!(

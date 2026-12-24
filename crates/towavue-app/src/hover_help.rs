@@ -25,6 +25,7 @@ pub fn content<R>(ui: &mut Ui, add: impl FnOnce(&mut Ui) -> R) -> R {
 
 pub fn frame(style: &egui::Style) -> egui::Frame {
     egui::Frame::popup(style)
+        .fill(crate::chrome::SURFACE)
         .inner_margin(PADDING)
         .stroke(egui::Stroke::NONE)
 }
@@ -96,17 +97,9 @@ pub(crate) fn filename_galley(
     width: f32,
     rows: usize,
     size: f32,
+    line_gap: f32,
 ) -> std::sync::Arc<egui::Galley> {
     let width = width.max(1.0);
-    let job = |text| {
-        let mut job =
-            egui::text::LayoutJob::simple(text, egui::FontId::proportional(size), color, width);
-        // The last visible row can use its full width before the ellipsis.
-        job.wrap.break_anywhere = true;
-        job.wrap.max_rows = rows;
-        job.wrap.overflow_character = Some('…');
-        job
-    };
     let mut wrapped = String::new();
     let mut soft_rows = Vec::new();
     let mut line = 0;
@@ -131,6 +124,18 @@ pub(crate) fn filename_galley(
         }
         line += 1;
     }
+    let font = egui::FontId::proportional(size);
+    let line_height = (line_gap > 0.0 && line > 1)
+        .then(|| ui.fonts_mut(|fonts| fonts.row_height(&font)) + line_gap);
+    let job = |text| {
+        let mut job = egui::text::LayoutJob::simple(text, font.clone(), color, width);
+        job.sections[0].format.line_height = line_height;
+        // The last visible row can use its full width before the ellipsis.
+        job.wrap.break_anywhere = true;
+        job.wrap.max_rows = rows;
+        job.wrap.overflow_character = Some('…');
+        job
+    };
     if soft_rows.is_empty() {
         return ui.painter().layout_job(job(text));
     }
@@ -146,7 +151,15 @@ pub(crate) fn filename_galley(
 }
 
 pub fn filename(ui: &Ui, text: String, width: f32) -> std::sync::Arc<egui::Galley> {
-    filename_galley(ui, text, ui.visuals().text_color(), width, 4, TEXT_SIZE)
+    filename_galley(
+        ui,
+        text,
+        ui.visuals().text_color(),
+        width,
+        4,
+        TEXT_SIZE,
+        1.0,
+    )
 }
 
 pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
@@ -157,6 +170,7 @@ pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
         ui.available_width(),
         usize::MAX,
         TEXT_SIZE,
+        0.0,
     );
     ui.add(egui::Label::new(galley));
 }
@@ -171,10 +185,7 @@ pub trait HoverHelp {
 
 impl HoverHelp for Response {
     fn help_path(self, path: &std::path::Path) -> Self {
-        self.help_ui(|ui| {
-            ui.set_max_width(ui.spacing().tooltip_width);
-            show_full_name(ui, path.display().to_string());
-        })
+        self.help_ui(|ui| show_full_name(ui, path.display().to_string()))
     }
 
     fn help_text(self, text: impl Into<WidgetText>) -> Self {
@@ -204,18 +215,39 @@ impl HoverHelp for Response {
 }
 
 fn text_content(ui: &mut Ui, text: impl Into<WidgetText>) {
-    ui.set_max_width(ui.spacing().tooltip_width);
     ui.label(text);
 }
 
+fn max_width(ctx: &egui::Context) -> f32 {
+    // An unbroken run can overhang egui's wrap width by part of a glyph.
+    // Leave one em and a gutter outside the wider of the two help frames.
+    let style = ctx.global_style();
+    let margin = egui::Frame::popup(&style)
+        .total_margin()
+        .sum()
+        .x
+        .max(frame(&style).total_margin().sum().x);
+    (ctx.content_rect().width() - margin - TEXT_SIZE - 2.0 * f32::from(PADDING)).max(1.0)
+}
+
+pub fn constrain_width(ctx: &egui::Context) {
+    // egui also shows its own help for some controls and elided labels.
+    let width = max_width(ctx).min(egui::style::Spacing::default().tooltip_width);
+    if ctx.global_style().spacing.tooltip_width != width {
+        ctx.global_style_mut(|style| style.spacing.tooltip_width = width);
+    }
+}
+
 fn show(response: &Response, above: bool, content: impl FnOnce(&mut Ui)) {
-    if response
-        .ctx
-        .input(|input| !input.raw.hovered_files.is_empty())
-    {
+    let open = response.is_tooltip_open();
+    // A new tooltip's sizing pass can briefly cover its source at a window
+    // edge. Keep the source in control of the press, including long holds.
+    if response.ctx.input(|input| {
+        !input.raw.hovered_files.is_empty()
+            || (!open && (input.pointer.any_down() || input.pointer.any_pressed()))
+    }) {
         return;
     }
-    let open = response.is_tooltip_open();
     let own_layer = egui::LayerId::new(egui::Order::Tooltip, Tooltip::tooltip_id(response.id, 0));
     // Help belongs to the visible source, not an unclipped rect or a path toward the popup.
     // Its own large tooltip may cover the source without ending the hover.
@@ -233,35 +265,23 @@ fn show(response: &Response, above: bool, content: impl FnOnce(&mut Ui)) {
         return;
     }
     if Tooltip::should_show_tooltip(response, false) {
-        let mut tooltip = Tooltip::for_widget(response);
-        tooltip.popup = tooltip
-            .popup
-            .frame(frame(&response.ctx.global_style()).fill(crate::chrome::SURFACE));
-        let content = |ui: &mut Ui| {
-            self::content(ui, content);
-        };
+        let style = response.ctx.global_style();
+        let width = max_width(&response.ctx).min(style.spacing.tooltip_width);
+        let mut tooltip = Tooltip::for_widget(response).width(width);
+        tooltip.popup = tooltip.popup.frame(frame(&style));
         if above {
-            // A bottom-bar label can be much narrower than its full-path help.
-            // Keep the popup above it instead of letting fallback placement cover the source.
-            let width = response
-                .ctx
-                .global_style()
-                .spacing
-                .tooltip_width
-                .min((response.ctx.content_rect().width() - 16.0).max(1.0));
+            // Keep full paths above the bottom bar even when they wrap.
             tooltip.popup = tooltip
                 .popup
                 .align(egui::RectAlign::TOP_START)
-                .align_alternatives(&[egui::RectAlign::TOP_END])
-                .width(width);
-            tooltip.show(|ui| {
-                ui.spacing_mut().tooltip_width = width;
-                ui.set_max_width(width);
-                content(ui);
-            });
-        } else {
-            tooltip.show(content);
+                .align_alternatives(&[egui::RectAlign::TOP_END]);
         }
+        tooltip.show(|ui| {
+            ui.spacing_mut().tooltip_width = width;
+            ui.set_max_width(width);
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            self::content(ui, content);
+        });
     }
 }
 
@@ -340,6 +360,7 @@ mod tests {
                             width,
                             rows,
                             TEXT_SIZE,
+                            0.0,
                         );
                         assert_eq!(galley.rows.len(), rows);
                         assert_eq!(galley.rows[0].text(), prefix);
@@ -388,6 +409,7 @@ mod tests {
                         width,
                         usize::MAX,
                         TEXT_SIZE,
+                        0.0,
                     );
                     assert_eq!(galley.text(), text);
                     assert!(galley.rows[0].ends_with_newline);
@@ -417,6 +439,13 @@ mod tests {
                 for text in ["A long file name ".repeat(50), "長いファイル名".repeat(50)] {
                     let galley = filename(ui, text, 100.0);
                     assert_eq!(galley.rows.len(), 4);
+                    let normal = ui.fonts_mut(|fonts| {
+                        fonts.row_height(&egui::FontId::proportional(TEXT_SIZE))
+                    });
+                    assert_eq!(
+                        galley.job.sections[0].format.line_height,
+                        Some(normal + 1.0)
+                    );
                     assert!(galley.elided);
                     assert!(galley.size().x <= 100.0 + 1.0 / density);
                     assert!(
@@ -468,6 +497,71 @@ mod tests {
                 .count();
         }
         assert_eq!(descriptions, 1);
+    }
+
+    #[test]
+    fn long_help_wraps_inside_the_window_and_recovers_width_after_resize() {
+        for density in [1.0, 1.25, 2.0] {
+            for kind in 0..4 {
+                let context = crate::fonts::test_context();
+                context.set_pixels_per_point(density);
+                context.global_style_mut(|style| style.interaction.tooltip_delay = 0.0);
+                let name = format!(r"C:\Pictures\長い名前\{}.png", "WWW".repeat(19));
+                let source =
+                    egui::Rect::from_min_size(egui::pos2(160.0, 270.0), egui::vec2(48.0, 20.0));
+                let id = egui::Id::new("long-help");
+                let mut time = 0.0;
+                for width in [220.0, 800.0, 420.0] {
+                    let screen =
+                        egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 560.0));
+                    let mut draw = || {
+                        time += 0.1;
+                        context.run_ui(
+                            egui::RawInput {
+                                screen_rect: Some(screen),
+                                time: Some(time),
+                                events: vec![egui::Event::PointerMoved(source.center())],
+                                ..Default::default()
+                            },
+                            |ui| {
+                                constrain_width(ui.ctx());
+                                let response = ui.interact(source, id, egui::Sense::hover());
+                                match kind {
+                                    0 => response.help_text(name.as_str()),
+                                    1 => response.help_path(std::path::Path::new(&name)),
+                                    2 => response
+                                        .help_ui_above(|ui| show_full_name(ui, name.clone())),
+                                    _ => response.on_hover_text(name.as_str()),
+                                };
+                            },
+                        )
+                    };
+                    for _ in 0..5 {
+                        draw();
+                    }
+                    let output = draw();
+                    let text = output
+                        .shapes
+                        .iter()
+                        .find_map(|shape| match &shape.shape {
+                            egui::Shape::Text(text) if text.galley.text() == name => Some(text),
+                            _ => None,
+                        })
+                        .expect("full tooltip text");
+                    assert!(!text.galley.elided && text.galley.rows.len() > 1);
+                    let bounds = egui::AreaState::load(&context, Tooltip::tooltip_id(id, 0))
+                        .expect("tooltip area")
+                        .rect();
+                    assert!(
+                        bounds.left() >= -0.5 && bounds.right() <= width + 0.5,
+                        "kind={kind} density={density} width={width} bounds={bounds:?}"
+                    );
+                    if width > 500.0 {
+                        assert!(bounds.width() > 220.0);
+                    }
+                }
+            }
+        }
     }
 
     #[test]

@@ -615,7 +615,11 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String, ax
             .clamp(screen.min, (screen.max - size).max(screen.min)),
         size,
     );
-    let content = outer - frame.total_margin();
+    // Pointer and eased scroll positions can both be fractional. Center the
+    // label on the same physical edges as the tooltip background.
+    use egui::emath::GuiRounding as _;
+    let content = outer.round_to_pixels(ui.ctx().pixels_per_point()) - frame.total_margin();
     painter.add(frame.paint(content));
-    painter.galley(content.min, galley, chrome::FOREGROUND);
+    let pos = content.center() - galley.size() * 0.5;
+    painter.galley(pos, galley, chrome::FOREGROUND);
 }

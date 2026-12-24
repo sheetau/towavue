@@ -6,7 +6,8 @@ use std::time::{Duration, SystemTime};
 use egui::RichText;
 use towavue_core::{FolderSnapshot, MediaKind};
 
-use crate::hover_help::HoverHelp;
+const ROW_HEIGHT: f32 = 32.0;
+const ROW_PITCH: f32 = ROW_HEIGHT + crate::chrome::ITEM_GAP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DurationRequest {
@@ -133,7 +134,7 @@ impl Playlist {
             bottom: 0,
         };
         egui::Frame::new().inner_margin(margin).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
             ui.visuals_mut().clip_rect_margin = 0.0;
             // The scrollbar is part of the list's wheel ownership too.
             self.scroll_rect = Some(ui.available_rect_before_wrap().intersect(ui.clip_rect()));
@@ -143,7 +144,7 @@ impl Playlist {
                 && ui.memory(|memory| memory.has_focus(*id))
                 && let Some(mut index) = items.iter().position(|item| &item.path == path)
             {
-                let page = (ui.available_height() / 32.0).floor().max(1.0) as usize;
+                let page = ((ui.available_height() + crate::chrome::ITEM_GAP) / ROW_PITCH).floor().max(1.0) as usize;
                 ui.input_mut(|input| {
                     input.events.retain(|event| {
                         let egui::Event::Key {
@@ -209,7 +210,7 @@ impl Playlist {
                 })
                 .auto_shrink([false, false]);
             let keyboard_offset =
-                crate::list_navigation::unfocused_scroll(ui, "audio_playlist", 32.0);
+                crate::list_navigation::unfocused_scroll(ui, "audio_playlist", ROW_PITCH);
             if let Some(offset) = keyboard_offset {
                 self.wheel.clear();
                 scroll = scroll.vertical_scroll_offset(offset);
@@ -217,10 +218,10 @@ impl Playlist {
                 self.wheel.clear();
                 if let Some(index) = reveal.or_else(|| focus.map(|(_, index)| index)) {
                     let offset = self.scroll_offset;
-                    let row_top = 8.0 + index as f32 * 32.0;
+                    let row_top = 8.0 + index as f32 * ROW_PITCH;
                     let top = if index == 0 { 0.0 } else { row_top };
                     let height = ui.available_height();
-                    let bottom = row_top + 32.0 + if index + 1 == items.len() { 8.0 } else { 0.0 };
+                    let bottom = row_top + ROW_HEIGHT + if index + 1 == items.len() { 8.0 } else { 0.0 };
                     let offset = if top < offset {
                         top
                     } else if bottom > offset + height {
@@ -253,7 +254,7 @@ impl Playlist {
                 .unwrap_or(0.0)
                 .max(measure("0:00".into()));
             let output =
-                scroll.show_rows_padded_styled(ui, 32.0, items.len(), [8.0, 8.0], |ui, rows| {
+                scroll.show_rows_padded_styled(ui, ROW_HEIGHT, items.len(), [8.0, 8.0], |ui, rows| {
                     for index in rows {
                         let item = items[index];
                         self.visible.push(item.path.clone());
@@ -276,7 +277,7 @@ impl Playlist {
                                     crate::chrome::flat_buttons(ui);
                                     let background = ui.painter().add(egui::Shape::Noop);
                                     let response = ui.add_sized(
-                                        egui::vec2(ui.available_width(), 32.0),
+                                        egui::vec2(ui.available_width(), ROW_HEIGHT),
                                         egui::Button::selectable(
                                             false,
                                             egui::Atoms::default(),
@@ -327,20 +328,14 @@ impl Playlist {
                                             egui::Shape::rect_filled(
                                                 response.rect,
                                                 3,
-                                                crate::chrome::SURFACE_HOVER,
+                                                crate::chrome::FLOATING_BACKGROUND,
                                             ),
                                         );
                                     }
                                     response
                                 },
                             )
-                            .inner
-                            .help_ui(|ui| {
-                                ui.set_max_width(
-                                    (ui.ctx().viewport_rect().width() - 32.0).clamp(1.0, 400.0),
-                                );
-                                crate::hover_help::show_full_name(ui, name.clone());
-                            });
+                            .inner;
                         if reveal == Some(index) {
                             response.request_focus();
                         }
@@ -716,7 +711,7 @@ mod tests {
                     Vec2::new(300.0, 32.0),
                 );
                 let backgrounds = |output: &egui::FullOutput| {
-                    output.shapes.iter().filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER && rect.rect.intersects(row))).count()
+                    output.shapes.iter().filter(|shape| matches!(&shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::FLOATING_BACKGROUND && rect.rect.intersects(row))).count()
                 };
                 assert_eq!(backgrounds(&output), 0, "current row is text-only");
                 frame(&mut playlist, &snapshot, Some(row.center()));
@@ -1171,10 +1166,10 @@ mod tests {
                         frame(&mut playlist, events);
                         let output = frame(&mut playlist, vec![]);
                         assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                            Shape::Rect(rect) if rect.rect == row && rect.fill == crate::chrome::SURFACE_HOVER)),
+                            Shape::Rect(rect) if rect.rect == row && rect.fill == crate::chrome::FLOATING_BACKGROUND)),
                             "hover bounds: density={density}, width={width}, index={index}, held={held}, row={row:?}, fills={:?}",
                             output.shapes.iter().filter_map(|shape| match &shape.shape {
-                                Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER => Some(rect.rect), _ => None
+                                Shape::Rect(rect) if rect.fill == crate::chrome::FLOATING_BACKGROUND => Some(rect.rect), _ => None
                             }).collect::<Vec<_>>());
                         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape,
                             Shape::Rect(rect) if rect.rect.intersects(row.shrink(2.0)) && rect.stroke.width > 0.0)),
@@ -1286,7 +1281,7 @@ mod tests {
             assert!(texts.len() < 12, "only visible rows should be laid out");
             assert_eq!(texts[0].galley.job.text, "z-first.wav");
             assert_eq!(texts[1].galley.job.text, "a-current.wav");
-            assert_eq!(texts[1].pos.y - texts[0].pos.y, 32.0);
+            assert_eq!(texts[1].pos.y - texts[0].pos.y, 34.0);
             assert_eq!(texts[0].fallback_color, crate::chrome::MUTED);
             assert_eq!(texts[1].fallback_color, crate::chrome::FOREGROUND);
             assert_eq!(texts[2].galley.rows.len(), 1);
@@ -1339,7 +1334,7 @@ mod tests {
             );
             assert!(
                 !focused.shapes.iter().any(|shape| matches!(
-                    &shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::SURFACE_HOVER
+                    &shape.shape, Shape::Rect(rect) if rect.fill == crate::chrome::FLOATING_BACKGROUND
                 )),
                 "keyboard focus keeps white text without a hover background"
             );
@@ -1364,12 +1359,17 @@ mod tests {
             for _ in 0..5 {
                 output = frame(vec![]).0;
             }
-            let tooltip = self::texts(&output)
+            let name = crate::display_name(&snapshot.items[3].path);
+            let matches: Vec<_> = self::texts(&output)
                 .into_iter()
-                .find(|text| text.galley.job.text == crate::display_name(&snapshot.items[3].path))
-                .expect("tooltip contains the entire filename");
-            assert!(tooltip.pos.x >= 0.0);
-            assert!(tooltip.pos.x + tooltip.galley.size().x <= width);
+                .filter(|text| text.galley.job.text == name)
+                .collect();
+            assert_eq!(
+                matches.len(),
+                1,
+                "hover must not duplicate the truncated row in a tooltip"
+            );
+            assert!(matches[0].galley.elided);
             frame(vec![Event::PointerGone]);
             frame(vec![Event::PointerMoved(egui::pos2(width / 2.0, 30.0))]);
             frame(vec![Event::MouseWheel {
@@ -1600,7 +1600,7 @@ mod tests {
                 .expect("row number")
                 .parse()
                 .expect("number");
-            index as f32 * 32.0 + baseline - row.pos.y
+            index as f32 * ROW_PITCH + baseline - row.pos.y
         };
         let inside = egui::pos2(300.0, 80.0);
         let outside = egui::pos2(300.0, 260.0);
@@ -1738,7 +1738,7 @@ mod tests {
         for _ in 0..3 {
             frame(&mut first);
         }
-        first.scroll_offset = 1280.0;
+        first.scroll_offset = 40.0 * ROW_PITCH;
         let before = frame(&mut first);
         first.suspend();
         assert!(
@@ -1751,17 +1751,17 @@ mod tests {
         }
         assert_eq!(second.scroll_offset, 0.0);
         let after = frame(&mut first);
-        assert_eq!(first.scroll_offset, 1280.0);
+        assert_eq!(first.scroll_offset, 40.0 * ROW_PITCH);
         assert!(
             texts(&after)
                 .iter()
                 .any(|text| text.galley.job.text == "track-40.wav")
         );
-        second.scroll_offset = 2560.0;
+        second.scroll_offset = 80.0 * ROW_PITCH;
         frame(&mut second);
         frame(&mut first);
         frame(&mut second);
-        assert_eq!(second.scroll_offset, 2560.0);
+        assert_eq!(second.scroll_offset, 80.0 * ROW_PITCH);
         first.clear();
         frame(&mut first);
         assert_eq!(first.scroll_offset, 0.0);

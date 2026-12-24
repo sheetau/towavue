@@ -172,10 +172,19 @@ fn replacing_media_between_press_and_release_does_not_control_the_new_track() {
 
 #[test]
 fn tab_card_bridge_transport_clicks_and_progress_keep_layout_and_ownership() {
+    let Some(_) = crate::tests::isolated_test_root(
+        "preview_transport::tests::tab_card_bridge_transport_clicks_and_progress_keep_layout_and_ownership",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    app.media_kind = Some(MediaKind::Video);
+    app.thumbnail_view_open = true;
     for density in [1.0, 1.25, 2.0] {
         for kind in [MediaKind::Audio, MediaKind::Video] {
             let context = fonts::test_context();
             context.set_pixels_per_point(density);
+            app.ui_context = Some(context.clone());
             let source =
                 egui::Rect::from_min_size(egui::pos2(220.0, 20.0), egui::vec2(100.0, 24.0));
             let transport = Transport {
@@ -251,6 +260,12 @@ fn tab_card_bridge_transport_clicks_and_progress_keep_layout_and_ownership() {
                                 })
                                 .map(|shown| (shown.response.rect, shown.inner));
                         });
+                        // The underlying video runs after the top bar even while Folder
+                        // view covers it. It must not cancel the card's pointer capture.
+                        let viewport = ui.max_rect().with_min_y(source.bottom());
+                        let surface =
+                            ui.interact(viewport, "video".into(), egui::Sense::click_and_drag());
+                        app.update_video_view(ui, &surface, viewport, (600, 356));
                     },
                 );
                 (result, output)

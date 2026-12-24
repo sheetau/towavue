@@ -657,6 +657,8 @@ fn image_tab_card_clicks_keep_card_open_for_animation_reading_and_background() {
                     app.media_generation = 8;
                     app.media_sequence = 8;
                 }
+                // Exercise both the active and retained cards over Folder view too.
+                app.thumbnail_view_open = grow;
                 let foreground = app.tabs.active_id();
                 let mut time = 0.0;
                 let mut frame = |app: &mut App, events| {

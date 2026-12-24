@@ -115,14 +115,7 @@ fn gallery_and_thumbnail_view_durations_are_centered_and_audio_pixels_are_tinted
                         assert!((inset.size() - text.galley.size()).length() < 0.001);
                         assert!((inset.left() - text.pos.x).abs() < 0.001);
                         let font = &text.galley.job.sections[0].format.font_id;
-                        assert_eq!(
-                            font.size,
-                            if gallery {
-                                crate::chrome::TEXT_MD
-                            } else {
-                                crate::chrome::TEXT_SM
-                            }
-                        );
+                        assert_eq!(font.size, crate::chrome::TEXT_SM);
                         let cap = context.fonts_mut(|fonts| {
                             fonts.layout_no_wrap("H".into(), font.clone(), Color32::WHITE)
                         });
@@ -216,7 +209,7 @@ fn gallery_diagonal_and_duration_placement_balance_extreme_aspect_ratios() {
             assert!((image.size().length() - layout::DIAMETER * scale).abs() < 0.001);
             assert_eq!(image.center(), cell.center());
             for badge_size in [egui::vec2(32.0, 17.0), egui::vec2(78.0, 17.0)] {
-                let badge = duration_background(image, badge_size, true);
+                let badge = duration_background(image, badge_size);
                 assert!(badge.left() >= cell.center().x && badge.top() >= cell.center().y);
                 // A long badge may enter the gutter, but never the next cell.
                 assert!(cell.expand(GALLERY_GAP / 2.0).contains_rect(badge));
@@ -385,7 +378,7 @@ fn gallery_video_geometry_excludes_transparent_padding_and_preserves_black_pixel
         height: 8,
         rgba: std::sync::Arc::new(rgba),
     };
-    let uv = gallery_video_uv(&image);
+    let uv = video_thumbnail_uv(&image);
     assert_eq!(
         uv,
         Rect::from_min_max(egui::pos2(4.0 / 12.0, 0.0), egui::pos2(7.0 / 12.0, 1.0))

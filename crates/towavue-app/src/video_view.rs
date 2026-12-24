@@ -90,11 +90,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let viewport = response.rect;
         let mut displayed = full.size();
         image_scroll::clamp(&mut self.image_view, displayed, viewport.size());
-        if !self.view_wheel_allowed(ui.ctx()) {
-            self.cancel_view_drag();
-            return;
-        }
-        if self.view_drag.is_none() && !ui.input(|input| input.pointer.any_down()) {
+        if self.view_wheel_allowed(ui.ctx())
+            && self.view_drag.is_none()
+            && !ui.input(|input| input.pointer.any_down())
+        {
             for (pointer, zoom) in wheel_input::video_zoom_events(ui.ctx(), response) {
                 let before = egui::vec2(self.image_view.pan.0, self.image_view.pan.1);
                 let center = viewport.center() + before;
@@ -107,8 +106,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 image_scroll::clamp(&mut self.image_view, displayed, viewport.size());
             }
         }
-        if !self.view_input_allowed(ui.ctx()) {
-            self.cancel_view_drag();
+        // The covered video cannot pan, but the tab card above Folder view
+        // may own a seek that must survive until pointer release.
+        if !self.view_drag_allowed(ui.ctx()) {
             return;
         }
         let pointer = ui.input(|input| input.pointer.hover_pos());

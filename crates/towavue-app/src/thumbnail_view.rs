@@ -89,7 +89,7 @@ fn gallery_thumbnail(cell: Rect, size: Vec2, scale: f32) -> Rect {
     )
 }
 
-fn gallery_video_uv(image: &towavue_runtime_windows::PreviewImage) -> Rect {
+pub(crate) fn video_thumbnail_uv(image: &towavue_runtime_windows::PreviewImage) -> Rect {
     // Shared video previews contain transparent padding. Exclude it only for
     // thumbnail geometry; opaque black source pixels stay intact.
     let mut bounds = Rect::NOTHING;
@@ -753,7 +753,7 @@ impl ThumbnailView {
                 let image = media.image;
                 if MediaKind::from_path(&preview.path) == Some(MediaKind::Video) {
                     self.gallery_video_uvs
-                        .insert(preview.path.clone(), gallery_video_uv(&image));
+                        .insert(preview.path.clone(), video_thumbnail_uv(&image));
                 }
                 let texture = crate::image_color::load_thumbnail(
                     context,
@@ -867,12 +867,14 @@ impl ThumbnailView {
                 }
             }
             crate::media_preview::thumbnail_divider(ui);
-            crate::media_preview::caption(ui, |ui| {
-                ui.add(
-                    egui::Label::new(caption)
-                        .truncate()
-                        .show_tooltip_when_elided(false),
-                );
+            ui.with_layout(egui::Layout::top_down(egui::Align::Min), |ui| {
+                crate::media_preview::caption(ui, |ui| {
+                    ui.add(
+                        egui::Label::new(caption)
+                            .truncate()
+                            .show_tooltip_when_elided(false),
+                    );
+                });
             });
         });
     }
@@ -1757,13 +1759,7 @@ impl ThumbnailView {
                                     thumbnail_tint(item.kind),
                                 );
                                 if let Some(duration) = duration {
-                                    draw_duration(
-                                        ui,
-                                        rect,
-                                        *duration,
-                                        crate::chrome::TEXT_SM,
-                                        true,
-                                    );
+                                    draw_duration(ui, rect, *duration);
                                 }
                             }
                             _ if deleted => {
@@ -2146,7 +2142,7 @@ impl ThumbnailView {
                                 thumbnail_tint(kind),
                             );
                             if let Some(duration) = duration {
-                                draw_gallery_duration(ui, image_rect, *duration);
+                                draw_duration(ui, image_rect, *duration);
                             }
                         }
                         Some(Err(_)) => {
@@ -2353,33 +2349,22 @@ fn thumbnail_view_label(path: &Path, deleted: bool, language: localization::Lang
     }
 }
 
-fn draw_gallery_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
-    draw_duration(ui, rect, duration, crate::chrome::TEXT_MD, true);
-}
-
-fn duration_background(rect: Rect, size: Vec2, gallery: bool) -> Rect {
+fn duration_background(rect: Rect, size: Vec2) -> Rect {
     let origin = rect.right_bottom() - Vec2::splat(4.0) - size;
-    Rect::from_min_size(
-        if gallery {
-            origin.max(rect.center())
-        } else {
-            origin
-        },
-        size,
-    )
+    Rect::from_min_size(origin.max(rect.center()), size)
 }
 
-fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration, font_size: f32, gallery: bool) {
+fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
     let galley = ui.painter().layout_no_wrap(
         format_time(media_time(duration)),
-        FontId::proportional(font_size),
+        FontId::proportional(crate::chrome::TEXT_SM),
         crate::chrome::FOREGROUND,
     );
     let padding = Vec2::new(4.0, 2.0);
     let size = galley.size() + 2.0 * padding;
-    let background = duration_background(rect, size, gallery);
+    let background = duration_background(rect, size);
     // Very thin thumbnails may place the badge beyond the image, within its cell.
-    let painter = ui.painter_at(if gallery { ui.clip_rect() } else { rect });
+    let painter = ui.painter();
     painter.rect_filled(
         background,
         crate::chrome::RADIUS_XS,

@@ -8,7 +8,7 @@ pub(super) struct FilePreview {
     loader: PreviewLoader,
     generation: u64,
     path: Option<PathBuf>,
-    texture: Option<Result<TextureHandle, String>>,
+    texture: Option<Result<(TextureHandle, egui::Rect), String>>,
 }
 
 impl FilePreview {
@@ -72,12 +72,20 @@ impl FilePreview {
             return false;
         }
         self.texture = Some(result.map(|preview| {
-            crate::image_color::load_thumbnail(
+            let kind = MediaKind::from_path(path);
+            // Fit the video frame, not the transparent canvas added by the shared cache.
+            let uv = if kind == Some(MediaKind::Video) {
+                crate::thumbnail_view::video_thumbnail_uv(&preview.image)
+            } else {
+                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0))
+            };
+            let texture = crate::image_color::load_thumbnail(
                 context,
                 "picker-file-preview".into(),
                 crate::image_color::preview_color_image(&preview.image),
-                MediaKind::from_path(path),
-            )
+                kind,
+            );
+            (texture, uv)
         }));
         true
     }
@@ -113,7 +121,7 @@ pub(super) fn reserve(ui: &mut Ui, column: f32) -> (egui::Rect, egui::Response) 
 pub(super) fn paint(
     ui: &mut Ui,
     path: Option<&Path>,
-    texture: Option<&Result<TextureHandle, String>>,
+    texture: Option<&Result<(TextureHandle, egui::Rect), String>>,
     slot: Option<(egui::Rect, egui::Response)>,
 ) {
     let (Some(path), Some((rect, response))) = (path, slot) else {
@@ -135,8 +143,8 @@ pub(super) fn paint(
     });
     let painter = ui.painter().with_clip_rect(rect);
     match texture {
-        Some(Ok(texture)) => {
-            let size = texture.size_vec2();
+        Some(Ok((texture, uv))) => {
+            let size = texture.size_vec2() * uv.size();
             let height = rect.height().min(rect.width());
             let kind = MediaKind::from_path(path);
             let fitted = if kind == Some(MediaKind::Audio) {
@@ -151,7 +159,7 @@ pub(super) fn paint(
                 &column,
                 texture.id(),
                 egui::Rect::from_center_size(rect.center(), fitted),
-                egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                *uv,
                 rect,
                 egui::CornerRadius {
                     ne: radius,
@@ -208,7 +216,10 @@ mod tests {
                 paint(
                     ui,
                     Some(&PathBuf::from(format!("preview.{kind}"))),
-                    Some(&Ok(texture.clone())),
+                    Some(&Ok((
+                        texture.clone(),
+                        egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)),
+                    ))),
                     Some(area),
                 );
             });
@@ -431,7 +442,7 @@ mod tests {
                 "-f",
                 "lavfi",
                 "-i",
-                "testsrc2=s=80x60:r=10",
+                "testsrc2=s=60x80:r=10",
                 "-f",
                 "lavfi",
                 "-i",
@@ -522,11 +533,27 @@ mod tests {
                 .expect("completed")
                 .as_ref()
                 .expect("decoded")
+                .0
                 .id();
             let generation = preview.generation;
             let output = frame(&mut app, vec![]);
-            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
-                egui::Shape::Mesh(mesh) if mesh.texture_id == texture)));
+            let bounds = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
+                        Some(mesh.calc_bounds())
+                    }
+                    _ => None,
+                })
+                .expect("decoded preview");
+            if index == 1 {
+                assert!(
+                    (bounds.height() - crate::media_preview::SIZE.y).abs() <= 1.0,
+                    "{bounds:?}"
+                );
+                assert!((bounds.aspect_ratio() - 0.75).abs() < 0.02, "{bounds:?}");
+            }
             assert_eq!(
                 app.palette.preview.as_ref().expect("preview").generation,
                 generation

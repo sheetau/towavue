@@ -23,6 +23,7 @@ pub(super) fn caption(
         width,
         rows,
         crate::chrome::TEXT_SM,
+        0.0,
     )
 }
 

@@ -408,6 +408,7 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
         let button_rect =
             egui::Rect::from_min_max(egui::pos2(160.0, 180.0), egui::pos2(300.0, 220.0));
         let position = button_rect.center();
+        let anchor_y = 200.0 + 0.35 / density;
         let frame = |events| {
             let mut clicked = false;
             let output = context.run_ui(
@@ -426,7 +427,7 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
                     show_label(
                         ui,
                         "label".into(),
-                        egui::pos2(300.0, 200.0),
+                        egui::pos2(300.0, anchor_y),
                         "September 2026".into(),
                         1,
                     );
@@ -451,7 +452,26 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
                 chrome::FOREGROUND,
             )
         });
-        let delta = (text.pos.y + reference.mesh_bounds.center().y - position.y) * density;
+        let surface = output
+            .shapes
+            .iter()
+            .find_map(|s| {
+                let shape = match &s.shape {
+                    egui::Shape::Vec(shapes) => shapes.last()?,
+                    other => other,
+                };
+                match shape {
+                    egui::Shape::Rect(r)
+                        if r.fill == chrome::SURFACE && r.rect.contains(position) =>
+                    {
+                        Some(r.rect)
+                    }
+                    _ => None,
+                }
+            })
+            .expect("shared tooltip surface");
+        assert!((surface.center().y - anchor_y).abs() <= 0.51 / density);
+        let delta = (text.pos.y + reference.mesh_bounds.center().y - surface.center().y) * density;
         assert!(
             (-0.51..=0.01).contains(&delta),
             "capital height, not the descender in September, defines the baseline"

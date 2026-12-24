@@ -307,15 +307,21 @@ fn check_menu_geometry(root: &Path, density: f32, size: egui::Vec2) {
         }
         let output = frame(&mut app, size, vec![]);
         let bounds = popup_bounds(&output);
-        assert_eq!(
-            bounds.len(),
-            if delta == egui::Vec2::ZERO { 1 } else { 2 },
-            "menu plus the held direction label: {bounds:?}"
-        );
+        assert_eq!(bounds.len(), 1, "menu bounds: {bounds:?}");
         if delta != egui::Vec2::ZERO {
+            let context = app.ui_context.as_ref().expect("context");
+            let drag = context
+                .data(|data| data.get_temp::<State>(state_id()))
+                .expect("state")
+                .drag
+                .expect("drag");
+            let label = context
+                .read_response(drag.id.with("drag-section-help"))
+                .expect("direction help")
+                .rect;
             assert!(
-                bounds[1].left() > origin.x && bounds[1].top() < bounds[0].top(),
-                "direction help stays beside the opener, above its menu: {bounds:?}"
+                label.left() > origin.x && label.top() < bounds[0].top(),
+                "direction help stays beside the opener, above its menu: {label:?} {bounds:?}"
             );
         }
         popup_sizes.push(bounds[0].size());

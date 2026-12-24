@@ -70,7 +70,7 @@ fn modal_actions_center_visible_text_and_put_cancel_on_the_right() {
 }
 
 #[test]
-fn ibm_plex_sans_cap_height_is_centered_at_all_shared_sizes_and_densities() {
+fn inter_cap_height_is_centered_at_all_shared_sizes_and_densities() {
     for density in [1.0, 1.25, 1.5, 1.75, 2.0] {
         let context = crate::fonts::test_context();
         context.set_pixels_per_point(density);

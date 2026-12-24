@@ -1,17 +1,25 @@
-# Bundled UI font
+# Bundled UI fonts
 
-The app embeds [IBM Plex Sans Regular](IBMPlexSans-Regular.ttf) for interface text and uses installed Windows fonts for Japanese and other fallback text. All ten decimal digits have the same advance of 600 units per 1000 em in the original font.
+The app embeds Inter for interface text and reads Japanese and other installed text faces from Windows. The baseline sits 745 units below the row center at 2048 units per em, centering Inter's 1490-unit capital height. Each text face uses its own ascent, descent and line gap to align with that baseline. The Japanese fallback moves up by a further 21 units per 2048 em to center the ink of Yu Gothic UI ideographs alongside Inter capitals. These offsets preserve glyph sizes, widths and row heights.
 
-The 698-unit capital height sets the baseline 349 units below the row center at 1000 units per em. Each face uses its own ascent, descent and line gap. A shared 0.4-point downward adjustment compensates for separate baseline and glyph rounding at small sizes without changing glyph widths.
+## Inter
 
-## Source and verification
+The [Inter 4.1 release](https://github.com/rsms/inter/releases/tag/v4.1) supplies the original font and [SIL Open Font License 1.1](OFL-Inter.txt), copyright 2016 The Inter Project Authors.
 
-The [font and license in Zed 1.32.0](https://github.com/zed-industries/zed/tree/53049128656d3c46bf910399794d78b2ae83c10e/assets/fonts/ibm-plex-sans) supply the unmodified `IBMPlexSans-Regular.ttf` (version 3.005) and [SIL Open Font License 1.1](OFL-IBM-Plex-Sans.txt), copyright 2017 IBM Corp.
+| File | SHA-256 |
+| --- | --- |
+| [Original Regular](source/Inter-Regular.ttf) | `40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82` |
+| [Embedded derivative](Inter-Tabular.ttf) | `993a5b4fe16bab8eaa06c4b2b6bbb43ae03c7bc394647602daae32b93b19ae1d` |
 
-The SHA-256 of the bundled font is `975dcda37d80f038dcd143c22e33ca2d97a0cc5a929aace1c749153b0fe1afa5`. Run the following command from the repository root to verify the file.
+The original is an unchanged copy of `extras/ttf/Inter-Regular.ttf` from `Inter-4.1.zip` (font version `4.001;git-9221beed3`). egui 0.35.0 shapes text with an empty feature list and has no per-font `tnum` setting. The derivative maps U+0030..U+0039 to the original font's `tnum` glyphs, each with an advance of 1328 font units. It preserves the other character mappings, outlines and metrics. The internal family is `Towavue Inter Tabular` and includes copyright and license metadata.
+
+Use the pinned development tool to rebuild or verify the derivative from the retained original.
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath crates/towavue-app/assets/fonts/IBMPlexSans-Regular.ttf
+python -m pip install --target target/font-tools "fonttools==4.59.2"
+$env:PYTHONPATH = (Resolve-Path target/font-tools).Path
+python scripts/prepare-ui-font.py
+python scripts/prepare-ui-font.py --check
 ```
 
-Cargo builds need no font processing or downloads.
+Run from the repository root. Ordinary Cargo builds need no Python, font tooling, network access or external font download.

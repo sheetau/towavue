@@ -232,6 +232,7 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
             labels.contains(&"Media order")
                 && labels.contains(&"Properties")
                 && labels.contains(&"Pin folder")
+                && labels.contains(&"Pinned folders")
                 && labels.contains(&"Reveal in File Explorer"),
             "{labels:?}"
         );
@@ -246,5 +247,110 @@ fn background_menu_is_available_on_gaps_and_empty_results() {
             matches!(actions.as_slice(), [UiAction::ThumbnailViewBackground(_)]),
             "paste dispatch"
         );
+    }
+}
+
+#[test]
+fn folder_and_gallery_backgrounds_share_draggable_pins() {
+    use egui::{Event, PointerButton, pos2};
+    let Some(root) = crate::tests::isolated_test_root(
+        "original_files::tests::folder_and_gallery_backgrounds_share_draggable_pins",
+    ) else {
+        return;
+    };
+    for gallery in [false, true] {
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let path = root.join("current.png");
+        let tab = app.tabs.open_new(path.clone(), MediaKind::Image);
+        app.path = Some(path);
+        app.media_kind = Some(MediaKind::Image);
+        app.displayed_tab = Some(tab);
+        app.thumbnail_view_open = true;
+        app.folder_snapshot = Some(listing(&root));
+        app.thumbnail_header.set_gallery(gallery);
+        let first = root.join("First");
+        let second = root.join("Second");
+        app.set_folder_pin(first.clone(), true);
+        app.set_folder_pin(second.clone(), true);
+        let ctx = crate::fonts::test_context();
+        ctx.enable_accesskit();
+        ctx.global_style_mut(chrome::style);
+        ctx.global_style_mut(|style| style.animation_time = 0.);
+        let mut frame = |events| {
+            let menu = app.background_menu().expect("background");
+            let mut actions = Vec::new();
+            let out = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(960., 576.),
+                    )),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    let response =
+                        ui.interact(ui.max_rect(), ui.id().with("body"), egui::Sense::hover());
+                    menu.show(ui, &response, &[], &mut actions);
+                },
+            );
+            for action in actions {
+                app.handle_ui_action(action);
+            }
+            out.platform_output
+                .accesskit_update
+                .expect("tree")
+                .nodes
+                .into_iter()
+                .filter_map(|(_, node)| {
+                    let r = node.bounds()?;
+                    Some((
+                        node.label()?.to_owned(),
+                        pos2((r.x0 + r.x1) as f32 / 2., (r.y0 + r.y1) as f32 / 2.),
+                    ))
+                })
+                .collect::<std::collections::HashMap<_, _>>()
+        };
+        let button = |pos, button, pressed| Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let point = pos2(150., 140.);
+        frame(vec![]);
+        for down in [true, false] {
+            frame(vec![
+                Event::PointerMoved(point),
+                button(point, PointerButton::Secondary, down),
+            ]);
+        }
+        frame(vec![]);
+        let root_menu = frame(vec![]);
+        if gallery {
+            assert!(
+                !root_menu.contains_key("Pinned folders") && !root_menu.contains_key("Media order")
+            );
+        } else {
+            let parent = root_menu["Pinned folders"];
+            assert!(root_menu["Pin folder"].y < parent.y);
+            frame(vec![Event::PointerMoved(parent)]);
+            frame(vec![button(parent, PointerButton::Primary, true)]);
+            frame(vec![button(parent, PointerButton::Primary, false)]);
+            frame(vec![]);
+        }
+        let pins = frame(vec![]);
+        let start = pins["First"];
+        let end = pins["Second"];
+        frame(vec![
+            Event::PointerMoved(start),
+            button(start, PointerButton::Primary, true),
+        ]);
+        frame(vec![Event::PointerMoved(end)]);
+        frame(vec![]);
+        frame(vec![button(end, PointerButton::Primary, false)]);
+        let after = frame(vec![]);
+        assert!(after["Second"].y < after["First"].y);
+        assert_eq!(*app.pinned_folders(), vec![second, first]);
     }
 }

@@ -1355,6 +1355,7 @@ impl ThumbnailView {
                 let menu_response = self.background.as_ref().map(|menu| {
                     let id = ui.make_persistent_id((
                         "thumbnail_view-background",
+                        menu.labels().is_none(),
                         menu.owner.tab,
                         menu.owner.instance,
                     ));

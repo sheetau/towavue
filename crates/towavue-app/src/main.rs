@@ -13029,9 +13029,7 @@ where
             .displayed_tab
             .filter(|_| !gallery)
             .and_then(|id| self.deleted_sources.get(&id));
-        self.thumbnail_view.background = (enabled && !gallery)
-            .then(|| self.background_menu())
-            .flatten();
+        self.thumbnail_view.background = enabled.then(|| self.background_menu()).flatten();
         let held = deleted.map(|deleted| {
             self.thumbnail_view
                 .deleted_snapshot(deleted, self.folder_snapshot.as_ref())
@@ -13102,7 +13100,7 @@ where
                 self.thumbnail_view
                     .background
                     .as_ref()
-                    .map(|menu| &menu.labels)
+                    .and_then(|menu| menu.labels())
                     .or(reference_labels.as_ref()),
             ) {
                 match target {

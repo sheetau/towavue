@@ -135,7 +135,7 @@ pub(crate) fn show_context(
                 let target = Some(path);
                 let paste = original_files::paste_row(ui, labels, target, &mut items);
                 chrome::separator(ui);
-                let rows = original_files::folder_rows(ui, target, pinned, &mut items);
+                let rows = original_files::folder_rows(ui, target, pinned, &mut items, |_, _| {});
                 if let Some(action) = paste.or(rows) {
                     chosen = Some(Action::Folder(action));
                 }

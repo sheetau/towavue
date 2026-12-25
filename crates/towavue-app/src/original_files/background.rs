@@ -2,7 +2,12 @@ use super::*;
 
 pub(crate) struct Background {
     pub(crate) owner: thumbnail_menu::Owner,
-    pub(crate) labels: Labels,
+    pins: Arc<Vec<PathBuf>>,
+    folder: Option<FolderMenu>,
+}
+
+struct FolderMenu {
+    labels: Labels,
     pinned: bool,
     order: towavue_core::ListingOrder,
     shortcut: String,
@@ -25,19 +30,24 @@ enum Choice {
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn background_menu(&self) -> Option<Background> {
-        let context = self.command_context();
         Some(Background {
             owner: thumbnail_menu::Owner {
                 tab: self.tabs.active_id()?,
                 instance: self.media_generation,
             },
-            labels: self.original_labels(),
-            pinned: self.current_folder_pinned(),
-            order: self.media_order,
-            shortcut: self.shortcuts.label(CommandId::ReloadFolderOrder, context),
-            reload: command_definitions()
-                .iter()
-                .any(|d| d.id == CommandId::ReloadFolderOrder && d.is_enabled(context)),
+            pins: self.pinned_folders(),
+            folder: (!self.gallery_view_active()).then(|| {
+                let context = self.command_context();
+                FolderMenu {
+                    labels: self.original_labels(),
+                    pinned: self.current_folder_pinned(),
+                    order: self.media_order,
+                    shortcut: self.shortcuts.label(CommandId::ReloadFolderOrder, context),
+                    reload: command_definitions()
+                        .iter()
+                        .any(|d| d.id == CommandId::ReloadFolderOrder && d.is_enabled(context)),
+                }
+            }),
         })
     }
 
@@ -121,6 +131,7 @@ pub(crate) fn folder_rows(
     folder: Option<&Path>,
     pinned: bool,
     items: &mut Vec<(egui::Id, bool)>,
+    mut after_pin: impl FnMut(&mut egui::Ui, &mut Vec<(egui::Id, bool)>),
 ) -> Option<FolderAction> {
     let language = localization::language(ui.ctx());
     let mut chosen = None;
@@ -149,11 +160,18 @@ pub(crate) fn folder_rows(
         if let Some(folder) = folder {
             row.on_hover_text(folder.display().to_string());
         }
+        if matches!(choice, FolderAction::Pin(_)) {
+            after_pin(ui, items);
+        }
     }
     chosen
 }
 
 impl Background {
+    pub(crate) fn labels(&self) -> Option<&Labels> {
+        self.folder.as_ref().map(|details| &details.labels)
+    }
+
     pub(crate) fn show(
         &self,
         ui: &egui::Ui,
@@ -174,16 +192,32 @@ impl Background {
             return;
         }
         let language = localization::language(ui.ctx());
-        let folder = self.labels.folder.as_deref();
+        let pin_action =
+            |action| UiAction::PinnedFolder(Some(self.owner.tab), self.owner.instance, action);
+        let Some(details) = &self.folder else {
+            // Gallery has no paste target or folder ordering commands.
+            if let Some((action, _)) =
+                tab_menu::popup_with_pointer(ui, response, response, requested, |ui| {
+                    let width = ui.ctx().content_rect().width()
+                        - egui::Frame::menu(ui.style()).total_margin().sum().x;
+                    menu::pins::rows(ui, &self.pins, width).0
+                })
+            {
+                actions.push(pin_action(action));
+            }
+            return;
+        };
+        let folder = details.labels.folder.as_deref();
+        let mut pin = None;
         let selected = tab_menu::popup_with_pointer(ui, response, response, requested, |ui| {
             chrome::menu(ui);
             ui.set_min_width(190.);
             let keyboard = menu::MenuKeyboard::begin(ui);
             let mut items = Vec::new();
-            let mut chosen = paste_row(ui, &self.labels, folder, &mut items).map(Choice::Folder);
+            let mut chosen = paste_row(ui, &details.labels, folder, &mut items).map(Choice::Folder);
             chrome::separator(ui);
             let mut choices = menu::Choices {
-                media_order: self.order,
+                media_order: details.order,
                 ..Default::default()
             };
             let requested = keyboard
@@ -198,24 +232,36 @@ impl Background {
             let reload = menu::shortcut_button(
                 ui,
                 &mut items,
-                self.reload,
+                details.reload,
                 egui::Button::new(Text::CommandReloadFolderOrder.in_language(language)),
-                self.shortcut.clone(),
+                details.shortcut.clone(),
             );
             if reload.clicked() {
                 chosen = Some(Choice::Reload);
             }
             chrome::separator(ui);
-            if let Some(action) = folder_rows(ui, folder, self.pinned, &mut items) {
+            if let Some(action) =
+                folder_rows(ui, folder, details.pinned, &mut items, |ui, items| {
+                    let row = menu::pins::submenu(ui, requested, None, &self.pins, &mut pin);
+                    items.push((row.id, row.enabled()));
+                })
+            {
                 chosen = Some(Choice::Folder(action));
             }
             keyboard.finish(ui, items);
-            if chosen.is_some() {
+            if chosen.is_some()
+                || matches!(
+                    pin,
+                    Some(menu::pins::Action::Open(..) | menu::pins::Action::Unpin(_))
+                )
+            {
                 ui.close();
             }
             chosen
         });
-        if let Some((action, _)) = selected {
+        if let Some(action) = pin {
+            actions.push(pin_action(action));
+        } else if let Some((action, _)) = selected {
             actions.push(UiAction::ThumbnailViewBackground(Intent {
                 owner: self.owner,
                 folder: folder.map(Path::to_owned),

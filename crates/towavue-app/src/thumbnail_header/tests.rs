@@ -2828,7 +2828,12 @@ fn gallery_switch_keeps_breadcrumbs_filters_and_the_authoritative_folder() {
     app.gallery_listing.invalidate();
     draw(&mut app, vec![]);
     assert!(app.thumbnail_header.source_has_current);
-    assert!(app.thumbnail_view.background.is_none());
+    assert!(
+        app.thumbnail_view
+            .background
+            .as_ref()
+            .is_some_and(|menu| menu.labels().is_none())
+    );
     assert!(app.thumbnail_view_target(&b).is_some());
     app.start_thumbnail_view_transfer(&b);
     assert!(app.owns_transfer(&b).is_some());

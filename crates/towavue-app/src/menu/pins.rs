@@ -49,21 +49,22 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 }
 
-pub(super) fn submenu(
+pub(crate) fn submenu(
     ui: &mut egui::Ui,
     requested: Option<egui::Id>,
     ancestor: Option<egui::Rect>,
-    data: &mut MenuData<'_>,
+    pins: &[PathBuf],
+    selected: &mut Option<Action>,
 ) -> egui::Response {
     numeric::submenu(
         ui,
         Text::PinnedFolders,
-        !data.pins.is_empty(),
+        !pins.is_empty(),
         requested,
         ancestor,
         |ui, available| {
-            let (action, back) = rows(ui, &data.pins, available);
-            data.pin_action = action;
+            let (action, back) = rows(ui, pins, available);
+            *selected = action;
             (None, back)
         },
     )

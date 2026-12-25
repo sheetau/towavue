@@ -550,7 +550,13 @@ fn show_items(
                     continue;
                 }
                 if *id == PinnedFolders {
-                    let response = pins::submenu(ui, requested, ancestor, recent);
+                    let response = pins::submenu(
+                        ui,
+                        requested,
+                        ancestor,
+                        &recent.pins,
+                        &mut recent.pin_action,
+                    );
                     items.push((response.id, response.enabled()));
                     if response.gained_focus() {
                         response.scroll_to_me(None);

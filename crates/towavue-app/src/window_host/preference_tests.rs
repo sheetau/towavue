@@ -114,6 +114,7 @@ fn preference_restart_child() {
         }
         app.dispatch(CommandId::ToggleFilmstrip);
         app.handle_ui_action(UiAction::ToggleFilmstripFilter);
+        app.change_strip_setting(|s| s.extent = 84.);
         app.remember_preference(towavue_runtime_windows::ViewPreference::FilmstripExtent, 84);
         // Export choices require video command context.
         app.media_kind = Some(MediaKind::Video);
@@ -232,8 +233,8 @@ fn verify(app: &WindowApplication) {
         app.filmstrip_position() == CommandId::FilmstripLeft,
         "filmstrip position survives restart/new window"
     );
-    assert!(app.filmstrip.visible && app.filmstrip.filtered);
-    assert_eq!(app.filmstrip.extent, 84.);
+    assert!(app.strip_settings().visible && app.strip_settings().filtered);
+    assert_eq!(app.strip_settings().extent, 84.);
     assert_eq!(app.view_resize_mode, view_resize::Mode::KeepScale);
     assert_eq!(app.volume_step_percent, 5);
     assert!(app.nearest_images);

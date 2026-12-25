@@ -94,6 +94,7 @@ fn untitled_transfer_preserves_pixels_edits_view_and_private_original_until_fina
     source.seed_tab_preferences(id);
     source.remember_timeline_height(112.0, false);
     source.remember_timeline_height(72.0, true);
+    source.change_strip_setting(|s| s.extent = 123.);
     let pixels = Arc::clone(&source.image.as_ref().expect("image").decoded);
     let private = source.document_input(id).expect("input").path().to_owned();
     let request = source.capture_tab_transfer(id).expect("untitled owner");
@@ -106,6 +107,17 @@ fn untitled_transfer_preserves_pixels_edits_view_and_private_original_until_fina
     let target = destination.accept_tab_transfer(packet, 0);
     assert!(destination.path.is_none());
     assert_eq!(destination.image_view.zoom, ZoomMode::Actual);
+    assert!(!source.filmstrip.tabs.contains_key(&id));
+    assert_eq!(destination.strip_settings().extent, 123.);
+    assert_eq!(
+        destination
+            .filmstrip
+            .defaults
+            .lock()
+            .expect("defaults")
+            .extent,
+        96.
+    );
     assert!(!source.timeline_heights.tabs.contains_key(&id));
     assert_eq!(destination.timeline_heights.tabs[&target], [112.0, 72.0]);
     assert_eq!(

@@ -152,9 +152,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.transparency_background = store.value(Key::TransparencyBackground) != 0;
-        self.filmstrip.visible = store.value(Key::FilmstripVisible) != 0;
-        self.filmstrip.extent = f32::from(store.value(Key::FilmstripExtent));
-        self.filmstrip.filtered = store.value(Key::FilmstripFiltered) != 0;
+        *self.filmstrip.defaults.lock().expect("filmstrip defaults") = filmstrip::Settings {
+            visible: store.value(Key::FilmstripVisible) != 0,
+            extent: f32::from(store.value(Key::FilmstripExtent)),
+            filtered: store.value(Key::FilmstripFiltered) != 0,
+        };
         self.filmstrip.position = store.value(Key::FilmstripPosition);
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
         let pages = store.value(Key::ReadingPages);
@@ -285,6 +287,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         self.seed_playback_volume(id);
         self.timeline_heights.seed(id);
+        self.filmstrip.seed(id);
     }
 
     pub(super) fn timeline_height(&mut self, animation: bool) -> f32 {
@@ -402,7 +405,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Key::TransparencyBackground,
                 u16::from(self.transparency_background),
             ),
-            ToggleFilmstrip => (Key::FilmstripVisible, u16::from(self.filmstrip.visible)),
+            ToggleFilmstrip => (
+                Key::FilmstripVisible,
+                u16::from(self.strip_settings().visible),
+            ),
             FilmstripBottom | FilmstripTop | FilmstripLeft | FilmstripRight => {
                 (Key::FilmstripPosition, self.filmstrip.position)
             }

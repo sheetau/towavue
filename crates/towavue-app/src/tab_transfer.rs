@@ -34,6 +34,7 @@ pub(super) struct MediaTabTransfer {
     audio_modes: Option<audio_playback::Modes>,
     audio_queue: Option<audio_playback::AudioTab>,
     playback_volume: Option<playback_volume::PlaybackVolume>,
+    filmstrip: Option<filmstrip::Settings>,
     timeline_heights: Option<[f32; 2]>,
     preview_rate: Option<f32>,
     audio_preview: Option<audio_preview::Choice>,
@@ -352,6 +353,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             audio_modes: self.audio_modes.tabs.remove(&id),
             audio_queue: self.audio_queues.remove(&id),
             playback_volume: self.playback_volumes.remove(&id),
+            filmstrip: self.filmstrip.tabs.remove(&id),
             timeline_heights: self.timeline_heights.tabs.remove(&id),
             preview_rate: self.preview_rates.remove(&id),
             audio_preview: self.audio_preview_choices.remove(&id),
@@ -462,6 +464,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         if let Some(rate) = transfer.preview_rate {
             self.preview_rates.insert(id, rate);
+        }
+        if let Some(settings) = transfer.filmstrip {
+            self.filmstrip.tabs.insert(id, settings);
         }
         if let Some(heights) = transfer.timeline_heights {
             self.timeline_heights.tabs.insert(id, heights);

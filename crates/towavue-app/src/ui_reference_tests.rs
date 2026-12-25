@@ -153,7 +153,7 @@ fn media_reference_layouts_reach_the_gpu() {
                         app.thumbnail_view
                             .seed_outline_fixture(&context, app.path.as_deref().expect("current"));
                     }
-                    app.filmstrip.visible = scene == "image-filmstrip";
+                    app.change_strip_setting(|s| s.visible = scene == "image-filmstrip");
                     if scene.starts_with("image-thumbnail_view") {
                         app.thumbnail_view_open = true;
                     } else if scene.starts_with("image-gallery") {
@@ -584,7 +584,8 @@ fn media_reference_layouts_reach_the_gpu() {
                         }
                     } else if scene.starts_with("image") {
                         if scene == "image-filmstrip" {
-                            let half = app.filmstrip.extent.min((144.0 / density).floor()) * 0.5;
+                            let half =
+                                app.strip_settings().extent.min((144.0 / density).floor()) * 0.5;
                             assert_eq!(
                                 at(614.0, 667.0 - half),
                                 [64, 150, 210, 255],

@@ -13,12 +13,28 @@ const GAP: f32 = 10.;
 const MIN: f32 = 48.;
 const MAX: f32 = 144.;
 
-#[derive(Default)]
-pub(super) struct Filmstrip {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Settings {
     pub visible: bool,
     pub filtered: bool,
-    pub position: u16,
     pub extent: f32,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            visible: false,
+            filtered: false,
+            extent: 96.,
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Filmstrip {
+    pub defaults: Arc<std::sync::Mutex<Settings>>,
+    pub tabs: BTreeMap<TabId, Settings>,
+    pub position: u16,
     pub count: usize,
     listing: Option<egui::Id>,
     source: Option<egui::Id>,
@@ -33,7 +49,6 @@ pub(super) struct Filmstrip {
     last_step: Option<(u64, f64)>,
     resize_start: Option<(f32, f32)>,
     swipe: thumbnail_view::swipe::State,
-    wheel: wheel_input::Scroll,
 }
 
 struct Band {
@@ -101,11 +116,16 @@ impl Band {
 }
 
 impl Filmstrip {
-    pub fn new() -> Self {
-        Self {
-            extent: 96.,
-            ..Default::default()
-        }
+    pub fn seed(&mut self, tab: TabId) -> &mut Settings {
+        self.tabs
+            .entry(tab)
+            .or_insert_with(|| *self.defaults.lock().expect("filmstrip defaults"))
+    }
+
+    fn settings(&self, tab: Option<TabId>) -> Settings {
+        tab.and_then(|id| self.tabs.get(&id))
+            .copied()
+            .unwrap_or_else(|| *self.defaults.lock().expect("filmstrip defaults"))
     }
 
     pub fn recenter(&mut self) {
@@ -114,14 +134,12 @@ impl Filmstrip {
         self.wheel_tail = 0.;
         self.reset = true;
         self.shift = 0.;
-        self.wheel.clear();
         self.swipe = Default::default();
     }
 
     pub fn scroll_home(&mut self) {
         self.centering = self.current.is_some();
         self.wheel_tail = 0.;
-        self.wheel.clear();
         self.swipe = Default::default();
     }
 
@@ -136,6 +154,7 @@ impl Filmstrip {
         kind: MediaKind,
         tab: Option<TabId>,
     ) {
+        let filtered = self.settings(tab).filtered;
         let Some(snapshot) = snapshot else {
             self.listing = None;
             self.recenter();
@@ -153,7 +172,7 @@ impl Filmstrip {
             snapshot.captured_at,
             snapshot.items.len(),
             kind,
-            self.filtered,
+            filtered,
         ));
         let changed = self.listing != Some(key);
         if changed {
@@ -162,7 +181,7 @@ impl Filmstrip {
             self.count = 0;
             for (index, item) in snapshot.items.iter().enumerate() {
                 self.count += usize::from(item.kind == kind);
-                if !self.filtered || item.kind == kind {
+                if !filtered || item.kind == kind {
                     self.indices.push(index);
                 }
             }
@@ -193,7 +212,7 @@ impl Filmstrip {
         }
     }
 
-    fn resize(&mut self, ui: &Ui, band: &Band, enabled: bool) -> bool {
+    fn resize(&mut self, ui: &Ui, band: &Band, enabled: bool, tab: TabId) -> bool {
         if !enabled || band.maximum <= MIN {
             self.resize_start = None;
             return false;
@@ -235,8 +254,9 @@ impl Filmstrip {
                 let extent = (start + band.sign * (p[cross] - origin))
                     .round()
                     .clamp(MIN, band.maximum);
-                if self.extent != extent {
-                    self.extent = extent;
+                let settings = self.seed(tab);
+                if settings.extent != extent {
+                    settings.extent = extent;
                     ui.ctx().request_repaint();
                 }
             }
@@ -324,7 +344,9 @@ impl Filmstrip {
             let step = if self.wheel_tail.abs() <= tolerance {
                 self.wheel_tail
             } else {
-                self.wheel_tail * fraction
+                // Idle time before a detent is not animation time.
+                let dt = dt.min(f64::from(ctx.input(|i| i.stable_dt))).min(1. / 30.);
+                self.wheel_tail * (1. - (-dt / 0.055).exp()) as f32
             };
             self.shift += step;
             self.wheel_tail -= step;
@@ -404,16 +426,26 @@ impl Filmstrip {
             self.shift = 0.;
         }
         let enabled = ui.is_enabled() && !egui::Popup::is_any_open(ui.ctx());
-        let wheel = self.wheel.delta(ui, body, enabled && !reset);
-        if ui.input(|i| i.pointer.any_pressed()) {
-            self.wheel_tail = 0.;
-            if ui.input(|i| i.pointer.interact_pos().is_some_and(|p| body.contains(p))) {
-                self.centering = false;
+        if self
+            .last_step
+            .is_none_or(|(last, _)| last != ui.ctx().cumulative_frame_nr())
+        {
+            if let Some(events) = wheel_input::strip_events(ui, body, enabled && !reset) {
+                for distance in events {
+                    self.centering = false;
+                    if distance * self.wheel_tail < 0. {
+                        self.wheel_tail = 0.;
+                    }
+                    self.wheel_tail += distance;
+                }
+            } else {
+                self.wheel_tail = 0.;
             }
         }
-        if wheel != Vec2::ZERO {
+        if ui.input(|i| {
+            i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| body.contains(p))
+        }) {
             self.centering = false;
-            self.wheel_tail -= wheel.x + wheel.y;
         }
         let drag = self.swipe.strip_delta(
             &surface,
@@ -510,8 +542,20 @@ impl Filmstrip {
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
+    pub(super) fn strip_settings(&self) -> Settings {
+        self.filmstrip.settings(self.tabs.active_id())
+    }
+
+    // Update just the changed field: another tab can own newer values for the others.
+    pub(super) fn change_strip_setting(&mut self, update: impl Fn(&mut Settings)) {
+        if let Some(id) = self.tabs.active_id() {
+            update(self.filmstrip.seed(id));
+        }
+        update(&mut self.filmstrip.defaults.lock().expect("filmstrip defaults"));
+    }
+
     pub(super) fn shows_filmstrip(&self) -> bool {
-        self.filmstrip.visible
+        self.strip_settings().visible
             && self.media_kind.is_some()
             && self.path.is_some()
             && !self.reference_active()
@@ -553,7 +597,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let band = Band::new(
             bounds,
             side,
-            self.filmstrip.extent,
+            self.strip_settings().extent,
             root.ctx().pixels_per_point(),
             root.style().interaction.resize_grab_radius_side,
         );
@@ -572,14 +616,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if !enabled {
             ui.disable();
         }
-        if self
-            .filmstrip
-            .resize(&ui, &band, enabled && !egui::Popup::is_any_open(ui.ctx()))
+        if let Some(tab) = self.tabs.active_id()
+            && self.filmstrip.resize(
+                &ui,
+                &band,
+                enabled && !egui::Popup::is_any_open(ui.ctx()),
+                tab,
+            )
         {
-            self.remember_preference(
-                ViewPreference::FilmstripExtent,
-                self.filmstrip.extent as u16,
-            );
+            let extent = self.strip_settings().extent;
+            self.change_strip_setting(|s| s.extent = extent);
+            self.remember_preference(ViewPreference::FilmstripExtent, extent as u16);
         }
         if let Some(snapshot) = held.or(self.folder_snapshot.as_ref()) {
             let deleted = held.and(self.path.as_deref());
@@ -639,6 +686,66 @@ mod tests {
             press(pos, true),
             press(pos, false),
         ]
+    }
+
+    #[test]
+    fn wheel_reverses_without_stale_travel_at_either_edge() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "filmstrip::tests::wheel_reverses_without_stale_travel_at_either_edge",
+        ) else {
+            return;
+        };
+        let ctx = fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let mut app = ui_reference_tests::fixture(&root, &ctx, "image-filmstrip");
+        app.dispatch(CommandId::ToggleFilmstrip);
+        let point = pos2(480., 511.);
+        let mut time = 0.;
+        let mut frame = |app: &mut Application<fn(AppEvent)>, wheel: f32, dt: f64| {
+            time += dt;
+            let mut events = vec![Event::PointerMoved(point)];
+            if wheel != 0. {
+                events.push(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: vec2(0., wheel),
+                    phase: egui::TouchPhase::Move,
+                    modifiers: egui::Modifiers::NONE,
+                });
+            }
+            let _ = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 600.))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.draw_ui(ui, &mut Vec::new()),
+            );
+        };
+        for _ in 0..3 {
+            frame(&mut app, 0., 0.016);
+        }
+        let line = ctx.options(|o| o.input_options.line_scroll_speed);
+        for (edge, sign) in [(0, 1.), (app.filmstrip.indices.len() - 1, -1.)] {
+            app.filmstrip.anchor = edge;
+            app.filmstrip.shift = 0.;
+            frame(&mut app, sign, 0.016);
+            assert_eq!(app.filmstrip.wheel_tail, 0.);
+            frame(&mut app, -sign, 1.0);
+            let start = app.filmstrip.shift * sign;
+            assert!(start > 0. && start < line * 0.5);
+            frame(&mut app, sign, 0.016);
+            assert!(app.filmstrip.shift * sign < start);
+            for _ in 0..30 {
+                frame(&mut app, 0., 0.016);
+            }
+            assert_eq!((app.filmstrip.anchor, app.filmstrip.shift), (edge, 0.));
+            frame(&mut app, -sign, 0.016);
+            for _ in 0..30 {
+                frame(&mut app, 0., 0.016);
+            }
+            assert!((app.filmstrip.shift * sign - line).abs() < 0.01);
+        }
     }
 
     #[test]
@@ -894,7 +1001,7 @@ mod tests {
         );
         frame(&mut app, vec![Event::PointerMoved(moved)]);
         frame(&mut app, vec![press(moved, false)]);
-        assert_eq!(app.filmstrip.extent, 116.);
+        assert_eq!(app.strip_settings().extent, 116.);
         let snapshot = app.folder_snapshot.as_ref().expect("listing");
         app.filmstrip.sync(
             Some(snapshot),

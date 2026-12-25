@@ -1613,7 +1613,7 @@ where
             media_order: Default::default(),
             directory_order: Default::default(),
             group_dropped_images: true,
-            filmstrip: filmstrip::Filmstrip::new(),
+            filmstrip: filmstrip::Filmstrip::default(),
             graphics_epoch: 0,
             idle_graphics_frame: None,
             restored_reading_pages: false,
@@ -7908,7 +7908,8 @@ where
         if (!self.thumbnail_view_open
             && (!self.shows_filmstrip()
                 || self.modal_input_blocked()
-                || (self.filmstrip.filtered && MediaKind::from_path(path) != self.media_kind)))
+                || (self.strip_settings().filtered
+                    && MediaKind::from_path(path) != self.media_kind)))
             || self.palette_open
             || self
                 .ui_context
@@ -8329,11 +8330,12 @@ where
                     && !self.thumbnail_view_open
                     && !self.modal_input_blocked()
                 {
-                    self.filmstrip.filtered = !self.filmstrip.filtered;
+                    let filtered = !self.strip_settings().filtered;
+                    self.change_strip_setting(|s| s.filtered = filtered);
                     self.filmstrip.recenter();
                     self.remember_preference(
                         towavue_runtime_windows::ViewPreference::FilmstripFiltered,
-                        u16::from(self.filmstrip.filtered),
+                        u16::from(self.strip_settings().filtered),
                     );
                     self.request_redraw();
                 }
@@ -8752,7 +8754,8 @@ where
             }
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
             CommandId::ToggleFilmstrip => {
-                self.filmstrip.visible = !self.filmstrip.visible;
+                let visible = !self.strip_settings().visible;
+                self.change_strip_setting(|s| s.visible = visible);
                 self.filmstrip.recenter();
                 self.request_redraw();
             }
@@ -11192,6 +11195,7 @@ where
         self.audio_queues.remove(&id);
         self.playback_volumes.remove(&id);
         self.timeline_heights.tabs.remove(&id);
+        self.filmstrip.tabs.remove(&id);
         self.preview_rates.remove(&id);
         self.audio_preview_choices.remove(&id);
         self.video_choices.remove(&id);

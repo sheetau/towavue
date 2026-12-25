@@ -288,11 +288,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             slot,
                             label,
                             count,
-                            self.filmstrip.filtered,
+                            self.strip_settings().filtered,
                             true,
                         )
                         .help_text(
-                            if self.filmstrip.filtered {
+                            if self.strip_settings().filtered {
                                 localization::Text::FilmstripFilterAll
                             } else {
                                 localization::Text::FilmstripFilterCurrent

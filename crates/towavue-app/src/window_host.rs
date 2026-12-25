@@ -109,6 +109,7 @@ pub(crate) struct WindowHost {
     last_playback_volume: Arc<std::sync::Mutex<playback_volume::PlaybackVolume>>,
     playback_volume_preferences: Option<Arc<towavue_runtime_windows::PlaybackVolumePreferences>>,
     view_preferences: Option<Arc<towavue_runtime_windows::ViewPreferences>>,
+    filmstrip_defaults: Arc<std::sync::Mutex<filmstrip::Settings>>,
     timeline_height_defaults: Arc<std::sync::Mutex<[f32; 2]>>,
     video_export_quality: Arc<std::sync::Mutex<towavue_runtime_windows::VideoExportQuality>>,
     idle_graphics: Option<idle_graphics::IdleGraphics>,
@@ -162,6 +163,7 @@ impl WindowHost {
             last_playback_volume: Arc::new(std::sync::Mutex::new(volume)),
             playback_volume_preferences,
             view_preferences,
+            filmstrip_defaults: Default::default(),
             timeline_height_defaults,
             video_export_quality: Arc::default(),
             idle_graphics: None,
@@ -227,6 +229,10 @@ impl WindowHost {
         app.playback_volume_preferences = self.playback_volume_preferences.clone();
         app.video_export_quality = Arc::clone(&self.video_export_quality);
         app.restore_view_preferences(self.view_preferences.clone());
+        if self.windows.is_empty() && self.view_preferences.is_some() {
+            self.filmstrip_defaults = Arc::clone(&app.filmstrip.defaults);
+        }
+        app.filmstrip.defaults = Arc::clone(&self.filmstrip_defaults);
         app.timeline_heights.defaults = Arc::clone(&self.timeline_height_defaults);
         app.event_loop_proxy = self.proxy.clone();
         app.window_key = Some(key);

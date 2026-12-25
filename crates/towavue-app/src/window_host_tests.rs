@@ -1068,3 +1068,47 @@ fn timeline_resize_seeds_cross_windows_without_changing_existing_tabs() {
         [104.0, 72.0]
     );
 }
+
+#[test]
+fn filmstrip_seeds_are_independent_across_tabs_and_windows() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "window_host::tests::filmstrip_seeds_are_independent_across_tabs_and_windows",
+    ) else {
+        return;
+    };
+    let mut host = WindowHost::new(None, None).expect("host");
+    let first = *host.windows.keys().next().expect("first");
+    let second = host.add_application(None).expect("second");
+    for key in [first, second] {
+        let app = host.windows.get_mut(&key).expect("window");
+        let tab = app.tabs.open_new("old.png".into(), MediaKind::Image);
+        app.seed_tab_preferences(tab);
+    }
+    let app = host.windows.get_mut(&first).expect("first");
+    let old = app.tabs.active_id().expect("old");
+    app.change_strip_setting(|s| {
+        s.visible = true;
+        s.extent = 128.;
+    });
+    let other = host.windows.get_mut(&second).expect("second");
+    assert_eq!(other.strip_settings(), filmstrip::Settings::default());
+    other.change_strip_setting(|s| s.filtered = true);
+    let app = host.windows.get_mut(&first).expect("first");
+    let new = app.tabs.open_new("new.mp4".into(), MediaKind::Video);
+    app.seed_tab_preferences(new);
+    assert_eq!(
+        app.strip_settings(),
+        filmstrip::Settings {
+            visible: true,
+            extent: 128.,
+            filtered: true
+        }
+    );
+    app.change_strip_setting(|s| s.extent = 84.);
+    app.tabs.activate(old);
+    assert!(!app.strip_settings().filtered);
+    assert_eq!(app.strip_settings().extent, 128.);
+    app.seed_tab_preferences(old);
+    assert_eq!(app.filmstrip.tabs[&new].extent, 84.);
+    assert_eq!(app.filmstrip.defaults.lock().expect("defaults").extent, 84.);
+}

@@ -265,42 +265,56 @@ fn positioned_events(context: &Context) -> Vec<(Option<Pos2>, Event)> {
     result
 }
 
-#[derive(Default)]
-pub struct Scroll {
-    input: egui::InputState,
-    frame: Option<u64>,
+// Filmstrip integrates its own motion. Feed it ordered Windows-adjusted
+// distances directly so there is no second, independent tail at a boundary.
+pub fn strip_events(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    enabled: bool,
+) -> Option<impl Iterator<Item = f32>> {
+    let events = scroll_events(ui, rect, enabled)?;
+    let line = ui
+        .ctx()
+        .options(|options| options.input_options.line_scroll_speed);
+    Some(events.into_iter().filter_map(move |event| {
+        let Event::MouseWheel {
+            unit,
+            delta,
+            phase: egui::TouchPhase::Move,
+            ..
+        } = event
+        else {
+            return None;
+        };
+        let points = match unit {
+            egui::MouseWheelUnit::Point => delta,
+            egui::MouseWheelUnit::Line => delta * line,
+            egui::MouseWheelUnit::Page => delta * rect.size(),
+        };
+        let distance = -points.x - points.y;
+        (distance.is_finite() && distance != 0.).then_some(distance)
+    }))
 }
 
-impl Scroll {
-    pub fn clear(&mut self) {
-        self.input = egui::InputState::default();
+fn scroll_events(ui: &egui::Ui, rect: egui::Rect, enabled: bool) -> Option<Vec<Event>> {
+    let context = ui.ctx();
+    if !enabled
+        || !ui.is_enabled()
+        || egui::Popup::is_any_open(context)
+        || context.input(|input| {
+            input.pointer.any_down()
+                || input.events.iter().any(|event| {
+                    matches!(
+                        event,
+                        Event::WindowFocused(false) | Event::PointerButton { pressed: true, .. }
+                    )
+                })
+        })
+    {
+        return None;
     }
-
-    pub fn delta(&mut self, ui: &egui::Ui, rect: egui::Rect, enabled: bool) -> egui::Vec2 {
-        let context = ui.ctx();
-        let frame = context.cumulative_frame_nr();
-        if self.frame == Some(frame) {
-            return egui::Vec2::ZERO;
-        }
-        self.frame = Some(frame);
-        if !enabled
-            || !ui.is_enabled()
-            || egui::Popup::is_any_open(context)
-            || context.input(|input| {
-                input.pointer.any_down()
-                    || input.events.iter().any(|event| {
-                        matches!(
-                            event,
-                            Event::WindowFocused(false)
-                                | Event::PointerButton { pressed: true, .. }
-                        )
-                    })
-            })
-        {
-            self.clear();
-            return egui::Vec2::ZERO;
-        }
-        let events = positioned_events(context)
+    Some(
+        positioned_events(context)
             .into_iter()
             .filter_map(|(position, event)| {
                 let ends = matches!(
@@ -321,7 +335,32 @@ impl Scroll {
                         })))
                 .then(|| native::scroll_event(context, event, rect.size()))
             })
-            .collect();
+            .collect(),
+    )
+}
+
+#[derive(Default)]
+pub struct Scroll {
+    input: egui::InputState,
+    frame: Option<u64>,
+}
+
+impl Scroll {
+    pub fn clear(&mut self) {
+        self.input = egui::InputState::default();
+    }
+
+    pub fn delta(&mut self, ui: &egui::Ui, rect: egui::Rect, enabled: bool) -> egui::Vec2 {
+        let context = ui.ctx();
+        let frame = context.cumulative_frame_nr();
+        if self.frame == Some(frame) {
+            return egui::Vec2::ZERO;
+        }
+        self.frame = Some(frame);
+        let Some(events) = scroll_events(ui, rect, enabled) else {
+            self.clear();
+            return egui::Vec2::ZERO;
+        };
         let input = context.input(|input| egui::RawInput {
             screen_rect: Some(rect),
             time: Some(input.time),

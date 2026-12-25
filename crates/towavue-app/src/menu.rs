@@ -455,11 +455,15 @@ pub(crate) fn show_section_with_recent(
         chosen = Some(ToggleCommandPalette);
         ui.close();
     }
+    crate::chrome::separator(ui);
     let mut categories = vec![(row.response.id, true)];
     for (title, _) in MENUS
         .iter()
         .filter(|(title, _)| !matches!(*title, Text::MenuImageJump | Text::MenuVideoSeek))
     {
+        if *title == Text::MenuHelp {
+            crate::chrome::separator(ui);
+        }
         let (response, command) =
             submenu(ui, *title, context, shortcuts, requested_category, recent);
         // Root categories are always available. Keep them through the popup's
@@ -2009,7 +2013,13 @@ mod tests {
         click(&mut frame, egui::pos2(20.0, 15.0));
         let (output, _) = frame(vec![]);
         let search = text_position(&output, "Search").expect("root search");
-        assert!(search.y < text_position(&output, "File").expect("File").y);
+        let file_y = text_position(&output, "File").expect("File").y;
+        let edit_y = text_position(&output, "Edit").expect("Edit").y;
+        let view_y = text_position(&output, "View").expect("View").y;
+        let help_y = text_position(&output, "Help").expect("Help").y;
+        let pitch = edit_y - file_y;
+        assert!(file_y - search.y > pitch && help_y - view_y > pitch);
+        assert!((view_y - edit_y - pitch).abs() < 1.0);
         assert_eq!(click(&mut frame, search), [ToggleCommandPalette]);
         assert!(text_position(&frame(vec![]).0, "Search").is_none());
 

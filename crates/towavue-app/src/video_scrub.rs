@@ -264,6 +264,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(scrub) = self.video_scrub.take() else {
             return false;
         };
+        if let Some(session) = &mut self.session {
+            session.end_scrub_preview();
+        }
         if scrub.was_playing
             && scrub.instance == self.media_generation
             && self.state == PlaybackState::Paused
@@ -314,6 +317,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn retain_native_scrub_frame(&mut self) {
+        if let Some(session) = &mut self.session {
+            session.end_scrub_preview();
+        }
         if let Some(scrub) = &mut self.video_scrub {
             scrub.ready = None;
             scrub.sample = None;
@@ -331,7 +337,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         scrub.ready = self
             .session
             .as_mut()
-            .and_then(|session| session.ready_scrub_time(target));
+            .and_then(|session| session.scrub_preview_time(target));
         scrub.ready.is_some()
     }
 

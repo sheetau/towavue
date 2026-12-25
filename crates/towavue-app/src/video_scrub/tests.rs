@@ -239,6 +239,7 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
             app.video_rect = Some(screen);
             app.draw_video_scrub();
             assert_eq!(app.video_rect, Some(screen), "ready frame beats the sample");
+            app.session.as_mut().expect("session").end_scrub_preview();
             let (_, output) = frame(app, vec![], false);
             assert!(
                 app.video_rect.is_none(),
@@ -246,6 +247,26 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
             );
             assert!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == texture_id)));
             assert_eq!(app.current_position(), frozen);
+            if cancel == 1 {
+                let deadline = Instant::now() + Duration::from_secs(5);
+                while app
+                    .video_scrub
+                    .as_ref()
+                    .expect("held scrub")
+                    .ready
+                    .is_none()
+                {
+                    assert!(
+                        Instant::now() < deadline,
+                        "held drag refines without releasing"
+                    );
+                    std::thread::sleep(Duration::from_millis(5));
+                    assert!(frame(app, vec![], false).0.is_empty());
+                }
+                assert_eq!(app.video_rect, Some(screen));
+                assert_eq!(app.current_position(), frozen);
+                assert_eq!(app.generation, generation);
+            }
             if cancel != 0 {
                 frame(
                     app,
@@ -484,6 +505,7 @@ fn exercise_timeline<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applicat
                 texture,
                 Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
             )));
+            app.session.as_mut().expect("session").end_scrub_preview();
             let output = frame(app, vec![], false).1;
             assert_eq!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|p| matches!(&p.primitive, egui::epaint::Primitive::Mesh(m) if m.texture_id == id)), gesture != 1,
                 "forward selection retains the native press frame");

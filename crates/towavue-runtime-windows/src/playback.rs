@@ -32,6 +32,9 @@ use crate::decode::{
 };
 use crate::{AdapterLuid, FrameRenderer, GraphicsDevice, RenderError};
 
+#[path = "playback_scrub.rs"]
+mod scrub;
+
 const VIDEO_QUEUE_CAPACITY: usize = 2;
 
 #[derive(Default)]
@@ -123,6 +126,13 @@ struct QueuedVideoFrame {
 }
 
 impl PresentationFrame {
+    fn set_time(&mut self, time: MediaTime) {
+        match self {
+            Self::Software(f) => f.presentation_time = time,
+            Self::Hardware(f) => f.presentation_time = time,
+        }
+    }
+
     fn presentation_time(&self) -> MediaTime {
         match self {
             Self::Software(frame) => frame.presentation_time,
@@ -163,6 +173,7 @@ pub struct PlaybackSession {
     // Peeking during a paused scrub moves at most one channel's worth of
     // ready frames here. Normal playback consumes them in the original order.
     scrub_ahead: VecDeque<QueuedVideoFrame>,
+    scrub_feed: Option<scrub::Feed>,
     current_video: Option<PresentationFrame>,
     // Updated together in advance_pending; retaining the current pixels keeps this
     // original PTS even when their presentation time has been retimed by edits.
@@ -541,6 +552,7 @@ impl PlaybackSession {
             video_rx: None,
             pending_video: None,
             scrub_ahead: VecDeque::new(),
+            scrub_feed: None,
             current_video: None,
             current_video_source_time: MediaTime::ZERO,
             current_video_source: None,
@@ -1348,6 +1360,7 @@ impl PlaybackSession {
         self.video_cancel.store(true, Ordering::Relaxed);
         self.pending_video.take();
         self.scrub_ahead.clear();
+        self.end_scrub_preview();
         if !retain_frame {
             self.current_video.take();
             self.retained_video_position = None;
@@ -1640,7 +1653,7 @@ impl PlaybackSession {
         if !self.paused || self.video_refresh_pending {
             return Ok(false);
         }
-        let Some(frame) = self
+        let frame = self
             .current_video
             .iter()
             .chain(
@@ -1649,10 +1662,10 @@ impl PlaybackSession {
                     .chain(&self.scrub_ahead)
                     .map(|q| &q.frame),
             )
-            .find(|f| f.presentation_time() == time && self.matches_current_geometry(f))
-        else {
+            .find(|f| f.presentation_time() == time && self.matches_current_geometry(f));
+        if self.current_video.is_none() {
             return Ok(false);
-        };
+        }
         let plan = operations
             .map(|ops| {
                 let (w, h, aspect) = self.video_geometry().expect("matching frame");
@@ -1665,8 +1678,16 @@ impl PlaybackSession {
                 )
             })
             .transpose()?;
-        Self::draw_frame(frame, renderer, destination, uv, plan.as_ref())?;
-        Ok(true)
+        let mut draw = |frame: &PresentationFrame| {
+            Self::draw_frame(frame, renderer, destination, uv, plan.as_ref()).map(|()| true)
+        };
+        if let Some(frame) = frame {
+            return draw(frame);
+        }
+        self.scrub_feed
+            .as_ref()
+            .and_then(|feed| feed.with_frame(time, draw))
+            .unwrap_or(Ok(false))
     }
 
     fn draw_frame(
@@ -1728,6 +1749,7 @@ impl PlaybackSession {
         }
         self.paused = paused;
         if !paused {
+            self.end_scrub_preview();
             self.recovery_frame = None;
         }
         Ok(())
@@ -1814,8 +1836,45 @@ fn run_video_decode(
     cancelled: &AtomicBool,
     notify: &(impl Fn(PlaybackEvent) + Sync + ?Sized),
 ) -> Result<(), decode::DecodeError> {
-    let mut hardware_output_seen = false;
     let source = input.frame_source.clone();
+    decode_frames(
+        input,
+        graphics_device,
+        target,
+        end,
+        &|| cancelled.load(Ordering::Relaxed),
+        |path| notify(PlaybackEvent::DecodePathSelected(generation, path)),
+        |frame| {
+            match &frame {
+                PresentationFrame::Hardware(_) => &metrics.hardware_frame_count,
+                PresentationFrame::Software(_) => &metrics.cpu_transfer_count,
+            }
+            .fetch_add(1, Ordering::Relaxed);
+            send_video_frame(
+                frame,
+                video_tx,
+                generation,
+                cancelled,
+                notify,
+                timeline,
+                source.clone(),
+            )
+        },
+    )
+}
+
+// Playback and scrub previews must use the same device, fallback policy and
+// verification overrides. Only playback publishes transport events and metrics.
+fn decode_frames(
+    input: &mut decode::ParallelInput,
+    graphics_device: &GraphicsDevice,
+    target: MediaTime,
+    end: Option<MediaTime>,
+    cancelled: &(dyn Fn() -> bool + Sync),
+    path: impl Fn(DecodePath),
+    mut emit: impl FnMut(PresentationFrame) -> bool,
+) -> Result<(), decode::DecodeError> {
+    let mut hardware_output_seen = false;
     #[cfg(not(feature = "presentation-verification"))]
     let force_software = false;
     #[cfg(feature = "presentation-verification")]
@@ -1830,64 +1889,34 @@ fn run_video_decode(
             "explicit software playback verification".into(),
         ))
     } else {
-        input.decode_hardware(
-            graphics_device,
-            target,
-            end,
-            &|| cancelled.load(Ordering::Relaxed),
-            |output| {
-                if !hardware_output_seen {
-                    hardware_output_seen = true;
-                    notify(PlaybackEvent::DecodePathSelected(
-                        generation,
-                        DecodePath::D3d11va,
-                    ));
+        input.decode_hardware(graphics_device, target, end, cancelled, |output| {
+            if !hardware_output_seen {
+                hardware_output_seen = true;
+                path(DecodePath::D3d11va);
+            }
+            match output {
+                ParallelRuntimeDecodeOutput::VideoFinished => true,
+                ParallelRuntimeDecodeOutput::Item(RuntimeDecodeOutput::Video(frame)) => {
+                    emit(PresentationFrame::Hardware(frame))
                 }
-                match output {
-                    ParallelRuntimeDecodeOutput::VideoFinished => true,
-                    ParallelRuntimeDecodeOutput::Item(RuntimeDecodeOutput::Video(frame)) => {
-                        metrics.hardware_frame_count.fetch_add(1, Ordering::Relaxed);
-                        send_video_frame(
-                            PresentationFrame::Hardware(frame),
-                            video_tx,
-                            generation,
-                            cancelled,
-                            notify,
-                            timeline,
-                            source.clone(),
-                        )
-                    }
-                }
-            },
-        )
+            }
+        })
     };
 
     match hardware_result {
-        _ if cancelled.load(Ordering::Relaxed) => Err(decode::DecodeError::ConsumerClosed),
+        _ if cancelled() => Err(decode::DecodeError::ConsumerClosed),
         Err(decode::DecodeError::HardwareUnavailable(_)) if !hardware_output_seen => {
-            notify(PlaybackEvent::DecodePathSelected(
-                generation,
-                DecodePath::Software,
-            ));
+            path(DecodePath::Software);
             input
                 .decode_software(
                     target,
                     end,
                     Some(DecodeStream::Video),
-                    &|| cancelled.load(Ordering::Relaxed),
+                    cancelled,
                     |output| match output {
                         ParallelSoftwareDecodeOutput::VideoFinished => true,
                         ParallelSoftwareDecodeOutput::Item(DecodeOutput::Video(frame)) => {
-                            metrics.cpu_transfer_count.fetch_add(1, Ordering::Relaxed);
-                            send_video_frame(
-                                PresentationFrame::Software(frame),
-                                video_tx,
-                                generation,
-                                cancelled,
-                                notify,
-                                timeline,
-                                source.clone(),
-                            )
+                            emit(PresentationFrame::Software(frame))
                         }
                         _ => unreachable!("video-only decoder emitted audio"),
                     },
@@ -1912,10 +1941,7 @@ fn send_video_frame(
         let Some(time) = segment.edited_time(frame.presentation_time()) else {
             return true;
         };
-        match &mut frame {
-            PresentationFrame::Software(frame) => frame.presentation_time = time,
-            PresentationFrame::Hardware(frame) => frame.presentation_time = time,
-        }
+        frame.set_time(time);
     }
     // stop_video drops the receiver before joining this bounded producer.
     if cancelled.load(Ordering::Relaxed)
@@ -2091,7 +2117,7 @@ mod tests {
             "-f",
             "lavfi",
             "-i",
-            "testsrc=size=64x48:rate=4:duration=1",
+            "testsrc=size=64x48:rate=4:duration=4",
             "-pix_fmt",
             "yuv420p",
             "-c:v",
@@ -2139,7 +2165,23 @@ mod tests {
         );
         assert_eq!(session.pending_video_time(), Some(next));
         assert_eq!(session.current_video_time(), Some(MediaTime::ZERO));
+        let generation = session.generation();
+        for millis in [2000, 2250, 2500, 2750, 1500, 1250, 3250] {
+            let target = MediaTime::from_nanoseconds(millis * 1_000_000);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+            while session.scrub_preview_time(target) != Some(target) {
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "software preview at {millis}"
+                );
+                thread::sleep(std::time::Duration::from_millis(3));
+            }
+            assert_eq!(session.current_video_time(), Some(MediaTime::ZERO));
+            assert_eq!(session.pending_video_time(), Some(next));
+            assert_eq!(session.generation(), generation);
+        }
         session.suspend_for_file_operation(MediaTime::ZERO);
+        assert!(session.scrub_feed.is_none());
         assert_eq!(session.video_geometry(), geometry);
         let held = session.current_video_snapshot().expect("held frame");
         assert_eq!(held.source_time(), snapshot.source_time());

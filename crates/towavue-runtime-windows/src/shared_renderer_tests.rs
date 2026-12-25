@@ -451,6 +451,35 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
                 session.ready_scrub_time(towavue_core::MediaTime::from_nanoseconds(900_000_000)),
                 None
             );
+            // Move well beyond the initial FIFO, then reverse and jump.
+            // A match must be the requested frame, not just a close timestamp.
+            let mut middle = None;
+            for index in (9_i64..=24).chain((8..24).rev()).chain([26, 15]) {
+                let target = towavue_core::MediaTime::from_nanoseconds(index * 1_000_000_000 / 30);
+                let deadline = Instant::now() + Duration::from_secs(4);
+                let pts = loop {
+                    if let Some(t) = session.scrub_preview_time(target)
+                        && t.as_nanoseconds().abs_diff(target.as_nanoseconds()) <= 1000
+                    {
+                        break t;
+                    }
+                    assert!(Instant::now() < deadline, "native preview at {index}");
+                    std::thread::sleep(Duration::from_millis(2));
+                };
+                first.clear([0., 0., 0., 1.]).expect("clear");
+                assert!(
+                    session
+                        .draw_scrub_frame(pts, &mut first, rect, uv, None)
+                        .expect("native preview")
+                );
+                if index == 15 {
+                    middle = Some(pixels(&first));
+                }
+                assert_eq!(session.generation(), generation);
+                assert_eq!(session.current_video_time(), time);
+                assert_eq!(session.pending_video_time(), Some(next));
+                assert_eq!(session.metrics().presented_frame_count, 1);
+            }
             session.set_paused(false).expect("resume silent session");
             let deadline = Instant::now() + Duration::from_secs(5);
             while session.pending_video_time().is_none() {
@@ -473,6 +502,23 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
             assert_eq!(session.generation(), generation);
             assert_eq!(session.metrics().cpu_transfer_count, 0);
             assert_eq!(session.metrics().presented_frame_count, 2);
+            for _ in 2..=15 {
+                while session.pending_video_time().is_none() {
+                    assert!(Instant::now() < deadline, "playback order");
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                assert!(session.advance_pending());
+            }
+            first.clear([0., 0., 0., 1.]).expect("clear");
+            assert!(
+                session
+                    .draw_current(&mut first, rect, uv)
+                    .expect("middle frame")
+            );
+            assert!(
+                pixels(&first) == middle.expect("native middle preview"),
+                "scrubbed pixels equal linear playback"
+            );
             drop(session);
             first.release_surface();
             self.completed = true;

@@ -6,6 +6,8 @@ use winit::platform::windows::EventLoopBuilderExtWindows;
 mod burst;
 #[path = "seek_verification/drag.rs"]
 mod drag;
+#[path = "seek_verification/scrub.rs"]
+mod scrub;
 
 type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
 
@@ -65,6 +67,7 @@ struct Trial {
     expected_edits: Option<Vec<EditOperation>>,
     configured_at: Option<Instant>,
     drag: Option<drag::Probe>,
+    scrub: Option<scrub::Probe>,
     burst: Option<burst::Probe>,
     sample: Option<Sample>,
     index: usize,
@@ -462,6 +465,11 @@ impl ApplicationHandler<window_host::Event> for Trial {
             {
                 drag.before_frame(&mut self.app);
             }
+            if self.index == self.sample_count
+                && let Some(scrub) = &mut self.scrub
+            {
+                scrub.before_frame(&mut self.app);
+            }
             if let Some(burst) = &mut self.burst {
                 burst.before_frame(&mut self.app);
             }
@@ -475,6 +483,11 @@ impl ApplicationHandler<window_host::Event> for Trial {
                 && let Some(drag) = &mut self.drag
             {
                 drag.after_frame(&self.app, elapsed);
+            }
+            if self.index == self.sample_count
+                && let Some(scrub) = &mut self.scrub
+            {
+                scrub.after_frame(&self.app);
             }
             if let Some(sample) = &mut self.sample {
                 sample.render_times.push(elapsed);
@@ -502,6 +515,7 @@ impl ApplicationHandler<window_host::Event> for Trial {
         self.observe();
         if self.index == self.sample_count
             && self.drag.as_ref().is_none_or(drag::Probe::complete)
+            && self.scrub.as_ref().is_none_or(scrub::Probe::complete)
             && self.burst.as_ref().is_none_or(burst::Probe::complete)
         {
             self.complete = true;
@@ -596,6 +610,7 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         expected_edits: None,
         configured_at: None,
         drag: drag::Probe::from_environment(),
+        scrub: std::env::var_os("TOWAVUE_SEEK_SCRUB").map(|_| scrub::Probe::default()),
         burst: burst::Probe::from_environment(),
         sample: None,
         index: 0,
@@ -614,6 +629,10 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
     assert!(
         trial.drag.is_none() || trial.timeline_open,
         "drag requires timeline"
+    );
+    assert!(
+        trial.scrub.is_none() || (!trial.timeline_open && trial.burst.is_none()),
+        "compact scrub requires the ordinary seek bar"
     );
     event_loop
         .run_app(&mut trial)

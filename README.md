@@ -86,11 +86,15 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. **Ctrl+E** opens the separate Gallery tab. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. Press **Esc** while dragging to restore the original position and keep the menu open. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
+Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. **Ctrl+E** opens the separate Gallery tab. Right-click empty space in Gallery view or the Gallery tab to open the pinned folders list. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. Press **Esc** while dragging to restore the original position and keep the menu open. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
 
-Press **Shift+F** to show Filmstrip alongside the current image, video or audio playlist. Scroll or drag to browse thumbnails, then click one to open it. Click the filename in the status bar to return to the current item. The button at the far right switches between all files and the current media type. Drag the inner edge to resize the strip or choose **View > Filmstrip position** to move it to another side. The seek bar and editing timelines remain available.
+Press **Shift+F** to show Filmstrip alongside the current image, video or audio playlist. Scroll or drag to browse thumbnails, then click one to open it. Click the filename in the status bar to return to the current item. The button at the far right switches between all files and the current media type. Drag the inner edge to resize the strip or choose **View > Filmstrip position** to move it to another side. The seek bar and editing timelines remain available. Each tab keeps its own Filmstrip visibility, size and filter. New tabs inherit the last value you chose for each.
 
 In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas. Save the canvas as a `.ref` file to keep the images and their layout together.
+
+An empty Reference canvas shows shortcuts for opening and finding images. Click a command, drag images onto the canvas or paste them with **Ctrl+V**.
+
+The bottom of the palette shows shortcuts for the selected item. In the command palette, press **Ctrl+Enter** to edit its shortcut.
 
 In the Save As palette, enter a file name or paste a full path. Type a supported extension or choose one from the list.
 

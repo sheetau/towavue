@@ -718,10 +718,6 @@ impl CommandDefinition {
             match self.id {
                 ToggleGalleryView
                 | ToggleFolderView
-                | ZoomIn
-                | ZoomOut
-                | ActualSize
-                | FitToWindow
                 | ToggleImageInterpolation
                 | ToggleImageMinification
                 | Undo
@@ -733,7 +729,9 @@ impl CommandDefinition {
                 }
                 HistoryBack => return context.can_history_back,
                 HistoryForward => return context.can_history_forward,
-                SelectAll => return context.reference_images,
+                ZoomIn | ZoomOut | ActualSize | FitToWindow | SelectAll => {
+                    return context.reference_images;
+                }
                 ApplyCrop => return context.reference_selection == 1,
                 RotateClockwise
                 | RotateCounterclockwise

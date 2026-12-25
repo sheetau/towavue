@@ -203,6 +203,7 @@ impl CommandPalette {
                 .help_text(field.hint().in_language(language));
             ui.painter()
                 .set(background, row_background(ui, rect, &response, true));
+            Hints::Number.paint(ui);
             return (enter || response.clicked())
                 .then_some(Choice::Option(step.owner, Value::Number(field, value)));
         }
@@ -233,6 +234,7 @@ impl CommandPalette {
             .id_salt("palette-options")
             .auto_shrink([false, true])
             .min_scrolled_height(1.0)
+            .max_height(Hints::list_height(ui, selected.is_some()))
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
                 if matches.is_empty() {
@@ -332,6 +334,12 @@ impl CommandPalette {
                 }
             });
         self.list_height = output.inner_rect.height();
+        if selected.is_some() {
+            Hints::Option {
+                pins: step.command == CommandId::PinnedFolders,
+            }
+            .paint(ui);
+        }
         chosen.map(|value| Choice::Option(step.owner, value))
     }
 }

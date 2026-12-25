@@ -22,6 +22,7 @@ pub(crate) enum Kind {
     KeyCommand,
     Keyboard,
     ArrowSortDownLines,
+    ArrowEnterLeft,
     Edit,
     Add,
     Play,
@@ -138,6 +139,7 @@ pub(crate) fn paint(ui: &Ui, rect: Rect, kind: Kind, color: Color32) {
 pub(crate) fn paint_icon(painter: &egui::Painter, rect: Rect, kind: Kind, color: Color32) {
     let points = match kind {
         Kind::TabDismiss | Kind::Circle => 8.0,
+        Kind::ArrowEnterLeft => 12.0,
         Kind::Checkmark if rect.width() < 16.0 => 12.0,
         _ => 16.0,
     };

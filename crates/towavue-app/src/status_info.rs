@@ -79,7 +79,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             details.push(Group::Selection, &selection, &selection);
             details.action(Action::Palette("selection"));
         }
-        if reference {
+        if reference && self.reference.len() > 0 {
             details.push(
                 Group::Display,
                 self.reference.canvas_label(),
@@ -93,7 +93,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             || self.status_file_details.get(self.status_file_source()),
             |held| held.file_details.as_ref(),
         );
-        if reference || matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video)) {
+        if (reference && self.reference.len() > 0)
+            || matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
+        {
             let zoom = if reference {
                 ZoomMode::Custom(
                     self.reference.zoom()

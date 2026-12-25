@@ -16,7 +16,9 @@ use towavue_runtime_windows::RecentKind;
 
 #[cfg(test)]
 mod files_tests;
+mod hints;
 mod history;
+use hints::Hints;
 mod index_order;
 mod options;
 mod save;
@@ -568,6 +570,7 @@ impl CommandPalette {
                     if enter.is_some() {
                         chosen = Some(Choice::Rename);
                     }
+                    Hints::Single(Text::NativeRename).paint(ui);
                     return;
                 }
                 let focus_query = self.save.is_none();
@@ -614,7 +617,7 @@ impl CommandPalette {
                             .hint_text(if self.save.is_some() {
                                 Text::SavePickerFolder.in_language(language)
                             } else if self.everything {
-                                Text::PaletteEverythingHint.in_language(language)
+                                Text::SearchEverything.in_language(language)
                             } else if self.step.is_some() {
                                 Text::PaletteOptionHint.in_language(language)
                             } else if folder_mode {
@@ -622,7 +625,7 @@ impl CommandPalette {
                             } else if previous_query.starts_with('>') {
                                 Text::PaletteCommandHint.in_language(language)
                             } else {
-                                Text::PaletteFileHint.in_language(language)
+                                Text::CommandGoToFile.in_language(language)
                             }),
                     )
                     .help_text(if let Some(field) = number_field {
@@ -810,7 +813,7 @@ impl CommandPalette {
                         commands,
                         shortcuts,
                         sources.commands,
-                        (navigation, enter.is_some()),
+                        (navigation, enter),
                         query_changed,
                     )
                 } else {
@@ -1149,7 +1152,26 @@ impl CommandPalette {
         } else {
             row_top(paths.len() - 1) + row_height
         };
-        let height = ui.available_height().max(1.0);
+        let hints = if self
+            .save
+            .as_ref()
+            .and_then(SaveForm::absolute_folder)
+            .is_some()
+        {
+            Some(Hints::Single(Text::CommandSave))
+        } else {
+            selected.map(|index| match self.picker {
+                PickerMode::General => Hints::Open {
+                    destinations: kind_for(index) == RecentKind::Folder
+                        || !crate::reference::is_reference(paths[index]),
+                },
+                PickerMode::Subtitle => Hints::Single(Text::ThumbnailOpen),
+                PickerMode::Destination if self.save.is_some() => Hints::Single(Text::CommandSave),
+                PickerMode::Destination => Hints::Single(Text::PaletteMove),
+                PickerMode::Rename => unreachable!("separate name field"),
+            })
+        };
+        let height = Hints::list_height(ui, hints.is_some());
         let scroll_salt = ("quick-open-results", folders, scope);
         overlay_scroll_bar(ui);
         let mut scroll = egui::ScrollArea::vertical()
@@ -1415,6 +1437,9 @@ impl CommandPalette {
             },
         );
         self.list_height = output.inner_rect.height();
+        if let Some(hints) = hints {
+            hints.paint(ui);
+        }
         // The list determines the height. Hover changes the preview only,
         // leaving the keyboard selection and Enter target untouched.
         let preview_slot = (has_files && column > 0.0).then(|| preview::reserve(ui, column));
@@ -1639,7 +1664,7 @@ mod tests {
                     &output,
                     rect,
                     if query.is_empty() {
-                        "Search files and folders (Ctrl for new window, Alt for same tab)"
+                        "Search files and folders"
                     } else {
                         query
                     },
@@ -3151,6 +3176,7 @@ mod tests {
             context.global_style_mut(|style| {
                 crate::chrome::style(style);
                 style.animation_time = 0.0;
+                style.scroll_animation = egui::style::ScrollAnimation::none();
                 style.interaction.tooltip_delay = 0.0;
             });
             let mut palette = CommandPalette {
@@ -3226,10 +3252,19 @@ mod tests {
                 text(">open").galley.job.sections[0].format.color,
                 crate::chrome::FOREGROUND
             );
-            let folder = text("Open folder");
+            // The footer leaves only one visible command in a short window.
+            // Reveal the second row before testing its clipped content and tooltip.
+            frame(vec![key(egui::Key::ArrowDown, egui::Modifiers::NONE)]);
+            for _ in 0..3 {
+                frame(vec![]);
+            }
+            let second = frame(vec![]).0;
+            let folder = picker_text(&second, "Open folder")
+                .expect("revealed folder")
+                .0;
             assert!((file.pos.x - folder.pos.x).abs() < 1.0);
             assert!(picker_text(&output, "OTHER COMMANDS").is_none());
-            for command in [file, folder] {
+            for (command, output) in [(file, &output), (folder, &second)] {
                 let center = command.pos.y + command.galley.size().y * 0.5;
                 let keys: Vec<_> = output
                     .shapes

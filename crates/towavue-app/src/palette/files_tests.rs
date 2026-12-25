@@ -1220,6 +1220,14 @@ fn palette_gear_configures_available_commands_and_omits_unavailable_commands() {
                 assert_ne!(palette.selected_command, Some(command));
                 continue;
             }
+            assert_eq!(
+                frame(
+                    &mut palette,
+                    vec![key(egui::Key::Enter, egui::Modifiers::CTRL)]
+                )
+                .1,
+                [Choice::Configure(command)]
+            );
             let body = button_rect(&output, definition.title);
             frame(&mut palette, vec![egui::Event::PointerMoved(body.center())]);
             output = frame(&mut palette, vec![]).0;
@@ -2156,6 +2164,64 @@ fn everything_partitions_only_matching_history_preserves_groups_and_prioritizes_
                 matches!(&chosen[..], [Choice::Open(RecentAction::Open(p, _, _))] if p == selected),
                 "{query} {i}: {chosen:?}"
             );
+        }
+    }
+}
+
+#[test]
+fn footer_stays_below_scrolled_results_and_prioritizes_enter() {
+    let files: Vec<_> = (0..60)
+        .map(|i| PathBuf::from(format!("C:/media/item-{i:03}.png")))
+        .collect();
+    for density in [1., 1.25, 2.] {
+        for width in [720., 190.] {
+            let ctx = crate::fonts::test_context();
+            ctx.global_style_mut(|s| {
+                crate::chrome::style(s);
+                s.animation_time = 0.;
+            });
+            let mut palette = CommandPalette::default();
+            palette.open_files(false);
+            let mut draw = |events| {
+                open_frame_at(
+                    &ctx,
+                    &mut palette,
+                    OpenSources {
+                        files: &files,
+                        ..Default::default()
+                    },
+                    events,
+                    (egui::vec2(width, 500.), 20., density),
+                )
+                .0
+            };
+            for _ in 0..4 {
+                draw(vec![]);
+            }
+            let mut y = None;
+            for events in [
+                vec![],
+                vec![key(egui::Key::PageDown, egui::Modifiers::NONE)],
+            ] {
+                let output = draw(events);
+                let panel = super::tests::panel_rect(&output, &ctx);
+                assert!(panel.height() <= MAX_HEIGHT + 1.);
+                let (open, _) = picker_text(&output, "Open").expect("primary hint");
+                let center = open.pos.y + open.galley.size().y * 0.5;
+                assert!((center - (panel.bottom() - 16.)).abs() < 2.);
+                assert_eq!(*y.get_or_insert(center), center);
+                assert_eq!(picker_text(&output, "New window").is_some(), width > 400.);
+                assert_eq!(picker_text(&output, "Same tab").is_some(), width > 400.);
+                assert!(picker_text(&output, "Enter").is_none());
+                for shape in &output.shapes {
+                    if matches!(&shape.shape,egui::Shape::Text(t) if t.galley.text().starts_with("item-"))
+                    {
+                        assert!(shape.clip_rect.bottom() <= center - 14.);
+                    }
+                }
+            }
+            let output = draw(vec![egui::Event::Text("no-such-file".into())]);
+            assert!(picker_text(&output, "Open").is_none());
         }
     }
 }

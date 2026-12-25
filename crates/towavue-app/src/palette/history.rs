@@ -9,7 +9,7 @@ impl CommandPalette {
         commands: CommandContext,
         shortcuts: &ShortcutBindings,
         history: &[CommandId],
-        navigation: (Navigation, bool),
+        navigation: (Navigation, Option<egui::Modifiers>),
         query_changed: bool,
     ) -> Option<Choice> {
         let language = language(ui.ctx());
@@ -32,15 +32,19 @@ impl CommandPalette {
         let selection_changed = previous_index != self.selected
             || self.selected_command != self.selected.map(|index| matches[index].id);
         self.selected_command = self.selected.map(|index| matches[index].id);
-        let mut chosen = enter
-            .then_some(self.selected_command)
-            .flatten()
-            .map(Choice::Command);
+        let mut chosen = enter.zip(self.selected_command).map(|(modifiers, id)| {
+            if modifiers.ctrl && !modifiers.alt {
+                Choice::Configure(id)
+            } else {
+                Choice::Command(id)
+            }
+        });
         let context = ui.ctx().clone();
         overlay_scroll_bar(ui);
         let output = egui::ScrollArea::vertical()
             .auto_shrink([false, true])
             .min_scrolled_height(1.0)
+            .max_height(Hints::list_height(ui, self.selected_command.is_some()))
             .show_popup_styled(ui, crate::chrome::PADDING as f32, |ui| {
                 row::clip_to_divider(ui);
                 ui.spacing_mut().item_spacing.y = crate::chrome::ITEM_GAP;
@@ -199,6 +203,9 @@ impl CommandPalette {
                 }
             });
         self.list_height = output.inner_rect.height();
+        if let Some(id) = self.selected_command {
+            Hints::Command(id).paint(ui);
+        }
         chosen
     }
 }

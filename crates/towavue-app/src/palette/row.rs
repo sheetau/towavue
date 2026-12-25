@@ -41,6 +41,7 @@ struct KeyPart {
     label: std::sync::Arc<egui::Galley>,
     size: egui::Vec2,
     cap: bool,
+    enter: bool,
 }
 
 // A slash or plus can itself be a key. Split alternatives first, then chord
@@ -54,6 +55,10 @@ fn key_parts(label: &str) -> Vec<(&str, bool)> {
         for (index, stroke) in sequence.split_whitespace().enumerate() {
             if index > 0 {
                 parts.push((" ", false));
+            }
+            if stroke.matches('+').count() == 1 && stroke.ends_with("+Enter") {
+                parts.push((stroke, true));
+                continue;
             }
             let mut remainder = stroke;
             while let Some((modifier, rest)) = remainder.split_once('+') {
@@ -105,13 +110,29 @@ impl Keycaps {
         let parts: Vec<_> = key_parts(label)
             .into_iter()
             .map(|(text, cap)| {
+                let enter = text == "Enter" || text.ends_with("+Enter");
+                let text = if enter {
+                    text.trim_end_matches("Enter").trim_end_matches('+')
+                } else {
+                    text
+                };
                 let label = ui.painter().layout_no_wrap(
                     compact_key(text).into(),
                     egui::FontId::proportional(crate::chrome::TEXT_SM),
                     color,
                 );
-                let size = egui::vec2(label.size().x + if cap { 8.0 } else { 6.0 }, height);
-                KeyPart { label, size, cap }
+                let extra = if enter {
+                    if text.is_empty() { 12. } else { 14. }
+                } else {
+                    0.
+                };
+                let size = egui::vec2(label.size().x + extra + if cap { 8.0 } else { 6.0 }, height);
+                KeyPart {
+                    label,
+                    size,
+                    cap,
+                    enter,
+                }
             })
             .collect();
         let width = parts.iter().map(|part| part.size.x).sum();
@@ -120,7 +141,7 @@ impl Keycaps {
 
     // Leave room for the title ellipsis, then let either side use all the
     // remaining space. Never paint a partial key or a dangling separator.
-    pub(super) fn fit_row(&mut self, ui: &egui::Ui, body_width: f32, selected: bool) -> bool {
+    pub(crate) fn fit_row(&mut self, ui: &egui::Ui, body_width: f32, selected: bool) -> bool {
         let available = (body_width
             - f32::from(crate::chrome::ITEM_PADDING)
             - crate::chrome::TEXT_MD * 2.0
@@ -151,6 +172,7 @@ impl Keycaps {
             label,
             size,
             cap: false,
+            enter: false,
         });
         self.1 = self.0.iter().map(|part| part.size.x).sum();
         true
@@ -188,11 +210,31 @@ impl Keycaps {
                     egui::StrokeKind::Inside,
                 );
             }
-            painter.galley(
-                bounds.center() - part.label.size() * 0.5,
-                part.label.clone(),
-                crate::chrome::MUTED,
-            );
+            let mut label_bounds = bounds;
+            if part.enter {
+                let icon = egui::Rect::from_center_size(
+                    egui::pos2(bounds.right() - 10., bounds.center().y),
+                    egui::Vec2::splat(12.),
+                );
+                crate::fluent::paint_icon(
+                    &painter,
+                    icon,
+                    crate::fluent::Kind::ArrowEnterLeft,
+                    if selected {
+                        crate::chrome::FOREGROUND
+                    } else {
+                        crate::chrome::MUTED
+                    },
+                );
+                label_bounds.max.x -= 14.;
+            }
+            if !part.label.text().is_empty() {
+                painter.galley(
+                    label_bounds.center() - part.label.size() * 0.5,
+                    part.label.clone(),
+                    crate::chrome::MUTED,
+                );
+            }
             x += part.size.x;
         }
     }
@@ -309,6 +351,16 @@ mod tests {
 
     #[test]
     fn key_caps_distinguish_separators_from_literal_keys() {
+        assert_eq!(
+            key_parts("Ctrl+Enter / Alt+Enter / Enter"),
+            [
+                ("Ctrl+Enter", true),
+                ("/", false),
+                ("Alt+Enter", true),
+                ("/", false),
+                ("Enter", true)
+            ]
+        );
         assert_eq!(
             key_parts("Ctrl+K Ctrl+/ / Ctrl++ / L"),
             vec![

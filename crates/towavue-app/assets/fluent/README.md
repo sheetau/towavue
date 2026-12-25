@@ -5,6 +5,7 @@ Unmodified Microsoft Fluent System Icons SVGs from commit
 are bundled with the upstream [MIT license](LICENSE) and [NOTICE](NOTICE).
 `upstream.json` records each original path and SHA-256, including both notices.
 
+Regular Arrow Enter Left identifies Enter in shortcut keycaps.
 Regular Checkmark uses the standard 16-point icon area in the palette
 and a centered 12-point area inside checkboxes. The long stroke runs through
 physical pixel centers at 45 degrees to keep the diagonal sharp.

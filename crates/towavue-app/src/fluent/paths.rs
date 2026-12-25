@@ -1751,5 +1751,29 @@ pub(super) fn paths(kind: Kind) -> Vec<Path> {
             path.close();
             path.finish().expect("pinned Fluent path")
         }],
+        Kind::ArrowEnterLeft => vec![{
+            let mut path = PathBuilder::new();
+            path.move_to(3.008576, 9.6);
+            path.line_to(5.674152, 12.1088);
+            path.cubic_to(5.835016, 12.26024, 5.842688, 12.51336, 5.69128, 12.67424);
+            path.cubic_to(5.539872, 12.83512, 5.28672, 12.8428, 5.125848, 12.69136);
+            path.line_to(1.725848, 9.49136);
+            path.cubic_to(1.645536, 9.41576, 1.6, 9.31032, 1.6, 9.20008);
+            path.cubic_to(1.6, 9.08976, 1.645544, 8.98432, 1.725856, 8.9088);
+            path.line_to(5.125856, 5.708816);
+            path.cubic_to(5.286728, 5.557408, 5.53988, 5.56508, 5.69128, 5.725952);
+            path.cubic_to(5.842688, 5.886824, 5.835016, 6.139976, 5.674144, 6.291376);
+            path.line_to(3.008688, 8.8);
+            path.line_to(12.0, 8.8);
+            path.cubic_to(12.88368, 8.8, 13.6, 8.08368, 13.6, 7.2);
+            path.line_to(13.6, 3.6);
+            path.cubic_to(13.6, 3.379088, 13.77912, 3.2, 14.0, 3.2);
+            path.cubic_to(14.22088, 3.2, 14.4, 3.379088, 14.4, 3.6);
+            path.line_to(14.4, 7.2);
+            path.cubic_to(14.4, 8.52552, 13.32552, 9.6, 12.0, 9.6);
+            path.line_to(3.008576, 9.6);
+            path.close();
+            path.finish().expect("pinned Fluent path")
+        }],
     }
 }

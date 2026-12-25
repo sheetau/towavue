@@ -156,7 +156,7 @@ fn frame<N: Fn(AppEvent) + Send + Sync + 'static>(
             ..Default::default()
         },
         |ui| {
-            app.draw_reference(ui);
+            app.draw_reference(ui, &mut Vec::new());
         },
     )
 }
@@ -980,4 +980,74 @@ fn palette_opens_tabs_unless_same_tab_was_requested_on_reference() {
     assert_eq!(app.tabs.reference(), Some(board));
     app.resolve_guard(GuardDecision::Discard);
     assert!(!app.tabs.is_reference(board) && !app.tabs.is_reference(other));
+}
+
+#[test]
+fn empty_board_uses_bound_actions_ignores_zoom_and_yields_to_first_image() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "reference::tests::empty_board_uses_bound_actions_ignores_zoom_and_yields_to_first_image",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let ctx = crate::fonts::test_context();
+    ctx.global_style_mut(chrome::style);
+    app.ui_context = Some(ctx.clone());
+    app.dispatch(OpenReference);
+    assert!(app.reference_notice().is_none());
+    let zoom = app.reference.zoom();
+    app.dispatch(ZoomIn);
+    frame(
+        &mut app,
+        vec![
+            egui::Event::PointerMoved(view().center()),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Line,
+                delta: vec2(0., 1.),
+                phase: egui::TouchPhase::Move,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+    );
+    assert_eq!(app.reference.zoom(), zoom);
+    let out = frame(&mut app, vec![]);
+    let center = |out: &egui::FullOutput, label: &str| {
+        out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == label => Some(t.pos + t.galley.size() * 0.5),
+            _ => None,
+        })
+    };
+    for command in [
+        OpenFile,
+        OpenFolder,
+        ToggleGalleryView,
+        PinnedFolders,
+        GoToFile,
+    ] {
+        let p = center(
+            &out,
+            towavue_core::localization::command_text(command).in_language(app.language()),
+        )
+        .expect("clickable action");
+        frame(
+            &mut app,
+            vec![egui::Event::PointerMoved(p), button(p, true)],
+        );
+        let mut actions = vec![];
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                screen_rect: Some(view()),
+                events: vec![button(p, false)],
+                ..Default::default()
+            },
+            |ui| app.draw_reference(ui, &mut actions),
+        );
+        assert!(actions == [UiAction::Command(command)]);
+    }
+    app.reference_pixels(pixels(200, 100));
+    let out = frame(&mut app, vec![]);
+    assert!(center(&out, Text::ReferenceStart.in_language(app.language())).is_none());
+    let zoom = app.reference.zoom();
+    app.dispatch(ZoomIn);
+    assert!(app.reference.zoom() > zoom);
 }

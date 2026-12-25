@@ -5,6 +5,7 @@ use localization::Text;
 mod arrange;
 mod crop;
 mod scene;
+mod start;
 mod surface;
 #[cfg(test)]
 mod tests;
@@ -525,7 +526,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.request_redraw();
         true
     }
-    pub(super) fn draw_reference(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn draw_reference(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         let enabled = self.view_input_allowed(ui.ctx());
         let sampling = self.image_sampling();
         let board = &mut self.reference;
@@ -536,23 +537,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             ui.ctx().request_repaint();
         }
         board.surface.display.set_notify(&self.notify);
+        let empty = board.scene.layers.is_empty();
         board.surface.show(
             ui,
             &mut board.scene,
             &mut self.image_texture_cache,
             sampling,
-            enabled,
+            enabled && !empty,
         );
         if board.title_dirty != board.dirty() {
             board.title_dirty = board.dirty();
             self.refresh_title();
         }
+        if empty && !self.reference.busy {
+            self.reference_start(ui, enabled, actions);
+        }
     }
     pub(super) fn reference_notice(&self) -> Option<String> {
         let b = &self.reference;
-        if b.scene.layers.is_empty() && !b.busy {
-            return Some(Text::ReferenceEmpty.in_language(self.language()).into());
-        }
         if let Some(opacity) = b.surface.opacity(&b.scene) {
             return Some(format!(
                 "{} · {:.0}%",

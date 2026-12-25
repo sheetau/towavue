@@ -4927,7 +4927,7 @@ where
             .frame(egui::Frame::NONE)
             .show(&mut media_ui, |ui| {
                 if self.reference_active() {
-                    self.draw_reference(ui);
+                    self.draw_reference(ui, actions);
                 } else if self.keyboard_settings_active() {
                     if let Some(change) = self.keyboard_settings.show(
                         ui,

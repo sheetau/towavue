@@ -69,7 +69,8 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 | Show command palette / search files and folders / search folders       | Ctrl+Shift+P / Ctrl+P or Ctrl+T / Ctrl+Shift+F                            |
 | Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
 | Toggle Folder view / Gallery view / reading mode / timeline            | F / G / B / T                                                             |
-| Open gallery                                                           | Ctrl+E                                                                    |
+| Toggle Filmstrip                                                       | Shift+F                                                                   |
+| Open Gallery                                                           | Ctrl+E                                                                    |
 | New Reference                                                          | Ctrl+N                                                                    |
 | Resize window and media to 25%, 50%, 100% or 200% / fit current zoom   | Alt+1 through Alt+4 / Alt+5                                               |
 | Previous / next file in the folder, across media types                 | Shift+Tab / Tab                                                           |
@@ -89,11 +90,11 @@ Press **F** for Folder view or **G** for Gallery view. Press the same key to clo
 
 Press **Shift+F** to show Filmstrip alongside the current image, video or audio playlist. Scroll or drag to browse thumbnails, then click one to open it. Click the filename in the status bar to return to the current item. The button at the far right switches between all files and the current media type. Drag the inner edge to resize the strip or choose **View > Filmstrip position** to move it to another side. The seek bar and editing timelines remain available.
 
-In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas.
+In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas. Save the canvas as a `.ref` file to keep the images and their layout together.
 
 In the Save As palette, enter a file name or paste a full path. Type a supported extension or choose one from the list.
 
-Right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image. In Reference, Ctrl+V places it on the canvas and Ctrl+Shift+V pastes it into a new tab.
+In Folder view or Gallery view, right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image. In Reference, Ctrl+V places it on the canvas and Ctrl+Shift+V pastes it into a new tab.
 
 The Gallery tab, both thumbnail views and the file picker support [file search expressions](docs/SEARCH.md), including OR, NOT, quoted phrases, wildcards, extension/type filters and Gallery visit dates.
 

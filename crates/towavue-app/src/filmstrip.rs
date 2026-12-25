@@ -169,6 +169,8 @@ impl Filmstrip {
         }
         let source = egui::Id::new((tab, path));
         if changed || self.source != Some(source) {
+            // A same-folder refresh can land between press and the first
+            // drag delta. Preserve the gesture if the anchor did not move.
             let centered = self.current == Some(self.anchor) && self.shift == 0.;
             self.current = self
                 .indices
@@ -180,7 +182,10 @@ impl Filmstrip {
             {
                 self.pending = None;
                 self.scroll_home();
-            } else if self.source != Some(source) || self.anchor >= self.indices.len() || centered {
+            } else if self.source != Some(source)
+                || self.anchor >= self.indices.len()
+                || (centered && self.current != Some(self.anchor))
+            {
                 self.recenter();
             }
             self.centering &= self.current.is_some();
@@ -678,6 +683,66 @@ mod tests {
                     if r.stroke.color==chrome::FOREGROUND && (r.rect.center().x-center.x).abs()<=1. && r.rect.bottom()<500. && r.rect.height()>90.)), "strip above timeline: {scene} at {width}");
             }
         }
+    }
+
+    #[test]
+    fn loading_video_accepts_swipes_across_a_folder_refresh() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "filmstrip::tests::loading_video_accepts_swipes_across_a_folder_refresh",
+        ) else {
+            return;
+        };
+        let ctx = fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let mut app = ui_reference_tests::fixture(&root, &ctx, "video-timeline");
+        app.dispatch(CommandId::ToggleFilmstrip);
+        app.state = PlaybackState::Loading;
+        let mut time = 0.;
+        let mut draw = |app: &mut Application<fn(AppEvent)>, events| {
+            time += 0.016;
+            let mut actions = vec![];
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 600.))),
+                    time: Some(time),
+                    events,
+                    ..Default::default()
+                },
+                |ui| app.draw_ui(ui, &mut actions),
+            );
+            assert!(actions.is_empty());
+            output
+        };
+        draw(&mut app, vec![]);
+        let output = draw(&mut app, vec![]);
+        let center = output
+            .shapes
+            .iter()
+            .find_map(|shape| match &shape.shape {
+                egui::Shape::Rect(rect)
+                    if rect.stroke.color == chrome::FOREGROUND
+                        && (rect.rect.center().x - 480.).abs() < 1.
+                        && rect.rect.height() > 90.
+                        && rect.rect.bottom() < 500. =>
+                {
+                    Some(rect.rect.center())
+                }
+                _ => None,
+            })
+            .expect("active filmstrip card");
+        let start = app.filmstrip.anchor;
+        let dx = if start > 0 { 120. } else { -120. };
+        draw(
+            &mut app,
+            vec![Event::PointerMoved(center), press(center, true)],
+        );
+        app.filmstrip.listing = None;
+        draw(&mut app, vec![]);
+        let end = center + vec2(dx, 0.);
+        draw(&mut app, vec![Event::PointerMoved(end)]);
+        draw(&mut app, vec![press(end, false)]);
+        assert_ne!(app.filmstrip.anchor, start);
+        assert_eq!(app.state, PlaybackState::Loading);
     }
 
     #[test]

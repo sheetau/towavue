@@ -157,14 +157,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn request_resume_or_open(&mut self, path: PathBuf) {
+        self.resume_revision = self.resume_revision.wrapping_add(1);
         if self.media_kind == Some(MediaKind::Video)
             && !self
                 .displayed_tab
                 .is_some_and(|id| self.source_backings.contains_key(&id))
             && let Some(history) = &self.resume_history
         {
+            if let Some(worker) = &self.playback_opener {
+                worker.leave(None);
+            }
             self.state = PlaybackState::Loading;
-            self.resume_revision = self.resume_revision.wrapping_add(1);
             history.load(self.resume_revision, path);
             self.refresh_title();
             self.request_redraw();
@@ -240,16 +243,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             written: Instant::now(),
             natural_end: false,
         });
-        if position.is_some() || self.history_timeline().is_ok_and(|plan| plan.is_some()) {
-            self.restore_resume_position(media_time(position.unwrap_or_default()));
-        }
-    }
-
-    pub(super) fn restore_resume_position(&mut self, source: MediaTime) {
-        if let Ok(plan) = self.history_timeline() {
-            let target = timeline_edit::remap_position(None, plan.as_ref(), source);
-            self.seek_to(target);
-        }
     }
 }
 

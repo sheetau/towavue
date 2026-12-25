@@ -281,6 +281,12 @@ fn exercise_large_and_video(
         .next()
         .expect("video app")
         .startup_device = Some(Arc::clone(&job));
+    host.windows
+        .values_mut()
+        .next()
+        .expect("video app")
+        .playback_opener =
+        Some(towavue_runtime_windows::PlaybackOpener::new().expect("playback worker"));
     host.start_pending(event_loop, false);
     assert!(
         host.windows.values().all(|app| app.session.is_none()),

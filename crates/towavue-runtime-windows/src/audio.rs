@@ -388,10 +388,16 @@ impl AudioOutput {
     }
 }
 
-impl Drop for AudioOutput {
-    fn drop(&mut self) {
+impl AudioOutput {
+    pub(crate) fn request_shutdown(&self) {
         let _ = self.control_tx.send(AudioControl::Shutdown);
         self.control_wake.signal();
+    }
+}
+
+impl Drop for AudioOutput {
+    fn drop(&mut self) {
+        self.request_shutdown();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }

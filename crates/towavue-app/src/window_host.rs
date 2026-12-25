@@ -195,6 +195,7 @@ impl WindowHost {
                     | AppEvent::RestartLanguage(_)
                     | AppEvent::VideoExportQualityChanged
                     | AppEvent::Update(_)
+                    | AppEvent::PlaybackProbed(_)
                     | AppEvent::VideoResume(_)
                     | AppEvent::FolderReady
                     | AppEvent::FileOperationSource(..)

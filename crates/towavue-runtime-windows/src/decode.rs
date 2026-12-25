@@ -2730,8 +2730,24 @@ pub(crate) fn probe_playback_formats_with_video(
     track: Option<AudioTrackId>,
     video_track: Option<VideoTrackId>,
 ) -> Result<PlaybackFormats, DecodeError> {
+    probe_playback_formats_cancellable(path, track, video_track, None, None)
+}
+
+pub(crate) fn probe_playback_formats_cancellable(
+    path: &Path,
+    track: Option<AudioTrackId>,
+    video_track: Option<VideoTrackId>,
+    cancellation: Option<crate::Cancellation>,
+    output: Option<(
+        towavue_core::AudioTrackSelection,
+        &towavue_core::AudioTrackOutput,
+    )>,
+) -> Result<PlaybackFormats, DecodeError> {
     ffmpeg::init()?;
-    let input = format::input(path)?;
+    let input = match cancellation {
+        Some(cancel) => format::input_with_interrupt(path, move || cancel.is_cancelled())?,
+        None => format::input(path)?,
+    };
     let selected_video = video_tracks::selected_stream(&input, video_track)?;
     let fps = selected_video.as_ref().and_then(|stream| {
         positive_frame_rate(stream.avg_frame_rate()).or_else(|| positive_frame_rate(stream.rate()))
@@ -2752,15 +2768,41 @@ pub(crate) fn probe_playback_formats_with_video(
             timestamp_to_media_time(Some(start.saturating_sub(offset)), stream.time_base())
         }
     });
-    Ok(PlaybackFormats {
-        audio_format: audio_tracks::selected_config(&input, track)?
+    let audio_tracks = audio_tracks::catalog(&input);
+    let format_for = |track| -> Result<_, DecodeError> {
+        Ok(audio_tracks::selected_config(&input, track)?
             .map(create_audio_pipeline_from)
             .transpose()?
-            .map(|pipeline| pipeline.output_format),
+            .map(|pipeline| pipeline.output_format))
+    };
+    let mut audio_format = format_for(track)?;
+    // Resolve edited track inclusion against the same open demuxer. Preserve
+    // validation of the selected track even when its output is disabled.
+    if let Some((selection, output)) = output
+        && *output != Default::default()
+    {
+        let preferred = track.or(audio_tracks.preferred);
+        let enabled = if selection == towavue_core::AudioTrackSelection::All {
+            audio_tracks
+                .tracks
+                .iter()
+                .find(|item| output.is_enabled(item.id))
+                .map(|item| item.id)
+        } else {
+            preferred.filter(|id| output.is_enabled(*id))
+        };
+        audio_format = match enabled {
+            None => None,
+            Some(id) if Some(id) == preferred => audio_format,
+            Some(id) => format_for(Some(id))?,
+        };
+    }
+    Ok(PlaybackFormats {
+        audio_format,
         source_video_frame_rate: fps,
         source_video_grid_rate: grid_rate,
         source_video_grid_origin: grid_origin,
-        audio_tracks: audio_tracks::catalog(&input),
+        audio_tracks,
         video_tracks: video_tracks::catalog(&input),
         subtitle_tracks: crate::subtitles::catalog(&input),
     })

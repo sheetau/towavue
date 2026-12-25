@@ -15,6 +15,7 @@ struct Mailbox {
 
 /// Runs one task at a time, retaining only the latest unstarted task.
 pub struct LatestTask {
+    worker: Option<thread::JoinHandle<()>>,
     shared: Arc<(Mutex<Mailbox>, Condvar)>,
 }
 
@@ -22,7 +23,7 @@ impl LatestTask {
     pub fn new(name: &str) -> std::io::Result<Self> {
         let shared = Arc::new((Mutex::new(Mailbox::default()), Condvar::new()));
         let worker_shared = Arc::clone(&shared);
-        thread::Builder::new().name(name.into()).spawn(move || {
+        let worker = thread::Builder::new().name(name.into()).spawn(move || {
             let (mutex, ready) = &*worker_shared;
             loop {
                 let (task, cancellation) = {
@@ -44,7 +45,10 @@ impl LatestTask {
                 mutex.lock().expect("task mailbox").running = false;
             }
         })?;
-        Ok(Self { shared })
+        Ok(Self {
+            shared,
+            worker: Some(worker),
+        })
     }
 
     pub fn submit(&self, task: impl FnOnce(Cancellation) + Send + 'static) {
@@ -69,13 +73,26 @@ impl LatestTask {
     }
 }
 
-impl Drop for LatestTask {
-    fn drop(&mut self) {
+impl LatestTask {
+    pub(crate) fn close_and_join(&mut self) {
+        self.close();
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+
+    fn close(&self) {
         let mut mailbox = self.shared.0.lock().expect("task mailbox");
         mailbox.closed = true;
         mailbox.cancellation.cancel();
         mailbox.pending = None;
         self.shared.1.notify_one();
+    }
+}
+
+impl Drop for LatestTask {
+    fn drop(&mut self) {
+        self.close();
         // In-flight preview work owns no window/GPU resources; do not block window close.
     }
 }

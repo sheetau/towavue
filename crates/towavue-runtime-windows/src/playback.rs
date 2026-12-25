@@ -195,6 +195,127 @@ pub struct PlaybackSession {
     input_owner: Option<crate::MediaInput>,
 }
 
+/// Serializes teardown and the next probe. Replacing a pending request must
+/// never discard its cleanup on the caller or join under the mailbox lock.
+pub struct PlaybackOpener {
+    worker: crate::LatestTask,
+    retiring: Arc<std::sync::Mutex<Vec<PlaybackSession>>>,
+}
+
+impl PlaybackOpener {
+    pub fn new() -> std::io::Result<Self> {
+        Ok(Self {
+            worker: crate::LatestTask::new("towavue-playback-open")?,
+            retiring: Default::default(),
+        })
+    }
+
+    pub fn leave(&self, session: Option<PlaybackSession>) {
+        self.worker.clear();
+        if let Some(mut session) = session {
+            session.stop_producers();
+            if let Some(audio) = &session.audio {
+                audio.request_shutdown();
+            }
+            self.retiring
+                .lock()
+                .expect("retiring sessions")
+                .push(session);
+        }
+        if !self.retiring.lock().expect("retiring sessions").is_empty() {
+            self.submit(|_| {});
+        }
+    }
+
+    fn submit(&self, task: impl FnOnce(crate::Cancellation) + Send + 'static) {
+        let retiring = Arc::clone(&self.retiring);
+        self.worker.submit(move |cancel| {
+            let sessions = std::mem::take(&mut *retiring.lock().expect("retiring sessions"));
+            drop(sessions);
+            if !cancel.is_cancelled() {
+                task(cancel);
+            }
+        });
+    }
+
+    pub fn probe(
+        &self,
+        input: crate::MediaInput,
+        selection: AudioTrackSelection,
+        audio_output: towavue_core::AudioTrackOutput,
+        video_track: Option<towavue_core::VideoTrackId>,
+        notify: impl FnOnce(Result<PlaybackProbe, PlaybackError>) + Send + 'static,
+    ) {
+        self.submit(move |cancel| {
+            let result = PlaybackProbe::read(
+                input,
+                selection,
+                audio_output,
+                video_track,
+                Some(cancel.clone()),
+            );
+            if !cancel.is_cancelled() {
+                notify(result);
+            }
+        });
+    }
+
+    pub fn is_idle(&self) -> bool {
+        self.worker.is_idle() && self.retiring.lock().expect("retiring sessions").is_empty()
+    }
+}
+
+impl Drop for PlaybackOpener {
+    fn drop(&mut self) {
+        // Join before the renderer goes away. Pending sessions drop here too.
+        self.worker.close_and_join();
+    }
+}
+
+/// No live FFmpeg readers or graphics resources cross the probe boundary.
+pub struct PlaybackProbe {
+    input: crate::MediaInput,
+    source: Option<crate::FileOperationSource>,
+    formats: decode::PlaybackFormats,
+    selection: AudioTrackSelection,
+    audio_output: towavue_core::AudioTrackOutput,
+    video_track: Option<towavue_core::VideoTrackId>,
+}
+
+impl PlaybackProbe {
+    pub fn read(
+        input: crate::MediaInput,
+        selection: AudioTrackSelection,
+        audio_output: towavue_core::AudioTrackOutput,
+        video_track: Option<towavue_core::VideoTrackId>,
+        cancellation: Option<crate::Cancellation>,
+    ) -> Result<Self, PlaybackError> {
+        let path = input.path();
+        // Capture before probing/starting decoders, never at Save time. Viewing
+        // unsupported file identities (e.g. symlinks) remains available.
+        let source = crate::FileOperationSource::capture(path).ok();
+        let selected = match selection {
+            AudioTrackSelection::Track(track) => Some(track),
+            AudioTrackSelection::Default | AudioTrackSelection::All => None,
+        };
+        let formats = decode::probe_playback_formats_cancellable(
+            path,
+            selected,
+            video_track,
+            cancellation,
+            Some((selection, &audio_output)),
+        )?;
+        Ok(Self {
+            input,
+            source,
+            formats,
+            selection,
+            audio_output,
+            video_track,
+        })
+    }
+}
+
 impl PlaybackSession {
     /// Keep the original file alive through all decoder restarts and session teardown.
     pub fn open_input(
@@ -260,20 +381,17 @@ impl PlaybackSession {
         video_track: Option<towavue_core::VideoTrackId>,
         notify: impl Fn(PlaybackEvent) + Send + Sync + 'static,
     ) -> Result<Self, PlaybackError> {
-        let mut session = Self::open_with_tracks(
-            input.path(),
+        let probe = PlaybackProbe::read(input, selection, audio_output, video_track, None)?;
+        Self::start_prepared(
+            probe,
             graphics_device,
             volume,
             rate,
             range,
             paused,
-            selection,
-            audio_output,
-            video_track,
+            None,
             notify,
-        )?;
-        session.input_owner = Some(input);
-        Ok(session)
+        )
     }
 
     pub fn resume_after_file_operation_input(
@@ -350,8 +468,8 @@ impl PlaybackSession {
         audio_output: towavue_core::AudioTrackOutput,
         notify: impl Fn(PlaybackEvent) + Send + Sync + 'static,
     ) -> Result<Self, PlaybackError> {
-        Self::open_with_tracks(
-            path,
+        Self::open_input_with_tracks(
+            crate::MediaInput::new(path.to_owned()),
             graphics_device,
             volume,
             rate,
@@ -365,25 +483,25 @@ impl PlaybackSession {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn open_with_tracks(
-        path: &Path,
+    pub fn start_prepared(
+        probe: PlaybackProbe,
         graphics_device: GraphicsDevice,
         volume: f32,
         rate: f32,
         range: PlaybackRange,
         paused: bool,
-        selection: AudioTrackSelection,
-        audio_output: towavue_core::AudioTrackOutput,
-        video_track: Option<towavue_core::VideoTrackId>,
+        initial: Option<(MediaTime, Option<EditTimeline>)>,
         notify: impl Fn(PlaybackEvent) + Send + Sync + 'static,
     ) -> Result<Self, PlaybackError> {
-        // Capture before probing/starting decoders, never at Save time. Viewing
-        // unsupported file identities (e.g. symlinks) remains available.
-        let source = crate::FileOperationSource::capture(path).ok();
-        let selected = match selection {
-            AudioTrackSelection::Track(track) => Some(track),
-            AudioTrackSelection::Default | AudioTrackSelection::All => None,
-        };
+        let PlaybackProbe {
+            input,
+            source,
+            formats,
+            selection,
+            audio_output,
+            video_track,
+        } = probe;
+        let path = input.path();
         let decode::PlaybackFormats {
             audio_format,
             source_video_frame_rate,
@@ -392,7 +510,7 @@ impl PlaybackSession {
             audio_tracks,
             video_tracks,
             subtitle_tracks,
-        } = decode::probe_playback_formats_with_video(path, selected, video_track)?;
+        } = formats;
         let adapter_luid = graphics_device.adapter_luid();
         let metrics = Arc::new(SharedMetrics {
             hardware_frame_count: AtomicU64::new(0),
@@ -403,7 +521,7 @@ impl PlaybackSession {
         let mut session = Self {
             path: path.to_owned(),
             source,
-            input_owner: None,
+            input_owner: Some(input),
             graphics_device,
             notify: Arc::new(notify),
             audio_format,
@@ -412,7 +530,7 @@ impl PlaybackSession {
             video_track,
             subtitle_tracks,
             audio_selection: selection,
-            audio_output: Default::default(),
+            audio_output,
             source_video_frame_rate,
             source_video_grid_rate,
             source_video_grid_origin,
@@ -448,8 +566,17 @@ impl PlaybackSession {
             #[cfg(any(test, feature = "presentation-verification"))]
             seek_stage_ms: [0.0; 5],
         };
-        session.configure_audio_output(audio_output)?;
-        session.start_pipeline()?;
+        // A resume is the first pipeline. Starting at zero and immediately
+        // seeking would join decoders still inside their first input open.
+        match initial {
+            Some((target, Some(plan))) => {
+                session.seek_with_timeline(target, rate, plan, paused)?;
+            }
+            Some((target, None)) => {
+                session.seek_with_edits(target, rate, range, paused)?;
+            }
+            None => session.start_pipeline()?,
+        }
         if session
             .source
             .as_ref()
@@ -1143,6 +1270,14 @@ impl PlaybackSession {
         Ok(())
     }
 
+    fn stop_producers(&mut self) {
+        self.decode_cancel.store(true, Ordering::Relaxed);
+        // Stop both producers before joining either side. Dropping the bounded
+        // video receiver releases a blocked sender while WASAPI shuts down.
+        self.video_cancel.store(true, Ordering::Relaxed);
+        self.video_rx.take();
+    }
+
     fn stop_pipeline(&mut self) {
         self.stop_pipeline_for_seek(None);
     }
@@ -1151,11 +1286,7 @@ impl PlaybackSession {
         #[cfg(any(test, feature = "presentation-verification"))]
         let stage = std::time::Instant::now();
         self.recovery_frame = None;
-        self.decode_cancel.store(true, Ordering::Relaxed);
-        // Stop both producers before joining either side. Dropping the bounded
-        // video receiver releases a blocked sender while WASAPI shuts down.
-        self.video_cancel.store(true, Ordering::Relaxed);
-        self.video_rx.take();
+        self.stop_producers();
         // A live same-format seek can reset on the existing native owner.
         // The acknowledgement includes old receiver release before producer
         // join. Other stops and every rejected reset keep shutdown/recreate.
@@ -1698,6 +1829,34 @@ mod timeline_audio_seek_tests;
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn blocked_playback_work_only_runs_the_latest_pending_open() {
+        let worker = PlaybackOpener::new().expect("playback worker");
+        let (started, running) = mpsc::channel();
+        let (release, wait) = mpsc::channel();
+        let (tx, events) = mpsc::channel();
+        let deadline = Duration::from_secs(5);
+        worker.submit(move |cancel| {
+            started.send(()).expect("running");
+            wait.recv_timeout(deadline).expect("release");
+            assert!(cancel.is_cancelled());
+        });
+        running.recv_timeout(deadline).expect("started");
+        for id in 1..=32 {
+            worker.leave(None);
+            let tx = tx.clone();
+            worker.submit(move |_| tx.send(id).expect("completion"));
+        }
+        assert!(
+            !worker.is_idle(),
+            "file operations must wait for the reader"
+        );
+        release.send(()).expect("release");
+        assert_eq!(events.recv_timeout(deadline).expect("latest"), 32);
+        drop(worker);
+        assert!(events.try_recv().is_err());
+    }
 
     #[test]
     #[ignore = "requires an explicit read-only audio reference, D3D11 and WASAPI"]

@@ -185,6 +185,8 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
                 let _ = notify.send(event);
             })
             .expect("app");
+            app.playback_opener =
+                Some(towavue_runtime_windows::PlaybackOpener::new().expect("playback worker"));
             app.window = Some(window.clone());
             app.renderer = Some(renderer);
             app.resume_history = Some(
@@ -235,6 +237,16 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
             let other = app.tabs.open_new(self.second.clone(), MediaKind::Video);
             app.load_path(self.second.clone(), MediaKind::Video);
             assert!(app.retained_playback[&tab].resume.is_some());
+            let delayed = loop {
+                let event = rx
+                    .recv_timeout(Duration::from_secs(5))
+                    .expect("probe callback");
+                if matches!(event, AppEvent::PlaybackProbed(_)) {
+                    break event;
+                }
+                app.handle_app_event(event);
+            };
+            assert!(app.session.is_none());
             app.activate_tab(tab);
             assert_eq!(app.state, PlaybackState::Paused);
             assert_eq!(
@@ -246,6 +258,11 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
                 app.state,
                 PlaybackState::Loading,
                 "revisit an unfinished lookup"
+            );
+            app.handle_app_event(delayed);
+            assert!(
+                app.session.is_none(),
+                "probe for the previous visit cannot start the same path"
             );
             app.handle_video_resume(VideoResumeEvent::Loaded {
                 token: generation,
@@ -269,6 +286,8 @@ fn video_resume_reopens_from_disk_preserves_tabs_and_rejects_delayed_delivery() 
                 let _ = notify.send(event);
             })
             .expect("restarted app");
+            app.playback_opener =
+                Some(towavue_runtime_windows::PlaybackOpener::new().expect("playback worker"));
             app.window = Some(window);
             app.renderer = Some(renderer);
             app.resume_history = Some(

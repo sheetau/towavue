@@ -194,7 +194,10 @@ pub use input::{
 pub use latest_task::LatestTask;
 pub use orientation::VideoOrientation;
 pub use pinned_cursor::PinnedCursor;
-pub use playback::{DecodePath, PlaybackError, PlaybackEvent, PlaybackMetrics, PlaybackSession};
+pub use playback::{
+    DecodePath, PlaybackError, PlaybackEvent, PlaybackMetrics, PlaybackOpener, PlaybackProbe,
+    PlaybackSession,
+};
 pub use preview::{
     CachedImagePreview, MediaPreview, PreviewCache, PreviewError, PreviewImage, VideoPreviewSheet,
     VideoSheetLayout,

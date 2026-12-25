@@ -72,6 +72,7 @@ mod overlay_input;
 mod paint_snapshot;
 mod palette;
 mod path_history;
+mod playback_open;
 mod playback_tab;
 mod playback_tab_preparation;
 #[cfg(test)]
@@ -567,6 +568,7 @@ enum AppEvent {
         bool,
     ),
     Export(ExportEvent),
+    PlaybackProbed(Box<playback_open::Probed>),
     Playback(u64, PlaybackEvent),
     Duration(
         PathBuf,
@@ -1405,6 +1407,7 @@ struct Application<N> {
     waveform_request: u64,
     thumbnail_loading: Option<u64>,
     thumbnail_request: u64,
+    playback_opener: Option<towavue_runtime_windows::PlaybackOpener>,
     session: Option<PlaybackSession>,
     pending_time: Option<MediaTime>,
     video_rect: Option<egui::Rect>,
@@ -1468,6 +1471,7 @@ impl<N> Drop for Application<N> {
             }
         }
         // Join every media pipeline before releasing the shared renderer/device surface.
+        self.playback_opener.take();
         self.session.take();
         self.retained_playback.clear();
     }
@@ -1764,6 +1768,7 @@ where
             waveform_request: 0,
             thumbnail_loading: None,
             thumbnail_request: 0,
+            playback_opener: None,
             session: None,
             pending_time: None,
             video_rect: None,
@@ -2749,7 +2754,7 @@ where
         }
         self.image_loading = false;
         self.image_error = None;
-        self.session.take();
+        self.leave_playback();
         self.playback_origin = None;
         self.resume_owner = None;
         self.image = None;
@@ -2828,83 +2833,6 @@ where
             return;
         }
         self.request_resume_or_open(path);
-    }
-
-    fn open_playback_path(
-        &mut self,
-        path: PathBuf,
-        resume: Option<towavue_runtime_windows::VideoResume>,
-    ) {
-        if !self.document_source_available(self.displayed_tab) {
-            self.fail_text(localization::Text::RecoverBeforePlayback);
-            return;
-        }
-        if let Err(error) = self.finish_startup_graphics(true) {
-            self.fail_with_message(error.to_string(), error.message(self.language()));
-            return;
-        }
-        let Some(renderer) = self.renderer.as_ref() else {
-            self.fail_text(localization::Text::RendererUnavailable);
-            return;
-        };
-        let graphics_device = renderer.graphics_device();
-        let notify = Arc::clone(&self.notify);
-        let media_generation = self.media_generation;
-        self.playback_origin = self.window_key.map(|key| (key, media_generation));
-        // Navigation keeps ThumbnailView visible; prime the new session paused so
-        // neither audio nor the playback clock advances behind the browser.
-        let restart = self
-            .displayed_tab
-            .and_then(|id| self.restart_positions.remove(&id));
-        let paused = self.thumbnail_view_open || restart.is_some_and(|(_, playing)| !playing);
-        match PlaybackSession::open_input_with_tracks(
-            self.media_input(&path),
-            graphics_device,
-            self.edit_state().volume * self.playback_volume(),
-            self.preview_rate(),
-            self.edit_state().playback_range(),
-            paused,
-            self.audio_selection_for(self.displayed_tab, &path),
-            self.edit_state().audio_output,
-            self.video_selection_for(self.displayed_tab, &path),
-            move |event| notify(AppEvent::Playback(media_generation, event)),
-        ) {
-            Ok(session) => {
-                if let Some(id) = self.displayed_tab {
-                    self.audio_track_opened(id, &path);
-                    self.source_versions
-                        .entry(id)
-                        .or_insert_with(|| session.source().cloned());
-                }
-                self.generation = session.generation();
-                self.audio_drained = !session.has_audio();
-                self.session = Some(session);
-                self.state = if paused {
-                    PlaybackState::Paused
-                } else {
-                    PlaybackState::Playing
-                };
-            }
-            Err(error) => self.fail_with_message(error.to_string(), error.message(self.language())),
-        }
-        if matches!(self.state, PlaybackState::Playing | PlaybackState::Paused)
-            && let Some(resume) = resume
-        {
-            self.install_resume(resume);
-        }
-        if self.session.is_some()
-            && let Some((time, _)) = restart
-        {
-            self.seek_to(time);
-        }
-        if self.media_duration.is_none() {
-            self.load_duration(path.clone());
-        }
-        if self.timeline_open {
-            self.load_waveform();
-        }
-        self.refresh_title();
-        self.request_redraw();
     }
 
     fn load_waveform(&mut self) {
@@ -4135,6 +4063,7 @@ where
             AppEvent::ReferenceDocument(id, result) => self.finish_reference_document(id, result),
             AppEvent::ImagePasted(serial, result) => self.finish_image_paste(serial, result),
             AppEvent::SourceSavePublished(..) | AppEvent::SaveAsPublished(..) => {} // Host owns publication.
+            AppEvent::PlaybackProbed(probed) => self.accept_playback_probe(*probed),
             AppEvent::Playback(generation, event) => {
                 if self.file_operations.locked
                     && (self.file_operations.position.is_some()
@@ -11342,7 +11271,7 @@ where
         self.close_thumbnail_view();
         self.reading_mode = false;
         self.reading_focus = None;
-        self.session.take();
+        self.leave_playback();
         self.playback_origin = None;
         self.displayed_tab = None;
         self.cancel_frame_steps();

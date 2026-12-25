@@ -93,10 +93,14 @@ pub(super) fn row(
             if let Some(response) = crate::chrome::edit_number(ui, value, &range, decimals, unit) {
                 return response;
             }
+            // Five logical points per displayed increment. Keep keyboard and
+            // accessibility increments at the full unit when no button is down.
+            let step = if decimals == 0 { 1.0 } else { 0.1 };
+            let dragging = ui.input(|input| input.pointer.primary_down());
             ui.add(
                 egui::DragValue::new(value)
                     .range(range)
-                    .speed(if decimals == 0 { 1.0 } else { 0.1 })
+                    .speed(if dragging { step / 5.0 } else { step })
                     .fixed_decimals(decimals)
                     .suffix(format!(" {unit}"))
                     .prefix(label),
@@ -204,9 +208,22 @@ mod tests {
 
     #[test]
     fn seek_submenus_drag_the_live_setting_without_dispatching_a_palette_command() {
-        for (label, field, initial, max) in [
-            ("Seek interval", Field::SeekStep, 5, 60),
-            ("Long seek multiplier", Field::SeekMultiplier, 2, 20),
+        for (label, field, initial, expected, moves) in [
+            ("Seek interval", Field::SeekStep, 5, 23, &[90.][..]),
+            (
+                "Seek interval",
+                Field::SeekStep,
+                5,
+                23,
+                &[10., 40., 90.][..],
+            ),
+            (
+                "Long seek multiplier",
+                Field::SeekMultiplier,
+                2,
+                20,
+                &[10., 40., 90.][..],
+            ),
         ] {
             let context = crate::fonts::test_context();
             context.enable_accesskit();
@@ -293,13 +310,13 @@ mod tests {
             );
             frame(vec![egui::Event::PointerMoved(start)]);
             frame(vec![button(start, true)]);
-            for x in [10.0, 40.0, 90.0] {
+            for &x in moves {
                 frame(vec![egui::Event::PointerMoved(start + egui::vec2(x, 0.0))]);
             }
             frame(vec![button(start + egui::vec2(90.0, 0.0), false)]);
             assert_eq!(
                 data.seek.change,
-                Some((field, max)),
+                Some((field, expected)),
                 "{label}, editor {control:?}, focus {:?}, popups {}",
                 context.memory(|m| m.focused()),
                 egui::Popup::is_any_open(&context)

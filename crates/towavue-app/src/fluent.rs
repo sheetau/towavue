@@ -93,6 +93,14 @@ pub(crate) fn render(kind: Kind, size: u32, logical_size: f32) -> Option<Pixmap>
         let y = (tip_x + tip_y).round() - tip_x - 4.0 * sy;
         transform = Transform::from_scale(sx, sy).post_translate(x, y);
     }
+    if kind == Kind::ArrowEnterLeft {
+        // In the 20-unit original the return stroke is centered at y=11.5
+        // and the stem at x=17.5. Snap each independently inside the same slot.
+        let unit = size as f32 / 20.;
+        let half = unit.round().max(1.) * 0.5;
+        let offset = |center: f32| (center * unit - half).round() + half - center * unit;
+        transform = transform.post_translate(offset(17.5), offset(11.5));
+    }
     if kind == Kind::Add {
         let offset = add_offset(size);
         transform = transform.post_translate(offset, offset);
@@ -129,6 +137,11 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
     };
     for path in paths::paths(kind) {
         image.fill_path(&path, paint, FillRule::Winding, transform, None);
+        // At 100–125% the one-unit strokes are thinner than a texel. Reinforce
+        // their coverage inside the same outline without widening the glyph.
+        if kind == Kind::ArrowEnterLeft && image.width() <= 15 {
+            image.fill_path(&path, paint, FillRule::Winding, transform, None);
+        }
     }
 }
 
@@ -227,6 +240,30 @@ mod tests {
                 assert!(
                     alpha(x, diagonal - x) >= 180,
                     "weak stroke at {size}px, x={x}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn enter_strokes_land_on_physical_pixels() {
+        for size in [12, 15, 18, 21, 24] {
+            let icon = render(Kind::ArrowEnterLeft, size, 16.).expect("enter");
+            let unit = size as f32 / 20.;
+            for (center, horizontal) in [(11.5, true), (17.5, false)] {
+                let axis = (center * unit - 0.5).round() as u32;
+                let alpha = |i| {
+                    let (x, y) = if horizontal {
+                        (size / 2, i)
+                    } else {
+                        (i, (6.5 * unit).round() as u32)
+                    };
+                    icon.pixel(x, y).expect("stem").alpha()
+                };
+                assert!(alpha(axis) >= 140, "weak stroke at {size}");
+                assert!(
+                    alpha(axis - 1) <= 40 && alpha(axis + 1) <= 40,
+                    "split stroke at {size}"
                 );
             }
         }

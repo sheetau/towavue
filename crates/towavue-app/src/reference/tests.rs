@@ -1051,3 +1051,85 @@ fn empty_board_uses_bound_actions_ignores_zoom_and_yields_to_first_image() {
     app.dispatch(ZoomIn);
     assert!(app.reference.zoom() > zoom);
 }
+
+#[test]
+fn start_groups_align_and_entire_hover_survives_resizes() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "reference::tests::start_groups_align_and_entire_hover_survives_resizes",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let ctx = crate::fonts::test_context();
+    ctx.global_style_mut(chrome::style);
+    app.ui_context = Some(ctx.clone());
+    app.dispatch(OpenReference);
+    for density in [1., 1.25, 1.5, 2.] {
+        ctx.set_pixels_per_point(density);
+        for width in [801., 389., 412., 601.] {
+            let screen = Rect::from_min_size(Pos2::ZERO, vec2(width, 391.));
+            let render = |events| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(screen),
+                        events,
+                        ..Default::default()
+                    },
+                    |ui| app.reference_start(ui, true, &mut Vec::new()),
+                )
+            };
+            render(vec![]);
+            let out = render(vec![]);
+            let label = |key: Text| {
+                out.shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t)
+                            if t.galley.text() == key.in_language(app.language()) =>
+                        {
+                            Some(Rect::from_min_size(t.pos, t.galley.size()))
+                        }
+                        _ => None,
+                    })
+                    .expect("start label")
+            };
+            let title = label(Text::Reference);
+            let body = label(Text::ReferenceStart);
+            let open = label(Text::CommandOpenFile);
+            for other in [title, open] {
+                assert!(
+                    (other.left() - body.left()).abs() <= 1.,
+                    "left edges {title:?} {body:?} {open:?}"
+                );
+            }
+            assert!(body.top() - title.bottom() >= 5.);
+            assert!(open.top() - body.bottom() >= 5.);
+            for id in [
+                OpenFile,
+                OpenFolder,
+                ToggleGalleryView,
+                PinnedFolders,
+                GoToFile,
+            ] {
+                let pos = label(towavue_core::localization::command_text(id)).center();
+                let highlighted = render(vec![egui::Event::PointerMoved(pos)]);
+                let (clip, rect) = highlighted
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Rect(r)
+                            if r.fill == chrome::SURFACE && r.rect.contains(pos) =>
+                        {
+                            Some((s.clip_rect, r.rect))
+                        }
+                        _ => None,
+                    })
+                    .expect("hover fill");
+                assert!(
+                    clip.contains_rect(rect.expand(0.5 / density)),
+                    "clipped hover {rect:?} within {clip:?} at {density}"
+                );
+            }
+        }
+    }
+}

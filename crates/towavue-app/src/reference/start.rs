@@ -30,20 +30,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             (width - padding * 2.).max(1.),
         );
         let row_height = chrome::CONTROL_HEIGHT;
+        let group_gap = 2. * gap;
         let height = row_height
             + instructions.size().y
-            + gap * 2.
-            + commands.len() as f32 * (row_height + chrome::ITEM_GAP);
+            + 2. * group_gap
+            + commands.len() as f32 * (row_height + chrome::ITEM_GAP)
+            - chrome::ITEM_GAP;
         let bounds = Rect::from_center_size(
             viewport.center(),
-            Vec2::new(width, height.min(viewport.height())),
+            Vec2::new(width + 2. * gap, height.min(viewport.height())),
         );
         let mut body = ui.new_child(
             egui::UiBuilder::new()
                 .id_salt("reference-start")
                 .max_rect(bounds),
         );
-        body.shrink_clip_rect(bounds);
+        // Leave the modal padding outside the painted rows. Independently
+        // rounded scroll and widget edges must not cut off corner antialiasing.
+        body.shrink_clip_rect(viewport);
         if !enabled {
             let opacity = body.opacity();
             body.disable();
@@ -51,19 +55,24 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let content = |ui: &mut egui::Ui| {
             ui.spacing_mut().item_spacing.y = chrome::ITEM_GAP;
+            let (_, header) = ui.allocate_space(Vec2::new(width, row_height));
+            let mut heading = ui.new_child(
+                egui::UiBuilder::new().max_rect(header.with_min_x(header.left() + padding - gap)),
+            );
             chrome::modal_heading(
-                ui,
+                &mut heading,
                 Text::Reference.in_language(language),
                 &[],
                 egui::TextWrapMode::Truncate,
             );
+            ui.add_space(group_gap - chrome::ITEM_GAP);
             let (_, rect) = ui.allocate_space(Vec2::new(width, instructions.size().y));
             ui.painter().galley(
                 rect.left_top() + Vec2::new(padding, 0.),
                 instructions,
                 chrome::MUTED,
             );
-            ui.add_space(2. * gap - 2. * chrome::ITEM_GAP);
+            ui.add_space(group_gap - chrome::ITEM_GAP);
             for id in commands {
                 let label = command_text(id).in_language(language);
                 let binding = self.shortcuts.label(id, context);
@@ -111,11 +120,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 }
             }
         };
+        let padded = |ui: &mut egui::Ui| {
+            egui::Frame::NONE
+                .inner_margin(egui::Margin::symmetric(chrome::PADDING, 0))
+                .show(ui, content);
+        };
         if height > viewport.height() {
             use crate::scroll_style::ScrollAreaStyle;
-            egui::ScrollArea::vertical().show_styled(&mut body, content);
+            egui::ScrollArea::vertical().show_styled(&mut body, padded);
         } else {
-            content(&mut body);
+            padded(&mut body);
         }
     }
 }

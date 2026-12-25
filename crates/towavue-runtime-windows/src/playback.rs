@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, Ordering};
@@ -159,6 +160,9 @@ pub struct PlaybackSession {
     source_video_grid_origin: MediaTime,
     video_rx: Option<Receiver<QueuedVideoFrame>>,
     pending_video: Option<QueuedVideoFrame>,
+    // Peeking during a paused scrub moves at most one channel's worth of
+    // ready frames here. Normal playback consumes them in the original order.
+    scrub_ahead: VecDeque<QueuedVideoFrame>,
     current_video: Option<PresentationFrame>,
     // Updated together in advance_pending; retaining the current pixels keeps this
     // original PTS even when their presentation time has been retimed by edits.
@@ -536,6 +540,7 @@ impl PlaybackSession {
             source_video_grid_origin,
             video_rx: None,
             pending_video: None,
+            scrub_ahead: VecDeque::new(),
             current_video: None,
             current_video_source_time: MediaTime::ZERO,
             current_video_source: None,
@@ -1342,6 +1347,7 @@ impl PlaybackSession {
         self.video_generation = self.video_generation.next();
         self.video_cancel.store(true, Ordering::Relaxed);
         self.pending_video.take();
+        self.scrub_ahead.clear();
         if !retain_frame {
             self.current_video.take();
             self.retained_video_position = None;
@@ -1418,11 +1424,70 @@ impl PlaybackSession {
 
     pub fn pending_video_time(&mut self) -> Option<MediaTime> {
         if self.pending_video.is_none() {
-            self.pending_video = self.video_rx.as_ref()?.try_recv().ok();
+            self.pending_video = self
+                .scrub_ahead
+                .pop_front()
+                .or_else(|| self.video_rx.as_ref()?.try_recv().ok());
         }
         self.pending_video
             .as_ref()
             .map(|queued| queued.frame.presentation_time())
+    }
+
+    /// Pick in edited presentation time. Never wait for decode, seek, or advance
+    /// transport. The scalar result is valid only for this paused presentation.
+    pub fn ready_scrub_time(&mut self, target: MediaTime) -> Option<MediaTime> {
+        if !self.paused || self.video_refresh_pending {
+            return None;
+        }
+        let current = self.current_video_time()?;
+        if current == target {
+            return Some(current);
+        }
+        if target > current
+            && self.pending_video_time().is_some()
+            && let Some(rx) = &self.video_rx
+        {
+            while self.scrub_ahead.len() < VIDEO_QUEUE_CAPACITY {
+                let Ok(frame) = rx.try_recv() else { break };
+                self.scrub_ahead.push_back(frame);
+            }
+        }
+        let mut nearest = current;
+        let mut distance = current.as_nanoseconds().abs_diff(target.as_nanoseconds());
+        let mut previous = current;
+        let mut interval = None;
+        for queued in self.pending_video.iter().chain(&self.scrub_ahead) {
+            let time = queued.frame.presentation_time();
+            if !self.matches_current_geometry(&queued.frame) {
+                continue;
+            }
+            let delta = time.as_nanoseconds().abs_diff(target.as_nanoseconds());
+            if delta < distance {
+                distance = delta;
+                nearest = time;
+            }
+            if time > previous {
+                interval = Some(time.as_nanoseconds().abs_diff(previous.as_nanoseconds()));
+            }
+            previous = time;
+            if time >= target {
+                break;
+            }
+        }
+        // Use actual adjacent PTS spacing for VFR and stretched segments. Near
+        // the ends without a pair, use the nominal rate. Never bridge long gaps.
+        let step =
+            interval.unwrap_or_else(|| (1e9 / self.source_video_frame_rate.unwrap_or(30.)) as u64);
+        (distance <= step.saturating_mul(2).clamp(40_000_000, 150_000_000)).then_some(nearest)
+    }
+
+    fn matches_current_geometry(&self, frame: &PresentationFrame) -> bool {
+        let (geometry, orientation) = match frame {
+            PresentationFrame::Software(f) => ((f.width, f.height, f.pixel_aspect), f.orientation),
+            PresentationFrame::Hardware(f) => ((f.width, f.height, f.pixel_aspect), f.orientation),
+        };
+        Some(geometry) == self.video_geometry() && Some(orientation) == self.video_orientation()
     }
 
     pub fn advance_pending(&mut self) -> bool {
@@ -1552,6 +1617,65 @@ impl PlaybackSession {
         let Some(frame) = self.current_video.as_ref() else {
             return Ok(false);
         };
+        Self::draw_frame(frame, renderer, destination, uv, plan)?;
+        if self.current_video_unpresented {
+            self.metrics
+                .presented_frame_count
+                .fetch_add(1, Ordering::Relaxed);
+            self.current_video_unpresented = false;
+        }
+        Ok(true)
+    }
+
+    /// Draw a ready preview through the playback renderer without publishing
+    /// its pixels as the current export frame or counting it as playback.
+    pub fn draw_scrub_frame(
+        &self,
+        time: MediaTime,
+        renderer: &mut FrameRenderer,
+        destination: egui::Rect,
+        uv: [towavue_core::UnitPoint; 4],
+        operations: Option<&[towavue_core::EditOperation]>,
+    ) -> Result<bool, RenderError> {
+        if !self.paused || self.video_refresh_pending {
+            return Ok(false);
+        }
+        let Some(frame) = self
+            .current_video
+            .iter()
+            .chain(
+                self.pending_video
+                    .iter()
+                    .chain(&self.scrub_ahead)
+                    .map(|q| &q.frame),
+            )
+            .find(|f| f.presentation_time() == time && self.matches_current_geometry(f))
+        else {
+            return Ok(false);
+        };
+        let plan = operations
+            .map(|ops| {
+                let (w, h, aspect) = self.video_geometry().expect("matching frame");
+                crate::renderer::raster::Plan::new(
+                    (w, h),
+                    aspect,
+                    self.video_orientation().expect("matching frame"),
+                    ops,
+                    renderer.max_texture_side(),
+                )
+            })
+            .transpose()?;
+        Self::draw_frame(frame, renderer, destination, uv, plan.as_ref())?;
+        Ok(true)
+    }
+
+    fn draw_frame(
+        frame: &PresentationFrame,
+        renderer: &mut FrameRenderer,
+        destination: egui::Rect,
+        uv: [towavue_core::UnitPoint; 4],
+        plan: Option<&crate::renderer::raster::Plan>,
+    ) -> Result<(), RenderError> {
         let result = match frame {
             PresentationFrame::Software(frame) => {
                 renderer.draw_software(frame, destination, uv, plan)
@@ -1566,13 +1690,7 @@ impl PlaybackSession {
                 None => Err(error),
             };
         }
-        if self.current_video_unpresented {
-            self.metrics
-                .presented_frame_count
-                .fetch_add(1, Ordering::Relaxed);
-            self.current_video_unpresented = false;
-        }
-        Ok(true)
+        Ok(())
     }
 
     pub fn drop_video_before(&mut self, cutoff: MediaTime) -> u64 {
@@ -2005,6 +2123,22 @@ mod tests {
         );
         let geometry = session.video_geometry();
         let snapshot = session.current_video_snapshot().expect("presented frame");
+        let next = wait_for_video(&mut session);
+        assert_eq!(session.ready_scrub_time(next), Some(next));
+        assert_eq!(
+            session.ready_scrub_time(MediaTime::ZERO),
+            Some(MediaTime::ZERO)
+        );
+        assert_eq!(
+            session.ready_scrub_time(MediaTime::from_nanoseconds(268_000_000)),
+            Some(next)
+        );
+        assert_eq!(
+            session.ready_scrub_time(MediaTime::from_nanoseconds(2_000_000_000)),
+            None
+        );
+        assert_eq!(session.pending_video_time(), Some(next));
+        assert_eq!(session.current_video_time(), Some(MediaTime::ZERO));
         session.suspend_for_file_operation(MediaTime::ZERO);
         assert_eq!(session.video_geometry(), geometry);
         let held = session.current_video_snapshot().expect("held frame");

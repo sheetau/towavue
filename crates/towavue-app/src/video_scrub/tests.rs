@@ -222,10 +222,27 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
                 texture,
                 Rect::from_min_max(Pos2::ZERO, pos2(1.0, 1.0)),
             )));
+            let current = app
+                .session
+                .as_ref()
+                .and_then(PlaybackSession::current_video_time)
+                .expect("paused frame");
+            app.update_seek_preview(
+                Duration::from_secs_f64(current.as_seconds_f64()),
+                Duration::from_secs(2),
+                None,
+            );
+            assert_eq!(
+                app.video_scrub.as_ref().and_then(|s| s.ready),
+                Some(current)
+            );
+            app.video_rect = Some(screen);
+            app.draw_video_scrub();
+            assert_eq!(app.video_rect, Some(screen), "ready frame beats the sample");
             let (_, output) = frame(app, vec![], false);
             assert!(
                 app.video_rect.is_none(),
-                "main surface uses the low-resolution mesh"
+                "distant target returns to the low-resolution mesh"
             );
             assert!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == texture_id)));
             assert_eq!(app.current_position(), frozen);

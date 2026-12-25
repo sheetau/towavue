@@ -109,6 +109,17 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         renderer.clear([0.0, 0.0, 0.0, 1.0])?;
         let drawn = if let (Some(session), Some(rect)) = (&mut self.session, self.video_rect) {
+            if let Some(time) = self.video_scrub.as_ref().and_then(|s| s.ready)
+                && session.draw_scrub_frame(
+                    time,
+                    renderer,
+                    rect * context.pixels_per_point(),
+                    self.video_uv,
+                    self.video_raster_operations.as_deref(),
+                )?
+            {
+                return Ok(true);
+            }
             if let Some(operations) = &self.video_raster_operations {
                 session.draw_current_edited(
                     renderer,

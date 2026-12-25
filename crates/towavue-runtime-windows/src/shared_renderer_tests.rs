@@ -419,6 +419,38 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
             assert_eq!(session.current_video_time(), time);
             assert_eq!(session.metrics().cpu_transfer_count, 0);
             assert_eq!(session.metrics().presented_frame_count, 1);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let next = loop {
+                if let Some(next) = session.pending_video_time() {
+                    break next;
+                }
+                assert!(Instant::now() < deadline);
+                std::thread::sleep(Duration::from_millis(2));
+            };
+            let source = session.current_source_video_time();
+            assert_eq!(session.ready_scrub_time(next), Some(next));
+            let uv = [
+                UnitPoint { x: 0., y: 0. },
+                UnitPoint { x: 1., y: 0. },
+                UnitPoint { x: 1., y: 1. },
+                UnitPoint { x: 0., y: 1. },
+            ];
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(240., 144.));
+            first.clear([0., 0., 0., 1.]).expect("clear");
+            assert!(
+                session
+                    .draw_scrub_frame(next, &mut first, rect, uv, None)
+                    .expect("scrub ready frame")
+            );
+            let scrubbed = pixels(&first);
+            assert_eq!(session.current_video_time(), time);
+            assert_eq!(session.current_source_video_time(), source);
+            assert_eq!(session.pending_video_time(), Some(next));
+            assert_eq!(session.metrics().presented_frame_count, 1);
+            assert_eq!(
+                session.ready_scrub_time(towavue_core::MediaTime::from_nanoseconds(900_000_000)),
+                None
+            );
             session.set_paused(false).expect("resume silent session");
             let deadline = Instant::now() + Duration::from_secs(5);
             while session.pending_video_time().is_none() {
@@ -427,6 +459,16 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
             }
             assert!(session.advance_pending());
             assert!(session.current_video_time() > time);
+            first.clear([0., 0., 0., 1.]).expect("clear");
+            assert!(
+                session
+                    .draw_current(&mut first, rect, uv)
+                    .expect("resumed frame")
+            );
+            assert!(
+                pixels(&first) == scrubbed,
+                "preview matches normal presentation"
+            );
             draw(&mut first, &mut session);
             assert_eq!(session.generation(), generation);
             assert_eq!(session.metrics().cpu_transfer_count, 0);

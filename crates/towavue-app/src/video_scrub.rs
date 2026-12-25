@@ -16,6 +16,7 @@ pub(super) struct Scrub {
     was_playing: bool,
     phase: Phase,
     geometry: Geometry,
+    pub(super) ready: Option<MediaTime>,
     sample: Option<(TextureHandle, Rect)>,
 }
 
@@ -222,6 +223,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             was_playing,
             phase: Phase::Dragging,
             geometry,
+            ready: None,
             sample: None,
         });
     }
@@ -306,14 +308,31 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         scrub.was_playing = false;
+        scrub.ready = None;
         scrub.phase = Phase::AwaitingFrame;
         self.video_scrub = Some(scrub);
     }
 
     pub(super) fn retain_native_scrub_frame(&mut self) {
         if let Some(scrub) = &mut self.video_scrub {
+            scrub.ready = None;
             scrub.sample = None;
         }
+    }
+
+    pub(super) fn select_scrub_frame(&mut self, target: MediaTime) -> bool {
+        let Some(scrub) = self
+            .video_scrub
+            .as_mut()
+            .filter(|s| s.phase == Phase::Dragging)
+        else {
+            return false;
+        };
+        scrub.ready = self
+            .session
+            .as_mut()
+            .and_then(|session| session.ready_scrub_time(target));
+        scrub.ready.is_some()
     }
 
     pub(super) fn update_scrub_sample(&mut self, sample: Option<(TextureHandle, Rect)>) {
@@ -341,6 +360,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(scrub) = &self.video_scrub else {
             return;
         };
+        if scrub.ready.is_some() {
+            return;
+        }
         let Some((texture, uv)) = &scrub.sample else {
             return;
         };

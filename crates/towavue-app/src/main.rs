@@ -4337,7 +4337,9 @@ where
                 .session
                 .as_ref()
                 .is_some_and(PlaybackSession::video_refresh_pending);
-        if self.state == PlaybackState::Paused && self.frame_steps.holds_frame() && !paused_preview
+        if self.state == PlaybackState::Paused
+            && (self.frame_steps.holds_frame() || self.video_scrub.is_some())
+            && !paused_preview
         {
             return false;
         }
@@ -7325,6 +7327,9 @@ where
         duration: Duration,
         card: Option<&egui::Response>,
     ) {
+        if self.select_scrub_frame(media_time(position)) && card.is_none() {
+            return;
+        }
         let language = self.language();
         let ratio = (position.as_secs_f64() / duration.as_secs_f64()).clamp(0.0, 1.0) as f32;
         let source = self

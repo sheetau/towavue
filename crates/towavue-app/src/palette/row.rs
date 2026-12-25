@@ -31,6 +31,8 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
     ui.painter().galley(pos, galley, crate::chrome::FAINT);
 }
 
+pub(super) const KEY_GAP: f32 = 5.0;
+
 /// Key names have caps; chord separators remain ordinary text. The width is
 /// measured once and reserved in the row so long names cannot overlap actions.
 pub(crate) struct Keycaps(Vec<KeyPart>, f32);
@@ -70,6 +72,26 @@ fn key_parts(label: &str) -> Vec<(&str, bool)> {
     parts
 }
 
+// Presentation only. Keep canonical shortcut names for preferences, search,
+// assistive technology and the full hover description.
+fn compact_key(name: &str) -> &str {
+    match name {
+        "Left" => "←",
+        "Right" => "→",
+        "Up" => "↑",
+        "Down" => "↓",
+        "PageUp" => "PgUp",
+        "PageDown" => "PgDn",
+        "Escape" => "Esc",
+        "Insert" => "Ins",
+        "Delete" => "Del",
+        "Backspace" => "Bksp",
+        "Plus" => "+",
+        "Pipe" => "|",
+        _ => name,
+    }
+}
+
 impl Keycaps {
     pub fn new(ui: &egui::Ui, label: &str, selected: bool) -> Self {
         let color = if selected {
@@ -77,29 +99,61 @@ impl Keycaps {
         } else {
             crate::chrome::MUTED
         };
+        let height = ui.fonts_mut(|fonts| {
+            fonts.row_height(&egui::FontId::proportional(crate::chrome::TEXT_MD))
+        }) + 2.0;
         let parts: Vec<_> = key_parts(label)
             .into_iter()
             .map(|(text, cap)| {
-                let layout = |size| {
-                    ui.painter().layout_no_wrap(
-                        text.into(),
-                        egui::FontId::proportional(size),
-                        color,
-                    )
-                };
-                // Preserve the original key boxes, wrapping and action spacing
-                // while placing the smaller glyphs in the center of each slot.
-                let size = layout(crate::chrome::TEXT_MD).size()
-                    + egui::vec2(if cap { 8.0 } else { 6.0 }, 2.0);
-                KeyPart {
-                    label: layout(crate::chrome::TEXT_SM),
-                    size,
-                    cap,
-                }
+                let label = ui.painter().layout_no_wrap(
+                    compact_key(text).into(),
+                    egui::FontId::proportional(crate::chrome::TEXT_SM),
+                    color,
+                );
+                let size = egui::vec2(label.size().x + if cap { 8.0 } else { 6.0 }, height);
+                KeyPart { label, size, cap }
             })
             .collect();
         let width = parts.iter().map(|part| part.size.x).sum();
         Self(parts, width)
+    }
+
+    // Leave room for the title ellipsis, then let either side use all the
+    // remaining space. Never paint a partial key or a dangling separator.
+    pub(super) fn fit_row(&mut self, ui: &egui::Ui, body_width: f32, selected: bool) -> bool {
+        let available = (body_width
+            - f32::from(crate::chrome::ITEM_PADDING)
+            - crate::chrome::TEXT_MD * 2.0
+            - KEY_GAP)
+            .max(0.0);
+        if self.1 <= available {
+            return false;
+        }
+        let color = if selected {
+            crate::chrome::FOREGROUND
+        } else {
+            crate::chrome::MUTED
+        };
+        let label = ui.painter().layout_no_wrap(
+            "…".into(),
+            egui::FontId::proportional(crate::chrome::TEXT_SM),
+            color,
+        );
+        let size = label.size() + egui::vec2(4.0, 0.0);
+        while self.1 + size.x > available || self.0.last().is_some_and(|part| !part.cap) {
+            let Some(part) = self.0.pop() else {
+                self.1 = 0.0;
+                return true;
+            };
+            self.1 -= part.size.x;
+        }
+        self.0.push(KeyPart {
+            label,
+            size,
+            cap: false,
+        });
+        self.1 = self.0.iter().map(|part| part.size.x).sum();
+        true
     }
 
     pub fn width(&self) -> f32 {
@@ -324,6 +378,35 @@ mod tests {
                 "caret {caret:?}, panel {panel:?}, density {density}"
             );
         }
+    }
+
+    #[test]
+    fn shortcut_boxes_fit_whole_keys_across_the_available_row() {
+        let context = crate::fonts::test_context();
+        context.global_style_mut(crate::chrome::style);
+        let _ = context.run_ui(Default::default(), |ui| {
+            let mut caps = Keycaps::new(ui, "Ctrl+PageDown / Shift+Right / Escape", false);
+            let keys: Vec<_> = caps
+                .0
+                .iter()
+                .filter(|part| part.cap)
+                .map(|part| {
+                    assert!((part.size.x - part.label.size().x - 8.0).abs() < 0.001);
+                    part.label.text()
+                })
+                .collect();
+            assert_eq!(keys, ["Ctrl", "PgDn", "Shift", "→", "Esc"]);
+            let width = caps.width();
+            assert!(!caps.fit_row(ui, width * 1.5, false));
+            assert_eq!(caps.width(), width);
+            assert!(caps.fit_row(ui, width, false));
+            assert!(caps.width() < width);
+            let (last, rest) = caps.0.split_last().expect("ellipsis");
+            assert!(!last.cap && last.label.text() == "…");
+            assert!(rest.last().expect("whole shortcut key").cap);
+            assert!(caps.fit_row(ui, 1.0, false));
+            assert_eq!(caps.width(), 0.0);
+        });
     }
 
     #[test]

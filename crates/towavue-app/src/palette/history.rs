@@ -102,20 +102,26 @@ impl CommandPalette {
                         ),
                         egui::Atom::grow(),
                     ));
-                    let caps = row::Keycaps::new(ui, &shortcut, selected);
-                    let cap_width = caps.width().min(body.width() * 0.5);
+                    let mut caps = row::Keycaps::new(ui, &shortcut, selected);
+                    let keys_elided = caps.fit_row(ui, body.width(), selected);
+                    let cap_width = caps.width();
                     if cap_width > 0.0 {
                         atoms.push_right(
-                            egui::Atom::default().atom_size(egui::vec2(cap_width + 5.0, 0.0)),
+                            egui::Atom::default()
+                                .atom_size(egui::vec2(cap_width + row::KEY_GAP, 0.0)),
                         );
                     }
                     let response = ui
                         .push_id(definition.id, |ui| row_button(ui, body, selected, atoms))
                         .inner;
                     let hint = self.original_files.hint(definition.id, language);
+                    // Keep the full multi-stroke binding readable as text even
+                    // when the wider key column can now fit every stroke.
+                    let sequence = shortcut.split(" / ").any(|keys| keys.contains(' '));
                     if hint.is_some()
                         || crate::hover_help::row_elided(&response)
-                        || cap_width < caps.width()
+                        || keys_elided
+                        || sequence
                     {
                         response.clone().help_ui(|ui| {
                             ui.set_max_width(

@@ -1713,7 +1713,7 @@ impl ThumbnailView {
                         let preview = self.previews.get(&item.path);
                         let current = !self.reference && selected == Some(index);
                         let marked = self.marquee.contains(&item.path);
-                        if current || marked {
+                        let border = if current || marked {
                             let density = ui.ctx().pixels_per_point();
                             let bounds = if item.kind != MediaKind::Audio
                                 && matches!(preview, Some(Ok(_)))
@@ -1730,15 +1730,10 @@ impl ThumbnailView {
                                     crate::gallery_rail::thumb_color(),
                                 );
                             }
-                            if current {
-                                ui.painter().rect_stroke(
-                                    border,
-                                    0.0,
-                                    egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
-                                    egui::StrokeKind::Outside,
-                                );
-                            }
-                        }
+                            Some(border)
+                        } else {
+                            None
+                        };
                         match preview {
                             Some(Ok((texture, duration))) => {
                                 let target = if item.kind == MediaKind::Audio {
@@ -1766,7 +1761,7 @@ impl ThumbnailView {
                                     thumbnail_tint(item.kind),
                                 );
                                 if let Some(duration) = duration {
-                                    draw_duration(ui, rect, *duration);
+                                    draw_duration(ui, rect, *duration, false);
                                 }
                             }
                             _ if deleted => {
@@ -1791,6 +1786,14 @@ impl ThumbnailView {
                                 ui.painter().rect_filled(rect, 0.0, crate::chrome::BORDER);
                             }
                         }
+                        if current && let Some(border) = border {
+                            ui.painter().rect_stroke(
+                                border,
+                                0.0,
+                                egui::Stroke::new(1.0, crate::chrome::FOREGROUND),
+                                egui::StrokeKind::Outside,
+                            );
+                        }
                         if !deleted && sweep.is_none() {
                             crate::thumbnail_menu::show(
                                 ui,
@@ -1801,7 +1804,7 @@ impl ThumbnailView {
                                 actions,
                             );
                         }
-                        if response.clicked() {
+                        if swipe::clicked(&response) {
                             actions.push(if !deleted && click_modifiers(&response).ctrl {
                                 UiAction::OpenThumbnailViewWindow(item.path.clone())
                             } else {
@@ -1839,6 +1842,14 @@ impl ThumbnailView {
                         for (caption, below) in [(position, false), (name, true)] {
                             let rows = if below { caption_rows } else { 1 };
                             let text = indicator::caption(ui, caption, width, rows);
+                            if below
+                                && text.elided
+                                && let Some(response) = context.read_response(
+                                    ui.id().with(("thumbnail_view-item", &item.path)),
+                                )
+                            {
+                                response.help_text(text.text().to_owned());
+                            }
                             let y = if below {
                                 bounds.bottom() + indicator::TEXT_GAP
                             } else {
@@ -2149,7 +2160,7 @@ impl ThumbnailView {
                                 thumbnail_tint(kind),
                             );
                             if let Some(duration) = duration {
-                                draw_duration(ui, image_rect, *duration);
+                                draw_duration(ui, image_rect, *duration, false);
                             }
                         }
                         Some(Err(_)) => {
@@ -2176,7 +2187,7 @@ impl ThumbnailView {
                     );
                     if response.middle_clicked() {
                         actions.push(UiAction::OpenGalleryBackground(path.clone()));
-                    } else if response.clicked() {
+                    } else if swipe::clicked(&response) {
                         let modifiers = click_modifiers(&response);
                         actions.push(if modifiers.ctrl || modifiers.alt {
                             UiAction::Recent(crate::menu::RecentAction::Open(
@@ -2391,12 +2402,16 @@ fn thumbnail_view_label(path: &Path, deleted: bool, language: localization::Lang
     }
 }
 
-fn duration_background(rect: Rect, size: Vec2) -> Rect {
+fn duration_background(rect: Rect, size: Vec2, strip: bool) -> Rect {
     let origin = rect.right_bottom() - Vec2::splat(4.0) - size;
-    Rect::from_min_size(origin.max(rect.center()), size)
+    let mut limit = rect.center();
+    if strip {
+        limit.x = rect.left() + 4.;
+    }
+    Rect::from_min_size(origin.max(limit), size)
 }
 
-pub(super) fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
+pub(super) fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration, strip: bool) {
     let galley = ui.painter().layout_no_wrap(
         format_time(media_time(duration)),
         FontId::proportional(crate::chrome::TEXT_SM),
@@ -2404,7 +2419,7 @@ pub(super) fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
     );
     let padding = Vec2::new(4.0, 2.0);
     let size = galley.size() + 2.0 * padding;
-    let background = duration_background(rect, size);
+    let background = duration_background(rect, size, strip);
     // Very thin thumbnails may place the badge beyond the image, within its cell.
     let painter = ui.painter();
     painter.rect_filled(

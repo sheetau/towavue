@@ -175,6 +175,14 @@ pub(crate) fn show_full_name(ui: &mut Ui, text: String) {
     ui.add(egui::Label::new(galley));
 }
 
+// Atom buttons retain the full unwrapped width, including fixed icons,
+// gaps and padding, even when their label has been truncated.
+pub(crate) fn row_elided(response: &Response) -> bool {
+    response
+        .intrinsic_size()
+        .is_some_and(|size| size.x > response.rect.width() + 0.01)
+}
+
 pub trait HoverHelp {
     fn help_path(self, path: &std::path::Path) -> Self;
     fn help_text(self, text: impl Into<WidgetText>) -> Self;

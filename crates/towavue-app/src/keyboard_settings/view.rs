@@ -552,18 +552,23 @@ pub(super) fn icon(
 }
 
 fn cell_label(ui: &mut egui::Ui, rect: egui::Rect, text: &str) -> egui::Response {
-    ui.new_child(
-        egui::UiBuilder::new()
-            .max_rect(rect)
-            .layout(egui::Layout::left_to_right(egui::Align::Center)),
-    )
-    .add(
-        egui::Label::new(text)
-            .selectable(false)
-            .truncate()
-            .show_tooltip_when_elided(false),
-    )
-    .help_text(text)
+    let response = ui
+        .new_child(
+            egui::UiBuilder::new()
+                .max_rect(rect)
+                .layout(egui::Layout::left_to_right(egui::Align::Center)),
+        )
+        .add(
+            egui::Label::new(text)
+                .selectable(false)
+                .truncate()
+                .show_tooltip_when_elided(false),
+        );
+    if crate::hover_help::row_elided(&response) {
+        response.help_text(text)
+    } else {
+        response
+    }
 }
 
 fn keycaps(ui: &mut egui::Ui, sequence: &KeySequence) {

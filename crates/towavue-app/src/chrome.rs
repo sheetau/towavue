@@ -20,7 +20,7 @@ mod visual_contract_tests;
 
 mod dropdown;
 mod menu_rows;
-pub(crate) use menu_rows::{MenuRows, menu_checkbox, menu_radio};
+pub(crate) use menu_rows::{MenuRows, menu_checkbox, menu_checkbox_with_custom_help, menu_radio};
 mod modal;
 pub use dropdown::Dropdown;
 pub use modal::{
@@ -358,6 +358,36 @@ pub fn separator(ui: &mut Ui) -> egui::Response {
     ui.visuals_mut().widgets.noninteractive.bg_stroke = previous;
     response
 }
+
+pub(super) fn resize_highlight(
+    ctx: &egui::Context,
+    id: egui::Id,
+    hovered: bool,
+    dragging: bool,
+) -> f32 {
+    const DELAY: f64 = 0.18;
+    let frame = ctx.cumulative_frame_nr();
+    let now = ctx.input(|i| i.time);
+    let key = id.with("resize-hover");
+    let elapsed = ctx.data_mut(|data| {
+        if !hovered && !dragging {
+            data.remove::<(u64, f64)>(key);
+            return 0.;
+        }
+        let (last, start) = data.get_temp_mut_or_insert_with(key, || (frame, now));
+        if *last + 1 < frame {
+            *start = now;
+        }
+        *last = frame;
+        now - *start
+    });
+    if hovered && !dragging && elapsed < DELAY {
+        ctx.request_repaint_after(std::time::Duration::from_secs_f64(DELAY - elapsed));
+    }
+    ctx.animate_bool_with_time(id.with("resize-fade"), dragging || elapsed >= DELAY, 0.12)
+}
+
+pub(super) const RESIZE_LINE: f32 = 2.;
 
 /// The first physical pixel above the lower controls belongs to their separator.
 pub(super) fn lower_border_top(content_top: f32, density: f32) -> f32 {

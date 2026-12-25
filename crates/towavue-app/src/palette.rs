@@ -1325,8 +1325,21 @@ impl CommandPalette {
                     }
                     let response = ui
                         .push_id(path, |ui| row_button(ui, body, selected_row, atoms))
-                        .inner
-                        .help_path(path);
+                        .inner;
+                    // A filename is capped independently even with a short parent.
+                    if crate::hover_help::row_elided(&response)
+                        || (response.hovered()
+                            && egui::WidgetText::from(name.as_ref())
+                                .into_galley(
+                                    ui,
+                                    Some(egui::TextWrapMode::Truncate),
+                                    name_width,
+                                    egui::TextStyle::Button,
+                                )
+                                .elided)
+                    {
+                        response.clone().help_path(path);
+                    }
                     if let Some(kind) = icon {
                         let slot = egui::Rect::from_min_size(
                             body.min + egui::vec2(crate::chrome::ITEM_PADDING as f32, 0.0),

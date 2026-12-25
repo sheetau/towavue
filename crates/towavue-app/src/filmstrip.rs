@@ -27,6 +27,10 @@ pub(super) struct Filmstrip {
     anchor: usize,
     shift: f32,
     reset: bool,
+    pending: Option<egui::Id>,
+    centering: bool,
+    wheel_tail: f32,
+    last_step: Option<(u64, f64)>,
     resize_start: Option<(f32, f32)>,
     swipe: thumbnail_view::swipe::State,
     wheel: wheel_input::Scroll,
@@ -43,7 +47,7 @@ struct Band {
 }
 
 impl Band {
-    fn new(bounds: Rect, side: CommandId, extent: f32, density: f32) -> Self {
+    fn new(bounds: Rect, side: CommandId, extent: f32, density: f32, grab: f32) -> Self {
         let axis = usize::from(matches!(
             side,
             CommandId::FilmstripLeft | CommandId::FilmstripRight
@@ -67,9 +71,9 @@ impl Band {
         }
         let mut handle = strip;
         if near {
-            handle.min[cross] = strip.max[cross] - 5.;
+            handle.min[cross] = strip.max[cross] - 2. * grab;
         } else {
-            handle.max[cross] = strip.min[cross] + 5.;
+            handle.max[cross] = strip.min[cross] + 2. * grab;
         }
         Self {
             media,
@@ -84,7 +88,7 @@ impl Band {
 
     fn length(&self, size: Vec2) -> f32 {
         let ratio = size[self.axis] / size[1 - self.axis].max(1.);
-        (self.extent * ratio).clamp(MIN.min(self.extent), self.extent * 1.6)
+        (self.extent * ratio).clamp(24_f32.min(self.extent), self.extent * 1.6)
     }
 
     fn rect(&self, center: f32, length: f32) -> Rect {
@@ -105,10 +109,24 @@ impl Filmstrip {
     }
 
     pub fn recenter(&mut self) {
+        self.pending = None;
+        self.centering = false;
+        self.wheel_tail = 0.;
         self.reset = true;
         self.shift = 0.;
         self.wheel.clear();
         self.swipe = Default::default();
+    }
+
+    pub fn scroll_home(&mut self) {
+        self.centering = self.current.is_some();
+        self.wheel_tail = 0.;
+        self.wheel.clear();
+        self.swipe = Default::default();
+    }
+
+    pub fn select(&mut self, tab: TabId, path: &Path) {
+        self.pending = Some(egui::Id::new((Some(tab), Some(path))));
     }
 
     fn sync(
@@ -120,6 +138,7 @@ impl Filmstrip {
     ) {
         let Some(snapshot) = snapshot else {
             self.listing = None;
+            self.recenter();
             self.source = None;
             self.indices.clear();
             self.count = 0;
@@ -155,9 +174,16 @@ impl Filmstrip {
                 .indices
                 .iter()
                 .position(|&i| Some(snapshot.items[i].path.as_path()) == path);
-            if self.source != Some(source) || self.anchor >= self.indices.len() || centered {
+            if self.pending == Some(source)
+                && self.current.is_some()
+                && self.anchor < self.indices.len()
+            {
+                self.pending = None;
+                self.scroll_home();
+            } else if self.source != Some(source) || self.anchor >= self.indices.len() || centered {
                 self.recenter();
             }
+            self.centering &= self.current.is_some();
             self.source = Some(source);
         }
     }
@@ -175,13 +201,22 @@ impl Filmstrip {
             } else {
                 egui::CursorIcon::ResizeHorizontal
             });
+        }
+        let opacity = chrome::resize_highlight(
+            ui.ctx(),
+            response.id,
+            response.hovered(),
+            response.dragged(),
+        );
+        if opacity > 0. {
             let mut line = band.handle;
             if band.sign > 0. {
-                line.min[cross] = line.max[cross] - 1.;
+                line.min[cross] = line.max[cross] - chrome::RESIZE_LINE;
             } else {
-                line.max[cross] = line.min[cross] + 1.;
+                line.max[cross] = line.min[cross] + chrome::RESIZE_LINE;
             }
-            ui.painter().rect_filled(line, 0., chrome::FOREGROUND);
+            ui.painter()
+                .rect_filled(line, 0., chrome::FOREGROUND.gamma_multiply(opacity));
         }
         if response.dragged() || response.drag_stopped() {
             let pointer = ui.input(|i| i.pointer.interact_pos());
@@ -218,19 +253,80 @@ impl Filmstrip {
         snapshot: &FolderSnapshot,
         view: &thumbnail_view::ThumbnailView,
         delta: f32,
+        ctx: &egui::Context,
     ) -> Vec<(usize, Rect)> {
         if self.indices.is_empty() || band.extent <= 0. {
             return vec![];
         }
         let length = |index: usize| {
             let item = &snapshot.items[self.indices[index]];
-            band.length(if item.kind == MediaKind::Audio {
-                egui::vec2(240., 160.)
-            } else {
-                view.filmstrip_texture(&item.path)
-                    .map_or(Vec2::splat(1.), |(tex, uv, _)| tex.size_vec2() * uv.size())
-            })
+            band.length(view.filmstrip_texture(&item.path).map_or(
+                Vec2::splat(1.),
+                |(tex, uv, _)| {
+                    if item.kind == MediaKind::Audio {
+                        egui::vec2(240., 160.)
+                    } else {
+                        tex.size_vec2() * uv.size()
+                    }
+                },
+            ))
         };
+        // Advance once per frame, including when egui repeats a layout pass.
+        // Keep wheel travel in points so a newly loaded image cannot change it.
+        let frame = ctx.cumulative_frame_nr();
+        if self.last_step.is_none_or(|(last, _)| last != frame) {
+            let now = ctx.input(|i| i.time);
+            let dt = self
+                .last_step
+                .map_or(1. / 60., |(_, t)| (now - t).clamp(0., 0.05));
+            self.last_step = Some((frame, now));
+            let fraction = (1. - (-dt / 0.055).exp()) as f32;
+            let tolerance = 0.5 / ctx.pixels_per_point();
+            if let Some(target) = self.current.filter(|_| self.centering) {
+                // A filename click can span an entire library. Skip distant
+                // cards by index and resolve only the final stretch in points.
+                let distance = self.anchor.abs_diff(target);
+                if distance > 64 {
+                    let step = ((distance as f32 * fraction) as usize).max(1).min(distance);
+                    self.anchor = if target > self.anchor {
+                        self.anchor + step
+                    } else {
+                        self.anchor - step
+                    };
+                    self.shift = 0.;
+                } else {
+                    let mut remaining = -self.shift;
+                    if distance > 0 {
+                        let inner = self.anchor.min(target) + 1..self.anchor.max(target);
+                        let travel = (length(self.anchor) + length(target)) * 0.5
+                            + inner.map(length).sum::<f32>()
+                            + GAP * distance as f32;
+                        remaining += if target > self.anchor {
+                            travel
+                        } else {
+                            -travel
+                        };
+                    }
+                    if remaining.abs() <= tolerance {
+                        self.anchor = target;
+                        self.shift = 0.;
+                        self.centering = false;
+                    } else {
+                        self.shift += remaining * fraction;
+                    }
+                }
+            }
+            let step = if self.wheel_tail.abs() <= tolerance {
+                self.wheel_tail
+            } else {
+                self.wheel_tail * fraction
+            };
+            self.shift += step;
+            self.wheel_tail -= step;
+            if self.centering || self.wheel_tail != 0. {
+                ctx.request_repaint();
+            }
+        }
         self.shift += delta;
         let mut width = length(self.anchor);
         while self.shift.abs() > 0. {
@@ -241,6 +337,8 @@ impl Filmstrip {
                 .filter(|&i| i < self.indices.len())
             else {
                 self.shift = 0.;
+                self.wheel_tail = 0.;
+                self.swipe.stop_at_edge();
                 break;
             };
             let adjacent = length(next);
@@ -302,26 +400,30 @@ impl Filmstrip {
         }
         let enabled = ui.is_enabled() && !egui::Popup::is_any_open(ui.ctx());
         let wheel = self.wheel.delta(ui, body, enabled && !reset);
+        if ui.input(|i| i.pointer.any_pressed()) {
+            self.wheel_tail = 0.;
+            if ui.input(|i| i.pointer.interact_pos().is_some_and(|p| body.contains(p))) {
+                self.centering = false;
+            }
+        }
+        if wheel != Vec2::ZERO {
+            self.centering = false;
+            self.wheel_tail -= wheel.x + wheel.y;
+        }
         let drag = self.swipe.strip_delta(
             &surface,
             surface.id.with((self.source, band.axis)),
             band.axis,
             reset || !enabled,
         );
-        let cards = self.cards(band, snapshot, view, drag - wheel.x - wheel.y);
+        let cards = self.cards(band, snapshot, view, drag, ui.ctx());
+        let mut badges = Vec::new();
+        let mut outline = None;
         for (index, rect) in cards {
             let item = &snapshot.items[self.indices[index]];
             let held = deleted == Some(item.path.as_path());
             if !held {
                 requests.push((item.path.clone(), item.kind));
-            }
-            if Some(index) == self.current {
-                ui.painter().rect_stroke(
-                    rect.expand(3. / ui.ctx().pixels_per_point()),
-                    0.,
-                    egui::Stroke::new(1., chrome::FOREGROUND),
-                    egui::StrokeKind::Outside,
-                );
             }
             if let Some((texture, uv, duration)) = view.filmstrip_texture(&item.path) {
                 let target = if item.kind == MediaKind::Audio {
@@ -346,8 +448,13 @@ impl Filmstrip {
                     thumbnail_view::thumbnail_tint(item.kind),
                 );
                 if let Some(duration) = duration {
-                    thumbnail_view::draw_duration(ui, rect, duration);
+                    badges.push((rect, duration));
                 }
+            } else {
+                ui.painter().rect_filled(rect, 0., chrome::BORDER);
+            }
+            if Some(index) == self.current {
+                outline = Some(rect);
             }
             let response = ui
                 .interact(rect, ui.id().with(&item.path), Sense::CLICK)
@@ -371,7 +478,7 @@ impl Filmstrip {
                 view.menu_owner,
                 actions,
             );
-            if response.clicked() {
+            if thumbnail_view::swipe::clicked(&response) {
                 actions.push(if thumbnail_view::click_modifiers(&response).ctrl {
                     UiAction::OpenThumbnailViewWindow(item.path.clone())
                 } else {
@@ -380,6 +487,19 @@ impl Filmstrip {
             } else if response.middle_clicked() {
                 actions.push(UiAction::OpenThumbnailViewMedia(item.path.clone(), true));
             }
+        }
+        // On very narrow cards a badge may extend into the next cell.
+        // Keep the paint order independent of which card anchors the strip.
+        for (rect, duration) in badges {
+            thumbnail_view::draw_duration(ui, rect, duration, true);
+        }
+        if let Some(rect) = outline {
+            ui.painter().rect_stroke(
+                rect.expand(3. / ui.ctx().pixels_per_point()),
+                0.,
+                egui::Stroke::new(1., chrome::FOREGROUND),
+                egui::StrokeKind::Outside,
+            );
         }
     }
 }
@@ -430,6 +550,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             side,
             self.filmstrip.extent,
             root.ctx().pixels_per_point(),
+            root.style().interaction.resize_grab_radius_side,
         );
         if self.thumbnail_view_open {
             self.filmstrip.resize_start = None;
@@ -484,7 +605,7 @@ mod tests {
             (CommandId::FilmstripLeft, 1, true),
             (CommandId::FilmstripRight, 1, false),
         ] {
-            let band = Band::new(screen, side, 96., 1.);
+            let band = Band::new(screen, side, 96., 1., 3.);
             assert_eq!(band.axis, axis);
             assert_eq!(band.strip.size()[1 - axis], 116.);
             assert_eq!(band.strip.union(band.media), screen);
@@ -492,9 +613,9 @@ mod tests {
             let mut extreme = Vec2::splat(1.);
             extreme[axis] = 1000.;
             assert_eq!(band.length(extreme), 96. * 1.6);
-            assert_eq!(band.length(Vec2::splat(1.) / extreme), 48.);
+            assert_eq!(band.length(Vec2::splat(1.) / extreme), 24.);
             assert_eq!(band.length(Vec2::splat(32.)), 96.);
-            assert_eq!(Band::new(screen, side, 144., 2.).extent, 72.);
+            assert_eq!(Band::new(screen, side, 144., 2., 3.).extent, 72.);
         }
     }
 
@@ -599,6 +720,14 @@ mod tests {
         assert_eq!(app.filmstrip.anchor, 1);
         let center = pos2(480., 511.);
         let adjacent = center + vec2(106., 0.);
+        frame(
+            &mut app,
+            vec![Event::PointerMoved(adjacent), press(adjacent, true)],
+        );
+        for _ in 0..5 {
+            frame(&mut app, vec![]);
+        }
+        assert!(frame(&mut app, vec![press(adjacent, false)]).1.is_empty());
         let (_, actions) = frame(&mut app, click(adjacent));
         assert!(
             actions == [UiAction::OpenThumbnailViewMedia(next.clone(), false)],
@@ -619,6 +748,8 @@ mod tests {
         assert!(actions.is_empty());
         assert!(app.filmstrip.anchor > 1, "card swipes move the strip");
         assert_eq!(app.path.as_ref(), Some(&current));
+        let (_, actions) = frame(&mut app, click(center));
+        assert!(actions.is_empty(), "a braking click cannot open a file");
         let text_center = |out: &egui::FullOutput, label: &str| {
             out.shapes
                 .iter()
@@ -634,9 +765,29 @@ mod tests {
         let filename = text_center(&output, "Study.png");
         let (_, actions) = frame(&mut app, click(filename));
         assert!(!actions.contains(&UiAction::Command(CommandId::SearchCurrentFiles)));
+        frame(&mut app, vec![]);
+        assert!(app.filmstrip.centering);
+        for _ in 0..12 {
+            frame(&mut app, vec![]);
+        }
         let output = frame(&mut app, vec![]).0;
+        assert!(!app.filmstrip.centering);
         assert_eq!(app.filmstrip.anchor, 1);
         assert_eq!(app.filmstrip.shift, 0.);
+        let tab = app.tabs.active_id().expect("active");
+        app.filmstrip.select(tab, &next);
+        let sync = |app: &mut Application<fn(AppEvent)>, path: &Path| {
+            app.filmstrip.sync(
+                app.folder_snapshot.as_ref(),
+                Some(path),
+                MediaKind::Image,
+                Some(tab),
+            );
+        };
+        sync(&mut app, &next);
+        assert!(app.filmstrip.centering && !app.filmstrip.reset);
+        sync(&mut app, &current);
+        assert!(app.filmstrip.reset && !app.filmstrip.centering);
         let filter = text_center(&output, "Image 4");
         let (_, actions) = frame(&mut app, click(filter));
         assert!(actions.contains(&UiAction::ToggleFilmstripFilter));
@@ -688,5 +839,12 @@ mod tests {
         );
         assert_eq!(app.filmstrip.indices, [0]);
         assert_eq!(app.filmstrip.count, 1);
+        app.filmstrip
+            .sync(Some(snapshot), None, MediaKind::Video, app.tabs.active_id());
+        app.filmstrip.scroll_home();
+        assert!(
+            !app.filmstrip.centering,
+            "no repaint loop without a current card"
+        );
     }
 }

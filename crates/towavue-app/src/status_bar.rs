@@ -291,6 +291,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             self.filmstrip.filtered,
                             true,
                         )
+                        .help_text(
+                            if self.filmstrip.filtered {
+                                localization::Text::FilmstripFilterAll
+                            } else {
+                                localization::Text::FilmstripFilterCurrent
+                            }
+                            .in_language(language),
+                        )
                         .clicked()
                         {
                             actions.push(UiAction::ToggleFilmstripFilter);
@@ -871,7 +879,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                     });
                             if path_link && response.clicked() {
                                 if self.shows_filmstrip() {
-                                    self.filmstrip.recenter();
+                                    self.filmstrip.scroll_home();
                                     ui.ctx().request_repaint();
                                 } else {
                                     actions.push(UiAction::Command(CommandId::SearchCurrentFiles));

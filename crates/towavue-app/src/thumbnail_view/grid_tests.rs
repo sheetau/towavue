@@ -56,6 +56,70 @@ fn key(key: egui::Key) -> egui::Event {
 }
 
 #[test]
+fn card_help_depends_on_the_visible_bracket_caption() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "thumbnail_view::grid_tests::card_help_depends_on_the_visible_bracket_caption",
+    ) else {
+        return;
+    };
+    for (index, name) in [
+        "short.png".to_owned(),
+        format!("{}.png", "wide-name-".repeat(20)),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let ctx = crate::fonts::test_context();
+        ctx.global_style_mut(|style| {
+            crate::chrome::style(style);
+            style.interaction.tooltip_delay = 0.;
+        });
+        let path = root.join(&name);
+        let snapshot = FolderSnapshot {
+            folder_identity: towavue_core::ShellIdentity::new(vec![]),
+            folder_path: root.clone(),
+            items: vec![towavue_core::FolderMediaItem {
+                identity: towavue_core::ShellIdentity::new(vec![]),
+                path: path.clone(),
+                kind: MediaKind::Image,
+            }],
+            sort_columns: vec![],
+            source: towavue_core::FolderSnapshotSource::NaturalNameFallback,
+            generation: 1,
+            captured_at: std::time::SystemTime::now(),
+        };
+        let mut strip = ThumbnailView::new(
+            PreviewCache::new(root.join(format!("cache-{index}"))).expect("cache"),
+            || {},
+        )
+        .expect("strip");
+        strip.seed_outline_fixture(&ctx, &path);
+        for step in 0..3 {
+            frame(&mut strip, &ctx, &snapshot, step as f64 * 0.1, vec![]);
+        }
+        let id = strip.card_paths[0].0;
+        let center = ctx.read_response(id).expect("card").rect.center();
+        let mut count = 0;
+        for step in 3..10 {
+            let output = frame(
+                &mut strip,
+                &ctx,
+                &snapshot,
+                step as f64 * 0.1,
+                vec![egui::Event::PointerMoved(center)],
+            )
+            .1;
+            count = output
+                .shapes
+                .iter()
+                .filter(|s| matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == name))
+                .count();
+        }
+        assert_eq!(count, 1 + index, "{name}");
+    }
+}
+
+#[test]
 fn gallery_with_no_current_or_retained_card_marks_the_first_item() {
     let Some(root) = crate::tests::isolated_test_root(
         "thumbnail_view::grid_tests::gallery_with_no_current_or_retained_card_marks_the_first_item",

@@ -205,6 +205,7 @@ fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 5] {
                     shortcut: images,
                     body: t(Text::GuideImages),
                 },
+                line(ToggleFilmstrip, Text::GuideFilmstrip),
                 Row::text(t(Text::GuideDrag)),
             ],
         ),
@@ -424,6 +425,11 @@ mod tests {
             for token in ["Shift+Tab", "Ctrl+Left", "Ctrl+Right", "A / D"] {
                 assert!(guide[2].1.contains(token), "{token}: {}", guide[2].1);
             }
+            assert!(
+                guide[2]
+                    .1
+                    .contains(Text::GuideFilmstrip.in_language(language))
+            );
             assert!(guide[3].1.contains("Ctrl+E"));
             assert!(guide[4].1.contains("Ctrl+N") && guide[4].1.contains(".ref"));
             let speed = if language == Language::Japanese {

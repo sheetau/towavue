@@ -302,7 +302,10 @@ impl CommandPalette {
                                 true,
                             )));
                         }
-                    } else if row.current {
+                    } else if crate::hover_help::row_elided(&response) {
+                        response.clone().help_text(&row.label);
+                    }
+                    if pin.is_none() && row.current {
                         crate::fluent::paint(
                             ui,
                             egui::Rect::from_center_size(

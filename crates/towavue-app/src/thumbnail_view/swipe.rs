@@ -72,7 +72,32 @@ pub(crate) fn block_for_frame(context: &egui::Context) {
     context.data_mut(|data| data.insert_temp(egui::Id::new("palette-swipe-block"), frame));
 }
 
+// Card presses also brake inertia, even when the card owns drag-and-drop.
+// Keep that decision through button-up and any discarded layout passes.
+#[derive(Clone, Copy)]
+struct CardPress {
+    time: f64,
+    braking: bool,
+}
+
+pub(crate) fn clicked(response: &egui::Response) -> bool {
+    if !response.clicked() {
+        return false;
+    }
+    let ctx = &response.ctx;
+    if !ctx.input(|i| i.pointer.primary_released()) {
+        return true;
+    }
+    let press = ctx.data(|d| d.get_temp::<CardPress>(egui::Id::new("swipe-card-press")));
+    press.is_none_or(|p| !p.braking && ctx.input(|i| i.time - p.time <= 0.22))
+}
+
 impl State {
+    pub(crate) fn stop_at_edge(&mut self) {
+        self.coast = None;
+        self.carry = None;
+    }
+
     pub(super) fn clear(&mut self) {
         *self = Self::default();
     }
@@ -158,6 +183,20 @@ impl State {
         let frame = context.cumulative_frame_nr();
         if self.last_frame == Some(frame) {
             return;
+        }
+        if response.enabled()
+            && context.input(|i| {
+                i.pointer.primary_pressed()
+                    && i.pointer
+                        .interact_pos()
+                        .is_some_and(|p| response.interact_rect.contains(p))
+            })
+        {
+            let press = CardPress {
+                time: context.input(|i| i.time),
+                braking: self.coast.is_some(),
+            };
+            context.data_mut(|d| d.insert_temp(egui::Id::new("swipe-card-press"), press));
         }
         let interrupted = context
             .data(|data| data.get_temp::<u64>(egui::Id::new("palette-swipe-block")) == Some(frame))

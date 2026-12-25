@@ -149,12 +149,12 @@ pub(super) fn show_panel<R>(
         });
     root.set_style(original);
     // The fixed live size is an implementation detail, not a one-way resize limit.
-    let resize_feedback = resizable
-        && root
-            .ctx()
-            .read_response(panel.with("__resize"))
-            .is_some_and(|response| response.hovered() || response.dragged());
-    if resize_feedback {
+    let handle = panel.with("__resize");
+    let response = root.ctx().read_response(handle).filter(|_| resizable);
+    let hovered = response.as_ref().is_some_and(egui::Response::hovered);
+    let dragging = response.as_ref().is_some_and(egui::Response::dragged);
+    let opacity = chrome::resize_highlight(root.ctx(), handle, hovered, dragging);
+    if hovered || dragging {
         let height = result.response.rect.height();
         root.ctx()
             .set_cursor_icon(if height <= 64.0_f32.min(maximum) {
@@ -172,12 +172,21 @@ pub(super) fn show_panel<R>(
         root.painter()
             .rect_filled(result.response.rect, 0.0, Color32::from_black_alpha(128));
     }
-    let stroke = if resize_feedback {
-        egui::Stroke::new(2.0, chrome::FOREGROUND)
-    } else {
-        egui::Stroke::new(1.0 / root.ctx().pixels_per_point(), chrome::BORDER)
-    };
-    chrome::paint_lower_border(root, result.response.rect, stroke);
+    chrome::paint_lower_border(
+        root,
+        result.response.rect,
+        egui::Stroke::new(1.0 / root.ctx().pixels_per_point(), chrome::BORDER),
+    );
+    if resizable && opacity > 0. {
+        chrome::paint_lower_border(
+            root,
+            result.response.rect,
+            egui::Stroke::new(
+                chrome::RESIZE_LINE,
+                chrome::FOREGROUND.gamma_multiply(opacity),
+            ),
+        );
+    }
     result
 }
 

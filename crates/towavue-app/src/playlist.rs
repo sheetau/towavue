@@ -1,3 +1,4 @@
+use crate::hover_help::HoverHelp;
 use crate::scroll_style::ScrollAreaStyle;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -307,6 +308,9 @@ impl Playlist {
                                                 - duration_width - number_width - gap * 2.0).max(0.0),
                                             egui::TextStyle::Button,
                                         );
+                                        if text.elided {
+                                            response.clone().help_text(name.as_str());
+                                        }
                                         let y = response.rect.center().y;
                                         let painter = ui.painter();
                                         painter.galley(
@@ -1366,10 +1370,11 @@ mod tests {
                 .collect();
             assert_eq!(
                 matches.len(),
-                1,
-                "hover must not duplicate the truncated row in a tooltip"
+                2,
+                "a truncated row has one full name tooltip"
             );
             assert!(matches[0].galley.elided);
+            assert!(!matches[1].galley.elided);
             frame(vec![Event::PointerGone]);
             frame(vec![Event::PointerMoved(egui::pos2(width / 2.0, 30.0))]);
             frame(vec![Event::MouseWheel {

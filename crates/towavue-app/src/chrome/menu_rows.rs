@@ -42,7 +42,16 @@ pub(crate) fn menu_checkbox(
     checked: &mut bool,
     label: impl Into<egui::WidgetText>,
 ) -> Response {
-    choice_row(ui, Choice::Checkbox(checked), label.into())
+    choice_row(ui, Choice::Checkbox(checked), label.into(), true)
+}
+
+// Rows with their own explanation or full path must not stack two tooltips.
+pub(crate) fn menu_checkbox_with_custom_help(
+    ui: &mut Ui,
+    checked: &mut bool,
+    label: impl Into<egui::WidgetText>,
+) -> Response {
+    choice_row(ui, Choice::Checkbox(checked), label.into(), false)
 }
 
 pub(crate) fn menu_radio(
@@ -50,7 +59,7 @@ pub(crate) fn menu_radio(
     selected: bool,
     label: impl Into<egui::WidgetText>,
 ) -> Response {
-    choice_row(ui, Choice::Radio(selected), label.into())
+    choice_row(ui, Choice::Radio(selected), label.into(), true)
 }
 
 enum Choice<'a> {
@@ -58,7 +67,12 @@ enum Choice<'a> {
     Radio(bool),
 }
 
-fn choice_row(ui: &mut Ui, choice: Choice<'_>, label: egui::WidgetText) -> Response {
+fn choice_row(
+    ui: &mut Ui,
+    choice: Choice<'_>,
+    label: egui::WidgetText,
+    label_help: bool,
+) -> Response {
     let text = label.text().to_owned();
     let height = ui.spacing().interact_size.y;
     let padding = ui.spacing().button_padding.x;
@@ -84,6 +98,10 @@ fn choice_row(ui: &mut Ui, choice: Choice<'_>, label: egui::WidgetText) -> Respo
     };
     response.widget_info(|| egui::WidgetInfo::selected(role, response.enabled(), selected, &text));
     if ui.is_rect_visible(rect) {
+        if label_help && galley.elided {
+            use crate::hover_help::HoverHelp;
+            response.clone().help_text(text);
+        }
         let visuals = ui.style().interact(&response);
         let center = egui::pos2(rect.left() + height * 0.5, rect.center().y);
         if role == egui::WidgetType::RadioButton {

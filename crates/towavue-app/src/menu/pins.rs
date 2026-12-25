@@ -206,7 +206,7 @@ pub(crate) fn row(
                 crate::chrome::MUTED
             });
         }
-        crate::chrome::menu_checkbox(&mut name, &mut checked, text)
+        crate::chrome::menu_checkbox_with_custom_help(&mut name, &mut checked, text)
     } else {
         name.add_sized(
             name.available_size(),

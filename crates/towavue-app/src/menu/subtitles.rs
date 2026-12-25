@@ -97,7 +97,7 @@ pub(super) fn submenu(
                     ui.close();
                 }
                 let previous_visible = data.subtitle_settings.visible;
-                let response = crate::chrome::menu_checkbox(
+                let response = crate::chrome::menu_checkbox_with_custom_help(
                     ui,
                     &mut data.subtitle_settings.visible,
                     text(ui.ctx(), Text::CommandToggleSubtitles),
@@ -112,7 +112,7 @@ pub(super) fn submenu(
                 crate::chrome::separator(ui);
                 for (selection, label) in rows {
                     let selected = data.subtitle_settings.selection == selection;
-                    let response = crate::chrome::menu_radio(ui, selected, &label).help_text(label);
+                    let response = crate::chrome::menu_radio(ui, selected, label);
                     items.push((response.id, response.enabled()));
                     if crate::logo_menu::drag::clicked(&response) {
                         data.subtitle_action = Some(Action::Select(selection));

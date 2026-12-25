@@ -131,6 +131,62 @@ mod tests {
     use super::*;
 
     #[test]
+    fn help_fits_the_license_command_when_space_is_available() {
+        use crate::localization::Language;
+        for language in [
+            Language::English,
+            Language::Japanese,
+            Language::Russian,
+            Language::Spanish,
+        ] {
+            let ctx = crate::fonts::test_context();
+            ctx.global_style_mut(crate::chrome::style);
+            localization::set_language(&ctx, language);
+            let label = Text::CommandShowLicenses.in_language(language);
+            let draw = |width| {
+                ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(egui::Rect::from_min_size(
+                            egui::Pos2::ZERO,
+                            egui::vec2(width, 480.),
+                        )),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        let opener = ui.button("Open");
+                        egui::Popup::menu(&opener)
+                            .style(crate::chrome::menu_style)
+                            .open(true)
+                            .show(|ui| {
+                                show_items(
+                                    ui,
+                                    Text::MenuHelp,
+                                    CommandContext::default(),
+                                    &crate::shortcuts::defaults(),
+                                    &mut MenuData::default(),
+                                    None,
+                                );
+                            });
+                    },
+                )
+            };
+            for width in [54., 720.] {
+                draw(width);
+                let output = draw(width);
+                let license = output
+                    .shapes
+                    .iter()
+                    .find_map(|s| match &s.shape {
+                        egui::Shape::Text(t) if t.galley.text() == label => Some(t),
+                        _ => None,
+                    })
+                    .expect("license row");
+                assert_eq!(license.galley.elided, width < 100., "{label} at {width}");
+            }
+        }
+    }
+
+    #[test]
     fn wheel_scroll_does_not_reveal_the_old_keyboard_selection() {
         let context = crate::fonts::test_context();
         context.global_style_mut(crate::chrome::style);

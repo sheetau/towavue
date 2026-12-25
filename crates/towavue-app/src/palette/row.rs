@@ -25,8 +25,10 @@ pub(super) fn heading(ui: &mut egui::Ui, label: &str) {
             f32::from(crate::chrome::ITEM_PADDING),
             -galley.size().y * 0.5,
         );
+    if galley.elided {
+        response.help_text(label);
+    }
     ui.painter().galley(pos, galley, crate::chrome::FAINT);
-    response.help_text(label);
 }
 
 /// Key names have caps; chord separators remain ordinary text. The width is
@@ -368,6 +370,38 @@ mod tests {
                     "{density}x height={height} above={above} below={below}"
                 );
             }
+        }
+    }
+
+    #[test]
+    fn row_help_tracks_actual_label_elision_with_reserved_controls() {
+        let ctx = crate::fonts::test_context();
+        ctx.global_style_mut(crate::chrome::style);
+        let title = "Toggle fullscreen";
+        for width in [94., 320.] {
+            let mut help = false;
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                let rect = egui::Rect::from_min_size(
+                    egui::pos2(20., 30.),
+                    egui::vec2(width, RESULT_HEIGHT),
+                );
+                let atoms = egui::Atoms::new((
+                    title,
+                    egui::Atom::grow(),
+                    egui::Atom::default().atom_size(egui::vec2(50., 0.)),
+                ));
+                help = crate::hover_help::row_elided(&row_button(ui, rect, false, atoms));
+            });
+            let elided = output
+                .shapes
+                .iter()
+                .find_map(|s| match &s.shape {
+                    egui::Shape::Text(t) if t.galley.text() == title => Some(t.galley.elided),
+                    _ => None,
+                })
+                .expect("palette row");
+            assert_eq!(elided, width < 100.);
+            assert_eq!(help, elided);
         }
     }
 

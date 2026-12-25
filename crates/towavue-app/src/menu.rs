@@ -38,10 +38,13 @@ pub(crate) fn shortcut_button(
         - 2.0 * ui.spacing().item_spacing.x
         - 40.0)
         .max(0.0);
-    let response = ui.add_enabled(
-        enabled,
-        button.shortcut_text(shortcut_text(shortcut).atom_max_width(width)),
-    );
+    // Match sizing::items: an absent shortcut reserves neither a slot nor gaps.
+    let button = if shortcut.is_empty() {
+        button
+    } else {
+        button.shortcut_text(shortcut_text(shortcut).atom_max_width(width))
+    };
+    let response = ui.add_enabled(enabled, button);
     items.push((response.id, response.enabled()));
     if response.gained_focus() {
         response.scroll_to_me(None);
@@ -650,7 +653,7 @@ fn show_items(
                     ui,
                     &mut items,
                     enabled,
-                    egui::Button::new(title),
+                    egui::Button::new(&title),
                     shortcuts.label(*id, context),
                 );
                 if let Some(hint) = recent.choices.original_files.hint(*id, language(ui.ctx())) {
@@ -658,6 +661,12 @@ fn show_items(
                         .clone()
                         .on_disabled_hover_text(&hint)
                         .on_hover_text(hint);
+                } else if crate::hover_help::row_elided(&response) {
+                    let label = crate::hover_help::shortcut(&title, &shortcuts.label(*id, context));
+                    response
+                        .clone()
+                        .on_disabled_hover_text(&label)
+                        .on_hover_text(label);
                 }
                 if crate::logo_menu::drag::clicked(&response) {
                     chosen = Some(*id);
@@ -957,8 +966,10 @@ fn show_recent(ui: &mut egui::Ui, recent: &mut MenuData<'_>, available_width: f3
                     .push_id((kind == RecentKind::Folder, path), |ui| {
                         ui.add(egui::Button::new(path.display().to_string()).truncate())
                     })
-                    .inner
-                    .help_path(path);
+                    .inner;
+                if crate::hover_help::row_elided(&response) {
+                    response.clone().help_path(path);
+                }
                 items.push((response.id, response.enabled()));
                 if response.gained_focus() {
                     response.scroll_to_me(None);

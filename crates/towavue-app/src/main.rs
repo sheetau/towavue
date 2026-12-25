@@ -664,6 +664,7 @@ enum GuardedAction {
     DetachTab(TabId),
     Navigate(PathBuf),
     View(PathBuf),
+    Filmstrip(PathBuf),
     NavigateFromFolder(PathBuf, PathBuf, bool),
     NavigateHistory(path_history::Request, PathBuf),
     NavigateAudioTab(TabId, PathBuf, PathBuf),
@@ -8420,21 +8421,18 @@ where
                 } else if self.reference_active() {
                     self.close_thumbnail_view();
                     self.reference_paths(vec![path], None);
-                } else {
-                    if self.thumbnail_view_open {
-                        self.close_thumbnail_view();
-                    } else {
-                        self.filmstrip.recenter();
-                        self.request_redraw();
-                        if self.path.as_ref() == Some(&path) {
-                            return;
-                        }
-                    }
+                } else if self.thumbnail_view_open {
+                    self.close_thumbnail_view();
                     if self.path.as_ref() != Some(&path) {
                         self.request_guarded(GuardedAction::View(path));
                     } else {
                         self.begin_history_visit(active, &path);
                     }
+                } else if self.path.as_ref() == Some(&path) {
+                    self.filmstrip.scroll_home();
+                    self.request_redraw();
+                } else {
+                    self.request_guarded(GuardedAction::Filmstrip(path));
                 }
             }
             UiAction::Seek(target) => self.seek_to(target),
@@ -10899,6 +10897,7 @@ where
                 GuardedAction::CloseTabs(ids) => ids.contains(&export.tab),
                 GuardedAction::Navigate(_)
                 | GuardedAction::View(_)
+                | GuardedAction::Filmstrip(_)
                 | GuardedAction::NavigateFromFolder(_, _, _)
                 | GuardedAction::NavigateHistory(_, _) => {
                     self.tabs.active().is_some_and(|tab| tab.id == export.tab)
@@ -10939,6 +10938,7 @@ where
                 .then_some(id),
             GuardedAction::Navigate(_)
             | GuardedAction::View(_)
+            | GuardedAction::Filmstrip(_)
             | GuardedAction::NavigateFromFolder(_, _, _)
             | GuardedAction::NavigateHistory(_, _) => self.tabs.active().and_then(|tab| {
                 self.edits
@@ -11018,6 +11018,7 @@ where
 
     fn perform_guarded(&mut self, action: GuardedAction) {
         self.guard_return_focus = None;
+        let from_strip = matches!(action, GuardedAction::Filmstrip(_));
         match action {
             GuardedAction::CloseTab(id) => self.close_tab_unchecked(id),
             GuardedAction::CloseTabs(mut ids) => {
@@ -11037,9 +11038,13 @@ where
             GuardedAction::NavigateHistory(request, path) => {
                 self.finish_history_navigation(request, path)
             }
-            GuardedAction::View(path) => {
+            GuardedAction::View(path) | GuardedAction::Filmstrip(path) => {
                 self.navigate_to_unchecked(path.clone());
                 if let Some(id) = self.displayed_tab {
+                    // A rejected or cancelled selection must not animate a later shortcut.
+                    if from_strip && self.path.as_ref() == Some(&path) {
+                        self.filmstrip.select(id, &path);
+                    }
                     self.begin_history_visit(id, &path);
                 }
             }
@@ -15313,7 +15318,7 @@ mod tests {
                     matches!(&shape.shape, egui::Shape::Text(text)
                         if text.galley.text() == "003.wav"
                             && context.layer_id_at(text.pos).is_some_and(|layer| layer.order == egui::Order::Tooltip))
-                }), "playlist rows do not open tooltips");
+                }), "fully visible playlist rows do not open tooltips");
             }
             if overlay == 1 {
                 assert!(

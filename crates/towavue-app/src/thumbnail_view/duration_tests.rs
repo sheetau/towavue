@@ -209,7 +209,7 @@ fn gallery_diagonal_and_duration_placement_balance_extreme_aspect_ratios() {
             assert!((image.size().length() - layout::DIAMETER * scale).abs() < 0.001);
             assert_eq!(image.center(), cell.center());
             for badge_size in [egui::vec2(32.0, 17.0), egui::vec2(78.0, 17.0)] {
-                let badge = duration_background(image, badge_size);
+                let badge = duration_background(image, badge_size, false);
                 assert!(badge.left() >= cell.center().x && badge.top() >= cell.center().y);
                 // A long badge may enter the gutter, but never the next cell.
                 assert!(cell.expand(GALLERY_GAP / 2.0).contains_rect(badge));
@@ -658,4 +658,15 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
         .run_app(&mut trial)
         .expect("trial");
     assert!(trial.complete);
+}
+
+#[test]
+fn strip_duration_stops_at_matching_left_inset() {
+    let size = egui::vec2(40., 17.);
+    for (width, left) in [(80., 36.), (48., 4.), (24., 4.)] {
+        let rect = Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, 96.));
+        let badge = duration_background(rect, size, true);
+        assert_eq!(badge.left(), left);
+        assert!(badge.center().x >= rect.center().x);
+    }
 }

@@ -111,12 +111,17 @@ impl CommandPalette {
                     }
                     let response = ui
                         .push_id(definition.id, |ui| row_button(ui, body, selected, atoms))
-                        .inner
-                        .help_ui(|ui| {
+                        .inner;
+                    let hint = self.original_files.hint(definition.id, language);
+                    if hint.is_some()
+                        || crate::hover_help::row_elided(&response)
+                        || cap_width < caps.width()
+                    {
+                        response.clone().help_ui(|ui| {
                             ui.set_max_width(
                                 (context.content_rect().width() - 32.0).clamp(1.0, 588.0),
                             );
-                            if let Some(hint) = self.original_files.hint(definition.id, language) {
+                            if let Some(hint) = hint {
                                 ui.label(hint);
                             }
                             ui.add(
@@ -124,6 +129,7 @@ impl CommandPalette {
                                     .wrap(),
                             );
                         });
+                    }
                     ui.painter()
                         .set(background, row_background(ui, row, &response, selected));
                     caps.paint(

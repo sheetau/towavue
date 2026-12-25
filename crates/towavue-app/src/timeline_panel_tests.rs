@@ -9,10 +9,10 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
     let panel = egui::Id::new("separator-color");
     let mut height = 96.0;
     let mut top = egui::pos2(200.0, 204.0);
-    for state in 0..3 {
+    for state in 0..30 {
         let events = match state {
             1 => vec![egui::Event::PointerMoved(top)],
-            2 => vec![button(top, true)],
+            28 => vec![button(top, true)],
             _ => vec![],
         };
         let output = context.run_ui(
@@ -32,6 +32,7 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
         let stroke = output
             .shapes
             .iter()
+            .rev()
             .find_map(|shape| match &shape.shape {
                 egui::Shape::LineSegment { points, stroke }
                     if stroke.width > 0.0 && (points[1].x - points[0].x).abs() > 390.0 =>
@@ -41,15 +42,21 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
                 _ => None,
             })
             .expect("panel separator");
-        assert_eq!(
-            stroke.color,
-            if state == 0 {
-                chrome::BORDER
-            } else {
-                chrome::FOREGROUND
+        match state {
+            0..=10 => {
+                assert_eq!(stroke.color, chrome::BORDER);
+                assert_eq!(stroke.width, 1.);
             }
-        );
-        assert_eq!(stroke.width, if state == 0 { 1.0 } else { 2.0 });
+            14 => {
+                assert_eq!(stroke.width, 2.);
+                assert!(stroke.color.r() > 0 && stroke.color.r() < chrome::FOREGROUND.r());
+            }
+            24.. => {
+                assert_eq!(stroke.color, chrome::FOREGROUND);
+                assert_eq!(stroke.width, 2.);
+            }
+            _ => {}
+        }
     }
 }
 
@@ -509,7 +516,7 @@ fn timeline_resize_feedback_reaches_gpu_without_opacity_changes() {
                         4 => vec![button(top, false)],
                         _ => vec![],
                     };
-                    for pass in 0..3 {
+                    for pass in 0..if state == 1 { 24 } else { 3 } {
                         let mut input = egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,

@@ -1,5 +1,4 @@
 use super::*;
-use crate::hover_help::HoverHelp;
 
 pub(super) fn submenu(
     ui: &mut egui::Ui,
@@ -79,9 +78,7 @@ pub(super) fn submenu(
                             == data.video_selection.or_else(|| {
                                 data.video_tracks.and_then(|catalog| catalog.preferred)
                             });
-                        let response =
-                            crate::chrome::menu_checkbox(ui, &mut selected, label.clone())
-                                .help_text(label);
+                        let response = crate::chrome::menu_checkbox(ui, &mut selected, label);
                         items.push((response.id, response.enabled()));
                         if response.gained_focus() {
                             response.scroll_to_me(None);

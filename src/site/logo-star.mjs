@@ -3,25 +3,37 @@ export const turnDuration = 1520;
 
 // Match the continuous full turn of the OkColorPicker header.
 const turnAngles = [0, 4, 20, 53, 112, 185, 262, 311, 342, 355, 360];
+const segments = turnAngles.length - 1;
+
 export function angleAt(elapsed) {
-  const sample = 10 * elapsed / turnDuration;
-  const i = Math.min(9, Math.floor(sample));
+  const sample = segments * elapsed / turnDuration;
+  const i = Math.min(segments - 1, Math.floor(sample));
   const t = sample - i;
   const a = turnAngles[i], b = turnAngles[i + 1];
   const startSlope = i === 0 ? 0 : (b - turnAngles[i - 1]) / 2;
-  const endSlope = i === 9 ? 0 : (turnAngles[i + 2] - a) / 2;
+  const endSlope = i === segments - 1 ? 0 : (turnAngles[i + 2] - a) / 2;
   const degrees = a + (b - a) * t * t * (3 - 2 * t)
     + t * (1 - t) * ((1 - t) * startSlope - t * endSlope);
   return degrees * Math.PI / 180;
 }
 
-// The arrows still share three diagonals in the resting view, but the
-// shafts now lean away from the barbs on all three arrows.
+// Only the six rays of the SVG may be used. A shared ray has the same
+// projected endpoints in both arrows, but sits at two different depths.
 const hub = 5.8249;
+const tips = {
+  top: [7.99, 0.33],
+  upperRight: [15.545, 1.995],
+  lowerRight: [15.545, 15.545],
+  lowerLeft: [1.995, 15.545],
+  left: [0.33, 7.99],
+  upperLeft: [1.48, 1.48],
+};
+
+// Junction depth followed by the shaft and two wings of each arrow.
 const arrows = [
-  [[hub, hub, 4.25], [7.99, 0.33, 6.5], [1.48, 1.48, 1], [15.545, 1.995, 5.75]],
-  [[hub, hub, -4.25], [0.33, 7.99, -6.5], [1.48, 1.48, -1], [1.995, 15.545, -5.75]],
-  [[hub, hub, 0], [15.545, 15.545, 0.75], [15.545, 1.995, -0.75], [1.995, 15.545, -2.25]],
+  [4.25, ["top", 6.5], ["upperLeft", 1], ["upperRight", 5.75]],
+  [-4.25, ["left", -6.5], ["upperLeft", -1], ["lowerLeft", -5.75]],
+  [0, ["lowerRight", 0.75], ["upperRight", -0.75], ["lowerLeft", -2.25]],
 ];
 
 // Roll each square section around the shaft, keeping its projected width
@@ -45,22 +57,23 @@ function frustum(start, end) {
   return [...square(start, 0.74), ...square(end, 0.37)];
 }
 
-const model = arrows.map(([start, ...ends]) => ends.map(end => frustum(start, end)));
+const model = arrows.map(([depth, ...rays]) =>
+  rays.map(([name, z]) => frustum([hub, hub, depth], [...tips[name], z]))
+);
 
-// A horizontal axis tilted 36.9° toward the viewer at its left end.
-const axis = [-4, 0, 3];
-const [ax, ay, az] = axis.map(component => component / Math.hypot(...axis));
+const pivot = 8;
+const axis = [10, -11, 8];
+const axisLength = Math.hypot(...axis);
+const [ax, ay, az] = axis.map(component => component / axisLength);
 
 export function projectArrows(angle) {
-  // Keep tied faces in the same depth order after a complete turn.
-  const rotation = angle % (2 * Math.PI);
-  const cos = Math.cos(rotation), sin = Math.sin(rotation);
+  const cos = Math.cos(angle), sin = Math.sin(angle);
   function project([px, py, z]) {
-    const x = px - 8, y = py - 8;
+    const x = px - pivot, y = py - pivot;
     const along = (x * ax + y * ay + z * az) * (1 - cos);
     return [
-      8 + cos * x + along * ax + sin * (y * az - z * ay),
-      8 + cos * y + along * ay + sin * (z * ax - x * az),
+      pivot + cos * x + along * ax + sin * (y * az - z * ay),
+      pivot + cos * y + along * ay + sin * (z * ax - x * az),
       cos * z + along * az + sin * (x * ay - y * ax),
     ];
   }

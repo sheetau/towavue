@@ -1,7 +1,15 @@
 import { useEffect, useRef } from "react";
 import { asset } from "../site/config.mjs";
-import { TabClose, WindowControls } from "./Icons";
 import { MediaThumbnail } from "./MediaThumbnail";
+
+// The close and caption artwork matches the monapad LP exactly.
+function TabClose() {
+  return <span className="editor-tab-close" aria-hidden="true"><svg viewBox="60 0 7.5 7.5" fill="none"><path d="M66.72.5 60.22 7M66.72 7 60.22.5" stroke="currentColor" strokeWidth="1" strokeLinecap="round" /></svg></span>;
+}
+
+function WindowControls() {
+  return <div className="editor-window-controls" aria-hidden="true"><svg viewBox="0 0 67.22 7.5" fill="none"><path d="M66.72.5 60.22 7M66.72 7 60.22.5M.5 3.75H7" stroke="currentColor" strokeWidth="1" strokeLinecap="round" /><rect x="30.36" y=".5" width="6.5" height="6.5" rx=".76" stroke="currentColor" strokeWidth="1" /></svg></div>;
+}
 
 export function HeroDemo({ content, photos }) {
   const viewport = useRef(null);

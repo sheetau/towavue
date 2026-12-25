@@ -70,8 +70,11 @@ pub enum CommandId {
     NextSameKind,
     ToggleFolderView,
     ToggleGalleryView,
-    ThumbnailGrid,
-    ThumbnailRow,
+    ToggleFilmstrip,
+    FilmstripBottom,
+    FilmstripTop,
+    FilmstripLeft,
+    FilmstripRight,
     ToggleCommandPalette,
     OpenKeyboardSettings,
     ReloadShortcuts,
@@ -317,8 +320,11 @@ impl CommandId {
             Self::NextSameKind => "next_same_kind",
             Self::ToggleGalleryView => "toggle_gallery_view",
             Self::ToggleFolderView => "toggle_folder_view",
-            Self::ThumbnailGrid => "thumbnail_grid",
-            Self::ThumbnailRow => "thumbnail_row",
+            Self::ToggleFilmstrip => "toggle_media_filmstrip",
+            Self::FilmstripBottom => "filmstrip_bottom",
+            Self::FilmstripTop => "filmstrip_top",
+            Self::FilmstripLeft => "filmstrip_left",
+            Self::FilmstripRight => "filmstrip_right",
             Self::ToggleCommandPalette => "toggle_command_palette",
             Self::OpenKeyboardSettings => "open_keyboard_settings",
             Self::ReloadShortcuts => "reload_shortcuts",
@@ -466,11 +472,8 @@ impl FromStr for CommandId {
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
         // Accept existing shortcut and command-history records across the rename.
-        match value {
-            "toggle_filmstrip" => return Ok(Self::ToggleFolderView),
-            "filmstrip_grid" => return Ok(Self::ThumbnailGrid),
-            "filmstrip_row" => return Ok(Self::ThumbnailRow),
-            _ => {}
+        if value == "toggle_filmstrip" {
+            return Ok(Self::ToggleFolderView);
         }
         if value == "toggle_crop_preview" {
             return Ok(Self::ZoomSelection);
@@ -850,6 +853,7 @@ impl CommandDefinition {
                     | CommandId::DeleteFile
                     | CommandId::ToggleGalleryView
                     | CommandId::ToggleFolderView
+                    | CommandId::ToggleFilmstrip
                     | CommandId::ReloadFolderOrder
                     | CommandId::GoToFile
                     | CommandId::FocusSearch
@@ -1167,8 +1171,11 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::NextSameKind, ANY_MEDIA),
     command(CommandId::ToggleFolderView, ANY_MEDIA),
     command(CommandId::ToggleGalleryView, ANY_MEDIA),
-    command(CommandId::ThumbnailGrid, &[]),
-    command(CommandId::ThumbnailRow, &[]),
+    command(CommandId::ToggleFilmstrip, ANY_MEDIA),
+    command(CommandId::FilmstripBottom, &[]),
+    command(CommandId::FilmstripTop, &[]),
+    command(CommandId::FilmstripLeft, &[]),
+    command(CommandId::FilmstripRight, &[]),
     command(CommandId::ToggleCommandPalette, &[]),
     command(CommandId::OpenKeyboardSettings, &[]),
     command(CommandId::ReloadShortcuts, &[]),

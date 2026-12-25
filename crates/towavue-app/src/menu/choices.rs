@@ -18,7 +18,7 @@ pub(crate) struct Choices {
     pub everything_dialogs: bool,
     pub fullscreen_seek_bar: bool,
     pub group_dropped_images: bool,
-    pub thumbnail_grid: bool,
+    pub filmstrip_position: CommandId,
     pub reuse_folder_tab: u16,
     pub nearest_images: bool,
     pub high_quality_minification: bool,
@@ -42,7 +42,7 @@ impl Default for Choices {
             everything_dialogs: true,
             fullscreen_seek_bar: false,
             group_dropped_images: true,
-            thumbnail_grid: true,
+            filmstrip_position: FilmstripBottom,
             reuse_folder_tab: 0,
             nearest_images: false,
             high_quality_minification: true,
@@ -54,11 +54,13 @@ type Options = (Text, &'static [(CommandId, Text)]);
 
 pub(crate) fn options(command: CommandId) -> Option<Options> {
     Some(match command {
-        ThumbnailGrid => (
-            Text::ThumbnailLayout,
+        FilmstripBottom => (
+            Text::FilmstripPosition,
             &[
-                (ThumbnailGrid, Text::ThumbnailGrid),
-                (ThumbnailRow, Text::ThumbnailRow),
+                (FilmstripBottom, Text::FilmstripBottom),
+                (FilmstripTop, Text::FilmstripTop),
+                (FilmstripLeft, Text::FilmstripLeft),
+                (FilmstripRight, Text::FilmstripRight),
             ],
         ),
         ResizeViewFit => (
@@ -244,13 +246,7 @@ pub(super) fn submenu(
             RepeatMode::One => AudioRepeatOne,
             RepeatMode::StopAfterTrack => AudioStopAfterTrack,
         },
-        ThumbnailGrid => {
-            if choices.thumbnail_grid {
-                ThumbnailGrid
-            } else {
-                ThumbnailRow
-            }
-        }
+        FilmstripBottom => choices.filmstrip_position,
         FolderNavigationStop => {
             if choices.folder_loop {
                 FolderNavigationLoop

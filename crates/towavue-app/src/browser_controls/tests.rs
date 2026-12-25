@@ -244,7 +244,7 @@ fn compact_filters_reserve_only_the_bright_right_aligned_button() {
     let output = context.run_ui(egui::RawInput::default(), |ui| {
         let counts = [300, 100, 100, 100];
         let width = filter_width(ui, &counts, &mut selected, 120.0);
-        assert!((width - crate::status_bar::width(ui, "Video")).abs() < 0.01);
+        assert!((width - crate::status_bar::width(ui, "Video 100")).abs() < 0.01);
         filters(
             ui,
             Rect::from_min_max(egui::pos2(280.0, 10.0), egui::pos2(400.0, 34.0)),
@@ -256,11 +256,15 @@ fn compact_filters_reserve_only_the_bright_right_aligned_button() {
         .shapes
         .iter()
         .find_map(|shape| match &shape.shape {
-            egui::Shape::Text(text) if text.galley.text() == "Video" => Some(text),
+            egui::Shape::Text(text) if text.galley.text() == "Video 100" => Some(text),
             _ => None,
         })
         .expect("selected filter");
     assert!((text.pos.x + text.galley.size().x + crate::chrome::TAB_PADDING - 400.0).abs() < 0.01);
+    assert_eq!(
+        text.galley.job.sections[1].format.color,
+        crate::chrome::MUTED
+    );
     assert_eq!(
         text.galley.job.sections[0].format.color,
         crate::chrome::FOREGROUND

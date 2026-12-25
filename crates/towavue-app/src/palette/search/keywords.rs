@@ -86,9 +86,11 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         NextMedia => "next file|next item|skip file|次のファイル",
         PreviousSameKind => "previous same type|前の同じ種類",
         NextSameKind => "next same type|次の同じ種類",
-        ThumbnailGrid => "thumbnail layout grid columns rows|サムネイル グリッド 格子 配置",
-        ThumbnailRow => {
-            "thumbnail layout horizontal single row filmstrip|フィルムストリップ 横 一列 配置"
+        ToggleFilmstrip => {
+            "filmstrip|thumbnail strip|フィルムストリップ サムネイル 一列|лента|tira de imágenes"
+        }
+        FilmstripBottom | FilmstripTop | FilmstripLeft | FilmstripRight => {
+            "filmstrip position side orientation|フィルムストリップ 位置 上下左右 配置|расположение ленты|posición de la tira"
         }
         ToggleGalleryView => "gallery view|recent thumbnails|ギャラリー表示|最近開いた",
         ToggleFolderView => {

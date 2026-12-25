@@ -593,10 +593,11 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String, ax
         id.with("month-label"),
     ));
     let frame = crate::hover_help::frame(ui.style());
+    let color = ui.ctx().global_style().visuals.text_color();
     let galley = painter.layout_no_wrap(
         label,
         egui::FontId::proportional(crate::chrome::TEXT_MD),
-        chrome::FOREGROUND,
+        color,
     );
     let size = galley.size() + frame.total_margin().sum();
     let outer = egui::Rect::from_min_size(
@@ -621,5 +622,5 @@ fn show_label(ui: &egui::Ui, id: egui::Id, anchor: egui::Pos2, label: String, ax
     let content = outer.round_to_pixels(ui.ctx().pixels_per_point()) - frame.total_margin();
     painter.add(frame.paint(content));
     let pos = content.center() - galley.size() * 0.5;
-    painter.galley(pos, galley, chrome::FOREGROUND);
+    painter.galley(pos, galley, color);
 }

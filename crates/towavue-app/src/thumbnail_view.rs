@@ -13,7 +13,7 @@ use crate::hover_help::HoverHelp;
 use crate::{UiAction, display_name, format_time, media_time};
 
 // A key released later in this frame must not change the click's destination.
-fn click_modifiers(response: &egui::Response) -> egui::Modifiers {
+pub(super) fn click_modifiers(response: &egui::Response) -> egui::Modifiers {
     response.ctx.input(|input| {
         input
             .events
@@ -174,7 +174,8 @@ mod marquee;
 pub struct ThumbnailView {
     marquee: marquee::Selection,
     pub(crate) background: Option<crate::original_files::Background>,
-    pub(crate) grid_mode: bool,
+    #[cfg(test)]
+    grid_mode: bool,
     pub(crate) reference: bool,
     pub(crate) browse_scope: crate::thumbnail_menu::Scope,
     restored_grid: Option<bool>,
@@ -182,6 +183,7 @@ pub struct ThumbnailView {
     loader: PreviewLoader,
     generation: u64,
     visible: Vec<PathBuf>,
+    combined: Option<Vec<(PathBuf, MediaKind)>>,
     foreground: usize,
     previews: HashMap<PathBuf, Preview>,
     gallery_video_uvs: HashMap<PathBuf, Rect>,
@@ -259,6 +261,7 @@ impl ThumbnailView {
             loader: PreviewLoader::new(cache, notify)?,
             generation: 0,
             visible: Vec::new(),
+            combined: None,
             foreground: 0,
             previews: HashMap::new(),
             gallery_video_uvs: HashMap::new(),
@@ -295,6 +298,7 @@ impl ThumbnailView {
             scroll_time: None,
             wheel_reset_frame: None,
             layout: layout::Layout::default(),
+            #[cfg(test)]
             grid_mode: true,
             restored_grid: None,
             drag: drag::State::default(),
@@ -915,7 +919,10 @@ impl ThumbnailView {
             actions,
             header_height,
             backdrop,
+            #[cfg(test)]
             self.grid_mode,
+            #[cfg(not(test))]
+            true,
         );
     }
 
@@ -2252,7 +2259,42 @@ impl ThumbnailView {
         }
     }
 
+    pub(super) fn filmstrip_texture(
+        &self,
+        path: &Path,
+    ) -> Option<(&TextureHandle, Rect, Option<Duration>)> {
+        let (texture, duration) = self.previews.get(path)?.as_ref().ok()?;
+        Some((
+            texture,
+            self.gallery_video_uvs
+                .get(path)
+                .copied()
+                .unwrap_or(Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1., 1.))),
+            *duration,
+        ))
+    }
+
+    // The strip and a tab/seek hover can need different files in the same
+    // pass. Submit one generation so neither surface cancels the other's work.
+    pub(super) fn begin_filmstrip(&mut self) {
+        self.combined = Some(Vec::new());
+    }
+
+    pub(super) fn finish_filmstrip(&mut self, visible: Vec<(PathBuf, MediaKind)>) {
+        let mut wanted = self.combined.take().unwrap_or_default();
+        for item in visible {
+            if !wanted.contains(&item) {
+                wanted.push(item);
+            }
+        }
+        self.set_visible(wanted);
+    }
+
     fn set_visible(&mut self, wanted: Vec<(PathBuf, MediaKind)>) {
+        if let Some(batch) = &mut self.combined {
+            batch.extend(wanted);
+            return;
+        }
         let foreground = wanted.len();
         self.set_visible_prioritized(wanted, foreground);
     }
@@ -2354,7 +2396,7 @@ fn duration_background(rect: Rect, size: Vec2) -> Rect {
     Rect::from_min_size(origin.max(rect.center()), size)
 }
 
-fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
+pub(super) fn draw_duration(ui: &egui::Ui, rect: Rect, duration: Duration) {
     let galley = ui.painter().layout_no_wrap(
         format_time(media_time(duration)),
         FontId::proportional(crate::chrome::TEXT_SM),

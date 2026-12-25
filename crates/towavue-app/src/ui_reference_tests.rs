@@ -101,7 +101,7 @@ fn media_reference_layouts_reach_the_gpu() {
                     "image-options",
                     "image-languages",
                     "image-thumbnail_view",
-                    "image-thumbnail_view-row",
+                    "image-filmstrip",
                     "image-thumbnail_view-search",
                     "image-gallery",
                     "image-gallery-search",
@@ -148,15 +148,14 @@ fn media_reference_layouts_reach_the_gpu() {
                             },
                         );
                     }
-                    let check_outline =
-                        matches!(scene, "image-thumbnail_view" | "image-thumbnail_view-row");
-                    if check_outline {
+                    let check_outline = scene == "image-thumbnail_view";
+                    if check_outline || scene == "image-filmstrip" {
                         app.thumbnail_view
                             .seed_outline_fixture(&context, app.path.as_deref().expect("current"));
                     }
+                    app.filmstrip.visible = scene == "image-filmstrip";
                     if scene.starts_with("image-thumbnail_view") {
                         app.thumbnail_view_open = true;
-                        app.thumbnail_grid = scene != "image-thumbnail_view-row";
                     } else if scene.starts_with("image-gallery") {
                         app.gallery_paths = app
                             .folder_snapshot
@@ -584,6 +583,14 @@ fn media_reference_layouts_reach_the_gpu() {
                             );
                         }
                     } else if scene.starts_with("image") {
+                        if scene == "image-filmstrip" {
+                            let half = app.filmstrip.extent.min((144.0 / density).floor()) * 0.5;
+                            assert_eq!(
+                                at(614.0, 667.0 - half),
+                                [64, 150, 210, 255],
+                                "centered strip preview"
+                            );
+                        }
                         assert_eq!(
                             at(614.0, 354.0),
                             [32, 96, 160, 255],
@@ -933,7 +940,11 @@ fn fitted_image_meets_the_inside_edges_of_both_chrome_borders() {
     }
 }
 
-fn fixture(root: &Path, context: &egui::Context, scene: &str) -> Application<fn(AppEvent)> {
+pub(super) fn fixture(
+    root: &Path,
+    context: &egui::Context,
+    scene: &str,
+) -> Application<fn(AppEvent)> {
     let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("reference app");
     let kind = if scene.starts_with("image") {
         MediaKind::Image

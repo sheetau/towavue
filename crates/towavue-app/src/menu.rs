@@ -316,7 +316,8 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
             &[
                 ToggleFolderView,
                 ToggleGalleryView,
-                ThumbnailGrid,
+                ToggleFilmstrip,
+                FilmstripBottom,
                 FocusSearch,
                 ToggleTimeline,
                 ToggleCommandPalette,

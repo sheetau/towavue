@@ -98,6 +98,30 @@ impl State {
         self.update_axis(response, scope, 0, offset, maximum, recenter);
     }
 
+    pub(crate) fn strip_delta(
+        &mut self,
+        response: &egui::Response,
+        identity: egui::Id,
+        axis: usize,
+        reset: bool,
+    ) -> f32 {
+        let scope = Scope {
+            folder: PathBuf::new(),
+            generation: identity.value(),
+            current: None,
+            rect: response.rect,
+            density: response.ctx.pixels_per_point(),
+        };
+        // A variable-pitch strip stores its position relative to the center
+        // card. Keep inertia relative too when a decoded card changes size.
+        let mut offset = 0.0;
+        self.update_axis(response, scope, axis, &mut offset, f32::INFINITY, reset);
+        if let Some((_, _, initial)) = &mut self.coast {
+            *initial -= offset;
+        }
+        offset
+    }
+
     pub(crate) fn update_vertical(
         &mut self,
         response: &egui::Response,
@@ -125,6 +149,11 @@ impl State {
         maximum: f32,
         recenter: bool,
     ) {
+        let minimum = if maximum.is_infinite() {
+            f32::NEG_INFINITY
+        } else {
+            0.0
+        };
         let context = &response.ctx;
         let frame = context.cumulative_frame_nr();
         if self.last_frame == Some(frame) {
@@ -226,7 +255,7 @@ impl State {
                     } => (*pos, true),
                     _ => continue,
                 };
-                *offset = (*offset - (point[axis] - previous[axis])).clamp(0.0, maximum);
+                *offset = (*offset - (point[axis] - previous[axis])).clamp(minimum, maximum);
                 previous = point;
                 if release {
                     released = true;
@@ -258,8 +287,8 @@ impl State {
             // Constant deceleration gives faster flicks more time and distance.
             // Integrate from release time so repaint frequency cannot alter travel.
             let travel = speed * (elapsed - elapsed * elapsed / (2.0 * duration)) as f32;
-            *offset = (initial - travel).clamp(0.0, maximum);
-            if elapsed >= duration || *offset <= 0.0 || *offset >= maximum {
+            *offset = (initial - travel).clamp(minimum, maximum);
+            if elapsed >= duration || *offset <= minimum || *offset >= maximum {
                 self.coast = None;
             } else {
                 context.request_repaint();

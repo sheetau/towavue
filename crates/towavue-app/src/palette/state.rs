@@ -26,6 +26,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
                 ToggleFolderView,
                 self.thumbnail_view_open && !self.gallery_view_active(),
             ),
+            (ToggleFilmstrip, self.filmstrip.visible),
             (ToggleGalleryView, self.gallery_view_active()),
             (ToggleReadingMode, self.reading_mode),
             (ReverseReadingOrder, self.reading_settings.reversed),

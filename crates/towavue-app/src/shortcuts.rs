@@ -109,6 +109,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::PreviousMedia, "Shift+Tab"),
         (CommandId::NextMedia, "Tab"),
         (CommandId::ToggleFolderView, "F"),
+        (CommandId::ToggleFilmstrip, "Shift+F"),
         (CommandId::ToggleGalleryView, "G"),
         (CommandId::ToggleCommandPalette, "Ctrl+Shift+P"),
         (CommandId::OpenKeyboardSettings, "Ctrl+K Ctrl+S"),
@@ -352,7 +353,12 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
         // Retired generated declarations must not invalidate unrelated custom keys.
         if matches!(
             command.trim(),
-            "reverse_reading_folder_order" | "toggle_grid_menu"
+            "reverse_reading_folder_order"
+                | "toggle_grid_menu"
+                | "thumbnail_grid"
+                | "thumbnail_row"
+                | "filmstrip_grid"
+                | "filmstrip_row"
         ) {
             continue;
         }
@@ -641,6 +647,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 || matches!(
                     definition.id,
                     CommandId::ToggleGalleryView
+                        | CommandId::ToggleFilmstrip
                         | CommandId::CycleAudioTrack
                         | CommandId::WindowZoom25
                         | CommandId::ArrangeReference
@@ -1062,13 +1069,26 @@ mod tests {
             defaults(),
         )
         .expect("legacy");
-        for (id, key) in [
-            (CommandId::ToggleFolderView, "Shift+F8"),
-            (CommandId::ThumbnailGrid, "Shift+F9"),
-            (CommandId::ThumbnailRow, "Shift+F10"),
-        ] {
-            assert_eq!(bindings.get(id).expect("binding").to_string(), key);
-        }
+        assert_eq!(
+            bindings
+                .get(CommandId::ToggleFolderView)
+                .expect("binding")
+                .to_string(),
+            "Shift+F8"
+        );
+        assert_eq!(
+            bindings
+                .get(CommandId::ToggleFilmstrip)
+                .expect("binding")
+                .to_string(),
+            "Shift+F"
+        );
+        let custom = parse(
+            "thumbnail_grid = F9\nthumbnail_row = F10\nopen_file = Shift+F\n",
+            defaults(),
+        )
+        .expect("retired layouts");
+        assert!(custom.get(CommandId::ToggleFilmstrip).is_none());
         let text = serialize(&bindings);
         assert!(!text.contains("toggle_filmstrip"));
         assert_eq!(parse(&text, defaults()).expect("current"), bindings);

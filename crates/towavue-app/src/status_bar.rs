@@ -268,6 +268,36 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         self.draw_update_status(ui, actions);
                         return;
                     }
+                    let mut info_right = info_right;
+                    if self.shows_filmstrip()
+                        && let Some(kind) = self.media_kind
+                    {
+                        let label = crate::browser_controls::labels(ui)
+                            .into_iter()
+                            .find(|(_, value)| *value == Some(kind))
+                            .expect("media type")
+                            .0;
+                        let count = self.filmstrip.count;
+                        let width = width(ui, &format!("{label} {count}"));
+                        let slot = egui::Rect::from_min_size(
+                            egui::pos2(info_right - width, ui.max_rect().top()),
+                            egui::vec2(width, chrome::ROW_HEIGHT),
+                        );
+                        if crate::browser_controls::filter_button(
+                            ui,
+                            slot,
+                            label,
+                            count,
+                            self.filmstrip.filtered,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            actions.push(UiAction::ToggleFilmstripFilter);
+                        }
+                        info_right = slot.left() - chrome::ITEM_GAP;
+                        ui.set_max_width((info_right - ui.max_rect().left()).max(0.0));
+                    }
                     if self.media_kind.is_some_and(|kind| kind != MediaKind::Image) {
                         let playing = self.state == PlaybackState::Playing;
                         let transport = if playing {
@@ -840,7 +870,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                                         }
                                     });
                             if path_link && response.clicked() {
-                                actions.push(UiAction::Command(CommandId::SearchCurrentFiles));
+                                if self.shows_filmstrip() {
+                                    self.filmstrip.recenter();
+                                    ui.ctx().request_repaint();
+                                } else {
+                                    actions.push(UiAction::Command(CommandId::SearchCurrentFiles));
+                                }
                             }
                             if path_link && let Some(path) = self.displayed_image_path() {
                                 path_menu(

@@ -152,7 +152,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
         self.transparency_background = store.value(Key::TransparencyBackground) != 0;
-        self.thumbnail_grid = store.value(Key::ThumbnailGrid) != 0;
+        self.filmstrip.visible = store.value(Key::FilmstripVisible) != 0;
+        self.filmstrip.extent = f32::from(store.value(Key::FilmstripExtent));
+        self.filmstrip.filtered = store.value(Key::FilmstripFiltered) != 0;
+        self.filmstrip.position = store.value(Key::FilmstripPosition);
         self.reuse_folder_tab = store.value(Key::ReuseFolderTab);
         let pages = store.value(Key::ReadingPages);
         self.reading_settings = ReadingSettings {
@@ -261,12 +264,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             })
     }
 
-    pub(super) fn thumbnail_view_is_grid(&self) -> bool {
-        self.view_preferences
+    pub(super) fn filmstrip_position(&self) -> CommandId {
+        let index = self
+            .view_preferences
             .as_ref()
-            .map_or(self.thumbnail_grid, |store| {
-                store.value(Key::ThumbnailGrid) != 0
-            })
+            .map_or(self.filmstrip.position, |store| {
+                store.value(Key::FilmstripPosition)
+            });
+        filmstrip::POSITIONS[usize::from(index)]
     }
 
     pub(super) fn seed_tab_preferences(&mut self, id: TabId) {
@@ -397,7 +402,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 Key::TransparencyBackground,
                 u16::from(self.transparency_background),
             ),
-            ThumbnailGrid | ThumbnailRow => (Key::ThumbnailGrid, u16::from(self.thumbnail_grid)),
+            ToggleFilmstrip => (Key::FilmstripVisible, u16::from(self.filmstrip.visible)),
+            FilmstripBottom | FilmstripTop | FilmstripLeft | FilmstripRight => {
+                (Key::FilmstripPosition, self.filmstrip.position)
+            }
             ToggleReuseFolderTab
             | ReuseFolderTabOff
             | ReuseFolderTabAll
@@ -439,7 +447,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.remember_preference(key, value);
     }
 
-    fn remember_preference(&mut self, key: Key, value: u16) {
+    pub(super) fn remember_preference(&mut self, key: Key, value: u16) {
         if let Some(store) = &self.view_preferences
             && let Err(error) = store.remember(key, value)
         {

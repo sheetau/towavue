@@ -359,6 +359,89 @@ pub(super) fn filter_size(ui: &Ui, counts: &[usize; 4]) -> egui::Vec2 {
     )
 }
 
+pub(super) fn filter_button(
+    ui: &mut Ui,
+    slot: Rect,
+    label: &str,
+    count: usize,
+    selected: bool,
+    clickable: bool,
+) -> Response {
+    let mut job = egui::text::LayoutJob::default();
+    job.append(
+        label,
+        0.0,
+        egui::TextFormat {
+            font_id: FontId::proportional(crate::chrome::TEXT_MD),
+            color: if selected {
+                crate::chrome::FOREGROUND
+            } else {
+                Color32::PLACEHOLDER
+            },
+            ..Default::default()
+        },
+    );
+    job.append(
+        &format!(" {}", count),
+        0.0,
+        egui::TextFormat {
+            font_id: FontId::proportional(crate::chrome::TEXT_MD),
+            color: if selected {
+                crate::chrome::MUTED
+            } else if ui.is_enabled()
+                && (ui.rect_contains_pointer(slot)
+                    || ui.memory(|memory| memory.has_focus(ui.next_auto_id())))
+            {
+                crate::chrome::FAINT
+            } else {
+                crate::chrome::DISABLED
+            },
+            ..Default::default()
+        },
+    );
+    // Separate color runs can have different advances from a single measured
+    // string. Anchor the shaped run itself, including at fractional densities.
+    let padding = crate::chrome::TAB_PADDING * 2.0;
+    let mut galley = ui.painter().layout_job(job);
+    if galley.size().x + padding > slot.width() + 0.5 {
+        let mut job = (*galley.job).clone();
+        job.wrap.max_width = (slot.width() - padding).max(0.);
+        job.wrap.max_rows = 1;
+        galley = ui.painter().layout_job(job);
+    }
+    let slot = slot.with_min_x(slot.right() - galley.size().x - padding);
+    let response = crate::status_bar::item_at_tinted(
+        ui,
+        slot,
+        galley,
+        clickable,
+        crate::chrome::FAINT,
+        crate::chrome::MUTED,
+    );
+    response.widget_info(|| {
+        egui::WidgetInfo::selected(
+            egui::WidgetType::Button,
+            response.enabled(),
+            selected,
+            label,
+        )
+    });
+    response
+}
+
+fn selected_filter(
+    ui: &Ui,
+    counts: &[usize; 4],
+    current: Option<MediaKind>,
+) -> (&'static str, usize) {
+    let options = labels(ui);
+    let index = options
+        .iter()
+        .position(|(_, kind)| *kind == current)
+        .unwrap_or_default();
+    (options[index].0, counts[index])
+}
+
 /// Reserve only the selected button when the full filter row does not fit.
 pub(super) fn filter_width(
     ui: &Ui,
@@ -371,11 +454,8 @@ pub(super) fn filter_width(
     if width <= budget {
         width
     } else {
-        let label = labels(ui)
-            .into_iter()
-            .find(|(_, kind)| kind == current)
-            .map_or("", |(label, _)| label);
-        crate::status_bar::width(ui, label).min(budget.max(0.0))
+        let (label, count) = selected_filter(ui, counts, *current);
+        crate::status_bar::width(ui, &format!("{label} {count}")).min(budget.max(0.0))
     }
 }
 
@@ -391,30 +471,16 @@ pub(super) fn filters(
     let labels = labels(ui);
     let size = filter_size(ui, counts);
     if size.x > rect.width() {
-        let label = labels
-            .iter()
-            .find(|(_, kind)| kind == current)
-            .map_or(labels[0].0, |(label, _)| *label);
-        // Anchor the exact shaped run that will be painted. Re-wrapping a
-        // measured string can change its width with fractional advances.
-        let galley = ui.painter().layout_no_wrap(
-            label.into(),
-            FontId::proportional(crate::chrome::TEXT_MD),
-            crate::chrome::FOREGROUND,
+        let (label, count) = selected_filter(ui, counts, *current);
+        let width = crate::status_bar::width(ui, &format!("{label} {count}")).min(rect.width());
+        let response = filter_button(
+            ui,
+            rect.with_min_x(rect.right() - width),
+            label,
+            count,
+            true,
+            true,
         );
-        let width = galley.size().x + 2.0 * crate::chrome::TAB_PADDING;
-        let response = if width <= rect.width() {
-            crate::status_bar::item_at(ui, rect.with_min_x(rect.right() - width), galley, true)
-        } else {
-            crate::status_bar::item_at(
-                ui,
-                rect,
-                egui::RichText::new(label)
-                    .size(crate::chrome::TEXT_MD)
-                    .color(crate::chrome::FOREGROUND),
-                true,
-            )
-        };
         crate::welcome::filter_menu::show(&response, |ui, chosen| {
             for (i, (label, kind)) in labels.iter().enumerate() {
                 if visible[i]
@@ -438,54 +504,7 @@ pub(super) fn filters(
         let selected = *current == kind || (single && current.is_none());
         let w = crate::status_bar::width(ui, &format!("{label} {}", counts[index]));
         let slot = Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(w, 24.0));
-        let mut job = egui::text::LayoutJob::default();
-        job.append(
-            label,
-            0.0,
-            egui::TextFormat {
-                font_id: FontId::proportional(crate::chrome::TEXT_MD),
-                color: if selected {
-                    crate::chrome::FOREGROUND
-                } else {
-                    Color32::PLACEHOLDER
-                },
-                ..Default::default()
-            },
-        );
-        job.append(
-            &format!(" {}", counts[index]),
-            0.0,
-            egui::TextFormat {
-                font_id: FontId::proportional(crate::chrome::TEXT_MD),
-                color: if selected {
-                    crate::chrome::MUTED
-                } else if ui.is_enabled()
-                    && (ui.rect_contains_pointer(slot)
-                        || ui.memory(|memory| memory.has_focus(ui.next_auto_id())))
-                {
-                    crate::chrome::FAINT
-                } else {
-                    crate::chrome::DISABLED
-                },
-                ..Default::default()
-            },
-        );
-        let response = crate::status_bar::item_at_tinted(
-            ui,
-            slot,
-            job,
-            !selected,
-            crate::chrome::FAINT,
-            crate::chrome::MUTED,
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::Button,
-                response.enabled(),
-                selected,
-                label,
-            )
-        });
+        let response = filter_button(ui, slot, label, counts[index], selected, !selected);
         if response.clicked() {
             *current = kind;
             ui.ctx().request_discard("Update media filter");

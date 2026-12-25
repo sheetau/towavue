@@ -28,6 +28,7 @@ mod export_progress;
 mod external_open;
 mod file_drop;
 mod file_operations;
+mod filmstrip;
 mod fluent;
 mod folder_navigation;
 mod fonts;
@@ -412,6 +413,7 @@ enum UiAction {
     ThumbnailViewBackground(original_files::Intent),
     TimelineMenu(timeline_menu::Intent),
     Recent(menu::RecentAction),
+    ToggleFilmstripFilter,
     OpenThumbnailViewMedia(PathBuf, bool),
     ThumbnailViewFolder(Option<TabId>, u64, PathBuf, bool),
     PinnedFolder(Option<TabId>, u64, menu::pins::Action),
@@ -1251,7 +1253,7 @@ struct Application<N> {
     media_order: towavue_core::ListingOrder,
     directory_order: towavue_core::ListingOrder,
     group_dropped_images: bool,
-    thumbnail_grid: bool,
+    filmstrip: filmstrip::Filmstrip,
     graphics_epoch: u64,
     idle_graphics_frame: Option<(u64, u64)>,
     restored_reading_pages: bool,
@@ -1606,7 +1608,7 @@ where
             media_order: Default::default(),
             directory_order: Default::default(),
             group_dropped_images: true,
-            thumbnail_grid: true,
+            filmstrip: filmstrip::Filmstrip::new(),
             graphics_epoch: 0,
             idle_graphics_frame: None,
             restored_reading_pages: false,
@@ -4001,6 +4003,7 @@ where
                             self.request_redraw();
                         }
                     } else if !self.thumbnail_view_open
+                        && !self.shows_filmstrip()
                         && !self.image_seek_preview_active
                         && self.path.is_some()
                     {
@@ -4911,6 +4914,10 @@ where
             }
         }
         wheel_input::begin_frame(&context);
+        let strip = self.shows_filmstrip();
+        if strip && !self.thumbnail_view_open {
+            self.thumbnail_view.begin_filmstrip();
+        }
         let mut volume_targets = Vec::new();
         let position = Duration::from_secs_f64(self.current_position().as_seconds_f64().max(0.0));
         if self.renderer.is_some() && !self.timeline_is_visible() {
@@ -4956,6 +4963,7 @@ where
                 egui::Sense::hover(),
             )
         });
+        let held = self.prepare_filmstrip();
         let status_rect = if !self.fullscreen {
             let rect = self.draw_status_bar(root, actions, &mut volume_targets);
             Some(rect)
@@ -4970,60 +4978,68 @@ where
                     .max(media_bounds.top());
         }
         chrome::set_modal_bounds(&context, media_bounds);
+        let unsplit_bounds = media_bounds;
+        let mut strip_requests = Vec::new();
+        if strip {
+            media_bounds = self.draw_filmstrip(
+                root,
+                media_bounds,
+                held.as_deref(),
+                &mut strip_requests,
+                actions,
+            );
+        }
         let mut media_ui = root.new_child(egui::UiBuilder::new().max_rect(media_bounds));
         media_ui.shrink_clip_rect(media_bounds);
-        let media_panel =
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show(&mut media_ui, |ui| {
-                    if self.reference_active() {
-                        self.draw_reference(ui);
-                    } else if self.keyboard_settings_active() {
-                        if let Some(change) = self.keyboard_settings.show(
-                            ui,
-                            &self.shortcuts,
-                            !modal_blocked
-                                && !self.palette_open
-                                && !egui::Popup::is_any_open(&context),
-                        ) {
-                            let action = UiAction::KeybindingChange(
-                                self.tabs.active_id().expect("keyboard settings"),
-                                change,
-                            );
-                            if !actions.contains(&action) {
-                                actions.push(action);
-                            }
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(&mut media_ui, |ui| {
+                if self.reference_active() {
+                    self.draw_reference(ui);
+                } else if self.keyboard_settings_active() {
+                    if let Some(change) = self.keyboard_settings.show(
+                        ui,
+                        &self.shortcuts,
+                        !modal_blocked && !self.palette_open && !egui::Popup::is_any_open(&context),
+                    ) {
+                        let action = UiAction::KeybindingChange(
+                            self.tabs.active_id().expect("keyboard settings"),
+                            change,
+                        );
+                        if !actions.contains(&action) {
+                            actions.push(action);
                         }
-                    } else if self.media_kind.is_none() {
-                        let enabled = !modal_blocked;
-                        self.draw_gallery(ui, enabled, actions);
-                    } else if self.media_kind == Some(MediaKind::Audio) {
-                        self.draw_audio_playlist(ui, actions);
-                    } else if self.media_kind == Some(MediaKind::Image) {
-                        self.draw_image_surface(ui, actions);
-                    } else if self.media_kind == Some(MediaKind::Video) {
-                        self.draw_video_edit_overlay(ui, &mut volume_targets, actions);
-                        self.draw_subtitles(ui);
                     }
-                    if !modal_blocked
-                        && !self.palette_open
-                        && !self.thumbnail_view_open
-                        && !egui::Popup::is_any_open(&context)
+                } else if self.media_kind.is_none() {
+                    let enabled = !modal_blocked;
+                    self.draw_gallery(ui, enabled, actions);
+                } else if self.media_kind == Some(MediaKind::Audio) {
+                    self.draw_audio_playlist(ui, actions);
+                } else if self.media_kind == Some(MediaKind::Image) {
+                    self.draw_image_surface(ui, actions);
+                } else if self.media_kind == Some(MediaKind::Video) {
+                    self.draw_video_edit_overlay(ui, &mut volume_targets, actions);
+                    self.draw_subtitles(ui);
+                }
+                if !modal_blocked
+                    && !self.palette_open
+                    && !self.thumbnail_view_open
+                    && !egui::Popup::is_any_open(&context)
+                {
+                    let owner = self
+                        .tabs
+                        .active()
+                        .map(|tab| (tab.id, self.media_generation));
+                    let volume = self.playback_volume();
+                    if let Some(level) =
+                        self.volume_hud
+                            .show(ui, owner, self.video_rect, volume, Instant::now())
+                        && let Some((tab, _)) = owner
                     {
-                        let owner = self
-                            .tabs
-                            .active()
-                            .map(|tab| (tab.id, self.media_generation));
-                        let volume = self.playback_volume();
-                        if let Some(level) =
-                            self.volume_hud
-                                .show(ui, owner, self.video_rect, volume, Instant::now())
-                            && let Some((tab, _)) = owner
-                        {
-                            actions.push(UiAction::Volume(tab, level));
-                        }
+                        actions.push(UiAction::Volume(tab, level));
                     }
-                });
+                }
+            });
         if let Some(rect) = status_rect {
             self.draw_seek_bar(&context, rect, None, actions);
         }
@@ -5067,7 +5083,9 @@ where
             self.thumbnail_header.hide(Some(&context));
         }
         if show_thumbnail_view {
-            self.draw_thumbnail_view(&context, media_panel.response.rect, status_rect, actions);
+            self.draw_thumbnail_view(&context, unsplit_bounds, status_rect, actions);
+        } else if strip && !self.thumbnail_view_open {
+            self.thumbnail_view.finish_filmstrip(strip_requests);
         } else if !self.thumbnail_view_open
             && !self.image_seek_preview_active
             && self.path.is_some()
@@ -5075,9 +5093,9 @@ where
             self.prepare_thumbnail_view(&context);
         }
         if self.save_picker.is_some() {
-            self.draw_save_picker(&context, media_panel.response.rect.top(), actions);
+            self.draw_save_picker(&context, unsplit_bounds.top(), actions);
         } else if self.palette_open && !modal_blocked {
-            self.draw_command_palette(&context, media_panel.response.rect.top(), actions);
+            self.draw_command_palette(&context, unsplit_bounds.top(), actions);
         } else {
             self.palette.clear_presented_results();
         }
@@ -6186,7 +6204,7 @@ where
                             folder_pinned,
                             transparency_background: show_transparency_background,
                             group_dropped_images,
-                            thumbnail_grid: self.thumbnail_view_is_grid(),
+                            filmstrip_position: self.filmstrip_position(),
                             nearest_images: self.nearest_images,
                             high_quality_minification: self.high_quality_minification,
                         },
@@ -7957,7 +7975,10 @@ where
     }
 
     fn thumbnail_view_target(&self, path: &Path) -> Option<(TabId, MediaKind)> {
-        if !self.thumbnail_view_open
+        if (!self.thumbnail_view_open
+            && (!self.shows_filmstrip()
+                || self.modal_input_blocked()
+                || (self.filmstrip.filtered && MediaKind::from_path(path) != self.media_kind)))
             || self.palette_open
             || self
                 .ui_context
@@ -8373,6 +8394,20 @@ where
                     }
                 }
             }
+            UiAction::ToggleFilmstripFilter => {
+                if self.shows_filmstrip()
+                    && !self.thumbnail_view_open
+                    && !self.modal_input_blocked()
+                {
+                    self.filmstrip.filtered = !self.filmstrip.filtered;
+                    self.filmstrip.recenter();
+                    self.remember_preference(
+                        towavue_runtime_windows::ViewPreference::FilmstripFiltered,
+                        u16::from(self.filmstrip.filtered),
+                    );
+                    self.request_redraw();
+                }
+            }
             UiAction::OpenThumbnailViewMedia(path, background) => {
                 let Some((active, kind)) = self.thumbnail_view_target(&path) else {
                     return;
@@ -8386,7 +8421,15 @@ where
                     self.close_thumbnail_view();
                     self.reference_paths(vec![path], None);
                 } else {
-                    self.close_thumbnail_view();
+                    if self.thumbnail_view_open {
+                        self.close_thumbnail_view();
+                    } else {
+                        self.filmstrip.recenter();
+                        self.request_redraw();
+                        if self.path.as_ref() == Some(&path) {
+                            return;
+                        }
+                    }
                     if self.path.as_ref() != Some(&path) {
                         self.request_guarded(GuardedAction::View(path));
                     } else {
@@ -8781,8 +8824,19 @@ where
                 self.set_audio_repeat(towavue_core::RepeatMode::StopAfterTrack)
             }
             CommandId::AudioRepeatOne => self.set_audio_repeat(towavue_core::RepeatMode::One),
-            CommandId::ThumbnailGrid | CommandId::ThumbnailRow => {
-                self.thumbnail_grid = command == CommandId::ThumbnailGrid;
+            CommandId::ToggleFilmstrip => {
+                self.filmstrip.visible = !self.filmstrip.visible;
+                self.filmstrip.recenter();
+                self.request_redraw();
+            }
+            CommandId::FilmstripBottom
+            | CommandId::FilmstripTop
+            | CommandId::FilmstripLeft
+            | CommandId::FilmstripRight => {
+                self.filmstrip.position = filmstrip::POSITIONS
+                    .iter()
+                    .position(|&id| id == command)
+                    .expect("filmstrip side") as u16;
                 self.request_redraw();
             }
             CommandId::ToggleGroupDroppedImages => {
@@ -13171,7 +13225,6 @@ where
         if !gallery && !reference {
             self.transfer_body(context, body);
         }
-        self.thumbnail_view.grid_mode = self.thumbnail_view_is_grid();
         self.thumbnail_view.timeline = self.thumbnail_header.timeline.clone();
         self.thumbnail_view.reference = reference;
         self.thumbnail_view.show_with_header(
@@ -13286,7 +13339,7 @@ where
             && !stroke.modifiers.alt
             && !stroke.modifiers.logo
             && !stroke.modifiers.shift
-            && (matches!(
+            && matches!(
                 stroke.key,
                 Key::ArrowLeft
                     | Key::ArrowRight
@@ -13295,8 +13348,8 @@ where
                     | Key::PageUp
                     | Key::PageDown
                     | Key::Character('A' | 'D' | 'a' | 'd')
-            ) || (self.thumbnail_view_is_grid()
-                && matches!(stroke.key, Key::Character('W' | 'w' | 'S' | 's'))))
+                    | Key::Character('W' | 'w' | 'S' | 's')
+            )
     }
 
     fn owns_tab_key(&self, stroke: &KeyStroke) -> bool {

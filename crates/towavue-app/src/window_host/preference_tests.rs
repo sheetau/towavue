@@ -67,7 +67,10 @@ fn preference_restart_child() {
         assert!(!path.exists(), "startup does not write defaults");
         assert!(host.windows[&first].shows_tab_icons());
         assert!(!host.windows[&first].shows_transparency_background());
-        assert!(host.windows[&first].thumbnail_view_is_grid());
+        assert_eq!(
+            host.windows[&first].filmstrip_position(),
+            CommandId::FilmstripBottom
+        );
         let second = host
             .add_application(None)
             .expect("owned preference fixture");
@@ -100,7 +103,7 @@ fn preference_restart_child() {
             CommandId::ToggleFullscreenSeekBar,
             CommandId::ToggleTabIcons,
             CommandId::ToggleTransparencyBackground,
-            CommandId::ThumbnailRow,
+            CommandId::FilmstripLeft,
             CommandId::ToggleReadingMode,
             CommandId::IncreaseReadingPages,
             CommandId::DecreaseReadingFirstPage,
@@ -109,6 +112,9 @@ fn preference_restart_child() {
         ] {
             app.dispatch(command);
         }
+        app.dispatch(CommandId::ToggleFilmstrip);
+        app.handle_ui_action(UiAction::ToggleFilmstripFilter);
+        app.remember_preference(towavue_runtime_windows::ViewPreference::FilmstripExtent, 84);
         // Export choices require video command context.
         app.media_kind = Some(MediaKind::Video);
         app.dispatch(CommandId::ToggleHardwareEncode);
@@ -161,7 +167,7 @@ fn preference_restart_child() {
             "existing windows observe the shared choice"
         );
         assert!(
-            !app.thumbnail_view_is_grid(),
+            app.filmstrip_position() == CommandId::FilmstripLeft,
             "existing windows share the layout choice"
         );
         app.dispatch(CommandId::CycleVolumeStep);
@@ -223,9 +229,11 @@ fn verify(app: &WindowApplication) {
     assert_eq!(app.subtitle_settings().appearance.scale_percent, 145);
     assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
     assert!(
-        !app.thumbnail_view_is_grid(),
-        "single-row choice survives restart/new window"
+        app.filmstrip_position() == CommandId::FilmstripLeft,
+        "filmstrip position survives restart/new window"
     );
+    assert!(app.filmstrip.visible && app.filmstrip.filtered);
+    assert_eq!(app.filmstrip.extent, 84.);
     assert_eq!(app.view_resize_mode, view_resize::Mode::KeepScale);
     assert_eq!(app.volume_step_percent, 5);
     assert!(app.nearest_images);

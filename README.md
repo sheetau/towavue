@@ -85,7 +85,9 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. Choose **View > Thumbnail layout** to use Grid or Filmstrip in either view. **Ctrl+E** opens the separate Gallery tab. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. Press **Esc** while dragging to restore the original position and keep the menu open. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
+Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. **Ctrl+E** opens the separate Gallery tab. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. Press **Esc** while dragging to restore the original position and keep the menu open. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
+
+Press **Shift+F** to show Filmstrip alongside the current image, video or audio playlist. Scroll or drag to browse thumbnails, then click one to open it. Click the filename in the status bar to return to the current item. The button at the far right switches between all files and the current media type. Drag the inner edge to resize the strip or choose **View > Filmstrip position** to move it to another side. The seek bar and editing timelines remain available.
 
 In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas.
 

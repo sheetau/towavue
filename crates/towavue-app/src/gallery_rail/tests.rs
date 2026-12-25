@@ -445,6 +445,9 @@ fn paint_only_month_help_does_not_intercept_underlying_clicks() {
                 _ => None,
             })
             .expect("month label");
+        let color = context.global_style().visuals.text_color();
+        assert_eq!(text.galley.job.sections[0].format.color, color);
+        assert_eq!(text.fallback_color, color);
         let reference = context.fonts_mut(|fonts| {
             fonts.layout_no_wrap(
                 "H".into(),

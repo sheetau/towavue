@@ -3079,7 +3079,7 @@ fn palette_drag_cannot_move_the_covered_folder_or_leave_momentum() {
         item.path = root.join(format!("{index}.png"));
         listing.items.push(item);
     }
-    for grid in [true, false] {
+    for vertical in [true, false] {
         let context = crate::fonts::test_context();
         context.global_style_mut(chrome::style);
         let mut app = Application::new(None, |_| {}).expect("app");
@@ -3090,7 +3090,6 @@ fn palette_drag_cannot_move_the_covered_folder_or_leave_momentum() {
         app.path = Some(path);
         app.media_kind = Some(MediaKind::Image);
         app.folder_snapshot = Some(listing.clone());
-        app.thumbnail_grid = grid;
         app.thumbnail_view_open = true;
         let frame = |app: &mut Application<_>, events| {
             let mut actions = vec![];
@@ -3118,7 +3117,7 @@ fn palette_drag_cannot_move_the_covered_folder_or_leave_momentum() {
                 .expect("palette");
             let start = rect.center();
             let end = start
-                - if grid {
+                - if vertical {
                     egui::vec2(0., 60.)
                 } else {
                     egui::vec2(90., 0.)
@@ -3144,23 +3143,19 @@ fn palette_drag_cannot_move_the_covered_folder_or_leave_momentum() {
                 let after = frame(&mut app, vec![]);
                 assert!(
                     (after - before).abs() < 0.5,
-                    "grid={grid}, child={child}: {before} -> {after}"
+                    "vertical={vertical}, child={child}: {before} -> {after}"
                 );
             }
         }
         // A fresh press on the uncovered background must still scroll.
-        let (point, delta) = if grid {
-            (egui::pos2(20., 400.), egui::vec2(0., 70.))
-        } else {
-            (egui::pos2(680., 105.), egui::vec2(70., 0.))
-        };
+        let (point, delta) = (egui::pos2(20., 400.), egui::vec2(0., 70.));
         frame(&mut app, vec![egui::Event::PointerMoved(point)]);
         let before = frame(&mut app, vec![pointer(point, true)]);
         let after = frame(&mut app, vec![egui::Event::PointerMoved(point - delta)]);
         frame(&mut app, vec![pointer(point - delta, false)]);
         assert!(
             (after - before - 70.).abs() < 1.,
-            "fresh swipe grid={grid}: {before} -> {after}"
+            "fresh swipe vertical={vertical}: {before} -> {after}"
         );
     }
 }

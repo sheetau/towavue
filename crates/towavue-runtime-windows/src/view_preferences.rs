@@ -47,7 +47,10 @@ pub enum ViewPreference {
     EverythingDialogs,
     TabIcons,
     TransparencyBackground,
-    ThumbnailGrid,
+    FilmstripVisible,
+    FilmstripExtent,
+    FilmstripFiltered,
+    FilmstripPosition,
     ReadingPages,
     ReadingAxis,
     ReadingReversed,
@@ -58,7 +61,7 @@ pub enum ViewPreference {
 }
 
 impl ViewPreference {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 30] = [
         Self::Resize,
         Self::VolumeStep,
         Self::SeekStep,
@@ -78,7 +81,10 @@ impl ViewPreference {
         Self::EverythingDialogs,
         Self::TabIcons,
         Self::TransparencyBackground,
-        Self::ThumbnailGrid,
+        Self::FilmstripVisible,
+        Self::FilmstripExtent,
+        Self::FilmstripFiltered,
+        Self::FilmstripPosition,
         Self::ReadingPages,
         Self::ReadingAxis,
         Self::ReadingReversed,
@@ -108,7 +114,10 @@ impl ViewPreference {
             Self::EverythingDialogs => "everything-dialogs",
             Self::TabIcons => "tab-icons",
             Self::TransparencyBackground => "transparency-background",
-            Self::ThumbnailGrid => "filmstrip-grid",
+            Self::FilmstripVisible => "filmstrip-visible",
+            Self::FilmstripExtent => "filmstrip-extent",
+            Self::FilmstripFiltered => "filmstrip-filtered",
+            Self::FilmstripPosition => "filmstrip-position",
             Self::ReuseFolderTab => "reuse-folder-tab",
             Self::ReadingPages => "reading-pages",
             Self::ReadingAxis => "reading-axis",
@@ -130,8 +139,8 @@ impl ViewPreference {
             | Self::FolderLoop
             | Self::GroupDroppedImages
             | Self::EverythingDialogs
-            | Self::TabIcons
-            | Self::ThumbnailGrid => 1,
+            | Self::TabIcons => 1,
+            Self::FilmstripExtent => 96,
             Self::ReadingPages => 202,
             _ => 0,
         }
@@ -145,6 +154,8 @@ impl ViewPreference {
             Self::MediaOrder | Self::FolderOrder => {
                 towavue_core::ListingOrder::decode(value, self == Self::FolderOrder).is_some()
             }
+            Self::FilmstripPosition => value <= 3,
+            Self::FilmstripExtent => (48..=144).contains(&value),
             Self::SeekStep => (1..=60).contains(&value),
             Self::SeekMultiplier => (2..=20).contains(&value),
             Self::SubtitleScale => (50..=300).contains(&value),
@@ -387,6 +398,10 @@ fn read(path: &Path) -> io::Result<Records> {
         if fields.len() != 3 {
             return Err(invalid());
         }
+        // Older profiles stored the retired Folder view layout here.
+        if fields[0] == "filmstrip-grid" {
+            continue;
+        }
         let (key, value) = if fields[0] == GALLERY_FOLDER {
             use std::os::windows::ffi::OsStringExt;
             let raw = fields[2];
@@ -405,11 +420,7 @@ fn read(path: &Path) -> io::Result<Records> {
                 .into_iter()
                 .find(|key| key.key() == fields[0])
                 .ok_or_else(invalid)?;
-            let mut value = fields[2].parse().map_err(|_| invalid())?;
-            // A development build briefly wrote 2. Keep the rest of the profile usable.
-            if key == ViewPreference::ThumbnailGrid && value == 2 {
-                value = key.default_value();
-            }
+            let value = fields[2].parse().map_err(|_| invalid())?;
             if !key.valid(value) {
                 return Err(invalid());
             }

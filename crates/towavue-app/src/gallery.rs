@@ -476,6 +476,9 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         let policy = self.gallery_preparation_policy(ui.ctx());
         self.prepare_gallery_listing();
         let history = self.gallery_folder.path.is_none();
+        let menu = (enabled && !self.palette_open && self.gallery_active())
+            .then(|| self.background_menu())
+            .flatten();
         let listing = &mut self.gallery_listing;
         let Listing {
             available,
@@ -492,17 +495,17 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             today: old_today,
             ..
         } = listing;
-        if let Some(command) = ui
+        if let Some(action) = ui
             .push_id(
                 ("gallery", self.tabs.gallery(), &self.gallery_folder.path),
                 |ui| {
                     welcome::show(
                         ui,
                         counts,
-                        &self.gallery_search,
-                        &mut self.gallery_filter,
+                        (&self.gallery_search, &mut self.gallery_filter),
                         available,
                         enabled,
+                        menu.as_ref(),
                         |ui, query, filter, exclusions| {
                             let today = towavue_runtime_windows::current_local_date();
                             if !*filter_valid
@@ -628,7 +631,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             )
             .inner
         {
-            actions.push(UiAction::Command(command));
+            actions.push(action);
         }
     }
 }

@@ -36,7 +36,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 instance: self.media_generation,
             },
             pins: self.pinned_folders(),
-            folder: (!self.gallery_view_active()).then(|| {
+            folder: (!self.gallery_view_active() && !self.gallery_active()).then(|| {
                 let context = self.command_context();
                 FolderMenu {
                     labels: self.original_labels(),

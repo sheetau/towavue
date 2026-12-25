@@ -109,6 +109,9 @@ fn menu_rows_have_symmetric_padding_unclipped_corners_and_square_check_slots() {
                 ((row.left() - frame.left()) - (frame.right() - row.right())).abs()
                     <= 1.0 / density
             );
+            assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
+                egui::Shape::Rect(r) if r.stroke == Stroke::new(1., BORDER)
+                    && r.stroke_kind == egui::StrokeKind::Outside && r.rect.contains_rect(row))));
             let highlight = output.shapes.iter().find(|shape| {
                 matches!(&shape.shape,
                 egui::Shape::Rect(rect) if rect.rect == row && rect.fill == HOVER)

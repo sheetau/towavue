@@ -1,7 +1,7 @@
 pub(super) mod filter_menu;
 
 use crate::scroll_style::ScrollAreaStyle;
-use towavue_core::{CommandId, MediaKind};
+use towavue_core::MediaKind;
 
 use crate::chrome;
 use crate::hover_help::HoverHelp;
@@ -128,17 +128,17 @@ pub(super) fn named_tab(
 pub fn show(
     ui: &mut egui::Ui,
     counts: &mut crate::browser_controls::Counts,
-    query: &str,
-    filter: &mut Option<MediaKind>,
+    (query, filter): (&str, &mut Option<MediaKind>),
     paths: &[std::path::PathBuf],
     enabled: bool,
+    menu: Option<&crate::original_files::Background>,
     recent: impl FnOnce(
         &mut egui::Ui,
         &str,
         Option<MediaKind>,
         &mut Vec<egui::Rect>,
     ) -> Vec<crate::gallery_rail::Month>,
-) -> Option<CommandId> {
+) -> Option<crate::UiAction> {
     let previous_filter = *filter;
     let viewport = ui.available_rect_before_wrap();
     let inset = viewport.shrink(8.0);
@@ -266,9 +266,13 @@ pub fn show(
         .inner
     });
     swipe.maximum = (output.content_size.y - output.inner_rect.height()).max(0.0);
+    let mut actions = Vec::new();
+    if let Some(menu) = menu {
+        menu.show(ui, &background, &swipe.gesture.exclusions, &mut actions);
+    }
     ui.data_mut(|data| data.insert_temp(swipe_id, swipe));
     crate::gallery_rail::show(ui, &mut output, rail, !counts.folder);
-    None
+    actions.pop()
 }
 
 #[cfg(test)]
@@ -416,14 +420,22 @@ mod tests {
         ui: &mut egui::Ui,
         counts: &mut crate::browser_controls::Counts,
         recent: impl FnOnce(&mut egui::Ui),
-    ) -> Option<CommandId> {
-        super::show(ui, counts, "", &mut None, &[], true, |ui, _, _, _| {
-            recent(ui);
-            vec![crate::gallery_rail::Month {
-                date: None,
-                offset: 0.0,
-            }]
-        })
+    ) -> Option<crate::UiAction> {
+        super::show(
+            ui,
+            counts,
+            ("", &mut None),
+            &[],
+            true,
+            None,
+            |ui, _, _, _| {
+                recent(ui);
+                vec![crate::gallery_rail::Month {
+                    date: None,
+                    offset: 0.0,
+                }]
+            },
+        )
     }
 
     #[test]

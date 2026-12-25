@@ -3484,10 +3484,10 @@ mod tests {
                     crate::welcome::show(
                         ui,
                         &mut crate::browser_controls::Counts::default(),
-                        "",
-                        &mut None,
+                        ("", &mut None),
                         &paths,
                         enabled,
+                        None,
                         |ui, _, _, exclusions| {
                             *exclusions = thumbnail_view
                                 .show_recent(ui, &paths, 1, enabled, &mut actions)

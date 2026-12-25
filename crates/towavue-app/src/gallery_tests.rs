@@ -1336,3 +1336,49 @@ fn gallery_tab_is_accessible_and_last_close_stays_visible_but_disabled() {
         assert_eq!(app.tabs.active_id(), Some(gallery));
     }
 }
+
+#[test]
+fn gallery_tab_empty_background_opens_the_shared_pin_list() {
+    use crate::audio_export::tests::frame;
+    let Some(root) = tests::isolated_test_root(
+        "gallery_tests::gallery_tab_empty_background_opens_the_shared_pin_list",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let context = fonts::test_context();
+    context.enable_accesskit();
+    context.global_style_mut(chrome::style);
+    context.global_style_mut(|style| style.animation_time = 0.);
+    app.ui_context = Some(context);
+    app.set_folder_pin(root.join("PinnedExample"), true);
+    let size = egui::vec2(720., 480.);
+    let pos = egui::pos2(60., 240.);
+    for _ in 0..3 {
+        frame(&mut app, size, vec![]);
+    }
+    for pressed in [true, false] {
+        frame(
+            &mut app,
+            size,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Secondary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+    frame(&mut app, size, vec![]);
+    let output = frame(&mut app, size, vec![]);
+    let nodes = output.platform_output.accesskit_update.expect("tree").nodes;
+    assert!(
+        nodes
+            .iter()
+            .any(|(_, n)| n.label() == Some("PinnedExample"))
+    );
+    assert!(!nodes.iter().any(|(_, n)| n.label() == Some("Media order")));
+}

@@ -492,10 +492,10 @@ fn gallery_grid_reaches_gpu_without_card_backgrounds() {
                         crate::welcome::show(
                             ui,
                             &mut Default::default(),
-                            "",
-                            &mut None,
+                            ("", &mut None),
                             &paths,
                             true,
+                            None,
                             |ui, _, _, _| {
                                 strip.show_recent_with_policy(
                                     ui,

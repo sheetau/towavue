@@ -76,7 +76,16 @@ impl MenuPopup for Popup<'_> {
     ) -> Option<egui::InnerResponse<R>> {
         self.style(super::menu_style).show(|ui| {
             let frame = egui::Frame::menu(ui.style());
-            framed_contents(ui, frame, contents)
+            let result = framed_contents(ui, frame, contents);
+            // Paint outside the shared fill, after clipping scroll highlights.
+            // Preserve the content inset, hit regions and cascade anchors.
+            ui.painter().rect_stroke(
+                frame.fill_rect(ui.min_rect()),
+                frame.corner_radius,
+                egui::Stroke::new(1., super::BORDER),
+                egui::StrokeKind::Outside,
+            );
+            result
         })
     }
 }

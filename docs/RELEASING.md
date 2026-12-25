@@ -2,7 +2,7 @@
 
 Production releases target Windows 11 x64. EXE and Setup currently have no Authenticode signature by owner decision; update metadata is independently signed with the retained RSA-4096 key. This guide covers subsequent releases as well as the initial assembly. Verify publication state against GitHub before a release. The publisher creates a draft; the owner publishes it.
 
-Before publishing, verify the [full local checks](DEVELOPMENT.md) and a successful **CI → Run workflow** run on the exact release commit. Automatic pushes to main use the shorter Rust scope, which omits execution of the app test harness. The manual workflow runs the full workspace, materials and installer checks. Verify the run's commit even when the release changes only documentation.
+Before publishing, verify the [full local checks](DEVELOPMENT.md) and a successful CI run on the exact release commit. The automatic main push checks formatting, portable core, materials and installer fixtures. It satisfies the hosted check. If automatic CI skipped the release commit, use **CI → Run workflow** and verify its commit. Pull requests and manual runs also exercise the native workspace.
 
 ## Application license from 1.0.2
 

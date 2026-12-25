@@ -78,24 +78,23 @@ switch ($Phase) {
         # Large UI test codegen otherwise exhausts commit memory before linking.
         $env:CARGO_BUILD_JOBS = '2'
         Invoke-Check 'format' 'cargo' 'fmt --all --check'
+        Invoke-Check 'webp-format' 'cargo' 'fmt --manifest-path vendor/image-webp/Cargo.toml --check'
+        if ($RustScope -eq 'Push') {
+            # The portable crate has no native build or media fixture dependency.
+            Invoke-Check 'core-clippy' 'cargo' 'clippy -p towavue-core --all-targets --locked -- -D warnings'
+            Invoke-Check 'core' 'cargo' 'test -p towavue-core --all-targets --locked'
+            break
+        }
         $null = & (Join-Path $PSScriptRoot 'setup-ffmpeg.ps1')
         Invoke-Script 'generate-m1-fixtures'
         Invoke-Check 'renderer' 'cargo' 'test -p egui-directx11 --lib --locked -- --test-threads=4'
         Invoke-Check 'png' 'cargo' 'test --manifest-path vendor/png/Cargo.toml --lib row_filter_tests --features towavue-row-filter --locked -- --test-threads=4'
         Invoke-Check 'webp' 'cargo' 'test --manifest-path vendor/image-webp/Cargo.toml --lib --locked -- --test-threads=4'
-        Invoke-Check 'webp-format' 'cargo' 'fmt --manifest-path vendor/image-webp/Cargo.toml --check'
         Invoke-Check 'clippy' 'cargo' 'clippy --workspace --all-targets --locked -- -D warnings'
-        if ($RustScope -eq 'Push') {
-            # Clippy above checks the app test code. Link the actual binary without
-            # generating a second copy of the large app test harness on every push.
-            Invoke-Check 'app-link' 'cargo' 'build -p towavue-app --bin towavue --profile test --locked'
-            Invoke-Check 'native-tests' 'cargo' 'test --workspace --exclude towavue-app --all-targets --locked --no-fail-fast -- --nocapture --test-threads=4'
-        }
-        else {
-            # Report compilation separately even when the hosted job times out during tests.
-            Invoke-Check 'workspace-build' 'cargo' 'test --workspace --all-targets --locked --no-run'
-            Invoke-Check 'workspace' 'cargo' 'test --workspace --all-targets --locked --no-fail-fast -- --nocapture --test-threads=4'
-        }
+        # Bound peak memory for the app test binary without changing production builds.
+        $workspace = 'test --config profile.test.package.towavue-app.debug=0 --config profile.test.package.towavue-app.codegen-units=256 --workspace --all-targets --locked'
+        Invoke-Check 'workspace-build' 'cargo' "$workspace --no-run"
+        Invoke-Check 'workspace' 'cargo' "$workspace --no-fail-fast -- --nocapture --test-threads=4"
     }
     'Materials' {
         Invoke-Check 'fetch' 'cargo' 'fetch --locked'

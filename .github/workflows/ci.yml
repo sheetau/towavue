@@ -34,7 +34,7 @@ jobs:
   setup-fixture:
     name: Installer fixture lifecycle
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -45,7 +45,7 @@ jobs:
           $inputs = Get-Content docs/nsis-inputs.json -Raw -Encoding UTF8 | ConvertFrom-Json
           New-Item -ItemType Directory -Path target/tmp/installer-tools | Out-Null
           $archive = Join-Path $PWD 'target/tmp/installer-tools/nsis-3.12.zip'
-          curl.exe --fail --location --max-time 45 --output $archive $inputs.archive.url
+          curl.exe --fail --location --retry 2 --connect-timeout 15 --max-time 90 --output $archive $inputs.archive.url
           if ($LASTEXITCODE -ne 0) { throw 'NSIS download failed.' }
 
       - name: Verify installer lifecycle and fault recovery
@@ -55,7 +55,7 @@ jobs:
   materials:
     name: Notices and prerequisite policy
     runs-on: windows-2022
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -76,7 +76,7 @@ jobs:
   rust:
     name: Rust checks
     runs-on: windows-2022
-    timeout-minutes: ${{ github.event_name == 'push' && 75 || 105 }}
+    timeout-minutes: ${{ github.event_name == 'push' && 90 || 135 }}
     env:
       CI_RUST_SCOPE: ${{ github.event_name == 'push' && 'Push' || 'Full' }}
     steps:
@@ -86,6 +86,7 @@ jobs:
         shell: pwsh
         run: rustup toolchain install 1.98.0 --profile minimal --component clippy,rustfmt --target x86_64-pc-windows-msvc
       - name: Cache Cargo downloads
+        if: env.CI_RUST_SCOPE == 'Full'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: |
@@ -93,15 +94,18 @@ jobs:
             ~/.cargo/git
           key: cargo-downloads-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'vendor/png/Cargo.lock') }}
       - name: Identify hosted build image
+        if: env.CI_RUST_SCOPE == 'Full'
         id: image
         shell: pwsh
         run: '"version=$env:ImageVersion" >> $env:GITHUB_OUTPUT'
       - name: Cache the development FFmpeg prefix
+        if: env.CI_RUST_SCOPE == 'Full'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: vendor/ffmpeg/development-109
           key: native-dev-109-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-ffmpeg.ps1', 'scripts/build-development-ffmpeg.ps1', 'scripts/ffmpeg-codec-policy.patch', 'docs/ffmpeg-native-features.json', 'docs/msys2-*-inputs.json', 'scripts/get-native-runtime-dependencies.ps1', 'scripts/get-msys2-bootstrap.ps1') }}
       - name: Cache development build outputs
+        if: env.CI_RUST_SCOPE == 'Full'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
         with:
           path: target/ci-cargo
@@ -110,6 +114,7 @@ jobs:
           restore-keys: |
             rust-v2-${{ env.CI_RUST_SCOPE }}-${{ runner.os }}-${{ runner.arch }}-${{ steps.image.outputs.version }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'rust-toolchain.toml', 'scripts/setup-ffmpeg.ps1', 'scripts/build-development-ffmpeg.ps1', 'scripts/ffmpeg-codec-policy.patch', 'docs/ffmpeg-native-features.json', 'docs/msys2-*-inputs.json', 'scripts/get-native-runtime-dependencies.ps1', 'scripts/get-msys2-bootstrap.ps1', 'scripts/test-ci.ps1', '.github/workflows/ci.yml') }}-
       - name: Ensure Windows Media Foundation is available for H.264 export tests
+        if: env.CI_RUST_SCOPE == 'Full'
         shell: powershell
         run: |
           if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) {

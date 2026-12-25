@@ -76,7 +76,15 @@ pub(super) struct Layout<'a> {
 }
 
 impl<'a> Layout<'a> {
-    #[cfg(test)]
+    #[cfg(feature = "presentation-verification")]
+    pub fn verification_grid(rect: Rect, duration: MediaTime, fps: f64) -> Self {
+        Self {
+            fps,
+            ..Self::plain(rect, duration)
+        }
+    }
+
+    #[cfg(any(test, feature = "presentation-verification"))]
     pub fn plain(rect: Rect, duration: MediaTime) -> Self {
         Self {
             waveform: rect,

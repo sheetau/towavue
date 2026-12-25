@@ -82,11 +82,19 @@ impl Probe {
             let outer = egui::containers::panel::PanelState::load(context, app.timeline_panel_id())
                 .expect("timeline panel")
                 .outer_rect;
+            let padding = f32::from(chrome::PADDING);
             let rect = egui::Rect::from_min_max(
-                outer.min + egui::vec2(8.0, 8.0),
-                outer.max - egui::vec2(8.0, 0.0),
+                outer.min + egui::Vec2::splat(padding),
+                outer.max - egui::vec2(padding, 0.0),
             );
             let duration = app.playback_duration().expect("duration");
+            let session = app.session.as_ref().expect("session");
+            let grid = timeline_view::Layout::verification_grid(
+                rect,
+                media_time(duration),
+                session.source_video_grid_rate().unwrap_or(100.0),
+            )
+            .with_source_grid(session.source_video_grid_origin(), session.timeline());
             let range = app.playback_range();
             let start = range.start.as_seconds_f64();
             let end = range.end.unwrap_or(media_time(duration)).as_seconds_f64();
@@ -96,13 +104,16 @@ impl Probe {
                     rect.left() + rect.width() * (seconds / duration.as_secs_f64()) as f32,
                     rect.top() + rect.height() * 0.72,
                 );
-                (point, media_time(Duration::from_secs_f64(seconds)))
+                (
+                    point,
+                    grid.quantize(media_time(Duration::from_secs_f64(seconds))),
+                )
             };
             let (left, a) = at(0.35);
             let (right, b) = at(0.65);
             // The UI captures the pre-press CTI as a four-point snap magnet.
             // Playing reverse drags may end near that retained position.
-            let head = app.current_position();
+            let head = grid.quantize(app.current_position());
             let head_x = rect.left()
                 + rect.width() * (head.as_seconds_f64() / duration.as_secs_f64()) as f32;
             let snap = |point: egui::Pos2, time| {
@@ -112,9 +123,11 @@ impl Probe {
                     time
                 }
             };
-            let a = snap(left, a);
-            let b = snap(right, b);
+            // The press uses the quantized origin. The moving end uses pointer x.
             let reverse = self.case % 2 == 1;
+            let origin = |time: MediaTime| egui::pos2(grid.view.x(rect, time.as_seconds_f64()), 0.);
+            let a = snap(if reverse { left } else { origin(a) }, a);
+            let b = snap(if reverse { origin(b) } else { right }, b);
             eprintln!(
                 "APP_DRAG_BEGIN case={} playing={} reverse={} settled_waveform={} overview_pending={} detail_pending={}",
                 self.case,
@@ -204,7 +217,18 @@ impl Probe {
         let context = app.ui_context.as_ref().expect("context");
         let ms = elapsed.as_secs_f64() * 1000.0;
         let now = Instant::now();
-        assert_eq!(app.state == PlaybackState::Playing, self.case >= 2);
+        // The press seeks first. Once movement owns a scrub, transport pauses
+        // until release, which restores the original play/pause state.
+        let scrubbing = gesture.frame <= HELD_FRAMES && app.video_scrub.is_some();
+        if gesture.frame == HELD_FRAMES {
+            assert!(scrubbing, "drag reached the video scrub path");
+        }
+        let expected = if self.case >= 2 && !scrubbing {
+            PlaybackState::Playing
+        } else {
+            PlaybackState::Paused
+        };
+        assert_eq!(app.state, expected, "transport on frame {}", gesture.frame);
         if gesture.frame <= HELD_FRAMES {
             assert!(timeline_input::is_active(context), "owned held input");
             assert!(app.time_selection.is_none(), "selection commits on release");

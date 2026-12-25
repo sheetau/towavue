@@ -176,7 +176,9 @@ impl Trial {
                 sample.submitted = Some(elapsed);
             }
             if let Some(submitted) = sample.submitted {
-                let mut settled = self.index < 6;
+                // A worker event can submit a paused frame before the next timed
+                // render. Keep its submission timestamp and collect that render.
+                let mut settled = self.index < 6 && !sample.render_times.is_empty();
                 if self.index >= 6 {
                     let elapsed = sample.started.elapsed();
                     assert!(

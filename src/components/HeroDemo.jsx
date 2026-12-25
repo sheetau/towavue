@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
-import { CubeLogo, TabClose, WindowControls } from "./Icons";
+import { asset } from "../site/config.mjs";
+import { TabClose, WindowControls } from "./Icons";
 import { MediaThumbnail } from "./MediaThumbnail";
 
 export function HeroDemo({ content, photos }) {
@@ -61,7 +62,9 @@ export function HeroDemo({ content, photos }) {
   return <figure className="hero-mockup" aria-label={content.label}>
     <div className="demo-window">
       <div className="demo-toolbar" aria-hidden="true">
-        <span className="demo-logo-slot"><CubeLogo /></span>
+        <span className="demo-logo-slot">
+          <svg viewBox="0 0 16 16" fill="currentColor"><use href={asset("favicon.svg#towavue")} /></svg>
+        </span>
         <div className="demo-tab"><span>{content.gallery}</span><TabClose /></div>
         <WindowControls />
       </div>

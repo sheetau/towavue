@@ -2,6 +2,7 @@
 
 Requires fonttools[woff], requests. All original character mappings, variation
 sequences, and substitution glyphs are retained; copy changes need no rebuild.
+Instrument Serif comes first in the CSS font stack for Latin text.
 """
 from pathlib import Path
 import requests

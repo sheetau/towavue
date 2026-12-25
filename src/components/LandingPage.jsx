@@ -5,7 +5,7 @@ import { analyticsId, asset, basePath, localePath, repository, siteUrl } from ".
 import { languages, locales } from "../site/locales";
 import { HeaderLogo } from "./HeaderLogo";
 import { AmbientFish } from "./AmbientFish";
-import { DownloadLink, DownloadStatus } from "./DownloadLink";
+import { DownloadLink } from "./DownloadLink";
 import { HeroDemo } from "./HeroDemo";
 import { Benchmark } from "./Benchmark";
 import { TimelineDemo } from "./TimelineDemo";
@@ -40,13 +40,6 @@ export function LandingPage({ locale = "en" }) {
     setPhotos(order);
   }, []);
 
-  const [downloadStatus, setDownloadStatus] = useState("idle");
-  useEffect(() => {
-    if (downloadStatus !== "success" && downloadStatus !== "error") return;
-    // Native download dialogs expose no completion/cancellation event to this page.
-    const timeout = window.setTimeout(() => setDownloadStatus("idle"), downloadStatus === "success" ? 5000 : 10000);
-    return () => window.clearTimeout(timeout);
-  }, [downloadStatus]);
   const content = locales[locale] ?? locales.en;
   const canonical = `${siteUrl}/${locale === "en" ? "" : `${locale}/`}`;
   const structuredData = {
@@ -117,7 +110,7 @@ export function LandingPage({ locale = "en" }) {
           <div className="header-inner">
             <HeaderLogo href={localePath(locale)} label={content.home} />
             <a className="site-wordmark" href={localePath(locale)} aria-label={content.home}>towavue</a>
-            <DownloadLink content={content} compact status={downloadStatus} onStatusChange={setDownloadStatus} />
+            <DownloadLink content={content} compact />
           </div>
           <ScrollProgress />
         </header>
@@ -129,7 +122,7 @@ export function LandingPage({ locale = "en" }) {
             </div>
             <div className="hero-buttons">
               <div className="hero-actions">
-                <DownloadLink content={content} status={downloadStatus} onStatusChange={setDownloadStatus} />
+                <DownloadLink content={content} />
                 <a className="button github-star" href={repository} target="_blank" rel="noreferrer">Star on GitHub</a>
               </div>
             </div>
@@ -163,10 +156,9 @@ export function LandingPage({ locale = "en" }) {
           </section>
           <section className="section final-download" aria-labelledby="closing-title">
             <h2 id="closing-title">{content.closingTitle}</h2>
-            <DownloadLink content={content} status={downloadStatus} onStatusChange={setDownloadStatus} />
+            <DownloadLink content={content} />
           </section>
         </main>
-        <div className={`download-feedback${downloadStatus === "idle" ? " is-idle" : ""}`}><DownloadStatus content={content} status={downloadStatus} /></div>
         <footer className="site-footer">
           <div className="container footer-inner">
             <span className="copyright">© 2026 sheeta.</span>

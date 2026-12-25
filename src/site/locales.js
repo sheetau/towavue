@@ -1,16 +1,18 @@
 export const languages = { en: "English", ja: "日本語" };
 
 function createLocale(language) {
-  const text = (en, ja) => language === "ja" ? ja : en;
+  const text = (en, ja) => (language === "ja" ? ja : en);
   return {
     title: text(
       "towavue | Fast Media Viewer for Images, Video, and Audio",
       "towavue｜画像・動画・音声を扱う高速メディアビューワー",
     ),
-    ...(language === "ja" ? {
-      keywords: "towavue, トワビュー",
-      alternateName: "トワビュー",
-    } : {}),
+    ...(language === "ja"
+      ? {
+          keywords: "towavue, トワビュー",
+          alternateName: "トワビュー",
+        }
+      : {}),
     description: text(
       "Browse images, play video and audio, and edit all three in one fast Windows 11 x64 app. towavue is free and open source.",
       "towavue（トワビュー）はWindows 11 x64用の高速メディアビューワー。画像・動画・音声をタブで開き、その場で編集できます。無料・オープンソース。",
@@ -24,12 +26,6 @@ function createLocale(language) {
     home: text("towavue home", "towavue ホーム"),
     download: text("Download", "ダウンロード"),
     downloadWindows: text("Download for Windows", "Windows版をダウンロード"),
-    downloading: text("Finding download…", "ダウンロードを準備中…"),
-    downloadStarted: text("Your download is starting.", "ダウンロードを開始します。"),
-    downloadError: text(
-      "Couldn’t get the installer. Please try again or visit Releases.",
-      "インストーラーを取得できませんでした。再試行するかリリースをご確認ください。",
-    ),
     releases: text("Releases", "リリース"),
     license: text("License", "ライセンス"),
     language: text("Language", "言語"),
@@ -38,7 +34,10 @@ function createLocale(language) {
       "Images, videos, and audio in one beautifully minimal workspace built in Rust, this is the last media viewer you’ll ever need.",
       "画像、動画、音声すべてに共通の舞台を。towavue（トワビュー）は現代にそぐう唯一のメディアビューワーです。",
     ),
-    closingTitle: text("See what fast feels like.", "この速さを、あなたの手で。"),
+    closingTitle: text(
+      "See what fast feels like.",
+      "この速さを、あなたの手で。",
+    ),
     demo: {
       label: text(
         "towavue gallery preview with 20 archive images",
@@ -49,7 +48,10 @@ function createLocale(language) {
     },
     benchmark: {
       label: text("01 — BENCHMARK", "01 — ベンチマーク"),
-      title: text("Windows’ fastest media viewer.", "Windows最速のメディアビューワー。"),
+      title: text(
+        "Windows’ fastest media viewer.",
+        "Windows最速のメディアビューワー。",
+      ),
       description: text(
         "Built for maximum viewing speed. GPU rendering powers the interface and media display. Supported hardware-decoded video stays on the GPU through presentation, avoiding frame copies back to the CPU.",
         "閲覧の速さを追求。UIとメディアの描画をGPUで処理し、対応するハードウェアデコード動画は表示までGPU上で扱うことで、CPUへのフレーム転送を防ぎます。",
@@ -67,7 +69,10 @@ function createLocale(language) {
     },
     workspace: {
       label: text("02 — WORKSPACE", "02 — ワークスペース"),
-      title: text("One workspace for all your media.", "すべてのメディアに、たったひとつの居場所を。"),
+      title: text(
+        "One workspace for all your media.",
+        "すべてのメディアに、たったひとつの居場所を。",
+      ),
       description: text(
         "Transition between images, video, and audio inside a single cohesive window.",
         "画像、動画、音声のすべてを、単一のウィンドウ内で極めて円滑に扱います。",
@@ -76,8 +81,8 @@ function createLocale(language) {
         {
           title: text("01 / IMAGES", "01 / 画像"),
           description: text(
-            "Look closer. Zoom, rotate and browse stills or animations without breaking your flow.",
-            "拡大、回転、ファイルの切り替えも思いのまま。静止画もアニメーションも、流れを止めずに。",
+            "Zoom, rotate and browse stills or animations. Arrange images freely in a Reference tab.",
+            "静止画もアニメーションも、拡大・回転は思いのまま。リファレンスタブでは、画像をキャンバス上へ自由に並べて見比べられます。",
           ),
           alt: text(
             "A white magnolia in towavue’s image viewer",
@@ -117,10 +122,13 @@ function createLocale(language) {
       ),
       items: [
         {
-          title: text("A full set of everyday edits", "日々の編集に必要な機能を"),
+          title: text(
+            "A full set of everyday edits",
+            "日々の編集に必要な機能を",
+          ),
           description: text(
-            "Crop, rotate and resize images. Trim video and audio, adjust speed and gain, or save a frame.",
-            "画像の切り抜き、回転、リサイズ。動画・音声のトリミング、速度・音量の調整、フレームの保存まで。",
+            "Crop, rotate and resize images, and adjust tone curves. Trim video and audio, adjust speed and gain, or save a frame.",
+            "画像の切り抜き、回転、リサイズ、トーンカーブの調整。動画・音声でのトリミング、速度・音量の調整、フレームの保存まで。",
           ),
         },
         {
@@ -141,10 +149,13 @@ function createLocale(language) {
     },
     discovery: {
       label: text("04 — DISCOVERY", "04 — ブラウズ"),
-      title: text("A place for every next step.", "次に見たいものへ、迷わずに。"),
+      title: text(
+        "A place for every next step.",
+        "次に見たいものへ、迷わずに。",
+      ),
       description: text(
-        "Follow Explorer’s folder order, scan the thumbnail filmstrip or return to a recent file from the gallery.",
-        "エクスプローラー順の閲覧、フィルムストリップでの移動、記憶が詰まったギャラリー表示まで。",
+        "Follow Explorer’s folder order, dock the filmstrip on any side, scan the folder view, or return to a recent file from the gallery.",
+        "エクスプローラー順の閲覧、上下左右に置けるフィルムストリップ、フォルダー表示での移動、履歴を辿れるギャラリーまで。",
       ),
       items: [
         {
@@ -164,8 +175,8 @@ function createLocale(language) {
         {
           title: text("Folders within reach", "フォルダーを自在に辿る"),
           description: text(
-            "Move up, down, or to folders at the same level freely with the breadcrumbs or shortcuts.",
-            "パンくずリストやショートカットで、親・子・同じ階層のフォルダーへ自由に移動。",
+            "Navigate with breadcrumbs or shortcuts. Search files and folders together, or pin folders for quick access.",
+            "パンくずリストやショートカットで階層を自由に移動。ファイルとフォルダーをまとめて検索。よく使うフォルダーはピン留めできます。",
           ),
         },
       ],

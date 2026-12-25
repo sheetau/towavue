@@ -2,6 +2,15 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { useEntranceAnimation } from "./useEntranceAnimation";
 import { MediaThumbnail } from "./MediaThumbnail";
 
+function bracketBounds(rect, frame, scrollLeft, gap = 10) {
+  return {
+    left: `${rect.left - frame.left + scrollLeft - gap}px`,
+    top: `${rect.top - frame.top - gap}px`,
+    width: `${rect.width + gap * 2}px`,
+    height: `${rect.height + gap * 2}px`,
+  };
+}
+
 export function FilmstripDemo({ content, photos }) {
   const [active, setActive] = useState(1);
   const [bounds, setBounds] = useState(null);
@@ -16,9 +25,24 @@ export function FilmstripDemo({ content, photos }) {
       if (!root || !image) return;
       const frame = root.getBoundingClientRect();
       const rect = image.getBoundingClientRect();
-      const left = rect.left - frame.left + root.scrollLeft - 10;
+      // On narrow screens the last visible cell may only be a sliver.
+      // Use the rightmost complete thumbnail, including its own aspect ratio.
+      let start = rect;
+      if (!root.dataset.entrance || root.dataset.entrance === "waiting") {
+        for (const item of items.current) {
+          const candidate = item.querySelector("img").getBoundingClientRect();
+          if (candidate.right > frame.right) break;
+          if (candidate.left >= frame.left) start = candidate;
+        }
+      }
+      const end = bracketBounds(rect, frame, root.scrollLeft);
+      const gap = Math.min(10, frame.right - start.right);
       const contentWidth = root.querySelector(".filmstrip-items").offsetWidth;
-      setBounds({ left, top: rect.top - frame.top - 10, width: rect.width + 20, height: rect.height + 20, "--caption-width": `${Math.min(170, contentWidth - left - 4)}px` });
+      setBounds({
+        start: start === rect ? end : bracketBounds(start, frame, root.scrollLeft, gap),
+        end,
+        captionWidth: `${Math.min(170, contentWidth - parseFloat(end.left) - 4)}px`,
+      });
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -27,11 +51,9 @@ export function FilmstripDemo({ content, photos }) {
   }, [active, photos]);
 
   const finishEntrance = useEntranceAnimation(strip, (timing) => {
-    const offset = Math.max(0, strip.current.clientWidth + strip.current.scrollLeft - bounds.left - bounds.width - 12);
-    return [strip.current.querySelector(".filmstrip-indicator").animate([
-      { transform: `translateX(${offset}px)` }, { transform: "translateX(0)" },
-    ], timing)];
-  }, { ready: Boolean(bounds), layoutKey: bounds ? `${bounds.left}:${bounds.width}` : "" });
+    const indicator = strip.current.querySelector(".filmstrip-indicator");
+    return [indicator.animate([bounds.start, bounds.end], timing)];
+  }, { ready: Boolean(bounds), layoutKey: JSON.stringify(bounds) });
 
   function choose(index) {
     finishEntrance();
@@ -56,7 +78,7 @@ export function FilmstripDemo({ content, photos }) {
           </button>
         </div>)}
       </div>
-      {bounds && <div className="filmstrip-indicator" style={bounds} aria-hidden="true">
+      {bounds && <div className="filmstrip-indicator" style={{ ...bounds.end, "--caption-width": bounds.captionWidth }} aria-hidden="true">
         <i /><i /><i /><i />
         <span className="filmstrip-index">{active + 1} / {photos.length}</span>
         <span className="filmstrip-filename">{photos[active].name}</span>

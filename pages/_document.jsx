@@ -41,7 +41,8 @@ export default function Document(props) {
   const locale = props.__NEXT_DATA__?.props?.pageProps?.locale ?? "en";
   return <Html lang={locale}>
     <Head>
-      <link rel="icon" href={asset("favicon.ico")} sizes="any" />
+      <link rel="icon" href={asset("favicon.ico")} sizes="16x16 32x32 48x48 64x64 128x128 256x256" />
+      <link rel="icon" href={asset("favicon.svg")} type="image/svg+xml" sizes="any" />
       <meta name="theme-color" content="#000000" />
       <meta name="color-scheme" content="dark" />
       <meta name="darkreader-lock" />
@@ -49,7 +50,11 @@ export default function Document(props) {
         <link rel="preload" href={asset(japaneseFonts.narrow.page)} as="font" type="font/woff2" crossOrigin="anonymous" fetchPriority="high" />
         <link rel="preload" href={asset(japaneseFonts.sans.page)} as="font" type="font/woff2" crossOrigin="anonymous" />
       </>}
+      <link rel="preload" href={asset("fonts/instrument-serif-latin.woff2")} as="font" type="font/woff2" crossOrigin="anonymous" />
+      <link rel="preload" href={asset("fonts/inter-latin.woff2")} as="font" type="font/woff2" crossOrigin="anonymous" />
       <style dangerouslySetInnerHTML={{ __html: `
+        @font-face { font-family: "Instrument Serif"; src: url("${asset("fonts/instrument-serif-latin.woff2")}") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
+        @font-face { font-family: "Inter"; src: url("${asset("fonts/inter-latin.woff2")}") format("woff2"); font-weight: 400; font-style: normal; font-display: swap; }
         ${fontFaces("M PLUS 1 Code", japaneseFonts.sans)}
       ` }} />
       {locale === "ja" && <>

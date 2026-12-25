@@ -17,4 +17,4 @@ for name in ["workspace1", "workspace2", "workspace3", "audio wave"]:
         artwork[name] = {"src": filename, "width": image.width, "height": image.height}
 
 (ROOT / "src/site/gallery.json").write_text(json.dumps({"photos": photos, "artwork": artwork}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-print(f"Prepared {len(photos)} gallery images, dimensions for {len(artwork)} artwork files.")
+print(f"Prepared {len(photos)} gallery images and dimensions for {len(artwork)} artwork files.")

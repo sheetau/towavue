@@ -30,8 +30,9 @@ Browse images, watch videos, and listen to music in a single, fluid workspace. B
 
 - **Images, video, and audio, together.** Keep your media in tabs, or move tabs between windows with edits and playback state intact.
 - **Built for maximum viewing speed.** GPU rendering powers the interface and media display. Supported hardware-decoded video stays on the GPU through presentation, avoiding frame copies back to the CPU.
-- **Browse in the order you expect.** Follow Explorer's folder order, browse the current folder in Folder view or recent files in Gallery view, and pin folders in the Gallery tab. Drop multiple images to browse just those images in order.
+- **Browse in the order you expect.** Follow Explorer's folder order or jump to a thumbnail in the Filmstrip. Browse the current folder in Folder view or recent files in Gallery view, and pin folders in the Gallery tab. Drop multiple images to browse just those images in order.
 - **A comfortable reading view.** Connect images into pages, choose the layout and reading direction, and settle into fullscreen.
+- **Compare images side by side.** Arrange images freely on a Reference canvas and save them with their layout in a single `.ref` file.
 - **Edit without leaving the viewer.** Crop, rotate, and resize images, or adjust tone curves and saturation in SDR still images. Trim video and audio, adjust speed and gain, or save a video frame. Work non-destructively, with undo available even after saving.
 
 ## The fastest media viewer in our 11-workload benchmark
@@ -86,21 +87,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 
 Shortcuts depend on the active media and mode. Menus show available commands; customize bindings in **Keyboard Shortcuts** (Ctrl+K Ctrl+S).
 
-Press **F** for Folder view or **G** for Gallery view. Press the same key to close the view, or the other key to switch. **Ctrl+E** opens the separate Gallery tab. Right-click empty space in Gallery view or the Gallery tab to open the pinned folders list. Drag pinned folders in Gallery, Folder view or **File > Pinned folders** to change their order throughout the app. Press **Esc** while dragging to restore the original position and keep the menu open. To place an image from either view, drag it over a Reference tab, wait for the canvas to appear and release it there.
-
-Press **Shift+F** to show Filmstrip alongside the current image, video or audio playlist. Scroll or drag to browse thumbnails, then click one to open it. Click the filename in the status bar to return to the current item. The button at the far right switches between all files and the current media type. Drag the inner edge to resize the strip or choose **View > Filmstrip position** to move it to another side. The seek bar and editing timelines remain available. Each tab keeps its own Filmstrip visibility, size and filter. New tabs inherit the last value you chose for each.
-
-In the Windows **Open** dialog, select one or more files. The arrow beside **Open in new tab** lets you choose **Open in same tab** or **Open in new window**. In a Reference tab, choose **Open in same tab** to place the selected images on the canvas. Save the canvas as a `.ref` file to keep the images and their layout together.
-
-An empty Reference canvas shows shortcuts for opening and finding images. Click a command, drag images onto the canvas or paste them with **Ctrl+V**.
-
-The bottom of the palette shows shortcuts for the selected item. In the command palette, press **Ctrl+Enter** to edit its shortcut.
-
-In the Save As palette, enter a file name or paste a full path. Type a supported extension or choose one from the list.
-
-In Folder view or Gallery view, right-drag across thumbnails to select several files. Drag a selected thumbnail to carry the group, or right-click it to copy the originals or view their Windows properties. Open, Rename and Reveal apply only to the clicked file. Press Esc to clear the selection. When moving, copying or pasting multiple files, choose Replace or Skip once for conflicting names. Other files continue normally. Right-click empty space to paste copied media files into the current folder. Unsaved edits stay in towavue. Ctrl+C copies the current image or video frame, limited to the selected area when present. Ctrl+V pastes an image. In Reference, Ctrl+V places it on the canvas and Ctrl+Shift+V pastes it into a new tab.
-
-The Gallery tab, both thumbnail views and the file picker support [file search expressions](docs/SEARCH.md), including OR, NOT, quoted phrases, wildcards, extension/type filters and Gallery visit dates.
+See [File search expressions](docs/SEARCH.md) for operators, filters, and examples.
 
 ## License and source
 

@@ -1,6 +1,8 @@
 # Development
 
-Use this guide for setup and checks. See [Contributing](../CONTRIBUTING.md) for the scope of changes and [Architecture](ARCHITECTURE.md) for design constraints. Product usage belongs in [README](../README.md).
+Use this guide for setup and checks. See [Contributing](../CONTRIBUTING.md) for the scope of changes and [Architecture](ARCHITECTURE.md) for design constraints.
+
+The [English](../README.md) and [Japanese](../README.ja.md) READMEs introduce towavue to new users. Preserve their structure and wording. When a feature changes, update only what readers need, matching the existing style in both languages. Keep feature highlights in the features section and the shortcut table's notes brief. Put detailed behavior in the architecture guide or a linked topic guide.
 
 The test profile keeps line-table debug information: full native app-test type information exceeds the MSVC PDB size limit (LNK1140). If local app-test compilation runs out of memory, use one Cargo build job and `--config 'profile.test.package.towavue-app.debug=0'`, and record that override with the results. The Full CI command below already omits app test debug information. The Release profile uses thin LTO and one codegen unit, with the default target CPU and optimization level. Ordinary development builds are unchanged. Use the standard test command below; avoid restarting a live compiler merely because it has not produced output.
 

@@ -2193,6 +2193,18 @@ mod tests {
             assert_eq!(session.pending_video_time(), Some(next));
             assert_eq!(session.generation(), generation);
         }
+        // A rapid series of jumps may cancel a pass before its first output.
+        // The final request must still wake the worker and converge.
+        for millis in [500, 2750, 1000, 3000, 750, 1750] {
+            session.scrub_preview_time(MediaTime::from_nanoseconds(millis * 1_000_000));
+            thread::sleep(std::time::Duration::from_millis(2));
+        }
+        let last = MediaTime::from_nanoseconds(1_750_000_000);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while session.scrub_preview_time(last) != Some(last) {
+            assert!(std::time::Instant::now() < deadline, "latest jump");
+            thread::sleep(std::time::Duration::from_millis(3));
+        }
         // Switch from the independent decoder back to the playback FIFO.
         assert_eq!(session.scrub_preview_time(next), Some(next));
         session.seek(MediaTime::ZERO).expect("release on original");

@@ -90,7 +90,7 @@ pub(crate) struct HardwareVideoFrame {
 
 enum HardwareFrameBacking {
     Decoded(frame::Video),
-    Retained(ID3D11Texture2D),
+    Retained(ID3D11Texture2D, u64),
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -111,7 +111,7 @@ impl HardwareVideoFrame {
         }
         let frame = match &self.backing {
             HardwareFrameBacking::Decoded(frame) => frame,
-            HardwareFrameBacking::Retained(texture) => return Some((texture.as_raw(), 0)),
+            HardwareFrameBacking::Retained(texture, _) => return Some((texture.as_raw(), 0)),
         };
         // AV_PIX_FMT_D3D11 defines data[0] as ID3D11Texture2D* and data[1]
         // as an integer array-slice index. The AVFrame keeps the texture alive.
@@ -125,14 +125,15 @@ impl HardwareVideoFrame {
     pub(crate) fn retain_surface(
         &mut self,
         device: &GraphicsDevice,
-    ) -> Result<(), crate::RenderError> {
-        if matches!(self.backing, HardwareFrameBacking::Decoded(_)) {
-            // Replace ownership only after allocation and submission succeed. Dropping the
-            // AVFrame then releases its pool reference; D3D11 retains in-flight copy resources.
-            let texture = device.copy_video_surface(self)?;
-            self.backing = HardwareFrameBacking::Retained(texture);
+    ) -> Result<u64, crate::RenderError> {
+        if let HardwareFrameBacking::Retained(_, bytes) = self.backing {
+            return Ok(bytes);
         }
-        Ok(())
+        // Replace ownership only after allocation and submission succeed. Dropping the
+        // AVFrame then releases its pool reference; D3D11 retains in-flight copy resources.
+        let (texture, bytes) = device.copy_video_surface(self)?;
+        self.backing = HardwareFrameBacking::Retained(texture, bytes);
+        Ok(bytes)
     }
 }
 

@@ -5,7 +5,11 @@ use super::*;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
+const MAX_FOLLOW_NS: i64 = 400_000_000;
+
 struct Window {
+    // Only during preroll. Once frames arrive, follow their actual PTS.
+    preroll: Option<i64>,
     target: i64,
     reverse: bool,
     frames: VecDeque<PresentationFrame>,
@@ -18,6 +22,7 @@ struct Shared {
     window: Mutex<Window>,
     wake: Condvar,
     stop: AtomicBool,
+    obsolete: AtomicBool,
     step: i64,
 }
 
@@ -38,6 +43,7 @@ impl Feed {
         let notify = session.notify.clone();
         let shared = Arc::new(Shared {
             window: Mutex::new(Window {
+                preroll: None,
                 target: target.as_nanoseconds(),
                 reverse: session.current_video_time().is_some_and(|t| target < t),
                 frames: VecDeque::new(),
@@ -45,6 +51,7 @@ impl Feed {
             }),
             wake: Condvar::new(),
             stop: AtomicBool::new(false),
+            obsolete: AtomicBool::new(false),
             step,
         });
         let state = shared.clone();
@@ -93,7 +100,12 @@ impl Feed {
                     }
                     let target = window.target;
                     let reverse = window.reverse;
+                    window.preroll = Some(target);
+                    state.obsolete.store(false, Ordering::Relaxed);
                     drop(window);
+                    // Let packet and decode workers abandon a superseded seek
+                    // before the first output, without locking on every packet.
+                    let cancelled = || stopped() || state.obsolete.load(Ordering::Relaxed);
                     next = Instant::now() + Duration::from_millis(65);
                     let lead = if reverse {
                         (step * 9).min(300_000_000)
@@ -117,7 +129,7 @@ impl Feed {
                                 &device,
                                 segment.source_target(start),
                                 Some(segment.source_end()),
-                                &stopped,
+                                &cancelled,
                                 |_| {},
                                 |mut frame| {
                                     if let Some(pts) =
@@ -141,13 +153,16 @@ impl Feed {
                             &device,
                             start,
                             end,
-                            &stopped,
+                            &cancelled,
                             |_| {},
                             &mut publish,
                         )
                     };
                     if stopped() {
                         break;
+                    }
+                    if state.obsolete.load(Ordering::Relaxed) {
+                        continue;
                     }
                     // An interrupted pass follows the newest request. At EOF
                     // or on failure, avoid retrying the same position in a loop.
@@ -200,16 +215,19 @@ impl Shared {
         ready: &impl Fn(),
     ) -> bool {
         let pts = frame.presentation_time().as_nanoseconds();
+        if self.obsolete.load(Ordering::Relaxed) {
+            return false;
+        }
         // Keep the forward path zero-copy. Reverse motion needs a small run
         // of preceding frames. Release decoder pool references before storing
         // that run, bounding storage by both frame count and estimated bytes.
         let capacity = if reverse {
             let bytes = match &mut frame {
                 PresentationFrame::Hardware(f) => {
-                    if f.retain_surface(device).is_err() {
+                    let Ok(bytes) = f.retain_surface(device) else {
                         return false;
-                    }
-                    u64::from(f.width) * u64::from(f.height) * 4
+                    };
+                    bytes
                 }
                 PresentationFrame::Software(f) => f.rgba.len() as u64,
             };
@@ -218,6 +236,12 @@ impl Shared {
             3
         };
         let mut window = self.window.lock().expect("scrub window");
+        window.preroll = None;
+        if self.obsolete.load(Ordering::Relaxed)
+            || window.target.saturating_sub(pts) > MAX_FOLLOW_NS
+        {
+            return false;
+        }
         while window.frames.len() >= capacity {
             let index = usize::from(
                 window
@@ -243,7 +267,7 @@ impl Shared {
                 return false;
             }
             let delta = window.target.saturating_sub(pts);
-            if delta > 400_000_000 {
+            if delta > MAX_FOLLOW_NS {
                 return false;
             }
             if delta > 0 {
@@ -325,6 +349,12 @@ impl PlaybackSession {
         let mut window = feed.shared.window.lock().expect("scrub window");
         let request = target.as_nanoseconds();
         if request != window.target {
+            if window
+                .preroll
+                .is_some_and(|start| request.abs_diff(start) > MAX_FOLLOW_NS as u64)
+            {
+                feed.shared.obsolete.store(true, Ordering::Relaxed);
+            }
             window.reverse = request < window.target;
             window.target = request;
             feed.shared.wake.notify_one();

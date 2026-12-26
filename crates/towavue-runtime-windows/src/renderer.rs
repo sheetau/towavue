@@ -142,7 +142,8 @@ impl GraphicsDevice {
     pub(crate) fn copy_video_surface(
         &self,
         frame: &HardwareVideoFrame,
-    ) -> Result<ID3D11Texture2D, RenderError> {
+    ) -> Result<(ID3D11Texture2D, u64), RenderError> {
+        use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_NV12, DXGI_FORMAT_P010};
         let (raw, slice) = frame
             .texture_and_slice()
             .ok_or(RenderError::InvalidHardwareFrame)?;
@@ -173,7 +174,15 @@ impl GraphicsDevice {
             // index. A null box copies the entire slice without CPU mapping or conversion.
             context.CopySubresourceRegion(&retained, 0, 0, 0, 0, source, slice, None);
             self.device.GetDeviceRemovedReason()?;
-            Ok(retained)
+            // Estimate both planes of the copied slice using the padded
+            // decoder dimensions. Driver allocation overhead is device-specific.
+            let pixels = u64::from(desc.Width) * u64::from(desc.Height);
+            let bytes = match desc.Format {
+                DXGI_FORMAT_NV12 => pixels * 3 / 2,
+                DXGI_FORMAT_P010 => pixels * 3,
+                _ => pixels * 4,
+            };
+            Ok((retained, bytes))
         }
     }
 

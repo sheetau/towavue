@@ -31,9 +31,9 @@ const tips = {
 
 // Junction depth followed by the shaft and two wings of each arrow.
 const arrows = [
-  [4.25, ["top", 6.5], ["upperLeft", 1], ["upperRight", 5.75]],
-  [-4.25, ["left", -6.5], ["upperLeft", -1], ["lowerLeft", -5.75]],
-  [0, ["lowerRight", 0.75], ["upperRight", -0.75], ["lowerLeft", -2.25]],
+  [-7.15, ["upperRight", -3], ["upperLeft", -1.57], ["top", -7.92]],
+  [-0.35, ["lowerLeft", -0.95], ["left", -4.44], ["lowerRight", 2.12]],
+  [7.87, ["top", 0.56], ["upperRight", 4.3], ["upperLeft", 3.54]],
 ];
 
 // Roll each square section around the shaft, keeping its projected width
@@ -61,8 +61,8 @@ const model = arrows.map(([depth, ...rays]) =>
   rays.map(([name, z]) => frustum([hub, hub, depth], [...tips[name], z]))
 );
 
-const pivot = 8;
-const axis = [10, -11, 8];
+const pivot = 7.6;
+const axis = [0.487, 0.624, 0.611];
 const axisLength = Math.hypot(...axis);
 const [ax, ay, az] = axis.map(component => component / axisLength);
 

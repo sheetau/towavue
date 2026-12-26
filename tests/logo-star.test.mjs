@@ -25,7 +25,7 @@ function midpoint(a, b) {
   return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 }
 
-test("the three arrows use the six favicon rays and share the diagonal wings", () => {
+test("the outer arrows overlap on the upper three rays of the favicon at rest", () => {
   // The midpoint of each short edge is the tip of one ray.
   const tips = [];
   for (let i = 4; i < coords.length; i += 6) {
@@ -39,18 +39,21 @@ test("the three arrows use the six favicon rays and share the diagonal wings", (
     return names[tips.findIndex(tip => distance(end, tip) < 1e-8)];
   }));
   assert.deepEqual(groups, [
-    ["top", "upperLeft", "upperRight"],
-    ["left", "upperLeft", "lowerLeft"],
-    ["lowerRight", "upperRight", "lowerLeft"],
+    ["upperRight", "upperLeft", "top"],
+    ["lowerLeft", "left", "lowerRight"],
+    ["top", "upperRight", "upperLeft"],
   ]);
 });
 
-test("the tilted axis reveals three separate arrows at a quarter turn", () => {
-  const arrows = projectArrows(Math.PI / 2);
+test("the middle arrow points back between two right-facing arrows at 143 degrees", () => {
+  const arrows = projectArrows(143 * Math.PI / 180);
   const heads = arrows.map(([shaft]) => midpoint(shaft[0], shaft[1]));
-  const expected = [[11.008, 10.152], [3.083, 7.742], [7.046, 8.947]];
+  const expected = [[5.495, 0.457], [6.581, 7.114], [7.894, 15.161]];
   for (const [i, head] of heads.entries()) {
     assert.ok(distance(head, expected[i]) < 0.001);
+    const [shaft] = arrows[i];
+    const tail = midpoint(shaft[4], shaft[5]);
+    assert.equal(Math.sign(head[0] - tail[0]), i === 1 ? -1 : 1);
     for (const spike of arrows[i]) {
       assert.ok(distance(midpoint(spike[0], spike[1]), head) < 1e-8);
     }

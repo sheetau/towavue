@@ -7297,6 +7297,15 @@ where
             f64::from(self.seek_step_seconds()),
             enabled,
         );
+        // Freeze the displayed preview before processing the release position.
+        if let Some(value) = value {
+            actions.push(UiAction::Seek(media_time(Duration::from_secs_f64(value))));
+        } else if drag.released
+            && let Some(pointer) = drag.position
+        {
+            let ratio = seekbar::compact_ratio(response.rect, pointer.x);
+            self.queue_video_scrub(media_time(duration.mul_f32(ratio)), actions);
+        }
         if self.media_kind == Some(MediaKind::Video)
             && let Some(pointer) = drag
                 .position
@@ -7305,14 +7314,6 @@ where
         {
             let ratio = seekbar::compact_ratio(response.rect, pointer.x);
             self.draw_seek_preview(&response, ratio, duration);
-        }
-        if let Some(value) = value {
-            actions.push(UiAction::Seek(media_time(Duration::from_secs_f64(value))));
-        } else if drag.released
-            && let Some(pointer) = drag.position
-        {
-            let ratio = seekbar::compact_ratio(response.rect, pointer.x);
-            self.queue_video_scrub(media_time(duration.mul_f32(ratio)), actions);
         }
     }
 
@@ -7606,7 +7607,7 @@ where
                         .is_some()
                     && let Some((target, released)) = result.scrub
                 {
-                    if result.scrub_original_frame {
+                    if result.scrub_original_frame && !released {
                         self.retain_native_scrub_frame();
                     }
                     if released {

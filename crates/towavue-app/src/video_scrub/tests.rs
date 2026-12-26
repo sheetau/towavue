@@ -247,7 +247,7 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
             );
             assert!(context.tessellate(output.shapes, output.pixels_per_point).iter().any(|primitive| matches!(&primitive.primitive, egui::epaint::Primitive::Mesh(mesh) if mesh.texture_id == texture_id)));
             assert_eq!(app.current_position(), frozen);
-            if cancel == 1 {
+            if cancel == 1 || (cancel == 0 && !precise) {
                 let deadline = Instant::now() + Duration::from_secs(5);
                 while app
                     .video_scrub
@@ -296,6 +296,7 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
                 frame(app, vec![egui::Event::WindowFocused(true)], false);
                 assert_eq!(app.generation, generation);
             } else {
+                let preview = app.video_scrub.as_ref().expect("drag").ready;
                 let (actions, output) = frame(
                     app,
                     vec![button(end, false), egui::Event::PointerMoved(start)],
@@ -350,6 +351,10 @@ pub(crate) fn exercise<N: Fn(AppEvent) + Send + Sync + 'static>(app: &mut Applic
                 );
                 let (actions, output) = frame(app, vec![], false);
                 assert!(actions.is_empty());
+                assert_eq!(app.video_scrub.as_ref().expect("held").ready, preview);
+                if preview.is_some() {
+                    assert_eq!(app.video_rect, Some(screen), "no stale mesh on release");
+                }
                 assert!(
                     (handle_progress(&output) - seekbar::compact_ratio(bar, handle_target)).abs()
                         < 0.00001,

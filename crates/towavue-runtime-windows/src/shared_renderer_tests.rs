@@ -519,6 +519,52 @@ fn shared_window_surfaces_preserve_live_hardware_session() {
                 pixels(&first) == middle.expect("native middle preview"),
                 "scrubbed pixels equal linear playback"
             );
+            // A release jump must keep the last preview, even after resuming
+            // audio, until the new generation supplies its first frame.
+            session.set_paused(true).expect("pause");
+            let original = session.current_video_time();
+            let preview = towavue_core::MediaTime::from_nanoseconds(100_000_000);
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while session.scrub_preview_time(preview) != Some(preview) {
+                assert!(Instant::now() < deadline, "reverse preview");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            first.clear([0., 0., 0., 1.]).expect("clear");
+            assert!(
+                session
+                    .draw_scrub_frame(preview, &mut first, rect, uv, None)
+                    .expect("preview")
+            );
+            let last = pixels(&first);
+            session
+                .seek(towavue_core::MediaTime::from_nanoseconds(700_000_000))
+                .expect("release");
+            for paused in [true, false] {
+                session.set_paused(paused).expect("resume state");
+                assert!(session.video_refresh_pending());
+                assert_eq!(session.current_video_time(), original);
+                first.clear([0., 0., 0., 1.]).expect("clear");
+                assert!(
+                    session
+                        .draw_scrub_frame(preview, &mut first, rect, uv, None)
+                        .expect("held preview")
+                );
+                assert!(
+                    pixels(&first) == last,
+                    "release changed the displayed pixels"
+                );
+            }
+            while session.pending_video_time().is_none() {
+                assert!(Instant::now() < deadline, "release target");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(session.advance_pending());
+            assert!(!session.video_refresh_pending());
+            assert!(
+                !session
+                    .draw_scrub_frame(preview, &mut first, rect, uv, None)
+                    .expect("retired preview")
+            );
             drop(session);
             first.release_surface();
             self.completed = true;

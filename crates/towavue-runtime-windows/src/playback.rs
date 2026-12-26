@@ -174,6 +174,9 @@ pub struct PlaybackSession {
     // ready frames here. Normal playback consumes them in the original order.
     scrub_ahead: VecDeque<QueuedVideoFrame>,
     scrub_feed: Option<scrub::Feed>,
+    scrub_selection: Option<MediaTime>,
+    // Presentation only. Never replace the transport frame used for export.
+    scrub_hold: Option<PresentationFrame>,
     current_video: Option<PresentationFrame>,
     // Updated together in advance_pending; retaining the current pixels keeps this
     // original PTS even when their presentation time has been retimed by edits.
@@ -553,6 +556,8 @@ impl PlaybackSession {
             pending_video: None,
             scrub_ahead: VecDeque::new(),
             scrub_feed: None,
+            scrub_selection: None,
+            scrub_hold: None,
             current_video: None,
             current_video_source_time: MediaTime::ZERO,
             current_video_source: None,
@@ -640,17 +645,19 @@ impl PlaybackSession {
             Some(&self.path),
             [0, target.as_nanoseconds() as u64, 0],
         );
-        // A same-device re-prime keeps only the displayed frame until advance_pending.
+        // Keep the transport frame and any distinct displayed scrub preview
+        // across a same-device re-prime until advance_pending.
         // Its owned AVFrame/texture or RGBA buffer remains valid while the worker stops;
         // do not copy pixels or treat this old frame as the new generation's seek result.
-        let held = if self
+        let (held, preview) = if self
             .timeline
             .as_ref()
             .is_some_and(|plan| plan.spans().is_empty())
         {
-            None
+            (None, None)
         } else {
-            self.current_video.take()
+            let preview = self.take_scrub_preview();
+            (self.current_video.take(), preview)
         };
         let next_generation = self.generation.next();
         let next_target = self
@@ -669,6 +676,7 @@ impl PlaybackSession {
             .then_some((next_target, next_generation));
         self.stop_pipeline_for_seek(reprime);
         self.current_video = held;
+        self.scrub_hold = preview;
         #[cfg(feature = "presentation-verification")]
         crate::record_burst(
             crate::BurstEvent::PlaybackSeekStage,
@@ -1360,6 +1368,7 @@ impl PlaybackSession {
         self.video_cancel.store(true, Ordering::Relaxed);
         self.pending_video.take();
         self.scrub_ahead.clear();
+        self.scrub_hold = None;
         self.end_scrub_preview();
         if !retain_frame {
             self.current_video.take();
@@ -1518,6 +1527,7 @@ impl PlaybackSession {
                 self.video_generation.value(),
             ],
         );
+        self.scrub_hold = None;
         self.current_video = Some(queued.frame);
         self.current_video_source_time = queued.source_time;
         self.current_video_source = queued.source;
@@ -1650,22 +1660,25 @@ impl PlaybackSession {
         uv: [towavue_core::UnitPoint; 4],
         operations: Option<&[towavue_core::EditOperation]>,
     ) -> Result<bool, RenderError> {
-        if !self.paused || self.video_refresh_pending {
+        if self.current_video.is_none() || (!self.paused && !self.video_refresh_pending) {
             return Ok(false);
         }
-        let frame = self
-            .current_video
-            .iter()
-            .chain(
-                self.pending_video
-                    .iter()
-                    .chain(&self.scrub_ahead)
-                    .map(|q| &q.frame),
-            )
-            .find(|f| f.presentation_time() == time && self.matches_current_geometry(f));
-        if self.current_video.is_none() {
-            return Ok(false);
-        }
+        let frame = if self.video_refresh_pending {
+            self.scrub_hold
+                .as_ref()
+                .or(self.current_video.as_ref())
+                .filter(|frame| frame.presentation_time() == time)
+        } else {
+            self.current_video
+                .iter()
+                .chain(
+                    self.pending_video
+                        .iter()
+                        .chain(&self.scrub_ahead)
+                        .map(|q| &q.frame),
+                )
+                .find(|f| f.presentation_time() == time && self.matches_current_geometry(f))
+        };
         let plan = operations
             .map(|ops| {
                 let (w, h, aspect) = self.video_geometry().expect("matching frame");
@@ -2180,8 +2193,20 @@ mod tests {
             assert_eq!(session.pending_video_time(), Some(next));
             assert_eq!(session.generation(), generation);
         }
-        session.suspend_for_file_operation(MediaTime::ZERO);
+        // Switch from the independent decoder back to the playback FIFO.
+        assert_eq!(session.scrub_preview_time(next), Some(next));
+        session.seek(MediaTime::ZERO).expect("release on original");
+        assert_eq!(
+            session
+                .scrub_hold
+                .as_ref()
+                .map(PresentationFrame::presentation_time),
+            Some(next)
+        );
+        assert_eq!(session.current_video_time(), Some(MediaTime::ZERO));
         assert!(session.scrub_feed.is_none());
+        session.suspend_for_file_operation(MediaTime::ZERO);
+        assert!(session.scrub_hold.is_none());
         assert_eq!(session.video_geometry(), geometry);
         let held = session.current_video_snapshot().expect("held frame");
         assert_eq!(held.source_time(), snapshot.source_time());

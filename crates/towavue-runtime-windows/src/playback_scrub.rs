@@ -265,7 +265,38 @@ impl Shared {
 }
 
 impl PlaybackSession {
+    // Called only when a seek is about to discard both queues. Move the
+    // selected surface before stopping the feed, without copying its pixels.
+    pub(super) fn take_scrub_preview(&mut self) -> Option<PresentationFrame> {
+        let time = self.scrub_selection.take()?;
+        if self.current_video_time()? == time {
+            return None;
+        }
+        let matches = |q: &QueuedVideoFrame| {
+            q.frame.presentation_time() == time && self.matches_current_geometry(&q.frame)
+        };
+        if self.pending_video.as_ref().is_some_and(matches) {
+            return self.pending_video.take().map(|q| q.frame);
+        }
+        if let Some(index) = self.scrub_ahead.iter().position(matches) {
+            return self.scrub_ahead.remove(index).map(|q| q.frame);
+        }
+        let mut window = self
+            .scrub_feed
+            .as_ref()?
+            .shared
+            .window
+            .lock()
+            .expect("scrub window");
+        let index = window
+            .frames
+            .iter()
+            .position(|f| f.presentation_time() == time)?;
+        window.frames.remove(index)
+    }
+
     pub fn end_scrub_preview(&mut self) {
+        self.scrub_selection = None;
         if let Some(feed) = self.scrub_feed.take() {
             feed.stop();
         }
@@ -274,6 +305,11 @@ impl PlaybackSession {
     /// Prefer already decoded playback pixels. A single lazy feed follows
     /// requests outside that small window without consuming the playback FIFO.
     pub fn scrub_preview_time(&mut self, target: MediaTime) -> Option<MediaTime> {
+        self.scrub_selection = self.select_scrub_preview(target);
+        self.scrub_selection
+    }
+
+    fn select_scrub_preview(&mut self, target: MediaTime) -> Option<MediaTime> {
         if !self.paused || self.video_refresh_pending || self.current_video.is_none() {
             return None;
         }

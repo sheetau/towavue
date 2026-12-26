@@ -311,7 +311,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             return;
         }
         scrub.was_playing = false;
-        scrub.ready = None;
+        // Keep the last native selection or cached mesh until advance_pending.
+        if scrub.ready.is_some() {
+            scrub.sample = None;
+        }
         scrub.phase = Phase::AwaitingFrame;
         self.video_scrub = Some(scrub);
     }

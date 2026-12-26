@@ -13,7 +13,7 @@ mod language_tests;
 mod numeric;
 pub(crate) mod order;
 pub(crate) mod pins;
-pub(crate) use numeric::SeekSettings;
+pub(crate) use numeric::{SeekSettings, numeric_drag};
 pub(crate) use order::{ORDER_DIRECTIONS, order_keys, order_label};
 mod sizing;
 mod subtitles;

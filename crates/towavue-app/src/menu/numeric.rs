@@ -71,6 +71,14 @@ pub(super) fn row_width(ui: &egui::Ui, title: Text, sample: &str) -> f32 {
         + 12.0
 }
 
+// Ancestor menus handle hover before the numeric row runs. Identify its
+// drag from the previous press, including the pass that ends the drag.
+pub(crate) fn numeric_drag(ctx: &egui::Context) -> Option<egui::Id> {
+    let id = ctx.dragged_id().or_else(|| ctx.drag_stopped_id())?;
+    ctx.data(|data| data.get_temp::<egui::Id>(egui::Id::new("menu-number-press")))
+        .filter(|pressed| *pressed == id)
+}
+
 /// Keep the entire row as one hit target in both drag and text modes.
 pub(super) fn row(
     ui: &mut egui::Ui,
@@ -107,6 +115,9 @@ pub(super) fn row(
             )
         })
         .inner;
+    if response.is_pointer_button_down_on() {
+        ui.data_mut(|data| data.insert_temp(egui::Id::new("menu-number-press"), response.id));
+    }
     ui.ctx()
         .accesskit_node_builder(response.id, |node| node.set_label(name));
     response
@@ -210,6 +221,7 @@ mod tests {
     fn seek_submenus_drag_the_live_setting_without_dispatching_a_palette_command() {
         for (label, field, initial, expected, moves) in [
             ("Seek interval", Field::SeekStep, 5, 23, &[90.][..]),
+            ("Seek interval", Field::SeekStep, 5, 23, &[20., 90.][..]),
             (
                 "Seek interval",
                 Field::SeekStep,
@@ -276,17 +288,21 @@ mod tests {
             for _ in 0..4 {
                 frame(vec![]);
             }
-            let row = frame(vec![])
-                .nodes
-                .iter()
-                .find(|(_, node)| {
-                    node.label()
-                        .is_some_and(|v| v.trim_end_matches('⏵').trim() == label)
-                })
-                .unwrap_or_else(|| panic!("missing {label}"))
-                .1
-                .bounds()
-                .expect("parent row");
+            let parents = frame(vec![]);
+            let bounds = |label: &str| {
+                parents
+                    .nodes
+                    .iter()
+                    .find(|(_, node)| {
+                        node.label()
+                            .is_some_and(|v| v.trim_end_matches('⏵').trim() == label)
+                    })
+                    .unwrap_or_else(|| panic!("missing {label}"))
+                    .1
+                    .bounds()
+                    .expect("parent row")
+            };
+            let row = bounds(label);
             let hover = egui::pos2(
                 ((row.x0 + row.x1) * 0.5) as f32,
                 ((row.y0 + row.y1) * 0.5) as f32,
@@ -313,7 +329,38 @@ mod tests {
             for &x in moves {
                 frame(vec![egui::Event::PointerMoved(start + egui::vec2(x, 0.0))]);
             }
-            frame(vec![button(start + egui::vec2(90.0, 0.0), false)]);
+            let end = start + egui::vec2(90.0, 0.0);
+            frame(vec![button(end, false)]);
+            if label == "Seek interval" && moves.len() == 2 {
+                let sibling = bounds("Long seek multiplier");
+                let across = egui::pos2(
+                    ((sibling.x0 + sibling.x1) * 0.5) as f32,
+                    ((sibling.y0 + sibling.y1) * 0.5) as f32,
+                );
+                frame(vec![button(end, true)]);
+                frame(vec![egui::Event::PointerMoved(across)]);
+                for _ in 0..5 {
+                    let tree = frame(vec![]);
+                    assert!(
+                        tree.nodes.iter().any(|(_, node)| {
+                            node.numeric_value().is_some() && node.label() == Some(label)
+                        }),
+                        "drag must keep the original editor open over its sibling"
+                    );
+                }
+                frame(vec![button(across, false)]);
+                for _ in 0..5 {
+                    frame(vec![]);
+                }
+                assert!(
+                    frame(vec![]).nodes.iter().any(|(_, node)| {
+                        node.numeric_value().is_some()
+                            && node.label() == Some("Long seek multiplier")
+                    }),
+                    "hover resumes after release"
+                );
+                continue;
+            }
             assert_eq!(
                 data.seek.change,
                 Some((field, expected)),

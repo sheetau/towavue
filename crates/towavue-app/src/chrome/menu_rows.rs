@@ -21,8 +21,12 @@ pub(super) fn highlighted<'a>(
     rows: &'a [Response],
     fallback: Option<egui::Id>,
 ) -> Option<&'a Response> {
+    let drag = crate::menu::numeric_drag(ui.ctx());
     rows.iter()
         .find(|row| {
+            if let Some(id) = drag {
+                return row.id == id;
+            }
             row.enabled()
                 && row.contains_pointer()
                 && ui

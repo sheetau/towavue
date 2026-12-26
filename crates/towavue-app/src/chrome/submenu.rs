@@ -75,7 +75,8 @@ pub fn submenu<R>(
     let hover = ui
         .ctx()
         .pointer_hover_pos()
-        .or_else(|| crate::file_drop::transfer::pointer(ui.ctx()));
+        .or_else(|| crate::file_drop::transfer::pointer(ui.ctx()))
+        .filter(|_| crate::menu::numeric_drag(ui.ctx()).is_none());
     let hovered = hover.is_some_and(|pos| {
         button
             .rect

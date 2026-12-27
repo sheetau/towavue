@@ -17,6 +17,8 @@ fn focus_search_routes_to_the_active_view_and_opens_closed_thumbnail_view() {
     let frame = |app: &mut Application<_>| {
         crate::audio_export::tests::frame(app, egui::vec2(900.0, 650.0), vec![])
     };
+    app.gallery_paths.push(root.join("source.png"));
+    app.gallery_listing.invalidate();
     for view in 0..3 {
         match view {
             1 => app.dispatch(CommandId::OpenKeyboardSettings),

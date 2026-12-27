@@ -2964,10 +2964,11 @@ mod tests {
         app.path = None;
         app.media_kind = None;
         assert!(app.gallery_active());
-        assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::Visible);
+        assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::Paused);
         app.gallery_paths = (0..100)
             .map(|index| root.join(format!("card-{index}.png")))
             .collect();
+        assert!(app.gallery_preparation_policy(&context) == PreparationPolicy::Visible);
         let draw = |app: &mut crate::Application<_>| {
             let _ = context.run_ui(
                 egui::RawInput {

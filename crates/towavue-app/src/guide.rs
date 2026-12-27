@@ -1,717 +1,275 @@
+//! The empty Gallery and Help share one non-modal, scrollable surface.
 use super::*;
 use crate::localization::{Language, Text};
 use crate::palette::Keycaps;
+use crate::scroll_style::ScrollAreaStyle;
+use egui::{Rect, Ui, Vec2, vec2};
 
-pub(super) struct Guide {
-    marker: Option<PathBuf>,
-    language: Language,
-    pages: [Page; 5],
-    page: usize,
-    body_size: std::cell::Cell<Option<(f32, f32, f32)>>,
-}
+const START: [CommandId; 4] = [
+    CommandId::OpenFile,
+    CommandId::OpenFolder,
+    CommandId::OpenReference,
+    CommandId::ToggleCommandPalette,
+];
+const SECTION_GAP: f32 = 30.;
+const INSET: f32 = chrome::ITEM_PADDING as f32;
+const ROW: f32 = chrome::CONTROL_HEIGHT;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Action {
-    Back,
-    Next,
-    Close,
-    Interrupted,
-}
-
-struct Page {
-    title: String,
-    heading: &'static str,
-    rows: Vec<Row>,
-}
-
-impl Page {
-    fn show_body(&self, ui: &mut egui::Ui) {
-        const HEADING_SIZE: f32 = 16.0;
-        let mut heading = ui.painter().layout(
-            self.heading.to_owned(),
-            egui::FontId::proportional(HEADING_SIZE),
-            chrome::FOREGROUND,
-            ui.available_width(),
-        );
-        if ui.is_visible() {
-            chrome::embolden_foreground(&mut heading, HEADING_SIZE);
-        }
-        ui.add(egui::Label::new(heading));
-        chrome::modal_group_gap(ui);
-        for row in &self.rows {
-            row.show(ui);
-        }
-    }
-}
-
-struct Row {
-    shortcut: String,
-    body: &'static str,
-}
-
-impl Row {
-    fn text(body: &'static str) -> Self {
-        Self {
-            shortcut: String::new(),
-            body,
-        }
-    }
-
-    fn show(&self, ui: &mut egui::Ui) {
-        let width = ui.available_width();
-        let padding = f32::from(chrome::PADDING);
-        let label = |ui: &mut egui::Ui, text: &str| {
-            ui.add(egui::Label::new(egui::RichText::new(text).color(chrome::MUTED)).wrap());
-        };
-        if self.shortcut.is_empty() {
-            ui.add_space(3.0);
-            label(ui, self.body);
-            ui.add_space(3.0);
-            return;
-        }
-        // Menu paths are ordinary text. Never draw them as keyboard chords.
-        let keys = Keycaps::new(ui, &self.shortcut, true);
-        if self.shortcut.contains(" > ") || keys.width() > width {
-            label(ui, &self.shortcut);
-            if !self.body.is_empty() {
-                label(ui, self.body);
-            }
-            return;
-        }
-        let inline = !self.body.is_empty() && width >= keys.width() + 100.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = padding * 2.0;
-            let (rect, response) = ui.allocate_exact_size(
-                egui::vec2(keys.width(), chrome::CONTROL_HEIGHT),
-                egui::Sense::hover(),
-            );
-            response.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &self.shortcut)
-            });
-            keys.paint(ui, rect, true);
-            if inline {
-                label(ui, self.body);
-            }
-        });
-        if !inline && !self.body.is_empty() {
-            label(ui, self.body);
-        }
-    }
-}
-
-// This rollout also introduces the guide to existing users. Keep the same
-// marker on later updates. A development preview must not consume a release.
-pub(super) fn marker(root: &Path, executable: &Path) -> PathBuf {
-    let profile = executable.parent();
-    let development = profile
-        .and_then(Path::file_name)
-        .is_some_and(|name| name == "release" || name == "debug")
-        && profile
-            .and_then(Path::parent)
-            .and_then(Path::file_name)
-            .is_some_and(|name| name == "target");
-    root.join("towavue").join(if development {
-        "welcome-dev-v2.seen"
-    } else {
-        "welcome-v1.seen"
-    })
-}
-
-fn pages(language: Language, bindings: &ShortcutBindings) -> [Page; 5] {
+fn tips(bindings: &ShortcutBindings) -> [(Text, String, bool); 12] {
     use CommandId::*;
-    let t = |text: Text| text.in_language(language);
-    let key = |id: CommandId| {
+    let key = |id| {
         bindings
             .get(id)
             .map(ToString::to_string)
-            .unwrap_or_else(|| {
-                let menu = match id {
-                    OpenFile | GoToFile | OpenGallery | OpenReference => Text::File,
-                    _ => Text::MenuView,
-                };
-                format!(
-                    "{} > {}",
-                    t(menu),
-                    t(towavue_core::localization::command_text(id))
-                )
-            })
+            .unwrap_or_default()
     };
-    let line = |id, label| Row {
-        shortcut: key(id),
-        body: if bindings.get(id).is_none() && label == towavue_core::localization::command_text(id)
-        {
-            ""
-        } else {
-            t(label)
-        },
+    let pair = |a, b| match (bindings.get(a), bindings.get(b)) {
+        (Some(a), Some(b)) => format!("{a} / {b}"),
+        _ => String::new(),
     };
-    let pair = |a, b| format!("{} / {}", key(a), key(b));
+    let has = |id, name: &str| bindings.all(id).iter().any(|s| s.to_string() == name);
     let mut images = pair(PreviousImage, NextImage);
-    let has = |id, name: &str| {
-        bindings
-            .all(id)
-            .iter()
-            .any(|binding| binding.to_string() == name)
-    };
     if has(PreviousImage, "A") && has(NextImage, "D") && images != "A / D" {
-        images.push_str(" / A / D");
+        if !images.is_empty() {
+            images.push_str(" / ");
+        }
+        images.push_str("A / D");
     }
     let video = if has(TogglePause, "Space") {
         Text::GuideVideo
     } else {
         Text::GuideVideoMouse
     };
-    let mut recent = line(GoToFile, Text::GuideRecent);
-    if !bindings.all(GoToFile).is_empty() {
-        recent.shortcut = bindings
-            .all(GoToFile)
-            .iter()
-            .map(ToString::to_string)
-            .collect::<Vec<_>>()
-            .join(" / ");
-    }
-    let rows = [
+    [
         (
-            Text::GuideFind,
-            vec![
-                Row {
-                    shortcut: key(ToggleCommandPalette),
-                    body: "",
-                },
-                Row::text(t(Text::GuideFindText)),
-                Row::text(t(Text::GuideCustomize)),
-            ],
+            Text::CommandGoToFile,
+            bindings.label(GoToFile, CommandContext::default()),
+            false,
         ),
-        (
-            Text::GuideOpen,
-            vec![
-                line(OpenFile, Text::CommandOpenFile),
-                recent,
-                Row::text(t(Text::GuideFilters)),
-            ],
-        ),
-        (
-            Text::GuideNavigate,
-            vec![
-                Row {
-                    shortcut: pair(PreviousMedia, NextMedia),
-                    body: t(Text::GuideAll),
-                },
-                Row {
-                    shortcut: pair(PreviousSameKind, NextSameKind),
-                    body: t(Text::GuideKind),
-                },
-                Row {
-                    shortcut: images,
-                    body: t(Text::GuideImages),
-                },
-                line(ToggleFilmstrip, Text::GuideFilmstrip),
-                Row::text(t(Text::GuideDrag)),
-            ],
-        ),
-        (
-            Text::GuideTools,
-            vec![
-                line(OpenGallery, Text::GuideGallery),
-                line(ToggleFolderView, Text::GuideFolderView),
-                line(ToggleGalleryView, Text::GuideGalleryView),
-                line(ToggleReadingMode, Text::GuideReading),
-                line(ToggleTimeline, Text::GuideTimeline),
-                Row::text(t(video)),
-            ],
-        ),
-        (
-            Text::Reference,
-            vec![
-                line(OpenReference, Text::NewReference),
-                Row::text(t(Text::GuideReference)),
-                Row::text(t(Text::GuideReferenceSave)),
-            ],
-        ),
-    ];
-    let count = rows.len();
-    let mut page = 0;
-    rows.map(|(heading, rows)| {
-        page += 1;
-        Page {
-            title: format!("{} · {page}/{count}", t(Text::CommandWelcome)),
-            heading: t(heading),
-            rows,
-        }
-    })
+        (Text::GuideFilters, String::new(), false),
+        (Text::GuideAll, pair(PreviousMedia, NextMedia), true),
+        (Text::GuideImages, images, false),
+        (Text::GuideKind, pair(PreviousSameKind, NextSameKind), false),
+        (Text::GuideFilmstrip, key(ToggleFilmstrip), false),
+        (Text::GuideGallery, key(OpenGallery), true),
+        (Text::GuideFolderView, key(ToggleFolderView), false),
+        (Text::GuideGalleryView, key(ToggleGalleryView), false),
+        (Text::GuideReading, key(ToggleReadingMode), false),
+        (Text::GuideTimeline, key(ToggleTimeline), false),
+        (video, String::new(), true),
+    ]
 }
 
-impl Guide {
-    fn body_height(&self, ui: &mut egui::Ui) -> f32 {
-        let width = ui.available_width();
-        let density = ui.ctx().pixels_per_point();
-        if let Some((w, d, height)) = self.body_size.get()
-            && w == width
-            && d == density
-        {
-            return height;
-        }
-        // Measure with the actual row widgets and current bindings. Keep
-        // inactive pages out of the visible and accessible widget trees.
-        let mut height = 0.0_f32;
-        for (index, page) in self.pages.iter().enumerate() {
-            let mut measure = ui.new_child(
+fn brand(ui: &mut Ui, rect: Rect) {
+    let title = ui.painter().layout_no_wrap(
+        "Welcome to towavue".into(),
+        egui::FontId::proportional(chrome::TEXT_LG),
+        chrome::FOREGROUND,
+    );
+    let tagline = egui::WidgetText::from(
+        egui::RichText::new("Ahead of every frame")
+            .italics()
+            .size(chrome::TEXT_SM)
+            .color(chrome::MUTED),
+    )
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Extend),
+        f32::INFINITY,
+        egui::TextStyle::Body,
+    );
+    let center = rect.center();
+    let left = center.x - (50. + title.size().x.max(tagline.size().x)) * 0.5;
+    let logo = Rect::from_min_size(egui::pos2(left, rect.top()), Vec2::splat(40.));
+    chrome::sized_logo(ui, logo, None, false, 32.);
+    let top = center.y - (title.size().y + 5. + tagline.size().y) * 0.5;
+    let origin = egui::pos2(logo.right() + 10., top);
+    ui.painter().galley(
+        origin + vec2(0., title.size().y + 5.),
+        tagline,
+        chrome::MUTED,
+    );
+    ui.painter().galley(origin, title, chrome::FOREGROUND);
+}
+
+pub(super) fn show(
+    ui: &mut Ui,
+    language: Language,
+    bindings: &ShortcutBindings,
+    enabled: bool,
+) -> Option<CommandId> {
+    let viewport = ui.available_rect_before_wrap();
+    let width = (viewport.width() - 24.).clamp(1., 390.);
+    let inner = (width - 2. * INSET).max(1.);
+    let mut height =
+        40. + SECTION_GAP * 2. + (ROW + 5.) * 2. + START.len() as f32 * (ROW + chrome::ITEM_GAP)
+            - chrome::ITEM_GAP;
+    // Measure wrapped tips once so even translated or remapped rows center
+    // on the first frame and can scroll all the way to the bottom.
+    let tips = tips(bindings).map(|(label, binding, group)| {
+        let mut caps = Keycaps::new(ui, &binding, false);
+        let elided = caps.fit_row(ui, inner, false);
+        let label = label.in_language(language);
+        let text = ui.painter().layout(
+            label.into(),
+            egui::FontId::proportional(chrome::TEXT_MD),
+            chrome::MUTED,
+            (inner - caps.width() - 5.).max(1.),
+        );
+        let gap = if group { 14. } else { chrome::ITEM_GAP };
+        let h = (text.size().y + 6.).max(ROW);
+        height += h + gap;
+        (text, caps, label, binding, elided, gap, h)
+    });
+    height -= chrome::ITEM_GAP;
+    let margin = ((viewport.height() - height) * 0.5).max(SECTION_GAP);
+    // Inset the bar's hit region along with the painted track. Keep the page
+    // centered and its scroll range relative to the full media viewport.
+    let track = crate::image_scroll::bar_track(viewport, 1, ui.spacing().scroll.bar_width);
+    let overflow = (height + 2. * margin - viewport.height()).max(0.);
+    let mut host = ui.new_child(
+        egui::UiBuilder::new()
+            .max_rect(track)
+            .id_salt("gallery-guide"),
+    );
+    host.shrink_clip_rect(viewport);
+    let host_clip = host.clip_rect();
+    if !enabled {
+        let opacity = host.opacity();
+        host.disable();
+        host.set_opacity(opacity);
+    }
+    host.style_mut().animation_time = 0.;
+    host.spacing_mut().scroll.floating = true;
+    host.spacing_mut().scroll.floating_allocated_width = 0.;
+    const SALT: &str = "guide-scroll";
+    let mut scroll = egui::ScrollArea::vertical()
+        .id_salt(SALT)
+        .auto_shrink([false, false])
+        .min_scrolled_height(0.)
+        .content_margin(0)
+        .animated(false)
+        .scroll_source(egui::scroll_area::ScrollSource::SCROLL_BAR);
+    let frame = ui.ctx().cumulative_frame_nr();
+    let stamp = host.id().with("last-guide-frame");
+    let previous = ui.data_mut(|data| {
+        let previous = data.get_temp::<u64>(stamp);
+        data.insert_temp(stamp, frame);
+        previous
+    });
+    // Leave the scroll area's stored position intact while another tab is active.
+    if previous != Some(frame) && enabled && overflow > 0. {
+        // Apply the wheel once, even if egui discards and repeats this pass.
+        let id = host.make_persistent_id(egui::IdSalt::new(SALT));
+        let offset =
+            crate::list_navigation::unfocused_scroll(&host, SALT, ROW).unwrap_or_else(|| {
+                egui::scroll_area::State::load(ui.ctx(), id)
+                    .unwrap_or_default()
+                    .offset
+                    .y
+            });
+        let wheel = crate::wheel_input::direct_scroll_distances(&host, viewport, enabled)
+            .map_or(0., |events| events.sum::<f32>());
+        scroll = scroll.vertical_scroll_offset((offset + wheel).clamp(0., overflow));
+    }
+    scroll
+        .show_styled(&mut host, |ui| {
+            ui.set_clip_rect(host_clip);
+            let (_, area) = ui.allocate_space(vec2(track.width(), track.height() + overflow));
+            let top = area.top() - track.top() + viewport.top() + margin;
+            let body = Rect::from_min_size(
+                egui::pos2(viewport.center().x - width * 0.5, top),
+                vec2(width, height),
+            );
+            let mut content = ui.new_child(
                 egui::UiBuilder::new()
-                    .id_salt(("guide-measure", index))
-                    .invisible(),
+                    .max_rect(body)
+                    .layout(egui::Layout::top_down(egui::Align::Min)),
             );
-            measure.set_width(width);
-            measure
-                .ctx()
-                .accesskit_node_builder(measure.unique_id(), |node| node.set_hidden());
-            page.show_body(&mut measure);
-            height = height.max(measure.min_size().y);
-        }
-        if !ui.is_sizing_pass() {
-            self.body_size.set(Some((width, density, height)));
-        }
-        height
-    }
-
-    pub(super) fn show(&self, context: &egui::Context) -> Option<Action> {
-        let page = &self.pages[self.page];
-        let last = self.page + 1 == self.pages.len();
-        let labels = [
-            Text::GuideBack,
-            if last {
-                Text::GuideFinish
-            } else {
-                Text::GuideNext
-            },
-        ]
-        .map(|text| text.in_language(self.language));
-        let mut action = None;
-        let id = egui::Id::new("getting-started");
-        let modal = chrome::modal(context, id, false).show(context, |ui| {
-            // Both action labels share one slot, including when the footer wraps.
-            let mut reserved = labels;
-            let advance =
-                [Text::GuideNext, Text::GuideFinish].map(|t| t.in_language(self.language));
-            let width = |label: &str| {
-                ui.painter()
-                    .layout_no_wrap(
-                        label.into(),
-                        egui::FontId::proportional(chrome::TEXT_MD),
-                        chrome::MUTED,
-                    )
-                    .size()
-                    .x
+            let ui = &mut content;
+            ui.spacing_mut().item_spacing.y = chrome::ITEM_GAP;
+            let (_, logo) = ui.allocate_space(vec2(width, 40.));
+            brand(ui, logo);
+            let heading = |ui: &mut Ui, title: Text| {
+                ui.add_space(SECTION_GAP - chrome::ITEM_GAP);
+                let (_, rect) = ui.allocate_space(vec2(width, ROW));
+                let mut label =
+                    ui.new_child(egui::UiBuilder::new().max_rect(
+                        rect.with_min_x(rect.left() + INSET - f32::from(chrome::PADDING)),
+                    ));
+                chrome::modal_heading(
+                    &mut label,
+                    title.in_language(language),
+                    egui::TextWrapMode::Truncate,
+                );
+                ui.add_space(5. - chrome::ITEM_GAP);
             };
-            reserved[1] = if width(advance[0]) > width(advance[1]) {
-                advance[0]
-            } else {
-                advance[1]
-            };
-            let titles = self.pages.each_ref().map(|page| page.title.as_str());
-            chrome::paged_modal_body(ui, &page.title, &titles, &reserved, |ui| {
-                // Keep the reference line lengths with the shared modal type size.
-                ui.set_width(ui.available_width().min(30.0 * chrome::TEXT_MD));
-                egui::Frame::NONE
-                    .inner_margin(egui::Margin::symmetric(chrome::PADDING, 0))
-                    .show(ui, |ui| {
-                        let height = self.body_height(ui);
-                        // Keep fractional glyph extents inside one shared page slot.
-                        let (slot, _) = ui.allocate_exact_size(
-                            egui::vec2(ui.available_width(), height),
-                            egui::Sense::hover(),
-                        );
-                        page.show_body(&mut ui.new_child(egui::UiBuilder::new().max_rect(slot)));
-                    });
-            });
-            let buttons = chrome::actions_with_emphasis(
-                ui,
-                &[(labels[0], self.page > 0), (labels[1], true)],
-                Some((1, reserved[1])),
-            );
-            if buttons[0].clicked() {
-                action = Some(Action::Back);
-            } else if buttons[1].clicked() {
-                action = Some(Action::Next);
-            }
-        });
-        if modal.is_top_modal && !modal.any_popup_open && action.is_none() {
-            context.input_mut(|input| {
-                if input.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
-                    action = Some(Action::Close);
-                } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                    action = Some(Action::Next);
+            heading(ui, Text::GuideFinish);
+            let mut command = None;
+            for id in START {
+                let label = towavue_core::localization::command_text(id).in_language(language);
+                let binding = bindings.label(id, CommandContext::default());
+                if crate::reference::command_row(ui, width, label, &binding).clicked() {
+                    command = Some(id);
                 }
-            });
-        }
-        action
-    }
+            }
+            heading(ui, Text::GuideTools);
+            for (text, caps, label, binding, elided, gap, h) in tips {
+                ui.add_space(gap - chrome::ITEM_GAP);
+                let (rect, response) = ui.allocate_exact_size(vec2(width, h), egui::Sense::hover());
+                let rect = rect.shrink2(vec2(INSET, 0.));
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(
+                        egui::WidgetType::Label,
+                        true,
+                        crate::hover_help::shortcut(label, &binding),
+                    )
+                });
+                if elided {
+                    response.on_hover_text(crate::hover_help::shortcut(label, &binding));
+                }
+                ui.painter().galley(
+                    rect.left_center() - vec2(0., text.size().y * 0.5),
+                    text,
+                    chrome::MUTED,
+                );
+                caps.paint(ui, rect, false);
+            }
+            command
+        })
+        .inner
 }
 
-impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
-    pub(super) fn open_guide(&mut self, marker: Option<PathBuf>) {
-        if self.modal_input_blocked() {
-            return;
-        }
-        let language = self.language();
-        self.guide = Some(Guide {
-            marker,
-            language,
-            body_size: Default::default(),
-            pages: pages(language, &self.shortcuts),
-            page: 0,
-        });
-        self.request_redraw();
-    }
-
-    pub(super) fn guide_action(&mut self, action: Action) {
-        let Some(guide) = self.guide.as_mut() else {
-            return;
-        };
-        match action {
-            Action::Back => guide.page = guide.page.saturating_sub(1),
-            Action::Next if guide.page + 1 < guide.pages.len() => guide.page += 1,
-            _ => {
-                let marker = guide.marker.take();
-                self.guide = None;
-                self.refresh_pointer_position();
-                if action != Action::Interrupted
-                    && let Some(path) = marker
-                    && let Some(parent) = path.parent()
-                    && let Err(error) = std::fs::create_dir_all(parent)
-                        .and_then(|_| std::fs::File::create_new(&path))
-                    && error.kind() != std::io::ErrorKind::AlreadyExists
-                {
-                    towavue_runtime_windows::diagnostic!(
-                        "Could not record guide completion: {error}"
-                    );
-                }
-            }
-        }
-        self.request_redraw();
-    }
+pub(super) fn back_button(ui: &mut Ui, language: Language) -> bool {
+    let label = Text::GuideReturn.in_language(language);
+    let font = egui::FontId::proportional(chrome::TEXT_MD);
+    let text = ui
+        .painter()
+        .layout_no_wrap(label.into(), font, chrome::MUTED);
+    let label_x = (chrome::STATUS_BUTTON_SIZE + chrome::ICON_SIZE) * 0.5 + 2.;
+    let size = vec2(
+        (label_x + text.size().x + INSET).min(ui.available_width()),
+        ROW,
+    );
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+    });
+    let color = if response.hovered() || response.has_focus() {
+        chrome::FOREGROUND
+    } else {
+        chrome::MUTED
+    };
+    let icon = Rect::from_min_size(rect.min, Vec2::splat(chrome::STATUS_BUTTON_SIZE));
+    crate::fluent::paint(ui, icon, crate::fluent::Kind::ChevronLeft, color);
+    ui.painter_at(rect).galley_with_override_text_color(
+        rect.left_center() + vec2(label_x, -text.size().y * 0.5),
+        text,
+        color,
+    );
+    response.clicked()
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn page_text(language: Language, bindings: &ShortcutBindings) -> [(String, String); 5] {
-        pages(language, bindings).map(|page| {
-            (
-                page.title,
-                page.rows
-                    .into_iter()
-                    .flat_map(|row| [row.shortcut, row.body.to_owned()])
-                    .collect::<Vec<_>>()
-                    .join("\n"),
-            )
-        })
-    }
-
-    #[test]
-    fn guide_follows_language_and_current_shortcuts() {
-        let mut bindings = shortcuts::defaults();
-        for language in [
-            Language::English,
-            Language::Japanese,
-            Language::Russian,
-            Language::Spanish,
-        ] {
-            let guide = page_text(language, &bindings);
-            assert!(guide[0].1.contains("Ctrl+Shift+P"));
-            for token in ["Ctrl+O", "Ctrl+P / Ctrl+T", "folder:", "@"] {
-                assert!(guide[1].1.contains(token));
-            }
-            for token in ["Shift+Tab", "Ctrl+Left", "Ctrl+Right", "A / D"] {
-                assert!(guide[2].1.contains(token), "{token}: {}", guide[2].1);
-            }
-            assert!(
-                guide[2]
-                    .1
-                    .contains(Text::GuideFilmstrip.in_language(language))
-            );
-            assert!(guide[3].1.contains("Ctrl+E"));
-            assert!(guide[4].1.contains("Ctrl+N") && guide[4].1.contains(".ref"));
-            let speed = if language == Language::Japanese {
-                "2倍速"
-            } else {
-                "2×"
-            };
-            assert!(guide[3].1.contains(speed));
-            for (index, (title, _)) in guide.iter().enumerate() {
-                assert_eq!(
-                    title,
-                    &format!(
-                        "{} · {}/5",
-                        Text::CommandWelcome.in_language(language),
-                        index + 1
-                    )
-                );
-            }
-        }
-        bindings.set(CommandId::ToggleCommandPalette, "F8".parse().expect("key"));
-        bindings.remove(CommandId::TogglePause);
-        let guide = page_text(Language::Japanese, &bindings);
-        assert!(guide[0].1.starts_with("F8"));
-        assert!(!guide[3].1.contains("Space"));
-        bindings.remove(CommandId::OpenFile);
-        bindings.remove(CommandId::ToggleFolderView);
-        let guide = page_text(Language::English, &bindings);
-        assert!(!guide[2].1.contains("speed boost"));
-        assert_eq!(guide[1].1.lines().next(), Some("File > Open file"));
-        assert!(guide[3].1.contains("View > "));
-    }
-
-    #[path = "visual.rs"]
-    mod visual;
-
-    fn sample(language: Language, page: usize) -> Guide {
-        Guide {
-            marker: None,
-            language,
-            body_size: Default::default(),
-            pages: pages(language, &shortcuts::defaults()),
-            page,
-        }
-    }
-
-    #[test]
-    fn guide_buttons_keycaps_and_keyboard_follow_the_modal_style() {
-        let context = crate::fonts::test_context();
-        context.global_style_mut(chrome::style);
-        context.global_style_mut(|style| style.animation_time = 0.0);
-        context.enable_accesskit();
-        let mut time = 0.0;
-        let mut frame = |page, events| {
-            time += 0.25;
-            let mut action = None;
-            let output = context.run_ui(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(640.0, 360.0),
-                    )),
-                    events,
-                    time: Some(time),
-                    ..Default::default()
-                },
-                |_| {
-                    action = sample(Language::English, page).show(&context);
-                },
-            );
-            (output, action)
-        };
-        for _ in 0..3 {
-            frame(0, vec![]);
-        }
-        let (out, _) = frame(0, vec![]);
-        let buttons = &out
-            .platform_output
-            .accesskit_update
-            .as_ref()
-            .expect("tree")
-            .nodes;
-        let button = |label| {
-            &buttons
-                .iter()
-                .find(|(_, n)| n.label() == Some(label))
-                .expect("guide button")
-                .1
-        };
-        assert!(button("Back").is_disabled());
-        assert!(
-            !buttons
-                .iter()
-                .any(|(_, node)| node.label() == Some("Close"))
-        );
-        let bounds = button("Next").bounds().expect("bounds");
-        let point = egui::pos2(
-            ((bounds.x0 + bounds.x1) * 0.5) as f32,
-            ((bounds.y0 + bounds.y1) * 0.5) as f32,
-        );
-        let check_button = |output: &egui::FullOutput, color| {
-            let mut fills = Vec::new();
-            for shape in &output.shapes {
-                if let egui::Shape::Rect(rect) = &shape.shape
-                    && rect.rect.center().distance(point) < 1.0
-                {
-                    assert!(rect.stroke.is_empty(), "unexpected button border");
-                    fills.push(rect.fill);
-                }
-            }
-            assert_eq!(fills, [color]);
-        };
-        check_button(&out, chrome::FOREGROUND);
-        let heading = out
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.galley.text() == "Find a command" => Some(&t.galley),
-                _ => None,
-            })
-            .expect("separate page heading in its original case");
-        assert_eq!(heading.job.sections[0].format.font_id.size, 16.0);
-        let regular = context.fonts_mut(|fonts| fonts.layout_job((*heading.job).clone()));
-        assert!(heading.num_vertices > regular.num_vertices);
-        assert_eq!(
-            out.shapes
-                .iter()
-                .filter(
-                    |s| matches!(&s.shape, egui::Shape::Rect(r) if r.fill == egui::Color32::TRANSPARENT && r.stroke.color == chrome::KEYCAP_SELECTED_BORDER)
-                )
-                .count(),
-            3
-        );
-        let (over, _) = frame(0, vec![egui::Event::PointerMoved(point)]);
-        check_button(&over, chrome::MUTED);
-        let click = |pressed| egui::Event::PointerButton {
-            pos: point,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
-        check_button(&frame(0, vec![click(true)]).0, chrome::MUTED);
-        assert_eq!(frame(0, vec![click(false)]).1, Some(Action::Next));
-        for _ in 0..3 {
-            frame(1, vec![]);
-        }
-        let key = |key| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        };
-        assert_eq!(frame(1, vec![key(egui::Key::Enter)]).1, Some(Action::Next));
-        assert_eq!(
-            frame(1, vec![key(egui::Key::Escape)]).1,
-            Some(Action::Close)
-        );
-    }
-
-    #[test]
-    fn interrupted_guide_preserves_first_run_until_dismissal() {
-        let Some(root) = crate::tests::isolated_test_root(
-            "guide::tests::interrupted_guide_preserves_first_run_until_dismissal",
-        ) else {
-            return;
-        };
-        let mut app = Application::new(None, |_| {}).expect("app");
-        let marker = root.join("guide.seen");
-        app.open_guide(Some(marker.clone()));
-        assert!(app.modal_input_blocked());
-        app.handle_ui_action(UiAction::Guide(Action::Next));
-        assert_eq!(app.guide.as_ref().expect("guide").page, 1);
-        app.handle_ui_action(UiAction::Guide(Action::Back));
-        assert_eq!(app.guide.as_ref().expect("guide").page, 0);
-        app.guide_action(Action::Interrupted);
-        assert!(!app.modal_input_blocked() && !marker.exists());
-        app.open_guide(Some(marker.clone()));
-        for _ in 0..5 {
-            app.handle_ui_action(UiAction::Guide(Action::Next));
-        }
-        assert!(!app.modal_input_blocked() && marker.exists());
-        app.open_guide(None);
-        app.handle_ui_action(UiAction::Guide(Action::Close));
-        assert!(!app.modal_input_blocked());
-    }
-
-    #[test]
-    fn localized_guide_keeps_actions_inside_short_and_narrow_views() {
-        for language in [
-            Language::English,
-            Language::Japanese,
-            Language::Russian,
-            Language::Spanish,
-        ] {
-            let context = crate::fonts::test_context();
-            context.global_style_mut(chrome::style);
-            context.global_style_mut(|style| style.animation_time = 0.0);
-            for (width, height, density) in [
-                (640.0, 360.0, 1.0),
-                (640.0, 360.0, 1.25),
-                (310.0, 196.0, 1.25),
-                (230.0, 170.0, 2.0),
-            ] {
-                context.set_pixels_per_point(density);
-                let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(width, height));
-                let mut guide = sample(language, 0);
-                let mut first = None;
-                for page in [0, 1, 2, 3, 4, 2, 0] {
-                    guide.page = page;
-                    let draw = || {
-                        context.run_ui(
-                            egui::RawInput {
-                                screen_rect: Some(screen),
-                                ..Default::default()
-                            },
-                            |_| {
-                                guide.show(&context);
-                            },
-                        )
-                    };
-                    for _ in 0..3 {
-                        draw();
-                    }
-                    let out = draw();
-                    if width >= 640.0 {
-                        for shape in &out.shapes {
-                            if let egui::Shape::Rect(cap) = &shape.shape
-                                && cap.stroke.color == chrome::KEYCAP_SELECTED_BORDER
-                            {
-                                assert!(
-                                    shape.clip_rect.right() >= cap.rect.right() + 0.5 / density,
-                                    "keycap must have room for its right edge on page {page}"
-                                );
-                            }
-                        }
-                    }
-                    fn find_rect(shape: &egui::Shape, fill: egui::Color32) -> Option<egui::Rect> {
-                        match shape {
-                            egui::Shape::Rect(r) if r.fill == fill => Some(r.rect),
-                            egui::Shape::Vec(items) => {
-                                items.iter().find_map(|item| find_rect(item, fill))
-                            }
-                            _ => None,
-                        }
-                    }
-                    let rect = |color| {
-                        out.shapes
-                            .iter()
-                            .find_map(|item| find_rect(&item.shape, color))
-                            .expect("visible frame or button")
-                    };
-                    let geometry = (rect(chrome::BACKGROUND), rect(chrome::FOREGROUND));
-                    let expected = first.get_or_insert(geometry);
-                    assert_eq!(*expected, geometry, "{language:?} {page} {width}");
-                    for label in [
-                        Text::GuideBack,
-                        if page == 4 {
-                            Text::GuideFinish
-                        } else {
-                            Text::GuideNext
-                        },
-                    ] {
-                        let visible = out.shapes.iter().any(|shape| {
-                            matches!(&shape.shape, egui::Shape::Text(text)
-                                if text.galley.text() == label.in_language(language)
-                                    && screen.expand(1.0).contains_rect(text.visual_bounding_rect()))
-                        });
-                        assert!(visible, "{language:?} {page} {width} {label:?}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn local_preview_and_installed_guide_have_independent_markers() {
-        let root = Path::new("preferences");
-        let preview = marker(root, Path::new("target/release/towavue.exe"));
-        assert_eq!(preview, marker(root, Path::new("target/debug/towavue.exe")));
-        assert_ne!(
-            preview,
-            marker(root, Path::new("Programs/towavue/towavue.exe"))
-        );
-    }
-}
+mod tests;

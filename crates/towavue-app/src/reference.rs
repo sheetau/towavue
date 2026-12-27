@@ -6,6 +6,7 @@ mod arrange;
 mod crop;
 mod scene;
 mod start;
+pub(crate) use start::command_row;
 mod surface;
 #[cfg(test)]
 mod tests;

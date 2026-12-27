@@ -85,8 +85,18 @@ fn render(section: Option<Section>, size: u32) -> Option<Pixmap> {
 }
 
 pub fn logo(ui: &Ui, rect: Rect, selected: Option<Section>, highlighted: bool) {
+    sized_logo(ui, rect, selected, highlighted, ICON_SIZE);
+}
+
+pub(crate) fn sized_logo(
+    ui: &Ui,
+    rect: Rect,
+    selected: Option<Section>,
+    highlighted: bool,
+    points: f32,
+) {
     let density = ui.ctx().pixels_per_point();
-    let size = (ICON_SIZE * density).round().clamp(1.0, 256.0) as u32;
+    let size = (points * density).round().clamp(1.0, 256.0) as u32;
     let origin = (rect.center() * density - Vec2::splat(size as f32 * 0.5)).round() / density;
     let bounds = Rect::from_min_size(origin, Vec2::splat(size as f32 / density));
     let base = if selected.is_some() {

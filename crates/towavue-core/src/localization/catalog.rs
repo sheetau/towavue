@@ -1268,21 +1268,12 @@ messages! {
     CommandShowLicenses => ("Show licenses and sources", "ライセンスとソースを表示", "Лицензии"),
     CommandWelcome => ("Getting started", "使い方ガイド", "Начало работы"),
     GuideBack => ("Back", "戻る", "Назад"),
-    GuideNext => ("Next", "次へ", "Далее"),
+    GuideReturn => ("Return to Gallery", "ギャラリーに戻る", "Вернуться в галерею"),
     GuideFinish => ("Get started", "使い始める", "Начать"),
-    GuideFind => ("Find a command", "操作を探す", "Поиск команд"),
-    GuideFindText => ("Open the command palette and type what you want to do. You can also click the logo and choose Search.", "コマンドパレットに、やりたいことを入力します。左上のロゴから「検索」を選んでも開けます。", "Откройте палитру команд и введите нужное действие. Или нажмите на логотип и выберите «Поиск»."),
-    GuideCustomize => ("Use the gear in the palette to customize any keyboard shortcut.", "キーボードショートカットはすべて、パレットの歯車から変更できます。", "Все сочетания клавиш можно изменить, нажав на шестерёнку в палитре."),
-    GuideOpen => ("Open a file", "ファイルを開く", "Открытие файлов"),
-    GuideRecent => ("Search files and folders or reopen a recent item.", "ファイルやフォルダーを検索したり、履歴から開いたりできます。", "Ищите файлы и папки или открывайте недавние элементы."),
-    GuideFilters => ("Start with folder: for folders only, or @ for the current folder.", "検索語の前に folder: を付けるとフォルダーだけを、@ を付けると現在の階層だけを検索できます。", "Начните с folder: для поиска только папок или с @ для поиска в текущей папке."),
-    GuideNavigate => ("Move between files", "前後のファイルへ移動する", "Переход между файлами"),
+    GuideFilters => ("Start with \"folder:\" for folders only, or \"@\" for the current folder.", "「folder:」でフォルダーだけを、「@」で現在の階層だけを検索できます。", "Начните с «folder:» для поиска только папок или с «@» для поиска в текущей папке."),
     GuideAll => ("Previous / next file", "前のファイル／次のファイル", "Предыдущий / следующий файл"),
     GuideKind => ("Same media type", "同じ種類のファイルだけを移動", "Только файлы того же типа"),
     GuideImages => ("Previous / next image", "前の画像／次の画像", "Предыдущее / следующее изображение"),
-    GuideDrag => ("For video or audio, drag the play button left or right and release to switch files.", "動画・音声では再生ボタンを押してすぐ左右にドラッグし、離すと前後のファイルに移動します。", "Для видео и аудио сразу потяните кнопку воспроизведения влево или вправо и отпустите, чтобы сменить файл."),
-    GuideReference => ("Drag or paste images onto a canvas. Move, resize and rotate them to compare details side by side.", "複数の画像を並べて見比べられます。キャンバスに画像をドラッグするか貼り付けて、位置や大きさ、角度を調整します。", "Перетащите или вставьте изображения на холст. Перемещайте их, меняйте размер и поворачивайте, чтобы сравнить детали."),
-    GuideReferenceSave => ("Save the canvas as a .ref file to keep the images and their layout together.", "キャンバスを .ref ファイルに保存すると、画像と配置をまとめて残せます。", "Сохраните холст в файле .ref вместе с изображениями и их расположением."),
     GuideTools => ("Useful shortcuts", "覚えておくと便利な操作", "Полезные сочетания клавиш"),
     GuideGallery => ("The Gallery tab is your home screen.", "ギャラリータブがホーム画面です", "Вкладка галереи — главный экран"),
     GuideGalleryView => ("Gallery view shows recently opened files.", "ギャラリー表示で最近開いたファイルを一覧表示", "Недавние файлы в галерее"),
@@ -1570,7 +1561,7 @@ mod tests {
                 | RepeatAll // repeat the playlist vs all media types
                 | DeletedPrefix // inflected adjective before a filename
                 | NativeRenameTitle // noun in the dialog title vs imperative command
-                | GuideBack // guide page vs folder history
+                | GuideBack // palette back vs folder history
             ) {
                 continue;
             }

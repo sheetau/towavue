@@ -62,7 +62,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             chrome::modal_heading(
                 &mut heading,
                 Text::Reference.in_language(language),
-                &[],
                 egui::TextWrapMode::Truncate,
             );
             ui.add_space(group_gap - chrome::ITEM_GAP);
@@ -76,45 +75,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             for id in commands {
                 let label = command_text(id).in_language(language);
                 let binding = self.shortcuts.label(id, context);
-                let (rect, response) =
-                    ui.allocate_exact_size(Vec2::new(width, row_height), egui::Sense::click());
-                let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
-                response.widget_info(|| {
-                    egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
-                });
-                let active = response.hovered() || response.has_focus();
-                if active {
-                    ui.painter()
-                        .rect_filled(rect, chrome::RADIUS_XS, chrome::SURFACE);
-                }
-                let inner = rect.shrink2(Vec2::new(padding, 0.));
-                let mut keys = Keycaps::new(ui, &binding, active);
-                let elided = keys.fit_row(ui, inner.width(), active);
-                let title =
-                    egui::WidgetText::from(egui::RichText::new(label).size(chrome::TEXT_MD).color(
-                        if active {
-                            chrome::FOREGROUND
-                        } else {
-                            chrome::MUTED
-                        },
-                    ))
-                    .into_galley(
-                        ui,
-                        Some(egui::TextWrapMode::Truncate),
-                        (inner.width() - keys.width() - gap).max(1.),
-                        egui::TextStyle::Body,
-                    );
-                if elided || title.elided {
-                    response
-                        .clone()
-                        .on_hover_text(crate::hover_help::shortcut(label, &binding));
-                }
-                ui.painter().galley(
-                    inner.left_center() - Vec2::new(0., title.size().y * 0.5),
-                    title,
-                    chrome::MUTED,
-                );
-                keys.paint(ui, inner, active);
+                let response = command_row(ui, width, label, &binding);
                 if response.clicked() {
                     actions.push(UiAction::Command(id));
                 }
@@ -132,4 +93,54 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             padded(&mut body);
         }
     }
+}
+
+pub(crate) fn command_row(
+    ui: &mut egui::Ui,
+    width: f32,
+    label: &str,
+    binding: &str,
+) -> egui::Response {
+    let padding = f32::from(chrome::ITEM_PADDING);
+    let gap = f32::from(chrome::PADDING);
+    let row_height = chrome::CONTROL_HEIGHT;
+    let (rect, response) =
+        ui.allocate_exact_size(Vec2::new(width, row_height), egui::Sense::click());
+    let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::WidgetType::Button, response.enabled(), label)
+    });
+    let active = response.hovered() || response.has_focus();
+    if active {
+        ui.painter()
+            .rect_filled(rect, chrome::RADIUS_XS, chrome::SURFACE);
+    }
+    let inner = rect.shrink2(Vec2::new(padding, 0.));
+    let mut keys = Keycaps::new(ui, binding, active);
+    let elided = keys.fit_row(ui, inner.width(), active);
+    let title = egui::WidgetText::from(egui::RichText::new(label).size(chrome::TEXT_MD).color(
+        if active {
+            chrome::FOREGROUND
+        } else {
+            chrome::MUTED
+        },
+    ))
+    .into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        (inner.width() - keys.width() - gap).max(1.),
+        egui::TextStyle::Body,
+    );
+    if elided || title.elided {
+        response
+            .clone()
+            .on_hover_text(crate::hover_help::shortcut(label, binding));
+    }
+    ui.painter().galley(
+        inner.left_center() - Vec2::new(0., title.size().y * 0.5),
+        title,
+        chrome::MUTED,
+    );
+    keys.paint(ui, inner, active);
+    response
 }

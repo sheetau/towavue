@@ -113,7 +113,6 @@ impl WindowHost {
         let blocked = !app.source_save_is_current()
             || app.native_prompt.is_some()
             || app.about_open
-            || app.guide.is_some()
             || app.pending_dialog.is_some()
             || app
                 .active_export
@@ -235,7 +234,6 @@ impl WindowHost {
             || export.cancelling
             || app.native_prompt.is_some()
             || app.about_open
-            || app.guide.is_some()
             || app.pending_dialog.is_some()
             || self.windows.iter().any(|(key, app)| {
                 app.exit_requested

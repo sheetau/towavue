@@ -206,7 +206,7 @@ fn status_access_uses_commands_and_path_menu_ignores_notifications() {
 
 #[test]
 fn gallery_search_replaces_status_content_without_a_media_header() {
-    let Some(_root) = crate::tests::isolated_test_root(
+    let Some(root) = crate::tests::isolated_test_root(
         "status_bar::tests::gallery_search_replaces_status_content_without_a_media_header",
     ) else {
         return;
@@ -217,6 +217,8 @@ fn gallery_search_replaces_status_content_without_a_media_header() {
     context.enable_accesskit();
     app.ui_context = Some(context.clone());
     app.status_message = None;
+    app.gallery_paths.push(root.join("photo.png"));
+    app.gallery_listing.invalidate();
     for _ in 0..3 {
         frame(&mut app, vec![]);
     }

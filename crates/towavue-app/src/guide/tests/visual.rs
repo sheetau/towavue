@@ -16,8 +16,7 @@ fn localized_guide_reaches_gpu() {
                 .create_window(winit::window::Window::default_attributes().with_visible(false))
                 .expect("hidden window");
             let mut renderer = towavue_runtime_windows::FrameRenderer::new(&window).expect("D3D11");
-            let (width, height) = (480, 320);
-            renderer.resize_surface(width, height).expect("surface");
+
             for language in [
                 Language::English,
                 Language::Japanese,
@@ -28,25 +27,23 @@ fn localized_guide_reaches_gpu() {
                 assert!(crate::fonts::install(&context));
                 context.global_style_mut(chrome::style);
                 context.global_style_mut(|style| style.animation_time = 0.0);
-                for page in 0..5 {
-                    let guide = sample(language, page);
+                let bindings = shortcuts::defaults();
+                for (width, height) in [(480, 320), (640, 800)] {
+                    renderer.resize_surface(width, height).expect("surface");
                     for pass in 0..4 {
                         let input = egui::RawInput {
                             screen_rect: Some(egui::Rect::from_min_size(
                                 egui::Pos2::ZERO,
                                 egui::vec2(width as f32, height as f32),
                             )),
-                            time: Some((page * 4 + pass) as f64 * 0.25),
+                            time: Some((height + pass) as f64 * 0.25),
                             max_texture_side: Some(renderer.max_texture_side()),
                             ..Default::default()
                         };
                         let output = context.run_ui(input, |ui| {
-                            ui.painter().rect_filled(
-                                ui.max_rect(),
-                                0.0,
-                                egui::Color32::from_rgb(67, 73, 78),
-                            );
-                            guide.show(&context);
+                            ui.painter()
+                                .rect_filled(ui.max_rect(), 0.0, egui::Color32::BLACK);
+                            show(ui, language, &bindings, true);
                         });
                         renderer.clear([0.0, 0.0, 0.0, 1.0]).expect("clear");
                         renderer.render_ui(&context, output).expect("paint");
@@ -55,7 +52,7 @@ fn localized_guide_reaches_gpu() {
                             if let Some(dir) = std::env::var_os("TOWAVUE_REFERENCE_RENDER_DIR") {
                                 std::fs::write(
                                     PathBuf::from(dir)
-                                        .join(format!("guide-{language:?}-{page}.rgba")),
+                                        .join(format!("guide-{language:?}-{width}x{height}.rgba")),
                                     &pixels,
                                 )
                                 .expect("artifact");
@@ -65,9 +62,9 @@ fn localized_guide_reaches_gpu() {
                                     .as_chunks::<4>()
                                     .0
                                     .iter()
-                                    .filter(|p| p[..3] == [0xe0; 3])
+                                    .filter(|p| p[0] >= 100)
                                     .count()
-                                    > 500
+                                    > 300
                             );
                         }
                         renderer.present_surface().expect("Present");

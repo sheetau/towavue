@@ -129,7 +129,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             chrome::modal_heading(
                                 &mut title_ui,
                                 &message,
-                                &[],
                                 egui::TextWrapMode::Truncate,
                             );
                             used = title_ui.min_rect().width().min(title_width);

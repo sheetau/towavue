@@ -113,11 +113,17 @@ fn utility_status_text_has_double_the_media_button_leading_gap() {
         context.set_pixels_per_point(density);
         context.global_style_mut(chrome::style);
         context.enable_accesskit();
-        for keyboard in [false, true] {
+        for (keyboard, populated) in [(false, false), (false, true), (true, false)] {
             if keyboard {
                 app.tabs.open_keyboard_settings();
             } else {
                 app.tabs.open_gallery();
+                app.gallery_paths = if populated {
+                    vec!["example.png".into()]
+                } else {
+                    Vec::new()
+                };
+                app.gallery_listing.invalidate();
             }
             let mut output = None;
             for _ in 0..2 {
@@ -135,7 +141,7 @@ fn utility_status_text_has_double_the_media_button_leading_gap() {
                 ));
             }
             let output = output.expect("frame");
-            if !keyboard {
+            if populated {
                 let tree = output
                     .platform_output
                     .accesskit_update
@@ -151,6 +157,22 @@ fn utility_status_text_has_double_the_media_button_leading_gap() {
                     .expect("bounds");
                 assert!((rect.x0 - 3.0).abs() <= 1.0 / f64::from(density));
                 assert!((rect.width() - 24.0).abs() <= 1.0 / f64::from(density));
+                let center = |output: &egui::FullOutput, kind| {
+                    output
+                        .shapes
+                        .iter()
+                        .find_map(|shape| crate::fluent::painted(&context, &shape.shape, kind))
+                        .expect("leading icon")
+                        .calc_bounds()
+                        .center()
+                };
+                let search = center(&output, crate::fluent::Kind::Search);
+                app.gallery_guide = true;
+                let help = context.run_ui(egui::RawInput::default(), |ui| {
+                    app.draw_status_bar(ui, &mut Vec::new(), &mut Vec::new());
+                });
+                assert_eq!(center(&help, crate::fluent::Kind::ChevronLeft).x, search.x);
+                app.gallery_guide = false;
                 continue;
             }
             let text = output
@@ -161,7 +183,7 @@ fn utility_status_text_has_double_the_media_button_leading_gap() {
                         if text.galley.text().starts_with(if keyboard {
                             "Double-click a command"
                         } else {
-                            "Open a file"
+                            localization::Text::GalleryDrop.in_language(app.language())
                         }) =>
                     {
                         Some(text)

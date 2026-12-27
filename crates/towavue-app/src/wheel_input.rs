@@ -265,9 +265,9 @@ fn positioned_events(context: &Context) -> Vec<(Option<Pos2>, Event)> {
     result
 }
 
-// Filmstrip integrates its own motion. Feed it ordered Windows-adjusted
-// distances directly so there is no second, independent tail at a boundary.
-pub fn strip_events(
+// The guide scrolls immediately and Filmstrip integrates its own motion.
+// Return Windows-adjusted distances without egui's smoothing tail.
+pub fn direct_scroll_distances(
     ui: &egui::Ui,
     rect: egui::Rect,
     enabled: bool,

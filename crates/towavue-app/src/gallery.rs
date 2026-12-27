@@ -298,7 +298,8 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         context: &egui::Context,
     ) -> crate::thumbnail_view::PreparationPolicy {
         use crate::thumbnail_view::PreparationPolicy;
-        if self.image_loading
+        if self.showing_guide()
+            || self.image_loading
             || self.image_edit_pending
             || !self.image_sequence.steps.is_empty()
             || !self.image_loader.is_idle()
@@ -406,10 +407,37 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
 
+    pub(super) fn showing_guide(&self) -> bool {
+        self.gallery_active()
+            && (self.gallery_guide
+                || (self.gallery_folder.path.is_none()
+                    && self.gallery_paths.is_empty()
+                    && self.pinned_folders().is_empty()))
+    }
+
     pub(super) fn draw_gallery_status(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         self.prepare_gallery_listing();
         let language = crate::localization::language(ui.ctx());
         let notice = self.status_notice();
+        let id = self.gallery_status_id();
+        if self.showing_guide() {
+            if self.gallery_guide && crate::guide::back_button(ui, language) {
+                self.gallery_guide = false;
+                self.refresh_gallery_source();
+                ui.ctx().request_discard("Return to Gallery");
+                return;
+            }
+            if let Some(message) = notice {
+                crate::status_bar::item(
+                    ui,
+                    egui::RichText::new(message).color(crate::chrome::FOREGROUND),
+                    false,
+                );
+            } else if !self.gallery_guide {
+                crate::status_bar::item(ui, Text::GalleryDrop.in_language(language), false);
+            }
+            return;
+        }
         let date = self
             .gallery_listing
             .status_date(language)
@@ -420,7 +448,6 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             })
             .or_else(|| self.gallery_listing.status_name(false))
             .unwrap_or_default();
-        let id = self.gallery_status_id();
         let pins = self.pinned_folders();
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
@@ -479,6 +506,23 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         let menu = (enabled && !self.palette_open && self.gallery_active())
             .then(|| self.background_menu())
             .flatten();
+        if self.showing_guide() {
+            self.thumbnail_view.pause_preparation();
+            let background = ui.interact(
+                ui.max_rect(),
+                ui.id().with("guide-background"),
+                egui::Sense::hover(),
+            );
+            let enabled = enabled && !self.palette_open && !egui::Popup::is_any_open(ui.ctx());
+            if let Some(command) = crate::guide::show(ui, self.language(), &self.shortcuts, enabled)
+            {
+                actions.push(UiAction::Command(command));
+            }
+            if let Some(menu) = menu {
+                menu.show(ui, &background, &[], actions);
+            }
+            return;
+        }
         let listing = &mut self.gallery_listing;
         let Listing {
             available,

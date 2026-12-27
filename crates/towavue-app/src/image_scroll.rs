@@ -104,6 +104,14 @@ fn bar_viewport(viewport: egui::Rect) -> egui::Rect {
     viewport.shrink(8.0_f32.min(viewport.size().min_elem().max(0.0) * 0.25))
 }
 
+/// Keep the painted bar and its entire pointer target inside the media inset.
+/// Reserve the shared corner at the far end of each axis.
+pub(super) fn bar_track(viewport: egui::Rect, axis: usize, bar_width: f32) -> egui::Rect {
+    let mut track = bar_viewport(viewport);
+    track.max[axis] -= (bar_width + 3.0).min(track.size()[axis] * 0.25);
+    track
+}
+
 pub fn clamp(view: &mut ImageViewState, displayed: egui::Vec2, viewport: egui::Vec2) {
     let limit = (displayed - viewport).max(egui::Vec2::ZERO) * 0.5;
     view.pan.0 = view.pan.0.clamp(-limit.x, limit.x);
@@ -155,8 +163,7 @@ pub fn bars(
         }
         // Separate axis viewports shorten both painting and hit regions. A
         // paint-only scroll_bar_rect would leave an invisible corner target.
-        let mut track = bars;
-        track.max[axis] -= (ui.spacing().scroll.bar_width + 3.0).min(track.size()[axis] * 0.25);
+        let track = bar_track(viewport, axis, ui.spacing().scroll.bar_width);
         let ratio = track.size()[axis] / viewport.size()[axis];
         let mut offset = egui::Vec2::ZERO;
         offset[axis] = (overflow[axis] * 0.5 - pan[axis]) * ratio;

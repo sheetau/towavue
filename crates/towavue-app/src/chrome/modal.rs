@@ -8,14 +8,6 @@ const MAX_CONTENT_WIDTH: f32 = 400.0;
 
 /// Paint actions and return responses in the supplied order: primary, then cancel.
 pub fn modal_actions(ui: &mut Ui, actions: &[(&str, bool)]) -> Vec<egui::Response> {
-    actions_with_emphasis(ui, actions, None)
-}
-
-pub fn actions_with_emphasis(
-    ui: &mut Ui,
-    actions: &[(&str, bool)],
-    primary: Option<(usize, &str)>,
-) -> Vec<egui::Response> {
     super::flat_buttons(ui);
     ui.spacing_mut().item_spacing = egui::vec2(super::PADDING as f32, super::ITEM_GAP);
     ui.spacing_mut().interact_size.y = super::CONTROL_HEIGHT;
@@ -29,11 +21,7 @@ pub fn actions_with_emphasis(
     let available = ui.available_width().max(1.0);
     let widths: Vec<_> = actions
         .iter()
-        .enumerate()
-        .map(|(index, (label, _))| {
-            let label = primary
-                .filter(|(slot, _)| *slot == index)
-                .map_or(*label, |(_, widest)| widest);
+        .map(|&(label, _)| {
             (ui.painter()
                 .layout_no_wrap(label.into(), font.clone(), super::MUTED)
                 .size()
@@ -91,18 +79,12 @@ pub fn actions_with_emphasis(
             if !actions[index].1 {
                 child.disable();
             }
-            let emphasized = primary.is_some_and(|(slot, _)| slot == index);
-            if emphasized {
-                emphasize_button(&mut child);
-            }
             let response = child.add(
                 egui::Button::new(actions[index].0)
                     .truncate()
                     .min_size(button.size()),
             );
-            if !emphasized {
-                super::filled_button_border(&child, &response, 3);
-            }
+            super::filled_button_border(&child, &response, 3);
             responses.push(response);
             x += widths[index] + gap.x;
         }
@@ -190,14 +172,9 @@ pub fn modal(context: &Context, id: Id, preview: bool) -> egui::Modal {
     }
 }
 
-pub(crate) fn modal_heading(
-    ui: &mut Ui,
-    text: &str,
-    headings: &[&str],
-    wrap: egui::TextWrapMode,
-) -> f32 {
+pub(crate) fn modal_heading(ui: &mut Ui, text: &str, wrap: egui::TextWrapMode) -> f32 {
     let inset = 2.0 * super::PADDING as f32;
-    let heading_width = if headings.is_empty() && wrap == egui::TextWrapMode::Wrap {
+    let heading_width = if wrap == egui::TextWrapMode::Wrap {
         ui.available_width()
     } else {
         (ui.available_width() - inset).max(1.0)
@@ -211,9 +188,7 @@ pub(crate) fn modal_heading(
         .into_galley(ui, Some(wrap), heading_width, egui::TextStyle::Body)
     };
     let title = heading_galley(text);
-    let heading_size = headings.iter().fold(title.size(), |size, text| {
-        size.max(heading_galley(text).size())
-    });
+    let heading_size = title.size();
     let (header, _) = ui.allocate_exact_size(
         egui::vec2(
             heading_size.x + inset,
@@ -228,11 +203,7 @@ pub(crate) fn modal_heading(
             .shrink2(egui::vec2(super::PADDING as f32, 0.0)),
         egui::Label::new(title).halign(egui::Align::Min),
     );
-    let height = if headings.is_empty() {
-        heading.rect.height()
-    } else {
-        header.height()
-    };
+    let height = heading.rect.height();
     if elided {
         heading.on_hover_text(text);
     }
@@ -245,17 +216,6 @@ pub(crate) fn modal_heading(
 pub fn modal_body<R>(
     ui: &mut Ui,
     title: &str,
-    actions: &[&str],
-    content: impl FnOnce(&mut Ui) -> R,
-) -> R {
-    paged_modal_body(ui, title, &[], actions, content)
-}
-
-/// A paged dialog reserves enough space for the tallest wrapped heading.
-pub fn paged_modal_body<R>(
-    ui: &mut Ui,
-    title: &str,
-    headings: &[&str],
     actions: &[&str],
     content: impl FnOnce(&mut Ui) -> R,
 ) -> R {
@@ -288,7 +248,7 @@ pub fn paged_modal_body<R>(
         node.set_label(title);
         node.set_modal();
     });
-    let header_height = modal_heading(ui, title, headings, egui::TextWrapMode::Wrap);
+    let header_height = modal_heading(ui, title, egui::TextWrapMode::Wrap);
     let header_gap = (super::PADDING as f32 - ui.spacing().item_spacing.y).max(0.0);
     ui.add_space(header_gap);
     let font = egui::TextStyle::Button.resolve(ui.style());
@@ -335,13 +295,8 @@ pub fn paged_modal_body<R>(
     // Half a physical pixel retains their antialiasing at fractional densities.
     ui.visuals_mut().clip_rect_margin = 0.5 / ui.ctx().pixels_per_point();
     crate::scroll_style::control_style(ui.style_mut());
-    let scroll = egui::ScrollArea::vertical();
-    let scroll = if headings.is_empty() {
-        scroll.id_salt("modal-body")
-    } else {
-        scroll.id_salt(("modal-body", title))
-    };
-    let body = scroll
+    let body = egui::ScrollArea::vertical()
+        .id_salt("modal-body")
         .auto_shrink([true, true])
         .max_height(height)
         .min_scrolled_height(1.0)

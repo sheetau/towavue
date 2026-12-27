@@ -219,7 +219,10 @@ pub(super) fn search(ui: &mut Ui, rect: Rect, id: Id, label: &str, query: &mut S
                 .unwrap_or(false)
         });
     let mut editing = search_active(ui, id, query) || requested;
-    let button_rect = Rect::from_min_size(rect.min, egui::vec2(24.0, 24.0));
+    let button_rect = Rect::from_min_size(
+        rect.min,
+        egui::Vec2::splat(crate::chrome::STATUS_BUTTON_SIZE),
+    );
     let button = ui
         .push_id(id.with("button"), |ui| {
             crate::status_bar::icon_at(

@@ -430,7 +430,8 @@ impl Filmstrip {
             .last_step
             .is_none_or(|(last, _)| last != ui.ctx().cumulative_frame_nr())
         {
-            if let Some(events) = wheel_input::strip_events(ui, body, enabled && !reset) {
+            if let Some(events) = wheel_input::direct_scroll_distances(ui, body, enabled && !reset)
+            {
                 for distance in events {
                     self.centering = false;
                     if distance * self.wheel_tail < 0. {

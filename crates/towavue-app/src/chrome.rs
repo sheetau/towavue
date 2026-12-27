@@ -23,11 +23,10 @@ mod menu_rows;
 pub(crate) use menu_rows::{MenuRows, menu_checkbox, menu_checkbox_with_custom_help, menu_radio};
 mod modal;
 pub use dropdown::Dropdown;
-pub use modal::{
-    actions_with_emphasis, modal, modal_actions, modal_body, modal_description, modal_group_gap,
-    paged_modal_body, set_modal_bounds,
-};
 pub(crate) use modal::{bounds as modal_bounds, emphasize_button, modal_frame, modal_heading};
+pub use modal::{
+    modal, modal_actions, modal_body, modal_description, modal_group_gap, set_modal_bounds,
+};
 
 mod reading_icon;
 pub(super) use reading_icon::paint as paint_reading_icon;
@@ -655,6 +654,7 @@ pub fn tab_drop_gap(tabs: &[Rect], strip: Rect, pointer: Pos2) -> Option<(usize,
 
 mod logo;
 pub use logo::logo;
+pub(crate) use logo::sized_logo;
 
 #[cfg(test)]
 mod tests {

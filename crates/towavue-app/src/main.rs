@@ -244,16 +244,10 @@ fn run() -> Result<(), Box<dyn Error>> {
     let restart = std::env::var(window_host::session::KEY)
         .ok()
         .filter(|_| initial_path.is_none() && !new_window);
-    if let Some(token) = restart {
-        if application.resume_update(token).is_err() {
-            application.update_restore_failed();
-        }
-    } else if initial_path.is_none()
-        && !new_window
-        && std::env::var_os("TOWAVUE_UPDATE_PREVIEW").is_none()
-        && std::env::var_os("TOWAVUE_UPDATE_RESULT").is_none()
+    if let Some(token) = restart
+        && application.resume_update(token).is_err()
     {
-        application.prepare_guide();
+        application.update_restore_failed();
     }
     application.start_updates(initial_path)?;
     event_loop.run_app(&mut application)?;
@@ -436,7 +430,6 @@ enum UiAction {
     RevealExport(Instant),
     OpenExport(Instant),
     Update(updates::Action),
-    Guide(guide::Action),
     FinishResize(Option<towavue_core::ImageResize>),
     FinishColor(u64, bool),
     FinishRotation(u64, Option<towavue_core::ImageRotation>),
@@ -1330,7 +1323,7 @@ struct Application<N> {
     loading_progress: export_progress::LoadingProgress,
     export_error: Option<String>,
     about_open: bool,
-    guide: Option<guide::Guide>,
+    gallery_guide: bool,
     update_notice: Option<updates::Notice>,
     update_panel: Option<updates::Panel>,
     update_close: Option<updates::Close>,
@@ -1686,7 +1679,7 @@ where
             loading_progress: export_progress::LoadingProgress::default(),
             export_error: None,
             about_open: false,
-            guide: None,
+            gallery_guide: false,
             update_notice: None,
             update_panel: None,
             update_close: None,
@@ -5037,11 +5030,7 @@ where
             && self.export_error.is_none()
             && self.pending_guard.is_none()
         {
-            if let Some(guide) = &self.guide {
-                if let Some(action) = guide.show(&context) {
-                    actions.push(UiAction::Guide(action));
-                }
-            } else if self.audio_export_dialog.is_some() {
+            if self.audio_export_dialog.is_some() {
                 self.show_audio_export_options(&context, actions);
             } else if self.metadata_dialog.is_some() {
                 self.show_metadata_options(&context, actions);
@@ -7979,11 +7968,6 @@ where
                         && self.pending_guard.is_none()
                         && self.export_error.is_none()
                 }
-                UiAction::Guide(_) => {
-                    self.guide.is_some()
-                        && self.pending_guard.is_none()
-                        && self.export_error.is_none()
-                }
                 UiAction::FinishResize(_) => {
                     self.resize_dialog.is_some()
                         && self.pending_guard.is_none()
@@ -8044,7 +8028,6 @@ where
             UiAction::FinishVideoResize(token, value) => self.finish_video_resize(token, value),
             UiAction::FinishColor(token, apply) => self.finish_color(token, apply),
             UiAction::FinishRotation(token, value) => self.finish_rotation(token, value),
-            UiAction::Guide(action) => self.guide_action(action),
             UiAction::FinishResize(value) => {
                 let held = value.and_then(|value| {
                     self.capture_image_edit_view()
@@ -8625,6 +8608,9 @@ where
                 self.begin_dialog(FileDialogKind::OpenFolder, DialogIntent::OpenFolder);
             }
             CommandId::FocusSearch => {
+                if self.showing_guide() {
+                    return;
+                }
                 if self.keyboard_settings_active() {
                     self.keyboard_settings.request_search_focus();
                 } else {
@@ -8651,7 +8637,7 @@ where
                 self.keyboard_settings.request_search_focus();
                 self.request_redraw();
             }
-            CommandId::OpenGallery => {
+            CommandId::OpenGallery | CommandId::Welcome => {
                 let previous = self.tabs.active_id();
                 let gallery = self.tabs.open_gallery();
                 if previous != Some(gallery) {
@@ -8659,13 +8645,17 @@ where
                     self.retain_image_tab();
                     self.retain_playback_tab();
                     self.clear_active_media();
-                } else {
+                } else if command == CommandId::OpenGallery {
                     self.refresh_gallery_source();
                 }
+                // Explicit Help belongs to the Gallery tab until Return or close.
+                if command == CommandId::Welcome {
+                    self.gallery_guide = true;
+                }
+                self.request_redraw();
             }
             CommandId::CheckForUpdates => (self.notify)(AppEvent::Update(updates::Action::Check)),
             CommandId::ShowLicenses => self.show_licenses(),
-            CommandId::Welcome => self.open_guide(None),
             CommandId::About => self.open_about(),
             CommandId::DuplicateTab => {
                 if let Some(id) = self.tabs.active_id() {
@@ -10796,11 +10786,7 @@ where
             self.cancel_shortcut_prefix();
             self.cancel_view_drag();
         }
-        if self.pending_dialog.is_some()
-            || self.native_prompt.is_some()
-            || self.about_open
-            || self.guide.is_some()
-        {
+        if self.pending_dialog.is_some() || self.native_prompt.is_some() || self.about_open {
             self.set_status(
                 localization::Text::CloseDialogBeforeLeaving
                     .in_language(language)
@@ -11164,6 +11150,7 @@ where
                         filter: self.gallery_filter,
                     });
                 }
+                self.gallery_guide = false;
                 self.gallery_search.clear();
                 self.gallery_filter = None;
                 if !remember && self.tabs.is_empty() {
@@ -12852,7 +12839,6 @@ where
         });
         self.reference_save.is_some() || self.image_paste.pending.is_some()
             || self.about_open
-            || self.guide.is_some()
             || self.update_is_held() && !same_update
             || self.file_operations.busy()
             || self.original_files.busy()
@@ -23894,13 +23880,20 @@ mod tests {
                     frame(&mut app, vec![]);
                 }
                 let output = frame(&mut app, vec![]).0;
+                let command = if folder {
+                    CommandId::OpenFolder
+                } else {
+                    CommandId::OpenFile
+                };
+                let label =
+                    towavue_core::localization::command_text(command).in_language(app.language());
                 let target = output
                     .platform_output
                     .accesskit_update
                     .expect("tree")
                     .nodes
                     .iter()
-                    .find(|(_, node)| node.label() == Some("Search"))
+                    .find(|(_, node)| node.label() == Some(label))
                     .expect("Welcome action")
                     .0;
                 frame(
@@ -23923,7 +23916,7 @@ mod tests {
                     modifiers: egui::Modifiers::NONE,
                 };
                 let actions = frame(&mut app, vec![key(true), key(false)]).1;
-                assert!(actions.is_empty());
+                assert!(matches!(actions.as_slice(), [UiAction::Command(id)] if *id == command));
                 // Model the captured origin and pending interval without opening a native dialog.
                 app.file_dialog_return_focus = Some((app.media_generation, None, origin));
                 app.pending_dialog = Some(if folder {
@@ -23952,7 +23945,7 @@ mod tests {
                 );
                 assert_eq!(context.memory(egui::Memory::focused), Some(origin));
                 let actions = frame(&mut app, vec![key(true), key(false)]).1;
-                assert!(actions.is_empty());
+                assert!(matches!(actions.as_slice(), [UiAction::Command(id)] if *id == command));
                 assert!(app.path.is_none() && app.edits.is_empty());
             }
         }

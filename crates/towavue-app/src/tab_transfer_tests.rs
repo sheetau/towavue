@@ -254,6 +254,7 @@ fn gallery_transfer_preserves_query_and_filter_when_reusing_the_destination() {
     let (mut target, _) = app();
     source.set_gallery_folder(Some(folder.clone()));
     source.gallery_search = "moving query".into();
+    source.gallery_guide = true;
     source.gallery_filter = Some(MediaKind::Video);
     let gallery = source.tabs.gallery().expect("source Gallery");
     let existing = target.tabs.gallery().expect("target Gallery");
@@ -268,6 +269,7 @@ fn gallery_transfer_preserves_query_and_filter_when_reusing_the_destination() {
     assert_eq!(target.accept_tab_transfer(transfer, 0), existing);
     assert_eq!(target.gallery_folder.path, Some(folder));
     assert_eq!(target.gallery_search, "moving query");
+    assert!(target.gallery_guide && !source.gallery_guide);
     assert_eq!(target.gallery_filter, Some(MediaKind::Video));
     assert_eq!(target.tabs.len(), 1);
 }

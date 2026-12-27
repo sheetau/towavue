@@ -469,6 +469,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         // A freshly started window has the implicit Gallery. Give the
         // first actual file the foreground, as on a single-path launch.
         if !background
+            && !self.gallery_guide
             && self.tabs.len() == 1
             && let Some(gallery) = self.tabs.gallery()
         {

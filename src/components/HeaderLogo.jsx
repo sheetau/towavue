@@ -6,7 +6,6 @@ export function HeaderLogo({ href, label }) {
   const mark = useRef(null);
   useEffect(() => {
     const element = link.current;
-    let turnIndex = 0;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false, frame = 0, timer = 0;
     const allowed = () => visible && !document.hidden && !reduced.matches;
@@ -21,10 +20,9 @@ export function HeaderLogo({ href, label }) {
       function draw(now) {
         const elapsed = Math.max(0, now - start);
         if (elapsed < turnDuration) {
-          mark.current.setAttribute("d", logoOutline(angleAt(elapsed), turnIndex));
+          mark.current.setAttribute("d", logoOutline(angleAt(elapsed)));
           frame = requestAnimationFrame(draw);
         } else {
-          turnIndex++;
           refresh();
         }
       }

@@ -182,11 +182,12 @@ svg {
 .site-logo {
   position: fixed;
   top: calc((var(--header-height) - 36px) / 2);
-  left: var(--header-inset);
+  /* Keep the mark centered as its leftmost tip swings past the SVG box. */
+  left: calc(var(--header-inset) - 4px);
   z-index: 21;
   display: grid;
   place-items: center;
-  width: 30px;
+  width: 38px;
   height: 36px;
 }
 .site-logo svg {

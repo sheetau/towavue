@@ -17,83 +17,56 @@ export function angleAt(elapsed) {
   return degrees * Math.PI / 180;
 }
 
-// Each variant uses the same six rays. Only their grouping, depths and
-// rotation axis change. Each row starts with the depth of the shared joint.
-const pivot = 7.6;
+// The two corners meet at the same point in the front view. The local
+// axes run up-left, up-right and toward the viewer.
 const hub = 5.8249;
-const tips = {
-  top: [7.99, 0.33],
-  upperRight: [15.545, 1.995],
-  lowerRight: [15.545, 15.545],
-  lowerLeft: [1.995, 15.545],
-  left: [0.33, 7.99],
-  upperLeft: [1.48, 1.48],
-};
+const pivot = 7.4;
+const eye = 95;
+const heading = 19.5 * Math.PI / 180;
+const tilt = 35.5 * Math.PI / 180;
+const ax = Math.sin(heading) * Math.cos(tilt);
+const ay = Math.cos(heading) * Math.cos(tilt);
+const az = Math.sin(tilt);
+const section = [[1, 0.48], [-1, -0.48], [-0.48, 1], [0.48, -1]];
 
-const turns = [
-  // D uses the same upper three rays twice, at different depths.
-  makeTurn([0.487, 0.624, 0.611], [
-    [-7.15, ["upperRight", -3], ["upperLeft", -1.57], ["top", -7.92]],
-    [-0.35, ["lowerLeft", -0.95], ["left", -4.44], ["lowerRight", 2.12]],
-    [7.87, ["top", 0.56], ["upperRight", 4.3], ["upperLeft", 3.54]],
-  ]),
-  // E
-  makeTurn([0.487, 0.624, 0.611], [
-    [-7.06, ["upperRight", -2.69], ["upperLeft", -1.25], ["top", -7.84]],
-    [-0.61, ["lowerLeft", -1.17], ["left", -4.69], ["lowerRight", 0.55]],
-    [9.68, ["top", -0.05], ["upperRight", 3.91], ["lowerRight", 2.87]],
-  ]),
-  // F
-  makeTurn([0.3907, 0.5268, 0.7548], [
-    [-8.72, ["lowerLeft", -2.78], ["left", -8.02], ["upperLeft", -6.1]],
-    [-3.52, ["upperLeft", 3.75], ["left", -0.48], ["lowerRight", 2]],
-    [6.24, ["upperRight", 3.29], ["top", 7.41], ["lowerRight", 4.37]],
-  ]),
-  // G
-  makeTurn([-0.5578, 0.4611, 0.6901], [
-    [-7.39, ["upperLeft", -5.66], ["top", -8.08], ["left", -5.42]],
-    [-2.9, ["top", 5.95], ["upperLeft", -0.5], ["upperRight", 0.06]],
-    [7.21, ["lowerRight", 0.88], ["lowerLeft", 8.45], ["upperRight", 2.48]],
-  ]),
+// Back-project the logo coordinates once. Only the rotation changes per frame.
+function point(x, y, z) {
+  const scale = Math.SQRT1_2 * (1 - z / eye);
+  return [(2 * pivot - x - y) * scale, (x - y) * scale, z];
+}
+
+function corner(depth, ends) {
+  const core = [];
+  const tips = ends.map(([x, y, z]) => {
+    const length = Math.hypot(x - hub, y - hub);
+    const dx = (hub - y) / length, dy = (x - hub) / length;
+    return section.map(([width, offset]) => {
+      core.push(point(hub + 0.74 * width * dx, hub + 0.74 * width * dy, depth + 1.02 * offset));
+      return point(x + 0.37 * width * dx, y + 0.37 * width * dy, z + 0.85 * offset);
+    });
+  });
+  return { core, tips };
+}
+
+const corners = [
+  corner(-8.5, [[15.545, 15.545, -2.55], [0.33, 7.99, -2.13], [7.99, 0.33, -3.4]]),
+  corner(8.5, [[1.48, 1.48, 3.68], [15.545, 1.995, 2.98], [1.995, 15.545, 3.83]]),
 ];
 
-// Keep each square cross-section edge-on at rest, so shared rays project
-// to the same flat tips even when their depths differ.
-function frustum(start, end) {
-  const x = end[0] - start[0], y = end[1] - start[1];
-  const span = Math.hypot(x, y);
-  const u = -y / span, v = x / span;
-  const roll = Math.tan(32 * Math.PI / 180);
-  function square([cx, cy, z], r) {
-    return [[1, roll], [-1, -roll], [-roll, 1], [roll, -1]].map(([width, depth]) =>
-      [cx + r * width * u, cy + r * width * v, z + r * depth]
-    );
-  }
-  return [...square(start, 0.74), ...square(end, 0.37)];
-}
-
-function makeTurn(axis, arrows) {
-  const length = Math.hypot(...axis);
-  return {
-    axis: axis.map(value => value / length),
-    model: arrows.map(([depth, ...rays]) =>
-      rays.map(([name, z]) => frustum([hub, hub, depth], [...tips[name], z]))
-    ),
-  };
-}
-
-export function projectArrows(angle, turn) {
-  const { model, axis: [ax, ay, az] } = turns[turn % turns.length];
+export function projectCorners(angle) {
   const cos = Math.cos(angle), sin = Math.sin(angle);
-  function project([px, py, z]) {
-    const x = px - pivot, y = py - pivot;
-    const along = (x * ax + y * ay + z * az) * (1 - cos);
-    return [
-      pivot + cos * x + along * ax + sin * (y * az - z * ay),
-      pivot + cos * y + along * ay + sin * (z * ax - x * az),
-    ];
+  function project([u, v, z]) {
+    const along = (1 - cos) * (ax * u + ay * v + az * z);
+    const x = u * cos + ax * along + sin * (ay * z - az * v);
+    const y = v * cos + ay * along + sin * (az * u - ax * z);
+    const depth = z * cos + az * along + sin * (ax * v - ay * u);
+    const scale = Math.SQRT1_2 / (1 - depth / eye);
+    return [pivot + (y - x) * scale, pivot - (x + y) * scale];
   }
-  return model.map(arrow => arrow.map(solid => solid.map(project)));
+  return corners.map(({ core, tips }) => ({
+    core: core.map(project),
+    tips: tips.map(cap => cap.map(project)),
+  }));
 }
 
 function cross(a, b, c) {
@@ -118,17 +91,11 @@ function silhouette(points) {
   return "M" + lower.concat(chain()).map(([x, y]) => x.toFixed(4) + "," + y.toFixed(4)).join("L") + "Z";
 }
 
-function outline(arrows) {
-  return arrows.map(arrow => {
-    // Join all three arms to the same solid core instead of leaving
-    // three separate end caps at the arrowhead.
-    const core = arrow.flatMap(solid => solid.slice(0, 4));
-    return arrow.map(solid => silhouette(core.concat(solid.slice(4)))).join("");
-  }).join("");
+export function logoOutline(angle) {
+  // All three arms share the entire core, keeping the joint solid at any angle.
+  return projectCorners(angle).map(({ core, tips }) =>
+    tips.map(cap => silhouette(core.concat(cap))).join("")
+  ).join("");
 }
 
-export const restingOutline = outline(projectArrows(0, 0));
-
-export function logoOutline(angle, turn) {
-  return angle % (2 * Math.PI) === 0 ? restingOutline : outline(projectArrows(angle, turn));
-}
+export const restingOutline = logoOutline(0);

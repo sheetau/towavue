@@ -164,22 +164,26 @@ svg {
   }
 }
 .site-header {
-  position: sticky;
-  top: 0;
+  --header-inset: 15px;
   height: var(--header-height);
-  z-index: 20;
-  mix-blend-mode: difference;
   color: #fff;
 }
 .header-inner {
-  height: 100%;
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 20;
+  mix-blend-mode: difference;
+  height: var(--header-height);
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding-inline: 15px;
+  justify-content: flex-end;
+  padding-inline: var(--header-inset);
 }
 .site-logo {
-  position: relative;
+  position: fixed;
+  top: calc((var(--header-height) - 36px) / 2);
+  left: var(--header-inset);
+  z-index: 21;
   display: grid;
   place-items: center;
   width: 30px;
@@ -480,7 +484,9 @@ svg {
 }
 .benchmark-link {
   margin-top: var(--space-2);
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.28em;
   font-size: var(--text-xs);
   line-height: 20px;
   text-transform: uppercase;
@@ -852,8 +858,8 @@ html[lang="ja"] .final-download h2 {
   .main-content {
     padding-top: 24px;
   }
-  .header-inner {
-    padding-inline: 14px;
+  .site-header {
+    --header-inset: 14px;
   }
   .site-wordmark {
     font-size: 28px;

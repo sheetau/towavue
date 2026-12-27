@@ -107,12 +107,12 @@ export function LandingPage({ locale = "en" }) {
           {content.skip}
         </a>
         <header className="site-header">
+          <HeaderLogo href={localePath(locale)} label={content.home} />
           <div className="header-inner">
-            <HeaderLogo href={localePath(locale)} label={content.home} />
             <a className="site-wordmark" href={localePath(locale)} aria-label={content.home}>towavue</a>
             <DownloadLink content={content} compact />
+            <ScrollProgress />
           </div>
-          <ScrollProgress />
         </header>
         <main id="main" className="container main-content">
           <section className="hero section" aria-labelledby="hero-title">

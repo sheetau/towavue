@@ -73,7 +73,14 @@ export function Benchmark({ content, locale }) {
           target="_blank"
           rel="noreferrer"
         >
-          {content.link} ↗
+          {content.link}
+          <svg width="1em" height="1em" viewBox="0 0 24 24" fill="none" stroke="currentColor" aria-hidden="true">
+            {/* At 12px, center the 1px strokes on half pixels within the 9px cap height. */}
+            <g transform="translate(13 11) scale(1.6) translate(-12 -12)" strokeWidth="1.25">
+              <path d="M7 7h10v10" strokeLinecap="square" />
+              <path d="M7 17 17 7" />
+            </g>
+          </svg>
         </a>
       </div>
     </>

@@ -461,9 +461,6 @@ pub(crate) fn show_section_with_recent(
         .iter()
         .filter(|(title, _)| !matches!(*title, Text::MenuImageJump | Text::MenuVideoSeek))
     {
-        if *title == Text::MenuHelp {
-            crate::chrome::separator(ui);
-        }
         let (response, command) =
             submenu(ui, *title, context, shortcuts, requested_category, recent);
         // Root categories are always available. Keep them through the popup's
@@ -2018,7 +2015,8 @@ mod tests {
         let view_y = text_position(&output, "View").expect("View").y;
         let help_y = text_position(&output, "Help").expect("Help").y;
         let pitch = edit_y - file_y;
-        assert!(file_y - search.y > pitch && help_y - view_y > pitch);
+        assert!(file_y - search.y > pitch);
+        assert!((help_y - view_y - pitch).abs() < 1.0);
         assert!((view_y - edit_y - pitch).abs() < 1.0);
         assert_eq!(click(&mut frame, search), [ToggleCommandPalette]);
         assert!(text_position(&frame(vec![]).0, "Search").is_none());

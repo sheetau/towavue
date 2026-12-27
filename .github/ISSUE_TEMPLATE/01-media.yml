@@ -1,0 +1,24 @@
+name: Media display or playback problem
+description: Report a file that opens slowly, looks wrong, freezes, or fails to play.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: towavue version
+      placeholder: "1.1.1"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: List the steps, what you expected, and what happened. Include the timestamp if relevant.
+    validations:
+      required: true
+  - type: upload
+    id: sample
+    attributes:
+      label: Media file that reproduces the problem
+      description: Attach the file you tested. For large files, use a short sample that still reproduces the problem. Use a ZIP for unsupported formats. A screenshot alone is insufficient. Only upload files you can share publicly.
+    validations:
+      required: true

@@ -1,0 +1,16 @@
+name: Other bug
+description: Report a problem unrelated to how a media file opens, displays, or plays.
+body:
+  - type: input
+    id: version
+    attributes:
+      label: towavue version
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce it?
+      description: List the steps, what you expected, and what happened.
+    validations:
+      required: true

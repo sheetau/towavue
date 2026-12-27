@@ -5,7 +5,7 @@ body:
     id: version
     attributes:
       label: towavue version
-      placeholder: "1.1.1"
+      placeholder: "1.1.2"
     validations:
       required: true
   - type: textarea

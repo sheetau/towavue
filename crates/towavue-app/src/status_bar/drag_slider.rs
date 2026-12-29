@@ -14,6 +14,16 @@ fn overlay(button: &Response) -> Painter {
     ))
 }
 
+// Paint the union first so the two reading controls share one inner border.
+fn backdrop(painter: &Painter, arms: &[Rect]) {
+    for &rect in arms {
+        painter.rect_filled(rect, chrome::RADIUS_XS, chrome::BORDER);
+    }
+    for &rect in arms {
+        painter.rect_filled(rect.shrink(1.), chrome::RADIUS_XS - 1, chrome::BACKGROUND);
+    }
+}
+
 fn tint(selected: bool) -> Color32 {
     if selected {
         chrome::FOREGROUND
@@ -27,10 +37,9 @@ fn tint(selected: bool) -> Color32 {
 fn icons(button: &Response, offset: f32, paint: impl Fn(&Painter, Rect, usize)) {
     let painter = overlay(button);
     let rect = Rect::from_center_size(button.rect.center(), Vec2::splat(SIDE));
-    painter.rect_filled(
-        rect.union(rect.translate(vec2(2.0 * SIDE, 0.0))),
-        chrome::RADIUS_XS,
-        chrome::SURFACE,
+    backdrop(
+        &painter,
+        &[rect.union(rect.translate(vec2(2.0 * SIDE, 0.0)))],
     );
     painter.circle_filled(
         rect.center() + vec2((1.0 + offset) * SIDE, 0.0),
@@ -97,8 +106,7 @@ pub(super) fn reading(button: &Response, drag: &ReadingDrag) {
     column.min.y -= VERTICAL_TICKS as f32 * vertical + GAP + END;
     let mut row = book;
     row.max.x += pages as f32 * horizontal + prefix + END;
-    painter.rect_filled(column, chrome::RADIUS_XS, chrome::SURFACE);
-    painter.rect_filled(row, chrome::RADIUS_XS, chrome::SURFACE);
+    backdrop(&painter, &[column, row]);
     chrome::paint_reading_icon(
         &painter,
         book,

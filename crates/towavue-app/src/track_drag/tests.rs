@@ -64,6 +64,15 @@ fn horizontal_sliders_follow_motion_without_replacing_the_original_button() {
                     t.galley.text().starts_with(label.in_language(app.language()))))),
                 "the pinned pointer must not reopen the source tooltip"
             );
+            let side = chrome::STATUS_BUTTON_SIZE;
+            assert!(output.shapes.windows(2).any(|pair| matches!(
+                (&pair[0].shape, &pair[1].shape),
+                (egui::Shape::Rect(outer), egui::Shape::Rect(inner))
+                    if outer.rect.size() == egui::vec2(3. * side, side)
+                        && outer.fill == chrome::BORDER
+                        && inner.rect == outer.rect.shrink(1.)
+                        && inner.fill == chrome::BACKGROUND
+            )));
             let mut shapes = output.shapes.iter();
             let marker = shapes
                 .find_map(|s| match &s.shape {

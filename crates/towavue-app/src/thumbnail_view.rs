@@ -70,6 +70,11 @@ pub(crate) const GALLERY_GAP: f32 = 48.0;
 const GALLERY_CELL_SIZE: f32 = 136.0;
 const GALLERY_DIAMETER: f32 = layout::DIAMETER;
 
+pub(super) fn thumbnail_outline(card: Rect, texture: Option<Rect>, density: f32) -> Rect {
+    let bounds = texture.map_or(card, |target| indicator::texture_bounds(target, density));
+    bounds.expand(3.0 / density)
+}
+
 pub(crate) fn gallery_side_inset(width: f32) -> f32 {
     let minimum = gallery_minimum_inset(width);
     let available = (width - 2.0 * minimum).max(1.0);
@@ -1716,14 +1721,9 @@ impl ThumbnailView {
                         let marked = self.marquee.contains(&item.path);
                         let border = if current || marked {
                             let density = ui.ctx().pixels_per_point();
-                            let bounds = if item.kind != MediaKind::Audio
-                                && matches!(preview, Some(Ok(_)))
-                            {
-                                indicator::texture_bounds(rect, density)
-                            } else {
-                                rect
-                            };
-                            let border = bounds.expand(3.0 / density);
+                            let textured =
+                                item.kind != MediaKind::Audio && matches!(preview, Some(Ok(_)));
+                            let border = thumbnail_outline(rect, textured.then_some(rect), density);
                             if marked {
                                 ui.painter().rect_filled(
                                     border.expand(1.),

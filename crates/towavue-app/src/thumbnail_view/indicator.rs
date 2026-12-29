@@ -31,7 +31,13 @@ pub(super) fn caption(
 // leading edge and exclude it on the trailing edge. Match that coverage
 // at half pixels without rescaling the image.
 pub(super) fn texture_bounds(rect: Rect, density: f32) -> Rect {
-    let edge = |p: egui::Pos2| (p * density - Vec2::splat(0.5)).ceil() / density;
+    // D3D11 rasterizes vertices on an eight-bit subpixel grid. A fit at
+    // fractional DPI can otherwise turn a half-pixel tie into e.g. 50.500008.
+    let coordinate = |value: f32| {
+        let pixel = (value * density * 256.).round_ties_even() / 256.;
+        (pixel - 0.5).ceil() / density
+    };
+    let edge = |p: egui::Pos2| egui::pos2(coordinate(p.x), coordinate(p.y));
     Rect::from_min_max(edge(rect.min), edge(rect.max))
 }
 

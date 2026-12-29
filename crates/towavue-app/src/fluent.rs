@@ -118,7 +118,11 @@ pub(crate) fn fill(image: &mut Pixmap, kind: Kind, paint: &Paint<'_>, transform:
     // x=4..15 in a 16-point canvas. Center its bounds for our compact buttons;
     // applying the translation before scaling also fixes native taskbar icons.
     let transform = if kind == Kind::Play {
-        transform.pre_translate(-1.5, 0.0)
+        // Snap the vertical edge in device space without scaling the glyph.
+        let left = transform.tx + 2.5 * transform.sx;
+        transform
+            .pre_translate(-1.5, 0.0)
+            .post_translate(left.round() - left, 0.0)
     } else if matches!(
         kind,
         Kind::Link | Kind::LinkOff | Kind::ChevronRight | Kind::ChevronDown | Kind::ChevronLeft
@@ -349,6 +353,14 @@ mod tests {
                 .filter(|(_, pixel)| pixel[3] > 128)
                 .map(|(index, _)| index as u32 % size)
                 .collect();
+            let left = (2.5 * size as f32 / 16.0).round() as u32;
+            for (x, alpha) in [(left - 1, 0), (left, 255)] {
+                assert_eq!(
+                    image.pixel(x, size / 2).expect("edge").alpha(),
+                    alpha,
+                    "{size}px"
+                );
+            }
             let sum = xs.iter().min().expect("test value") + xs.iter().max().expect("test value");
             assert!(
                 (sum as f32 - (size - 1) as f32).abs() <= 1.0,

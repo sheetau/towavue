@@ -115,6 +115,10 @@ impl Band {
     }
 }
 
+fn fitted_texture(card: Rect, size: Vec2) -> Rect {
+    Rect::from_center_size(card.center(), size * (card.size() / size).min_elem())
+}
+
 impl Filmstrip {
     pub fn seed(&mut self, tab: TabId) -> &mut Settings {
         self.tabs
@@ -463,6 +467,7 @@ impl Filmstrip {
             if !held {
                 requests.push((item.path.clone(), item.kind));
             }
+            let mut image = None;
             if let Some((texture, uv, duration)) = view.filmstrip_texture(&item.path) {
                 let target = if item.kind == MediaKind::Audio {
                     ui.painter().rect_filled(rect, 0., chrome::BORDER);
@@ -472,10 +477,8 @@ impl Filmstrip {
                     )
                 } else {
                     let size = texture.size_vec2() * uv.size();
-                    let target = Rect::from_center_size(
-                        rect.center(),
-                        size * (rect.size() / size).min_elem(),
-                    );
+                    let target = fitted_texture(rect, size);
+                    image = Some(target);
                     transparency::thumbnail(ui.painter(), target);
                     target
                 };
@@ -492,7 +495,11 @@ impl Filmstrip {
                 ui.painter().rect_filled(rect, 0., chrome::BORDER);
             }
             if Some(index) == self.current {
-                outline = Some(rect);
+                outline = Some(thumbnail_view::thumbnail_outline(
+                    rect,
+                    image,
+                    ui.pixels_per_point(),
+                ));
             }
             let response = ui
                 .interact(rect, ui.id().with(&item.path), Sense::CLICK)
@@ -533,7 +540,7 @@ impl Filmstrip {
         }
         if let Some(rect) = outline {
             ui.painter().rect_stroke(
-                rect.expand(3. / ui.ctx().pixels_per_point()),
+                rect,
                 0.,
                 egui::Stroke::new(1., chrome::FOREGROUND),
                 egui::StrokeKind::Outside,
@@ -669,6 +676,27 @@ mod tests {
             assert_eq!(band.length(Vec2::splat(1.) / extreme), 24.);
             assert_eq!(band.length(Vec2::splat(32.)), 96.);
             assert_eq!(Band::new(screen, side, 144., 2., 3.).extent, 72.);
+        }
+    }
+
+    #[test]
+    fn outline_follows_the_fitted_texture_on_both_axes_at_half_pixels() {
+        for density in [1., 1.25, 1.5, 2.] {
+            for size in [vec2(100., 10.), vec2(10., 100.)] {
+                let card = Rect::from_center_size(
+                    pos2(100.5, 100.5) / density,
+                    Vec2::splat(100.) / density,
+                );
+                let image = fitted_texture(card, size);
+                let outline = thumbnail_view::thumbnail_outline(card, Some(image), density);
+                let expected = Rect::from_center_size(pos2(100., 100.), size).expand(3.);
+                assert!((outline.min * density - expected.min).length() < 0.001);
+                assert!((outline.max * density - expected.max).length() < 0.001);
+                assert_eq!(
+                    thumbnail_view::thumbnail_outline(card, None, density),
+                    card.expand(3. / density)
+                );
+            }
         }
     }
 

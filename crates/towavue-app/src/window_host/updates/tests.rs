@@ -799,11 +799,18 @@ fn update_status_in_language(language: crate::localization::Language) {
                         .platform_output
                         .accesskit_update
                         .expect("accessibility");
-                    assert!(context.memory(|m| m.area_rect("update-status").is_none()));
                     assert!(!tree.nodes.iter().any(|(_, node)| {
-                        node.label() == Some(Text::Cancel.in_language(language))
-                            || node.label() == Some(Text::NativeUpdateTitle.in_language(language))
+                        node.label() == Some(Text::NativeUpdateTitle.in_language(language))
                     }));
+                    if !fullscreen {
+                        assert!(context.memory(|m| m.area_rect("update-status").is_some()));
+                        assert_eq!(
+                            tree.nodes.iter().any(|(_, node)| {
+                                node.label() == Some(Text::UpdateCancel.in_language(language))
+                            }),
+                            !committing
+                        );
+                    }
                 }
                 assert_eq!(
                     actions
@@ -1261,7 +1268,7 @@ fn update_progress_and_manual_dismissal_leave_other_status_and_input_available()
     let app = host.windows.get_mut(&first).expect("first");
     assert!(matches!(
         app.update_panel,
-        Some(crate::updates::Panel::RestartResult(..))
+        Some(crate::updates::Panel::Message(..))
     ));
     let ctx = crate::fonts::test_context();
     let mut draw = |events| {
@@ -1287,6 +1294,36 @@ fn update_progress_and_manual_dismissal_leave_other_status_and_input_available()
     };
     draw(vec![egui::Event::PointerMoved(pos), button(true)]);
     draw(vec![button(false)]);
+    assert!(app.update_panel.is_none());
+}
+
+#[test]
+fn update_result_expires_even_while_hovered() {
+    let (mut host, first, _) = host();
+    host.update_status_text(Text::UpdateComplete);
+    let app = host.windows.get_mut(&first).expect("app");
+    let ctx = crate::fonts::test_context();
+    let draw = |app: &mut Application<_>, events| {
+        let _ = ctx.run_ui(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ui| app.draw_update_panel(ui.ctx(), &mut vec![]),
+        );
+    };
+    draw(app, vec![]);
+    draw(app, vec![]);
+    let pos = ctx
+        .memory(|m| m.area_rect("update-status"))
+        .expect("result")
+        .center();
+    draw(app, vec![egui::Event::PointerMoved(pos)]);
+    let Some(crate::updates::Panel::Message(_, until)) = &mut app.update_panel else {
+        panic!("expected timed completion");
+    };
+    *until = Instant::now();
+    draw(app, vec![]);
     assert!(app.update_panel.is_none());
 }
 
@@ -1411,7 +1448,7 @@ fn update_panel_fits_the_title_and_elides_only_when_constrained() {
             "Short".to_string(),
             "Very long update information ".repeat(12),
         ] {
-            app.update_panel = Some(crate::updates::Panel::restart_result(title.clone()));
+            app.update_panel = Some(crate::updates::Panel::message(title.clone()));
             let mut output = egui::FullOutput::default();
             for _ in 0..3 {
                 let mut input = egui::RawInput {

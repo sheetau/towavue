@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Inspect','Apply','Rollback')][string]$Mode,
+    [Parameter(Mandatory)][ValidateSet('Inspect','Apply','Stage','Rollback')][string]$Mode,
     [Parameter(Mandatory)][string]$InstallDirectory,
     [string]$IncomingPayloadDirectory,
     [string]$IncomingOwnershipId,
@@ -43,12 +43,17 @@ try {
             exit 10
         } finally { if ($key) { $key.Dispose() }; $base.Dispose() }
     }
+    $staged = $Mode -eq 'Stage'
+    if ($staged) {
+        if (-not $release) { throw 'Staged updates require a production installation.' }
+        $Mode = 'Apply'
+    }
     if ($release -and $Mode -eq 'Apply') {
         $inventory = Get-Content -LiteralPath (Join-Path $IncomingPayloadDirectory 'licenses/INSTALLED-FILES.json') -Raw -Encoding UTF8 | ConvertFrom-Json
         if ($inventory.schema_version -ne 2 -or $inventory.product_version -cne $ProductVersion) { throw 'Setup and incoming payload versions differ.' }
     }
     . (Join-Path $PSScriptRoot '../../scripts/setup-registered-update.ps1')
-    $result = Invoke-TowavueRegisteredUpdate -Mode $Mode -InstallDirectory $InstallDirectory -Registration $registration -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -NewUninstaller $NewUninstaller -Verbose
+    $result = Invoke-TowavueRegisteredUpdate -Mode $Mode -InstallDirectory $InstallDirectory -Registration $registration -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -NewUninstaller $NewUninstaller -WaitForHandoff:$staged -Verbose
     if ($result.state -eq 'no_pending_update') { throw 'The pending operation already changed or completed. Inspect the installation again.' }
     Write-Output "Update operation completed: $($result.state). Recovery files are retained; no application was launched."
     exit 0

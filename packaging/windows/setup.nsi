@@ -117,6 +117,9 @@ Var UpdateMode
 Var UpdateResult
 Var UpdateDestination
 Var AutomaticUpdate
+!ifdef TOWAVUE_SETUP_RELEASE
+Var StagedUpdate
+!endif
 !endif
 
 !ifdef TOWAVUE_SETUP_RELEASE
@@ -467,7 +470,11 @@ Function .onInit
     ClearErrors
     ${GetOptions} $0 "/TOWAVUEUPDATE=" $1
     ${If} ${Errors}
-    ${OrIf} $1 != "1"
+      SetErrorLevel 2
+      Quit
+    ${ElseIf} $1 == "2"
+      StrCpy $StagedUpdate 1
+    ${ElseIf} $1 != "1"
       SetErrorLevel 2
       Quit
     ${EndIf}
@@ -528,7 +535,14 @@ Function CallUpdate
   ; framework reference when Windows PowerShell compiles the native bridge.
   SetOutPath "$PLUGINSDIR\update\scripts"
   System::Call 'kernel32::SetEnvironmentVariableW(w "PSModulePath", p 0)'
-  StrCpy $0 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\update\packaging\windows\update.ps1" -Mode $UpdateMode -InstallDirectory "$INSTDIR" -IncomingPayloadDirectory "$PLUGINSDIR\update\payload" -IncomingOwnershipId "${OWNERSHIP_ID}" -NewUninstaller "$PLUGINSDIR\update\New-Uninstall.exe" ${VERSION_ARGUMENT}'
+  StrCpy $1 $UpdateMode
+!ifdef TOWAVUE_SETUP_RELEASE
+  ${If} $StagedUpdate == 1
+  ${AndIf} $UpdateMode == "Apply"
+    StrCpy $1 "Stage"
+  ${EndIf}
+!endif
+  StrCpy $0 '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\update\packaging\windows\update.ps1" -Mode $1 -InstallDirectory "$INSTDIR" -IncomingPayloadDirectory "$PLUGINSDIR\update\payload" -IncomingOwnershipId "${OWNERSHIP_ID}" -NewUninstaller "$PLUGINSDIR\update\New-Uninstall.exe" ${VERSION_ARGUMENT}'
   ${If} $UpdateMode == "Inspect"
     nsExec::ExecToStack $0
     Pop $UpdateResult
@@ -642,6 +656,13 @@ Function CheckPrerequisite
   Pop $0
   DetailPrint "$0"
   ${If} $PrerequisiteResult == 10
+!ifdef TOWAVUE_SETUP_RELEASE
+    ; Only the ordinary post-exit run may install a shared prerequisite.
+    ${If} $StagedUpdate == 1
+      SetErrorLevel 10
+      Quit
+    ${EndIf}
+!endif
     DetailPrint "Installing the Microsoft Visual C++ runtime. Approve Windows administrator access if prompted, then wait for Setup to continue."
     nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$PLUGINSDIR\scripts\prerequisite.ps1" -Mode Install -PackagePath "$PLUGINSDIR\vc_redist.x64.exe"'
     Pop $PrerequisiteResult

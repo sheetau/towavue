@@ -164,7 +164,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let pending = self
             .update_close
             .as_ref()
-            .filter(|close| close.purpose == crate::updates::ClosePurpose::LanguageRestart)
+            .filter(|close| {
+                close.approved.is_some()
+                    || close.purpose == crate::updates::ClosePurpose::LanguageRestart
+            })
             .map(|close| {
                 (
                     LoadingOwner::Restart(close.token),

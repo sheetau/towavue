@@ -122,11 +122,17 @@ function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[str
         if ($Mode -in @('Inspect','Install')) {
             # Validate the entire namespace before any write; retries admit only
             # absent values or unchanged values behind the exact path binding.
+            # Preserve order (binding first) without rewriting and flushing each
+            # existing association on every application update.
+            $missing = [Collections.Generic.List[object]]::new()
             foreach ($record in $records) {
                 $key = $base.OpenSubKey($record.path)
                 try {
-                    if ($key -and $key.GetValueNames() -contains $record.name -and
-                        (-not $owned -or $key.GetValueKind($record.name) -ne 'String' -or $key.GetValue($record.name) -cne $record.value)) { throw "Shell registration value is occupied or changed: $($record.path)" }
+                    if (-not $key -or $key.GetValueNames() -notcontains $record.name) {
+                        $missing.Add($record)
+                    } elseif (-not $owned -or $key.GetValueKind($record.name) -ne 'String' -or $key.GetValue($record.name) -cne $record.value) {
+                        throw "Shell registration value is occupied or changed: $($record.path)"
+                    }
                 } finally { if ($key) { $key.Dispose() } }
             }
             if ($Mode -eq 'Inspect') { return }
@@ -139,7 +145,7 @@ function Invoke-TowavueAssociations([string]$Mode,[string]$InstallDirectory,[str
                     Where-Object { -not $keep.ContainsKey($_.path+'|'+$_.name) })
                 Remove-TowavueAssociationValues $base $RegistrySubKey $obsolete
             }
-            foreach ($record in $records) {
+            foreach ($record in $missing) {
                 $key = $base.CreateSubKey($record.path)
                 try { $key.SetValue($record.name,$record.value,[Microsoft.Win32.RegistryValueKind]::String); $key.Flush() } finally { $key.Dispose() }
             }

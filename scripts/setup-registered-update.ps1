@@ -11,7 +11,8 @@ function Invoke-TowavueRegisteredUpdate {
         [Parameter(Mandatory)][hashtable]$Registration,
         [string]$IncomingPayloadDirectory,
         [string]$IncomingOwnershipId,
-        [string]$NewUninstaller
+        [string]$NewUninstaller,
+        [switch]$WaitForHandoff
     )
     if ($Registration.Count -ne 2 -or -not $Registration.ContainsKey('RegistrySubKey') -or -not $Registration.ContainsKey('ShortcutPath')) { throw 'Registration requires only RegistrySubKey and ShortcutPath.' }
     Assert-TowavueRegistrationLocation $InstallDirectory $Registration.RegistrySubKey $Registration.ShortcutPath
@@ -33,7 +34,7 @@ function Invoke-TowavueRegisteredUpdate {
         $pending = $key.GetValueNames() -contains $pendingName
         if ($Mode -eq 'Apply') {
             if ($pending) { throw 'An update is pending. Roll back before preparing another update.' }
-            $token = New-TowavueUpdateTransaction -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -NewUninstaller $NewUninstaller -Registration $Registration
+            $token = New-TowavueUpdateTransaction -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -NewUninstaller $NewUninstaller -Registration $Registration -WaitForHandoff:$WaitForHandoff
             $saved = [ordered]@{schema_version=1;TransactionDirectory=$token.TransactionDirectory;JournalSha256=$token.JournalSha256} | ConvertTo-Json -Compress
             # Publish one complete value after the flushed immutable journal and
             # before any installed-file mutation. Failure retains recovery data.

@@ -3,6 +3,7 @@ param(
     [Parameter(Mandatory)][string]$InstallDirectory,
     [Parameter(Mandatory)][string]$IncomingPayloadDirectory,
     [Parameter(Mandatory)][ValidatePattern('^towavue-(local|release)-[0-9a-f]{64}$')][string]$IncomingOwnershipId,
+    [switch]$WaitForHandoff,
     [switch]$AsObject
 )
 
@@ -24,6 +25,8 @@ if ($InstallDirectory -eq $IncomingPayloadDirectory -or
     $InstallDirectory.StartsWith($IncomingPayloadDirectory + '\',[StringComparison]::OrdinalIgnoreCase) -or
     $IncomingPayloadDirectory.StartsWith($InstallDirectory + '\',[StringComparison]::OrdinalIgnoreCase)) { throw 'Installed and incoming payload directories must not overlap.' }
 
+# EXE and DLL mappings prevent exclusive access until the viewer exits.
+$mapped = [Collections.Generic.List[object]]::new()
 function Read-Inventory([string]$Root,[string]$OwnershipId,[string]$Label) {
     $record = Get-Record $Root 'licenses/INSTALLED-FILES.json'
     $inventory = Get-Content -LiteralPath (Join-Path $Root $record.name) -Raw -Encoding UTF8 | ConvertFrom-Json
@@ -45,6 +48,8 @@ function Read-Inventory([string]$Root,[string]$OwnershipId,[string]$Label) {
         $files.Add($file.name,$file)
     }
     if (-not $files.ContainsKey('towavue.exe')) { throw 'Update inventory has no application executable.' }
+    $installed = $Label -eq 'installed'
+    $visited = 0
     $verified = 0
     $batch = [Collections.Generic.List[object]]::new()
     foreach ($name in $files.Keys) {
@@ -53,9 +58,14 @@ function Read-Inventory([string]$Root,[string]$OwnershipId,[string]$Label) {
             $parent = $parent.Substring(0,$parent.LastIndexOf('/'))
             if ($files.ContainsKey($parent)) { throw 'Update inventory contains a file/directory collision.' }
         }
-        $batch.Add($files[$name])
-        if ($batch.Count -eq 250 -or $verified + $batch.Count -eq $files.Count) {
-            [TowavueUpdatePaths]::VerifyBatch($Root,$batch.name,$batch.bytes,$batch.sha256,($Label -eq 'installed'))
+        if ($WaitForHandoff -and $installed -and $name -match '\.(exe|dll)$') {
+            $mapped.Add($files[$name])
+        } else {
+            $batch.Add($files[$name])
+        }
+        $visited++
+        if ($batch.Count -eq 250 -or ($batch.Count -and $visited -eq $files.Count)) {
+            [TowavueUpdatePaths]::VerifyBatch($Root,$batch.name,$batch.bytes,$batch.sha256,$installed)
             $verified += $batch.Count
             $batch.Clear()
             Write-Verbose "Verified $Label files: $verified of $($files.Count)."
@@ -121,8 +131,7 @@ foreach ($name in $names) {
     $action = if (-not $old) { 'add' } elseif (-not $next) { 'remove' } elseif ($old.sha256 -ceq $next.sha256 -and $old.bytes -eq $next.bytes) { 'keep' } else { 'replace' }
     $actions.Add([pscustomobject]@{name=$name;action=$action;before=$old;after=$next})
 }
-# Inventory members were opened exclusively during verification. Also check
-# installer-owned metadata outside the list. Apply reacquires retained handles.
+# Also check installer-owned metadata outside the list. Apply reacquires retained handles.
 foreach ($name in @('licenses/INSTALLED-FILES.json','towavue-install.ini','Uninstall.exe')) {
     $stream = [TowavueUpdatePaths]::OpenTarget((Join-Path $InstallDirectory $name),[IO.FileShare]::None)
     $stream.Dispose()
@@ -146,5 +155,19 @@ if ($newInventory.version) {
     $plan.installed_version = $oldInventory.version
     $plan.incoming_version = $newInventory.version
 }
+# Only the authenticated helper holds the other end. A cancelled handoff
+# closes it without granting permission. Do not open mapped binaries for
+# exclusive access or create recovery files until the parent has exited.
+if ($WaitForHandoff) {
+    $name = $env:TOWAVUE_UPDATE_GATE
+    if ($name -cnotmatch '\Atowavue-stage-[0-9a-f]{56}\z') { throw 'Missing update handoff.' }
+    $pipe = [IO.Pipes.NamedPipeClientStream]::new('.', $name, [IO.Pipes.PipeDirection]::In)
+    try {
+        $pipe.Connect(3000)
+        if ($pipe.ReadByte() -ne 1) { throw 'Update cancelled before installation.' }
+    } finally { $pipe.Dispose() }
+    [TowavueUpdatePaths]::VerifyBatch($InstallDirectory,$mapped.name,$mapped.bytes,$mapped.sha256,$true)
+}
+
 if ($AsObject) { return [pscustomobject]$plan }
 [pscustomobject]$plan | ConvertTo-Json -Depth 8

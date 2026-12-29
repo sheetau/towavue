@@ -118,7 +118,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let message = Text::LanguageRestartPreparing.in_language(language);
         let (rect, _) =
             ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
-        // The language restart hold blocks media controls. This separate nonmodal area
+        // The restart hold blocks media controls. This separate nonmodal area
         // retains Cancel, just like save progress; another dialog still blocks it.
         let area = egui::Area::new("update-status".into());
         if ui.layer_id().order == egui::Order::Middle {

@@ -23,10 +23,11 @@ function New-TowavueUpdateTransaction {
         [Parameter(Mandatory)][string]$IncomingPayloadDirectory,
         [Parameter(Mandatory)][string]$IncomingOwnershipId,
         [Parameter(Mandatory)][string]$NewUninstaller,
-        [hashtable]$Registration
+        [hashtable]$Registration,
+        [switch]$WaitForHandoff
     )
     Write-Verbose 'Verifying installed and incoming file inventories. Large payloads can take several minutes.'
-    $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -AsObject
+    $plan = & (Join-Path $PSScriptRoot 'get-setup-update-plan.ps1') -InstallDirectory $InstallDirectory -IncomingPayloadDirectory $IncomingPayloadDirectory -IncomingOwnershipId $IncomingOwnershipId -WaitForHandoff:$WaitForHandoff -AsObject
     $registrationRecord = if ($null -ne $Registration) { New-TowavueUpdateRegistrationRecord $plan $Registration } else { $null }
     if ($plan.schema_version -eq 2 -and -not $registrationRecord) { throw 'Production updates require a registered version transition.' }
     $NewUninstaller = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($NewUninstaller)

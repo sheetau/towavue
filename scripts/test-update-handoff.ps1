@@ -36,11 +36,12 @@ function Wait-Child($Process) {
     $Process.ExitCode
 }
 
-foreach ($case in @('manifest','payload','parent','junction','success','missing-media','setup-failure','reboot','interrupted')) {
+foreach ($case in @('manifest','payload','parent','junction','success','prerequisite','missing-media','setup-failure','reboot','interrupted')) {
     $caseRoot = Join-Path $root $case
     $cache = Join-Path $caseRoot 'cache'
     $stage = 'stage-' + ('a' * 56)
-    $attempt = 'stage-' + ('b' * 56)
+    $attempt = 'stage-' + [Guid]::NewGuid().ToString('N') + ('b' * 24)
+    $staged = $case -in @('success','prerequisite','interrupted')
     $stagePath = Join-Path $cache $stage
     $installation = Join-Path $caseRoot "installed with spaces & 'quote' 日本語"
     $media = Join-Path $caseRoot "media & 'quote' 日本語.txt"
@@ -81,8 +82,21 @@ public static class FixtureSetup {
     public static int Main() {
         string root = Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location);
         string command = Environment.CommandLine;
+        string gate = Environment.GetEnvironmentVariable("TOWAVUE_UPDATE_GATE");
+        if (!String.IsNullOrEmpty(gate)) {
+            if (!command.Contains("/S /TOWAVUEUPDATE=2 /D=")) return 92;
+            File.WriteAllText(Path.Combine(root,"setup.staged"),command);
+            if (File.Exists(Path.Combine(root,"needs.runtime"))) return 10;
+            using (var pipe = new System.IO.Pipes.NamedPipeClientStream(".", gate, System.IO.Pipes.PipeDirection.In)) {
+                pipe.Connect(3000);
+                if (pipe.ReadByte() != 1) {
+                    File.WriteAllText(Path.Combine(root,"setup.cancelled"),command);
+                    return 93;
+                }
+            }
+        }
         File.WriteAllText(Path.Combine(root,"setup.called"),command);
-        string prefix = "/S /TOWAVUEUPDATE=1 /D=";
+        string prefix = "/S /TOWAVUEUPDATE=" + (String.IsNullOrEmpty(gate) ? "1" : "2") + " /D=";
         int at = command.IndexOf(prefix,StringComparison.Ordinal);
         if (at < 0) return 90;
         string destination = command.Substring(at + prefix.Length);
@@ -107,6 +121,10 @@ public static class FixtureSetup {
         $helperSource = $originalHelper.Replace('@PUBLIC_KEY_HEX@',$publicHex).Replace('Software\Microsoft\Windows\CurrentVersion\Uninstall\towavue',$keyName)
         $script = Join-Path $stagePath 'helper.ps1'
         Write-Text $script ("param([string]`$CacheRoot,[string]`$Stage,[string]`$Attempt,[string]`$Installation,[int]`$ParentId,[long]`$ParentStart,[string]`$InitialPath)`n`$ErrorActionPreference='Stop'`nAdd-Type -TypeDefinition @'`n" + $helperSource + "`n'@`nexit ([TowavueReleaseHandoff]::Run(`$CacheRoot,`$Stage,`$Attempt,`$Installation,`$ParentId,`$ParentStart,`$InitialPath))`n")
+        if ($staged) {
+            Write-Text $script ([IO.File]::ReadAllText($script).Replace('Add-Type -TypeDefinition','$env:TOWAVUE_RESTART_SESSION = ''fixture''; ' + 'Add-Type -TypeDefinition'))
+        }
+        if ($case -eq 'prerequisite') { Write-Text (Join-Path $stagePath 'needs.runtime') 'fixture' }
         $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser,[Microsoft.Win32.RegistryView]::Registry64)
         $entry = $base.CreateSubKey($keyName)
         try { $entry.SetValue('InstallLocation',$installation); $entry.SetValue('DisplayVersion','1.0.0') } finally { $entry.Dispose() }
@@ -130,14 +148,20 @@ public static class FixtureSetup {
         $arguments = '-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File ' + (Quoted $script) + ' -CacheRoot ' + (Quoted $cache) + ' -Stage ' + $stage + ' -Attempt ' + $attempt + ' -Installation ' + (Quoted $installation) + ' -ParentId ' + $parent.Id + ' -ParentStart ' + $parentStart + ' -InitialPath ' + (Quoted $media)
         $helper = Start-Process -FilePath $systemPowerShell -ArgumentList $arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput (Join-Path $caseRoot 'helper.stdout') -RedirectStandardError (Join-Path $caseRoot 'helper.stderr')
         $null = $helper.Handle
-        if ($case -in @('success','missing-media','setup-failure','reboot','interrupted')) {
+        if ($case -in @('success','prerequisite','missing-media','setup-failure','reboot','interrupted')) {
             Wait-File (Join-Path $stagePath ($attempt + '.ready')) $helper
-            Assert-True (-not (Test-Path -LiteralPath (Join-Path $stagePath 'setup.called'))) 'Setup started before the parent exited.'
+            Assert-True ((Test-Path -LiteralPath (Join-Path $stagePath 'setup.staged')) -eq $staged) 'Unexpected staging behavior.'
+            Assert-True (-not (Test-Path -LiteralPath (Join-Path $stagePath 'setup.called'))) 'Setup applied before the parent exited.'
             $refused = $false
             try { $changed = [IO.File]::Open($setup,[IO.FileMode]::Open,[IO.FileAccess]::Write,[IO.FileShare]::ReadWrite); $changed.Dispose() } catch { $refused = $true }
             Assert-True $refused 'The authenticated Setup was not protected from writes.'
             if ($case -eq 'interrupted') {
                 $helper.Kill(); $helper.WaitForExit()
+                $deadline = [DateTime]::UtcNow.AddSeconds(10)
+                while (-not (Test-Path -LiteralPath (Join-Path $stagePath 'setup.cancelled'))) {
+                    Assert-True ([DateTime]::UtcNow -lt $deadline) 'Staged Setup did not retire after cancellation.'
+                    Start-Sleep -Milliseconds 50
+                }
                 Assert-True (-not (Test-Path -LiteralPath (Join-Path $stagePath 'setup.called'))) 'Interrupted handoff executed Setup.'
                 Assert-True ([IO.File]::ReadAllText((Join-Path $cache 'state.txt')).EndsWith("installing`n")) 'Interrupted state should be recovered by the next primary host.'
                 $results.Add([pscustomobject]@{case=$case;status='passed'})
@@ -155,12 +179,12 @@ public static class FixtureSetup {
             } else {
                 $deadline = [DateTime]::UtcNow.AddSeconds(10)
                 while (-not (Test-Path -LiteralPath (Join-Path $installation 'restarted.arguments')) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-                $expectedResult = if ($case -in @('success','missing-media')) { 'success' } else { 'failed' }
+                $expectedResult = if ($case -in @('success','prerequisite','missing-media')) { 'success' } else { 'failed' }
                 Assert-True ([IO.File]::ReadAllText((Join-Path $installation 'restarted.result')) -ceq $expectedResult) 'Incorrect restart notification.'
                 $expectedArgument = if ($case -eq 'missing-media') { '' } else { $media }
                 Assert-True ([IO.File]::ReadAllText((Join-Path $installation 'restarted.arguments')) -ceq $expectedArgument) 'Restart did not preserve the expected media argument.'
             }
-            if ($case -in @('success','missing-media')) {
+            if ($case -in @('success','prerequisite','missing-media')) {
                 Assert-True ($code -eq 0) 'Positive handoff failed.'
                 Assert-True ((Get-Item -LiteralPath $app).VersionInfo.ProductVersion -eq '1.0.1') 'Incoming executable version was not installed.'
                 $entry = $base.OpenSubKey($keyName)
@@ -186,7 +210,7 @@ public static class FixtureSetup {
             $expectedArgument = if ($case -eq 'setup-failure') { '20' } elseif ($case -eq 'reboot') { '3010' } else { '' }
             Assert-True ($fields[2] -ceq $expectedArgument -and $fields[3].Length -gt 0) 'Structured error argument or diagnostic differs.'
         }
-        if ($case -notin @('success','missing-media','junction')) { Assert-True ([IO.File]::ReadAllText((Join-Path $cache 'state.txt')).EndsWith("failed`n")) 'Failure was not retained for one-shot recovery.' }
+        if ($case -notin @('success','prerequisite','missing-media','junction')) { Assert-True ([IO.File]::ReadAllText((Join-Path $cache 'state.txt')).EndsWith("failed`n")) 'Failure was not retained for one-shot recovery.' }
         $results.Add([pscustomobject]@{case=$case;status='passed'})
     } finally {
         foreach ($process in @($helper,$parent)) { if ($process) { if (-not $process.HasExited) { $process.Kill(); $process.WaitForExit() }; $process.Dispose() } }
@@ -194,4 +218,4 @@ public static class FixtureSetup {
     }
 }
 Write-Text (Join-Path $root 'results.json') ($results | ConvertTo-Json)
-Write-Output "PASS: isolated helper signature/payload/parent/junction refusal, exact-process wait, locked Setup, competing claim, real fixture version replacement, failed/reboot-required/interrupted Setup and Unicode restart argument. Evidence: $root"
+Write-Output "PASS: isolated helper signature/payload/parent/junction refusal, exact-process wait, locked Setup, pre-exit staging, prerequisite deferral, competing claim, real fixture version replacement, failed/reboot-required/interrupted Setup and Unicode restart argument. Evidence: $root"

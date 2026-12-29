@@ -259,12 +259,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         Some(ViewDrag::Selection { .. } | ViewDrag::MoveSelection { .. })
                     ) || (self.reference_active() && self.reference.dragging());
                     let info = self.status_info();
-                    if self.update_is_held()
-                        && self
-                            .update_close
-                            .as_ref()
-                            .is_some_and(|c| c.purpose == updates::ClosePurpose::LanguageRestart)
-                    {
+                    if self.update_is_held() {
                         self.draw_update_status(ui, actions);
                         return;
                     }

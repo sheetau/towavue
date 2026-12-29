@@ -18,7 +18,7 @@ enum Step {
 mod visibility;
 
 struct Attempt {
-    hidden: visibility::HiddenWindows,
+    paused: visibility::PausedWindows,
     token: u64,
     step: Step,
     purpose: ClosePurpose,
@@ -173,17 +173,10 @@ impl WindowHost {
 
     fn update_status_text(&mut self, text: Text) {
         let message = text.in_language(self.language.settings.display);
-        match text {
-            Text::UpdateComplete => {
-                self.show_update_panel(crate::updates::Panel::restart_result(format!(
-                    "{message} {}",
-                    env!("CARGO_PKG_VERSION")
-                )));
-            }
-            Text::NativePreviousInstallFailed | Text::UpdateSessionFailure => {
-                self.show_update_panel(crate::updates::Panel::restart_result(message.to_owned()));
-            }
-            _ => self.update_status(message),
+        if text == Text::UpdateComplete {
+            self.update_status(format!("{message} {}", env!("CARGO_PKG_VERSION")));
+        } else {
+            self.update_status(message);
         }
     }
 
@@ -403,8 +396,8 @@ impl WindowHost {
             .expect("update identity exhausted");
         let token = self.updates.next_token;
         self.updates.attempt = Some(Attempt {
-            hidden: if snapshot.is_some() {
-                visibility::HiddenWindows::hide(self)
+            paused: if snapshot.is_some() {
+                visibility::PausedWindows::pause(self)
             } else {
                 Default::default()
             },
@@ -531,7 +524,7 @@ impl WindowHost {
                 // token and cannot close or approve a later update attempt.
             }
         }
-        attempt.hidden.restore(self);
+        attempt.paused.restore(self);
         self.update_status_text(if attempt.purpose == ClosePurpose::LanguageRestart {
             Text::LanguageRestartCancelled
         } else {
@@ -669,7 +662,7 @@ impl WindowHost {
                 {
                     attempt.step = Step::Exiting;
                     if let (Some(store), Some(placement)) =
-                        (&mut self.window_placement, attempt.hidden.placement)
+                        (&mut self.window_placement, attempt.paused.placement)
                     {
                         store.remember(placement);
                     }

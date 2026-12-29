@@ -209,6 +209,52 @@ try {
             try { Assert-True ($process.WaitForExit(30000) -and $process.ExitCode -eq 2) ('Unsupported OS fixture was accepted: ' + $osCase) } finally { $process.Dispose() }
             Assert-True ((Snapshot) -ceq $snapshot) 'Unsupported OS changed the installation.'
         }
+        # Hold the installed executable as a live viewer would. Preparation must
+        # reach the pipe without acquiring exclusive access or publishing recovery.
+        foreach ($commit in @($false,$true)) {
+            $snapshot=Snapshot
+            $journals=@(Get-ChildItem -LiteralPath $root -Directory -Filter '.towavue-update-*')
+            $name='towavue-stage-' + [Guid]::NewGuid().ToString('N') + ('a' * 24)
+            $gate=[IO.Pipes.NamedPipeServerStream]::new($name,[IO.Pipes.PipeDirection]::Out,1,[IO.Pipes.PipeTransmissionMode]::Byte,[IO.Pipes.PipeOptions]::Asynchronous)
+            $viewer=[IO.File]::OpenRead((Join-Path $installed 'towavue.exe'))
+            $process=$null
+            try {
+                $pending=$gate.BeginWaitForConnection($null,$null)
+                $start=[Diagnostics.ProcessStartInfo]::new($setup,('/S /TOWAVUEUPDATE=2 /D=' + $installed))
+                $start.UseShellExecute=$false
+                $start.CreateNoWindow=$true
+                $start.EnvironmentVariables['TOWAVUE_UPDATE_GATE']=$name
+                $timer=[Diagnostics.Stopwatch]::StartNew()
+                $process=[Diagnostics.Process]::Start($start)
+                while (-not $pending.AsyncWaitHandle.WaitOne(100)) {
+                    Assert-True (-not $process.HasExited -and $timer.ElapsedMilliseconds -lt 60000) "Setup did not stage (exit $($process.ExitCode))."
+                }
+                $gate.EndWaitForConnection($pending)
+                Write-Output "Staged Setup before exit in $($timer.ElapsedMilliseconds) ms."
+                Assert-True ((Snapshot) -ceq $snapshot) 'Staging changed installed files or registration.'
+                $viewer.Dispose()
+                $timer.Restart()
+                if ($commit) { $gate.WriteByte(1) }
+                $gate.Dispose()
+                Assert-True ($process.WaitForExit(60000)) 'Staged Setup did not retire.'
+                Write-Output "Post-gate Setup (commit=$commit) took $($timer.ElapsedMilliseconds) ms."
+                $expected=if ($commit) { 0 } else { 5 }
+                Assert-True ($process.ExitCode -eq $expected) "Staged Setup returned $($process.ExitCode), expected $expected."
+            } finally {
+                $viewer.Dispose()
+                $gate.Dispose()
+                if ($process) { $process.Dispose() }
+            }
+            $created=@(Get-ChildItem -LiteralPath $root -Directory -Filter '.towavue-update-*' | Where-Object { $_.Name -notin $journals.Name })
+            if ($commit) {
+                Assert-True ($created.Count -eq 1 -and (Get-Item -LiteralPath (Join-Path $installed 'towavue.exe')).VersionInfo.ProductVersion -ceq '1.0.1') 'Staged update did not install the new version.'
+                $digest=(Get-FileHash -LiteralPath (Join-Path $created[0].FullName 'journal.json')).Hash.ToLowerInvariant()
+                Invoke-TowavueUpdateTransaction -Mode Rollback -TransactionDirectory $created[0].FullName -JournalSha256 $digest -ExpectedRegistration @{InstallDirectory=$installed;RegistrySubKey=$keyName;ShortcutPath=$shortcut} | Out-Null
+            } else {
+                Assert-True ($created.Count -eq 0) 'Cancelled staging left recovery files.'
+            }
+            Assert-True ((Snapshot) -ceq $snapshot) 'Staging cancellation or rollback changed existing state.'
+        }
         foreach ($case in @('no-flag','fresh','update','repeat')) {
             $destination=if ($case -eq 'fresh') { Join-Path $root 'empty-destination' } else { $installed }
             $command=if ($case -eq 'no-flag') { '/S /D=' + $destination } else { '/S /TOWAVUEUPDATE=1 /D=' + $destination }

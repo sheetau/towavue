@@ -46,7 +46,7 @@ impl PendingHandoff {
 impl Drop for PendingHandoff {
     fn drop(&mut self) {
         if !self.committed {
-            // Setup cannot have started while this parent process is alive.
+            // Closing the helper pipe aborts staging before installed files can change.
             // Reap the helper before changing its claim to a retryable failure.
             let _ = self.child.kill();
             let _ = self.child.wait();
@@ -199,7 +199,9 @@ impl UpdateStore {
             _script: script_file,
             committed: false,
         };
-        let deadline = Instant::now() + Duration::from_secs(30);
+        // A live restart also unpacks and checks the incoming inventory.
+        let deadline =
+            Instant::now() + Duration::from_secs(if session.is_some() { 600 } else { 30 });
         loop {
             if cancel.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());

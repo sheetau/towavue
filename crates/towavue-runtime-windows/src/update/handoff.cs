@@ -3,6 +3,7 @@
 // Its public key is substituted from the same tracked blob embedded in Rust.
 using System;
 using System.IO;
+using System.IO.Pipes;
 using System.Text;
 using System.Linq;
 using System.Diagnostics;
@@ -171,6 +172,21 @@ public static class TowavueReleaseHandoff {
         return result.Append('\\', slashes * 2).Append('"').ToString();
     }
 
+    static OwnedFailure SetupFailure(int code) {
+        return new OwnedFailure("setup-exit", "Setup exited with code " + code + ".", code.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    static Process StartSetup(string directory, string installation, string gate) {
+        // /D must be last and unquoted, including spaces (NSIS). Older Setup
+        // versions reject mode 2 instead of falling through to immediate Apply.
+        string arguments = "/S /TOWAVUEUPDATE=" + (gate == null ? "1" : "2") + " /D=" + installation;
+        var start = new ProcessStartInfo(Path.Combine(directory, "setup.exe"), arguments) {
+            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory
+        };
+        if (gate != null) start.EnvironmentVariables["TOWAVUE_UPDATE_GATE"] = gate;
+        return Process.Start(start);
+    }
+
     public static int Run(string root, string stage, string attempt, string installation,
         int parentId, long parentStart, string initialPath) {
         bool claimed = false, parentExited = false, completed = false, restartAllowed = true;
@@ -198,20 +214,45 @@ public static class TowavueReleaseHandoff {
                             throw new OwnedFailure("parent", "The update parent process identity differs.");
                         string version = Verify(directory, setup);
                         if (Stable(version) <= Stable(InstalledVersion(installation))) throw new OwnedFailure("not-newer", "The update is not newer.");
-                        WriteNew(Path.Combine(directory, attempt + ".ready"), Utf8.GetBytes("ready\n"));
-                        if (!parent.WaitForExit(120000)) throw new OwnedFailure("shutdown-timeout", "Application shutdown timed out; update was not started.");
-                        parentExited = true;
-                        State(root, stage, "installing");
-                        // /D must be last and unquoted, including spaces (NSIS).
-                        var start = new ProcessStartInfo(Path.Combine(directory, "setup.exe"), "/S /TOWAVUEUPDATE=1 /D=" + installation) {
-                            UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = directory
-                        };
-                        using (var installer = Process.Start(start)) {
-                            // Do not kill a running installer midway through its
-                            // journaled transaction. New hosts see handoff.lock.
-                            installer.WaitForExit();
-                            if (installer.ExitCode == 3010) restartAllowed = false;
-                            if (installer.ExitCode != 0) throw new OwnedFailure("setup-exit", "Setup exited with code " + installer.ExitCode + ".", installer.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                        // A live session can show progress during read-only staging. A
+                        // scheduled startup still uses the ordinary post-exit path.
+                        bool stageNow = !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("TOWAVUE_RESTART_SESSION"));
+                        string name = "towavue-" + attempt;
+                        using (var gate = stageNow ? new NamedPipeServerStream(name, PipeDirection.Out, 1,
+                            PipeTransmissionMode.Byte, PipeOptions.Asynchronous) : null) {
+                            Process installer = null;
+                            try {
+                                if (stageNow) {
+                                    var prepared = gate.BeginWaitForConnection(null, null);
+                                    installer = StartSetup(directory, installation, name);
+                                    // Setup connects only after extraction and incoming
+                                    // inventory verification. EOF cancels without applying.
+                                    while (!prepared.AsyncWaitHandle.WaitOne(50)) {
+                                        if (installer.HasExited) {
+                                            // A missing shared runtime can require UAC.
+                                            // Defer the entire normal flow until shutdown.
+                                            if (installer.ExitCode != 10) throw SetupFailure(installer.ExitCode);
+                                            installer.Dispose();
+                                            installer = null;
+                                            break;
+                                        }
+                                        if (parent.HasExited) throw new OwnedFailure("parent", "The update parent exited during preparation.");
+                                    }
+                                    if (installer != null) gate.EndWaitForConnection(prepared);
+                                }
+                                WriteNew(Path.Combine(directory, attempt + ".ready"), Utf8.GetBytes("ready\n"));
+                                if (!parent.WaitForExit(120000)) throw new OwnedFailure("shutdown-timeout", "Application shutdown timed out; update was not started.");
+                                parentExited = true;
+                                State(root, stage, "installing");
+                                if (installer == null) installer = StartSetup(directory, installation, null);
+                                else gate.WriteByte(1);
+                                // Never kill a journaled transaction. New hosts see handoff.lock.
+                                installer.WaitForExit();
+                                if (installer.ExitCode == 3010) restartAllowed = false;
+                                if (installer.ExitCode != 0) throw SetupFailure(installer.ExitCode);
+                            } finally {
+                                if (installer != null) installer.Dispose();
+                            }
                         }
                         if (InstalledVersion(installation) != version
                             || FileVersionInfo.GetVersionInfo(executable).ProductVersion != version)

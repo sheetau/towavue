@@ -4,19 +4,15 @@ use super::*;
 pub(crate) enum Panel {
     Downloading(ReleaseVersion, u8),
     Message(String, Instant),
-    RestartResult(String),
 }
 
 impl Panel {
     pub(crate) fn message(message: String) -> Self {
         Self::Message(message, Instant::now() + Duration::from_secs(8))
     }
-    pub(crate) fn restart_result(message: String) -> Self {
-        Self::RestartResult(message)
-    }
     #[cfg(test)]
     pub(crate) fn text(&self) -> Option<&str> {
-        if let Self::Message(text, _) | Self::RestartResult(text) = self {
+        if let Self::Message(text, _) = self {
             Some(text)
         } else {
             None
@@ -62,15 +58,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     progress = Some((*version, f32::from(percent) / 100.0));
                     format!("{}: {percent}%", t(Text::UpdateDownloading))
                 }
-                Some(panel @ (Panel::Message(text, _) | Panel::RestartResult(text))) => {
-                    if let Panel::Message(_, until) = panel {
-                        let remaining = until.saturating_duration_since(Instant::now());
-                        if remaining.is_zero() {
-                            self.update_panel = None;
-                            return;
-                        }
-                        ctx.request_repaint_after(remaining);
+                Some(Panel::Message(text, until)) => {
+                    let remaining = until.saturating_duration_since(Instant::now());
+                    if remaining.is_zero() {
+                        self.update_panel = None;
+                        return;
                     }
+                    ctx.request_repaint_after(remaining);
                     dismiss = Some((Text::UpdateDismiss, None));
                     text.clone()
                 }

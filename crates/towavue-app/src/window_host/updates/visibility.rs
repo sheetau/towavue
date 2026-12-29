@@ -4,27 +4,26 @@ use towavue_runtime_windows::SavedWindowPlacement;
 /// Keep the original windows alive until the helper commits. A failed save or
 /// handoff can return the live edits without relying on a partial journal.
 #[derive(Default)]
-pub(super) struct HiddenWindows {
-    windows: Vec<HiddenWindow>,
+pub(super) struct PausedWindows {
+    windows: Vec<PausedWindow>,
     pub(super) placement: Option<SavedWindowPlacement>,
 }
 
-struct HiddenWindow {
+struct PausedWindow {
     key: WindowKey,
     id: WindowId,
     active: Option<u64>,
     retained: Vec<(TabId, u64)>,
 }
 
-impl HiddenWindows {
-    pub(super) fn hide(host: &mut WindowHost) -> Self {
+impl PausedWindows {
+    pub(super) fn pause(host: &mut WindowHost) -> Self {
         let placement = host.visible_placement(|_| true);
         let mut windows = Vec::new();
         for (&key, app) in &mut host.windows {
-            let Some(window) = app.window.as_ref().filter(|w| w.is_visible() == Some(true)) else {
+            let Some(window) = app.window.as_ref() else {
                 continue;
             };
-            window.set_visible(false);
             // Snapshot::capture has already recorded the playback intent.
             let active = set_paused(&mut app.session, &mut app.clock, &mut app.state, true)
                 .then_some(app.media_generation);
@@ -36,34 +35,32 @@ impl HiddenWindows {
                         .then_some((tab, media.instance))
                 })
                 .collect();
-            windows.push(HiddenWindow {
+            windows.push(PausedWindow {
                 key,
                 id: window.id(),
                 active,
                 retained,
             });
         }
-        windows.sort_by_key(|w| Some(w.key) == host.last_active_window);
         Self { windows, placement }
     }
 
     pub(super) fn restore(self, host: &mut WindowHost) {
-        let mut foreground = None;
-        for hidden in self.windows {
-            let Some(app) = host.windows.get_mut(&hidden.key) else {
+        for paused in self.windows {
+            let Some(app) = host.windows.get_mut(&paused.key) else {
                 continue;
             };
             let Some(window) = app
                 .window
                 .as_ref()
-                .filter(|w| w.id() == hidden.id && !app.exit_requested)
+                .filter(|w| w.id() == paused.id && !app.exit_requested)
             else {
                 continue;
             };
-            if hidden.active == Some(app.media_generation) {
+            if paused.active == Some(app.media_generation) {
                 set_paused(&mut app.session, &mut app.clock, &mut app.state, false);
             }
-            for (tab, instance) in hidden.retained {
+            for (tab, instance) in paused.retained {
                 if let Some(media) = app.retained_playback.get_mut(&tab)
                     && media.instance == instance
                 {
@@ -75,13 +72,7 @@ impl HiddenWindows {
                     );
                 }
             }
-            window.set_visible(true);
             window.request_redraw();
-            // hide() sorted the active window last.
-            foreground = Some(window.clone());
-        }
-        if let Some(window) = foreground {
-            let _ = towavue_runtime_windows::activate_window(window.as_ref());
         }
     }
 }

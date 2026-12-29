@@ -263,7 +263,9 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                     ..Default::default()
                 },
                 |ui| match scope {
-                    Scope::Folder | Scope::Status => unreachable!("breadcrumb-specific controls"),
+                    Scope::Folder | Scope::Pin { .. } | Scope::Status => {
+                        unreachable!("breadcrumb-specific controls")
+                    }
                     Scope::Gallery | Scope::GalleryFolder => {
                         strip.show_recent_with_policy(
                             ui,

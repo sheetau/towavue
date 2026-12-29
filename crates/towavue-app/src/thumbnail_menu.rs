@@ -18,6 +18,7 @@ pub(crate) enum Scope {
     Playlist,
     Status,
     Folder,
+    Pin { tab: bool },
 }
 
 impl Scope {
@@ -157,11 +158,14 @@ pub(crate) fn show_context(
                     }
                 }
             }
-            if !matches!(scope, Scope::Folder | Scope::GalleryFolder) {
+            if !matches!(
+                scope,
+                Scope::Folder | Scope::Pin { .. } | Scope::GalleryFolder
+            ) {
                 chrome::separator(ui);
             }
             match scope {
-                Scope::Folder | Scope::GalleryFolder => {}
+                Scope::Folder | Scope::Pin { .. } | Scope::GalleryFolder => {}
                 Scope::Gallery => {
                     let response = ui.button(Text::RemoveRecentlyOpened.in_language(language));
                     items.push((response.id, response.enabled()));
@@ -321,6 +325,35 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     return;
                 }
             }
+            Scope::Pin { tab } => {
+                if (if tab {
+                    !self.gallery_active() || self.showing_guide()
+                } else {
+                    !self.thumbnail_view_open
+                }) || !self.pinned_folders().contains(&path)
+                {
+                    return;
+                }
+                if tab && intent.action == Action::Open {
+                    self.select_gallery_folder(Some(path));
+                    return;
+                }
+                if tab && intent.action == Action::Tab {
+                    self.request_folder_open(
+                        path,
+                        FolderIntent::Background(Some(owner.tab), owner.instance),
+                    );
+                    return;
+                }
+                if !tab
+                    && intent.action == Action::Open
+                    && self.gallery_view_active()
+                    && self.browsing_folder() == Some(&path)
+                {
+                    self.switch_thumbnail_source();
+                    return;
+                }
+            }
             Scope::Folder => {
                 if !self.thumbnail_view_open
                     || !self
@@ -365,7 +398,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             }
             return;
         }
-        if intent.scope == Scope::Folder {
+        if matches!(intent.scope, Scope::Folder | Scope::Pin { .. }) {
             match intent.action {
                 Action::Open | Action::Tab => self.handle_ui_action(UiAction::ThumbnailViewFolder(
                     Some(owner.tab),

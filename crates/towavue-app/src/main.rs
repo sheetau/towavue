@@ -72,6 +72,7 @@ mod overlay_input;
 mod paint_snapshot;
 mod palette;
 mod path_history;
+mod pin_sidebar;
 mod playback_open;
 mod playback_tab;
 mod playback_tab_preparation;
@@ -519,6 +520,7 @@ enum AppEvent {
         Option<towavue_runtime_windows::VideoResumeSource>,
     ),
     ThumbnailViewReady,
+    PinPreviewReady,
     PickerPreviewReady,
     PlaylistDuration(playlist::DurationRequest, u64, Option<Duration>),
     StatusFileDetails(u64, Option<towavue_runtime_windows::FileDetails>),
@@ -1438,6 +1440,7 @@ struct Application<N> {
     modifiers: ModifiersState,
     thumbnail_view_open: bool,
     thumbnail_view_return_focus: Option<(u64, egui::Id)>,
+    pin_sidebar: pin_sidebar::Sidebar,
     thumbnail_view: thumbnail_view::ThumbnailView,
     thumbnail_header: thumbnail_header::Browser,
     tab_preview: tab_preview::TabPreview,
@@ -1799,6 +1802,7 @@ where
             modifiers: ModifiersState::default(),
             thumbnail_view_open: false,
             thumbnail_view_return_focus: None,
+            pin_sidebar: Default::default(),
             thumbnail_view,
             thumbnail_header: Default::default(),
             tab_preview: tab_preview::TabPreview::new()?,
@@ -3913,6 +3917,7 @@ where
                 self.finish_audio_folder_loads();
                 self.finish_image_tab_preparation();
             }
+            AppEvent::PinPreviewReady => self.request_redraw(),
             AppEvent::ThumbnailViewReady => {
                 if let Some(context) = self.ui_context.clone() {
                     let changed = self.thumbnail_view.finish(&context);
@@ -5017,6 +5022,7 @@ where
         {
             self.prepare_thumbnail_view(&context);
         }
+        self.finish_pins(&context);
         if self.save_picker.is_some() {
             self.draw_save_picker(&context, unsplit_bounds.top(), actions);
         } else if self.palette_open && !modal_blocked {
@@ -13150,8 +13156,16 @@ where
         if changed || projection_changed {
             self.thumbnail_view.filter_changed();
         }
+        let column = (!self.pinned_folders().is_empty())
+            .then(|| pin_sidebar::Column::new(body.intersect(context.content_rect()), false))
+            .flatten();
+        self.thumbnail_view.pin_column = column;
         if !gallery && !reference {
-            self.transfer_body(context, body);
+            let mut target = body;
+            if let Some(column) = column {
+                target.min.x = column.bounds.right();
+            }
+            self.transfer_body(context, target);
         }
         self.thumbnail_view.timeline = self.thumbnail_header.timeline.clone();
         self.thumbnail_view.reference = reference;
@@ -13169,6 +13183,23 @@ where
             body.top() - rect.top(),
             rect,
         );
+        if let Some(column) = column {
+            egui::Area::new("thumbnail-view-pins".into())
+                .order(egui::Order::Middle)
+                .fade_in(false)
+                .movable(false)
+                .fixed_pos(column.bounds.min)
+                .constrain(false)
+                .show(context, |ui| {
+                    context.set_sublayer(
+                        egui::LayerId::new(egui::Order::Middle, "thumbnail_view".into()),
+                        ui.layer_id(),
+                    );
+                    ui.set_min_size(column.bounds.size());
+                    ui.set_max_size(column.bounds.size());
+                    self.draw_pins(ui, column, enabled, actions);
+                });
+        }
     }
 
     fn prepare_thumbnail_view(&mut self, context: &egui::Context) {

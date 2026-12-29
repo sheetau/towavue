@@ -16,6 +16,22 @@ pub(super) struct FolderSource {
     refresh_on_focus: bool,
 }
 
+impl FolderSource {
+    pub(super) fn loading_for_pins(&self) -> bool {
+        self.generation.is_some()
+    }
+    pub(super) fn pin_head(&self) -> Option<(&std::path::Path, Vec<&std::path::Path>)> {
+        Some((
+            self.path.as_deref()?,
+            self.paths
+                .iter()
+                .take(towavue_runtime_windows::PIN_IMAGES)
+                .map(PathBuf::as_path)
+                .collect(),
+        ))
+    }
+}
+
 type LocalDate = (u16, u16, u16);
 
 pub(super) fn format_day(date: Option<LocalDate>, language: Language) -> String {
@@ -167,6 +183,13 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             );
         }
         self.request_redraw();
+    }
+
+    pub(super) fn select_gallery_folder(&mut self, folder: Option<PathBuf>) {
+        if let Some(store) = &self.view_preferences {
+            store.remember_gallery_folder(folder.clone());
+        }
+        self.set_gallery_folder(folder);
     }
 
     pub(super) fn set_gallery_folder(&mut self, folder: Option<PathBuf>) {
@@ -469,10 +492,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         use crate::browser_controls::GalleryFolderAction;
         match selection {
             Some(GalleryFolderAction::Select(folder)) if folder != self.gallery_folder.path => {
-                if let Some(store) = &self.view_preferences {
-                    store.remember_gallery_folder(folder.clone());
-                }
-                self.set_gallery_folder(folder);
+                self.select_gallery_folder(folder);
                 ui.ctx().request_discard("Change Gallery folder");
             }
             Some(GalleryFolderAction::Move(folder, target)) => {
@@ -523,6 +543,26 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             }
             return;
         }
+        let mut grid_ui;
+        let ui = if self.gallery_active()
+            && !self.pinned_folders().is_empty()
+            && let Some(column) =
+                crate::pin_sidebar::Column::new(ui.available_rect_before_wrap(), true)
+        {
+            let mut pins = ui.new_child(
+                egui::UiBuilder::new()
+                    .id_salt("gallery-pins")
+                    .max_rect(column.bounds),
+            );
+            self.draw_pins(&mut pins, column, enabled && !self.palette_open, actions);
+            grid_ui = ui.new_child(egui::UiBuilder::new().max_rect(column.grid));
+            let mut clip = grid_ui.clip_rect();
+            clip.min.x = column.bounds.right();
+            grid_ui.set_clip_rect(clip);
+            &mut grid_ui
+        } else {
+            ui
+        };
         let listing = &mut self.gallery_listing;
         let Listing {
             available,
@@ -773,7 +813,9 @@ mod tests {
             let target = tree
                 .nodes
                 .iter()
-                .find(|(_, node)| node.role() == role && node.label() == Some(name))
+                .filter(|(_, node)| node.role() == role && node.label() == Some(name))
+                // The status selector is below the identically named sidebar button.
+                .max_by_key(|(_, node)| node.bounds().map(|r| r.y0 as i32))
                 .expect(name)
                 .0;
             frame(
@@ -838,12 +880,35 @@ mod tests {
             &[other.clone(), folder.clone()]
         );
         let held = frame(&mut app, window, vec![]);
+        // Only inspect text inside the two checkbox hit boxes. The grid
+        // column also paints these same names, even while the menu is open.
+        let in_checkbox = |text: &egui::epaint::TextShape| {
+            let center = text.pos + text.galley.size() * 0.5;
+            held.platform_output
+                .accesskit_update
+                .as_ref()
+                .expect("held menu")
+                .nodes
+                .iter()
+                .any(|(_, node)| {
+                    node.role() == egui::accesskit::Role::CheckBox
+                        && node.label() == Some(text.galley.text())
+                        && node.bounds().is_some_and(|b| {
+                            (b.x0..=b.x1).contains(&f64::from(center.x))
+                                && (b.y0..=b.y1).contains(&f64::from(center.y))
+                        })
+                })
+        };
+        let mut menu_labels = 0;
         for shape in &held.shapes {
             match &shape.shape {
                 egui::Shape::Rect(bg) if bg.fill == crate::chrome::HOVER => {
                     assert!(!bg.rect.contains(start) && !bg.rect.contains(end));
                 }
-                egui::Shape::Text(t) if matches!(t.galley.text(), "Folder" | "Second") => {
+                egui::Shape::Text(t)
+                    if matches!(t.galley.text(), "Folder" | "Second") && in_checkbox(t) =>
+                {
+                    menu_labels += 1;
                     let expected = if t.galley.text() == "Folder" {
                         crate::chrome::FOREGROUND
                     } else {
@@ -854,6 +919,7 @@ mod tests {
                 _ => {}
             }
         }
+        assert_eq!(menu_labels, 2);
         frame(
             &mut app,
             window,

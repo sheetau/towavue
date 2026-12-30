@@ -368,6 +368,7 @@ impl PlaybackClock {
 
 #[derive(Clone, PartialEq)]
 enum UiAction {
+    PlaylistTransport(thumbnail_menu::Owner, PathBuf, playlist::Transport),
     Language(localization::Language),
     AudioTrack(Option<TabId>, u64, towavue_core::AudioTrackSelection),
     VideoTrack(Option<TabId>, u64, towavue_core::VideoTrackId),
@@ -7668,7 +7669,7 @@ where
         if let Some(path) = self.playlist.show_with_menu(
             ui,
             self.folder_snapshot.as_ref(),
-            self.path.as_deref(),
+            (self.path.as_deref(), self.state == PlaybackState::Playing),
             enabled,
             !self.fullscreen,
             (owner, actions),
@@ -8183,6 +8184,24 @@ where
                     } else {
                         self.close_thumbnail_view();
                         self.reference_paths(vec![path], None);
+                    }
+                }
+            }
+            UiAction::PlaylistTransport(owner, path, command) => {
+                if self.tabs.active_id() == Some(owner.tab)
+                    && self.media_generation == owner.instance
+                    && self.media_kind == Some(MediaKind::Audio)
+                    && self.path.as_ref() == Some(&path)
+                    && !self.thumbnail_view_open
+                {
+                    match command {
+                        playlist::Transport::Toggle => self.toggle_pause(),
+                        playlist::Transport::Restart => {
+                            self.seek_to(MediaTime::ZERO);
+                            if matches!(self.state, PlaybackState::Paused | PlaybackState::Ended) {
+                                self.toggle_pause();
+                            }
+                        }
                     }
                 }
             }

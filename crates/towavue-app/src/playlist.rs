@@ -1,3 +1,4 @@
+use crate::chrome;
 use crate::hover_help::HoverHelp;
 use crate::scroll_style::ScrollAreaStyle;
 use std::collections::BTreeMap;
@@ -8,6 +9,82 @@ use egui::RichText;
 use towavue_core::{FolderSnapshot, MediaKind};
 
 const ROW_HEIGHT: f32 = 32.0;
+const CONTROL: f32 = chrome::STATUS_BUTTON_SIZE;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Transport {
+    Toggle,
+    Restart,
+}
+
+// Fixed steps keep the playing indicator independent of the decoder and audio clock.
+// Quantize the whole group in device pixels so all four bars and three gaps match.
+fn bars(center: egui::Pos2, density: f32, tick: usize) -> [egui::Rect; 4] {
+    const LEVELS: [u8; 16] = [3, 6, 10, 8, 5, 7, 12, 9, 6, 4, 8, 11, 7, 4, 2, 5];
+    let unit = (2.0 * density).round().max(1.);
+    let left = (center.x * density - 3.5 * unit).round();
+    let base = (center.y * density + 6. * density).round();
+    std::array::from_fn(|i| {
+        let level = LEVELS[(tick + [0, 5, 12, 8][i]) % LEVELS.len()];
+        let height = (f32::from(level) * density).round().max(1.);
+        let x = left + i as f32 * 2. * unit;
+        egui::Rect::from_min_max(
+            egui::pos2(x, base - height) / density,
+            egui::pos2(x + unit, base) / density,
+        )
+    })
+}
+
+fn paint_leading(
+    ui: &egui::Ui,
+    row: &egui::Response,
+    slot: egui::Rect,
+    selected: bool,
+    playing: bool,
+    index: usize,
+    color: egui::Color32,
+) {
+    if row.hovered() {
+        let icon = if selected && playing {
+            chrome::Icon::Pause
+        } else {
+            chrome::Icon::Play
+        };
+        let bright = selected || row.hover_pos().is_some_and(|pos| slot.contains(pos));
+        crate::fluent::paint(
+            ui,
+            slot,
+            icon.artwork(),
+            if bright {
+                chrome::FOREGROUND
+            } else {
+                chrome::MUTED
+            },
+        );
+    } else if selected && playing {
+        let tick = ui.input(|input| (input.time * 12.) as usize);
+        for bar in bars(slot.center(), ui.ctx().pixels_per_point(), tick) {
+            ui.painter().rect_filled(bar, 0., chrome::FOREGROUND);
+        }
+        ui.ctx().request_repaint_after(Duration::from_millis(83));
+    } else {
+        let number = RichText::new((index + 1).to_string()).size(chrome::TEXT_LG);
+        let number = egui::WidgetText::from(number).into_galley(
+            ui,
+            Some(egui::TextWrapMode::Extend),
+            f32::INFINITY,
+            egui::TextStyle::Button,
+        );
+        ui.painter().galley(
+            egui::pos2(
+                slot.right() - number.size().x,
+                slot.center().y - number.size().y * 0.5,
+            ),
+            number,
+            color,
+        );
+    }
+}
 const ROW_PITCH: f32 = ROW_HEIGHT + crate::chrome::ITEM_GAP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +166,7 @@ impl Playlist {
         self.show_with_menu(
             ui,
             snapshot,
-            current,
+            (current, false),
             allow_wheel,
             true,
             (None, &mut Vec::new()),
@@ -100,7 +177,7 @@ impl Playlist {
         &mut self,
         ui: &mut egui::Ui,
         snapshot: Option<&FolderSnapshot>,
-        current: Option<&Path>,
+        (current, playing): (Option<&Path>, bool),
         allow_wheel: bool,
         show_scrollbar: bool,
         menu: (
@@ -248,7 +325,7 @@ impl Playlist {
             }
             let font = egui::FontId::proportional(crate::chrome::TEXT_LG);
             let measure = |text: String| ui.painter().layout_no_wrap(text, font.clone(), crate::chrome::FOREGROUND).size().x;
-            let number_width = measure(items.len().to_string());
+            let number_width = measure(items.len().to_string()).max(CONTROL);
             let duration_width = self.durations.values().flatten()
                 .max()
                 .map(|duration| measure(crate::format_time(crate::media_time(*duration))))
@@ -262,7 +339,7 @@ impl Playlist {
                         let selected = current == Some(item.path.as_path());
                         let name = crate::display_name(&item.path);
                         let text = RichText::new(&name).size(crate::chrome::TEXT_LG);
-                        let number = RichText::new((index + 1).to_string()).size(crate::chrome::TEXT_LG);
+                        let mut on_control = false;
                         let duration = self
                             .durations
                             .get(&item.path)
@@ -299,9 +376,13 @@ impl Playlist {
                                         );
                                         let padding = ui.spacing().button_padding.x;
                                         let gap = 12.0;
-                                        let number = egui::WidgetText::from(number).into_galley(
-                                            ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Button,
+                                        let slot = egui::Rect::from_center_size(
+                                            egui::pos2(response.rect.left() + padding + number_width - CONTROL * 0.5, response.rect.center().y),
+                                            egui::Vec2::splat(CONTROL),
                                         );
+                                        // Keep one focus and menu target for the entire row.
+                                        on_control = response.clicked_by(egui::PointerButton::Primary)
+                                            && response.interact_pointer_pos().is_some_and(|p| slot.contains(p));
                                         let text = egui::WidgetText::from(text).into_galley(
                                             ui, Some(egui::TextWrapMode::Truncate),
                                             (response.rect.width() - padding * 2.0
@@ -317,10 +398,7 @@ impl Playlist {
                                             egui::pos2(response.rect.left() + padding + number_width + gap, y - text.size().y * 0.5),
                                             text, color,
                                         );
-                                        painter.galley(
-                                            egui::pos2(response.rect.left() + padding + number_width - number.size().x, y - number.size().y * 0.5),
-                                            number, color,
-                                        );
+                                        paint_leading(ui, &response, slot, selected, playing, index, color);
                                         painter.galley(
                                             egui::pos2(response.rect.right() - padding - duration.size().x, y - duration.size().y * 0.5),
                                             duration, color,
@@ -377,7 +455,11 @@ impl Playlist {
                             menu.0,
                             menu.1,
                         );
-                        if response.clicked() {
+                        if selected && (on_control || response.double_clicked()) && let Some(owner) = menu.0 {
+                            let command = if on_control {Transport::Toggle} else {Transport::Restart};
+                            menu.1.push(crate::UiAction::PlaylistTransport(owner, item.path.clone(), command));
+                        } else if response.clicked() {
+                            // Opening another track already starts it at zero, through the edit guard.
                             chosen = Some(item.path.clone());
                         }
                     }
@@ -404,6 +486,111 @@ mod tests {
     use super::*;
 
     #[test]
+    fn playing_bars_keep_equal_pixel_width_spacing_and_baseline() {
+        let center = egui::pos2(26.25, 24.5);
+        for density in [1., 1.25, 1.5, 1.75, 2.] {
+            let first = bars(center, density, 0);
+            assert_ne!(first, bars(center, density, 1));
+            assert_eq!(first, bars(center, density, 16));
+            for bar in first {
+                for coord in [bar.left(), bar.right(), bar.top(), bar.bottom()] {
+                    let px = coord * density;
+                    assert!((px - px.round()).abs() < 0.001);
+                }
+                assert!((bar.width() - first[0].width()).abs() < 0.001);
+                assert_eq!(bar.bottom(), first[0].bottom());
+            }
+            for pair in first.windows(2) {
+                assert!((pair[1].left() - pair[0].right() - first[0].width()).abs() < 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn playlist_control_owns_repeated_clicks_and_row_double_click_restarts() {
+        let ctx = crate::fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let mut playlist = Playlist::default();
+        let snapshot = snapshot(2);
+        let path = &snapshot.items[0].path;
+        let mut tabs = towavue_core::TabSet::default();
+        let owner = crate::thumbnail_menu::Owner {
+            tab: tabs.open_new(path.clone(), MediaKind::Audio),
+            instance: 1,
+        };
+        let time = std::cell::Cell::new(0.0);
+        let mut frame = |events, playing| {
+            time.set(time.get() + 0.05);
+            let mut actions = Vec::new();
+            let mut chosen = None;
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(420., 240.))),
+                    time: Some(time.get()),
+                    events,
+                    ..Default::default()
+                },
+                |ui| {
+                    chosen = playlist.show_with_menu(
+                        ui,
+                        Some(&snapshot),
+                        (Some(path), playing),
+                        true,
+                        true,
+                        (Some(owner), &mut actions),
+                    );
+                },
+            );
+            (output, chosen, actions)
+        };
+        frame(vec![], false);
+        let idle = frame(vec![], false).0;
+        let title = |output: &egui::FullOutput| {
+            texts(output)
+                .into_iter()
+                .find(|t| t.galley.text() == "track-0.wav")
+                .expect("title")
+                .pos
+        };
+        let position = title(&idle);
+        let slot = position + egui::vec2(-12. - CONTROL / 2., 7.);
+        let click = |pos| {
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![Event::PointerMoved(pos), button(true), button(false)]
+        };
+        let playing = frame(vec![], true).0;
+        assert_eq!(title(&playing), position);
+        assert_eq!(playing.shapes.iter().filter(|s|matches!(&s.shape, Shape::Rect(r) if r.fill==chrome::FOREGROUND && r.rect.width()==2.)).count(),4);
+        for playing in [true, false] {
+            let (hover, chosen, actions) = frame(click(slot), playing);
+            assert_eq!(title(&hover), position);
+            assert!(chosen.is_none());
+            assert!(
+                matches!(actions.as_slice(),[crate::UiAction::PlaylistTransport(o,p,Transport::Toggle)] if *o==owner && p==path)
+            );
+        }
+        let other = slot + egui::vec2(0., ROW_PITCH);
+        assert_eq!(
+            frame(click(other), true).1.as_ref(),
+            Some(&snapshot.items[1].path)
+        );
+        // Start a new gesture outside egui's triple-click interval.
+        time.set(time.get() + 1.);
+        let body = slot + egui::vec2(120., 0.);
+        assert_eq!(frame(click(body), false).1.as_ref(), Some(path));
+        let (_, chosen, actions) = frame(click(body), false);
+        assert!(chosen.is_none());
+        assert!(
+            matches!(actions.as_slice(),[crate::UiAction::PlaylistTransport(o,p,Transport::Restart)] if *o==owner && p==path)
+        );
+    }
+
+    #[test]
     fn hidden_playlist_scrollbar_preserves_wheel_navigation_and_returns_when_shown() {
         for density in [1.0, 1.25, 2.0] {
             let context = crate::fonts::test_context();
@@ -428,7 +615,7 @@ mod tests {
                                 .show_with_menu(
                                     ui,
                                     Some(&snapshot),
-                                    Some(&snapshot.items[0].path),
+                                    (Some(&snapshot.items[0].path), false),
                                     true,
                                     show_bar,
                                     (None, &mut Vec::new())

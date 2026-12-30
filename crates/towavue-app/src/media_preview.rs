@@ -100,6 +100,21 @@ pub fn tab_owns_seek(context: &egui::Context) -> bool {
         })
 }
 
+/// Before laying out the toolbar, use the last live card's hit area and seek capture.
+pub fn tab_keeps_toolbar(context: &egui::Context) -> bool {
+    let Some(open) = context.data(|data| data.get_temp::<TabHover>(tab_hover_id())) else {
+        return false;
+    };
+    if open.frame.saturating_add(1) < context.cumulative_frame_nr() {
+        return false;
+    }
+    let layer = egui::LayerId::new(egui::Order::Tooltip, open.source.with("media-preview"));
+    crate::timeline_input::owns_layer(context, layer)
+        || context
+            .pointer_hover_pos()
+            .is_some_and(|p| open.card.contains(p) && context.layer_id_at(p) == Some(layer))
+}
+
 pub fn tab_hovered(response: &Response) -> bool {
     let context = &response.ctx;
     if tab_hover_dismissed(response)

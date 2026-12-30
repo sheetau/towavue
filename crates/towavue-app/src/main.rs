@@ -1205,6 +1205,7 @@ struct Application<N> {
     fullscreen: bool,
     expanded_media: bool,
     overlay_toolbar: bool,
+    toolbar_continuous: bool,
     window_drag: window_drag::WindowDrag,
     fullscreen_from_maximized: bool,
     fullscreen_controls_visible: bool,
@@ -1566,6 +1567,7 @@ where
             fullscreen: false,
             expanded_media: false,
             overlay_toolbar: false,
+            toolbar_continuous: false,
             window_drag: Default::default(),
             fullscreen_from_maximized: false,
             fullscreen_controls_visible: false,
@@ -7164,8 +7166,12 @@ where
                     ui.disable();
                     ui.set_opacity(opacity);
                 }
-                let status = self.draw_status_bar(ui, actions, volume_targets);
-                self.draw_seek_bar(context, status, Some(ui.layer_id()), actions);
+                let seek = egui::LayerId::new(egui::Order::Middle, seekbar::COMPACT_ID.into());
+                let bounds = rect.with_min_y(rect.top() - seekbar::HIT_HEIGHT);
+                towavue_runtime_windows::fade_bar(ui, bounds, Some(seek), |ui| {
+                    let status = self.draw_status_bar(ui, actions, volume_targets);
+                    self.draw_seek_bar(context, status, Some(ui.layer_id()), actions);
+                });
             });
     }
 

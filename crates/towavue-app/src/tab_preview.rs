@@ -1833,6 +1833,9 @@ mod tests {
         assert!(app.pending_guard.is_none() && app.session.is_none());
         let target = app.tab_preview.target.clone().expect("hovered tab");
         let generation = app.tab_preview.generation;
+        assert!(rect.center().y > crate::FULLSCREEN_CONTROL_BAND);
+        frame(&mut app, rect.center(), 0.75, false);
+        assert!(crate::media_preview::tab_keeps_toolbar(&context));
         let output = frame(&mut app, egui::pos2(90.0, 16.0), 0.8, true);
         assert!(app.tab_preview.target.is_none() && app.tab_preview.texture.is_none());
         assert!(!output.shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Mesh(mesh) if mesh.texture_id == texture_id)), "drop overlay must release the displayed preview");

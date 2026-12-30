@@ -314,7 +314,31 @@ impl CpuUiRenderer {
             pixel[3] = 255;
         }
         let ppp = output.pixels_per_point;
+        let mut fade = None;
         for primitive in ctx.tessellate(output.shapes.clone(), ppp / ctx.zoom_factor()) {
+            use super::super::bar_fade::Marker;
+            if let egui::epaint::Primitive::Callback(cb) = &primitive.primitive
+                && let Some(marker) = cb.callback.downcast_ref::<Marker>()
+            {
+                match marker {
+                    Marker::Begin(opacity) => {
+                        // The startup surface is opaque. Interpolate the finished
+                        // strip with its saved backdrop, including antialiased edges.
+                        let top = ((cb.rect.top() * ppp).floor() as usize).min(height);
+                        let bottom = ((cb.rect.bottom() * ppp).ceil() as usize).min(height);
+                        let range = top * width * 4..bottom * width * 4;
+                        fade = Some((pixels[range.clone()].to_vec(), range, *opacity));
+                    }
+                    Marker::End => {
+                        if let Some((before, range, opacity)) = fade.take() {
+                            for (dst, old) in pixels[range].iter_mut().zip(before) {
+                                *dst = unorm(*dst as f32 * opacity + old as f32 * (1. - opacity));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             let (mesh, invert) = match primitive.primitive {
                 egui::epaint::Primitive::Mesh(mesh) => (mesh, false),
                 egui::epaint::Primitive::Callback(callback) => (
@@ -496,6 +520,53 @@ mod tests {
             shape: Shape::mesh(mesh),
         }];
         output
+    }
+
+    #[test]
+    fn startup_fades_the_status_bar_and_its_seek_layer_together() {
+        let ctx = egui::Context::default();
+        let mut cpu = CpuUiRenderer::default();
+        let screen = Rect::from_min_max(Pos2::ZERO, egui::pos2(48., 48.));
+        let bar = screen.with_min_y(24.);
+        let mut pixels = Vec::new();
+        for _ in 0..3 {
+            let output = ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                },
+                |ui| {
+                    ui.painter().rect_filled(screen, 0., Color32::from_gray(64));
+                    egui::Area::new("status".into())
+                        .fixed_pos(bar.min)
+                        .default_size(bar.size())
+                        .fade_in(false)
+                        .movable(false)
+                        .show(&ctx, |ui| {
+                            ui.set_min_size(bar.size());
+                            ui.set_opacity(0.5);
+                            let seek = egui::Area::new("seek".into())
+                                .fixed_pos(bar.min)
+                                .default_size(bar.size())
+                                .fade_in(false)
+                                .movable(false);
+                            ctx.set_sublayer(ui.layer_id(), seek.layer());
+                            crate::fade_bar(ui, bar, Some(seek.layer()), |ui| {
+                                ui.painter().rect_filled(bar, 0., Color32::WHITE);
+                                seek.show(&ctx, |ui| {
+                                    ui.set_min_size(bar.size());
+                                    ui.painter().rect_filled(bar.shrink(6.), 0., Color32::BLACK);
+                                });
+                            });
+                        });
+                },
+            );
+            pixels = cpu.render(&ctx, &output, [48, 48]).expect("startup fade");
+        }
+        let pixel = |x: usize, y: usize| pixels[(48 * y + x) * 4];
+        assert_eq!(pixel(24, 12), 64);
+        assert_eq!(pixel(3, 36), 160);
+        assert_eq!(pixel(24, 36), 32);
     }
 
     #[test]

@@ -6,7 +6,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn edge_controls(&self) -> bool {
         (self.fullscreen || self.expanded_media)
             && !self.thumbnail_view_open
-            && matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
+            && (self.reference_active()
+                || matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video)))
     }
 
     pub(super) fn overlay_status(&self) -> bool {
@@ -42,12 +43,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn update_toolbar(&mut self, ctx: &egui::Context) {
-        let was_visible = self.overlay_toolbar;
+        let was_visible = self.overlay_toolbar || self.toolbar_continuous;
         self.overlay_toolbar = self.edge_controls()
             && !self.modal_input_blocked()
             && !self.palette_open
             && self.view_drag.is_none()
             && self.near_toolbar(ctx, was_visible);
+        // Keep a fixed toolbar opaque across a tab switch until the pointer leaves.
+        self.toolbar_continuous =
+            !self.edge_controls() || (self.overlay_toolbar && self.toolbar_continuous);
         if let Some(caption) = &self.native_caption {
             caption.set_toolbar_visible(self.toolbar_visible() && !self.fullscreen);
         }
@@ -72,6 +76,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         });
         if !focused {
             return false;
+        }
+        if was_visible && media_preview::tab_keeps_toolbar(ctx) {
+            return true;
         }
         if egui::Popup::is_any_open(ctx) {
             return was_visible;
@@ -106,6 +113,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let size = egui::vec2(screen.width(), layout.height);
         egui::Area::new("overlay-toolbar".into())
             .order(egui::Order::Middle)
+            .fade_in(!self.toolbar_continuous)
             .fixed_pos(screen.min)
             .default_size(size)
             .movable(false)
@@ -113,7 +121,15 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .show(ctx, |ui| {
                 ui.set_width(size.x);
                 ui.set_height(size.y);
-                self.draw_top_bar(ui, actions);
+                if ui.is_sizing_pass() && self.toolbar_continuous {
+                    ctx.request_discard("size toolbar before switching to overlay");
+                }
+                towavue_runtime_windows::fade_bar(
+                    ui,
+                    egui::Rect::from_min_size(screen.min, size),
+                    None,
+                    |ui| self.draw_top_bar(ui, actions),
+                );
             });
     }
 }
@@ -179,9 +195,27 @@ mod tests {
                 assert_eq!(bounds.size(), size);
             }
             app.thumbnail_view_open = true;
-            frame(&mut app, size, vec![]);
+            frame(&mut app, size, vec![PointerMoved(pos2(90., 16.))]);
             assert!(app.toolbar_visible() && !app.overlay_status());
             app.thumbnail_view_open = false;
+            let output = frame(&mut app, size, vec![]);
+            assert!(app.overlay_toolbar && app.toolbar_continuous);
+            assert!(
+                !output
+                    .shapes
+                    .iter()
+                    .any(|s| matches!(s.shape, egui::Shape::Callback(_)))
+            );
+            let label = localization::Text::CommandGoToFile.in_language(app.language());
+            assert!(
+                output
+                    .platform_output
+                    .accesskit_update
+                    .expect("toolbar accessibility tree")
+                    .nodes
+                    .iter()
+                    .any(|(_, n)| n.label() == Some(label))
+            );
             assert_eq!(app.dismiss_overlay_or_fullscreen(), fullscreen);
             assert!(app.expanded_media && app.edge_controls() && !app.fullscreen);
         }
@@ -193,5 +227,25 @@ mod tests {
         assert!(app.expanded_media && !app.timeline_is_visible() && app.overlay_status());
         app.process_shortcut(key());
         assert!(!app.expanded_media && !app.edge_controls());
+        app.open_reference();
+        app.process_shortcut(key());
+        for fullscreen in [false, true] {
+            if fullscreen {
+                app.dispatch(CommandId::ToggleFullscreen);
+            }
+            for (y, top, bottom) in [
+                (300., false, false),
+                (16., true, false),
+                (560., false, true),
+                (300., false, false),
+            ] {
+                frame(&mut app, size, vec![PointerMoved(pos2(600., y))]);
+                assert!(app.edge_controls() && app.overlay_status());
+                assert_eq!(
+                    (app.toolbar_visible(), app.fullscreen_controls_visible),
+                    (top, bottom)
+                );
+            }
+        }
     }
 }

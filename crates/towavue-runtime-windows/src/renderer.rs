@@ -52,8 +52,10 @@ use windows::core::{BOOL, Interface, PCSTR, s};
 use crate::VideoFrame;
 use crate::decode::{HardwareVideoFrame, VideoTransfer};
 
+mod bar_fade;
 #[path = "video_raster.rs"]
 pub(crate) mod raster;
+pub use bar_fade::fade_bar;
 
 #[cfg(test)]
 #[path = "shared_renderer_tests.rs"]
@@ -375,6 +377,7 @@ pub struct FrameRenderer {
     video_raster: Option<raster::VideoRaster>,
     software_blitter: SoftwareBlitter,
     ui_renderer: egui_directx11::Renderer,
+    fade_strips: Vec<bar_fade::Strip>,
     hdr_tone_mapping_active: bool,
     caption_surface: Option<crate::caption::CaptionSurface>,
 }
@@ -549,6 +552,7 @@ impl FrameRenderer {
             video_raster: None,
             software_blitter,
             ui_renderer,
+            fade_strips: Vec::new(),
             hdr_tone_mapping_active: false,
             caption_surface,
         })
@@ -1009,6 +1013,14 @@ impl FrameRenderer {
         let (mut renderer_output, platform_output, _) = egui_directx11::split_output(output);
         // Pinned egui-directx11 applies context zoom again to both vertices and clip rectangles.
         renderer_output.pixels_per_point /= context.zoom_factor();
+        if let Err(error) = self.flatten_bars(context, &mut renderer_output) {
+            // Retire this frame's textures even if a strip could not be drawn.
+            renderer_output.shapes.clear();
+            let _ =
+                self.ui_renderer
+                    .render(&self.context, &render_target, context, renderer_output);
+            return Err(error);
+        }
         self.ui_renderer
             .render(&self.context, &render_target, context, renderer_output)?;
         Ok(platform_output)

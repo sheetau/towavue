@@ -4,6 +4,7 @@ use egui::{Context, Rect, Response};
 mod precision;
 
 pub(crate) const HIT_HEIGHT: f32 = 14.0;
+pub(crate) const COMPACT_ID: &str = "compact-seek-bar";
 const HOVER_ABOVE: f32 = 4.0;
 
 #[cfg(test)]
@@ -114,7 +115,8 @@ fn show_drag_with_direction(
     let hit = Rect::from_min_max(egui::pos2(status.left(), hit_top), paint.max);
     // Area rounds its origin. Keep the exact track center and hover extension at fractional DPI.
     let area_top = (hit_top * density).floor() / density;
-    let area = egui::Area::new("compact-seek-bar".into());
+    // The overlay parent fades the complete bar, including this sublayer.
+    let area = egui::Area::new(COMPACT_ID.into()).fade_in(parent.is_none());
     if let Some(parent) = parent {
         context.set_sublayer(parent, area.layer());
     }

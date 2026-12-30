@@ -91,6 +91,7 @@ fn media_reference_layouts_reach_the_gpu() {
             for density in [1.0, 1.25, 2.0] {
                 pending_palette_pixels(&mut renderer, density);
                 transparency_pixels(&mut renderer, density);
+                bar_fade_pixels(&mut renderer, density);
                 for scene in [
                     "image",
                     "image-deleted",
@@ -702,6 +703,49 @@ fn media_reference_layouts_reach_the_gpu() {
 
 // Keep the worker pending deterministically while rendering with the normal picker
 // and GPU backend. A bright clear exposes even a single missing panel or shadow.
+fn bar_fade_pixels(renderer: &mut FrameRenderer, density: f32) {
+    let context = fonts::test_context();
+    context.set_pixels_per_point(density);
+    let size = egui::vec2(144., 96.);
+    let width = (size.x * density) as usize;
+    renderer
+        .resize_surface(width as u32, (size.y * density) as u32)
+        .expect("bar surface");
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, size);
+    for _ in 0..2 {
+        let output = context.run_ui(
+            egui::RawInput {
+                screen_rect: Some(rect),
+                ..Default::default()
+            },
+            |ui| {
+                ui.painter().rect_filled(rect, 0., Color32::from_gray(64));
+                ui.set_opacity(0.5);
+                for bar in [rect.with_max_y(24.), rect.with_min_y(72.)] {
+                    towavue_runtime_windows::fade_bar(ui, bar, None, |ui| {
+                        ui.painter().rect_filled(bar, 0., Color32::WHITE);
+                        ui.painter().rect_filled(bar.shrink(6.), 0., Color32::BLACK);
+                    });
+                }
+            },
+        );
+        renderer.clear([0., 0., 0., 1.]).expect("background");
+        renderer.render_ui(&context, output).expect("bar draw");
+        let pixels = renderer.verification_surface_rgba().expect("bar pixels");
+        let pixel =
+            |x: f32, y: f32| pixels[((y * density) as usize * width + (x * density) as usize) * 4];
+        assert_eq!(pixel(72., 48.), 64);
+        for y in [12., 84.] {
+            assert!(pixel(3., y).abs_diff(160) <= 1, "white bar at {density}");
+            assert!(
+                pixel(72., y).abs_diff(32) <= 1,
+                "opaque black covers white before fading at {density}, got {}",
+                pixel(72., y)
+            );
+        }
+    }
+}
+
 fn transparency_pixels(renderer: &mut FrameRenderer, density: f32) {
     let context = fonts::test_context();
     context.set_pixels_per_point(density);

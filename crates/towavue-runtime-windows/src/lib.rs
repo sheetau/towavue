@@ -205,7 +205,9 @@ pub use preview::{
 pub use preview_loader::{PreviewLoader, VISIBLE_PREVIEW_LIMIT};
 mod memory_budget;
 pub use memory_budget::available_physical_memory;
-pub use renderer::{AdapterLuid, FrameRenderer, GraphicsDevice, RenderError, video_edit_geometry};
+pub use renderer::{
+    AdapterLuid, FrameRenderer, GraphicsDevice, RenderError, fade_bar, video_edit_geometry,
+};
 #[cfg(feature = "render-verification")]
 pub use renderer::{VerificationMemory, verification_thread_cpu_time};
 pub use selection_outline::{paint_selection_outline, paint_time_selection};

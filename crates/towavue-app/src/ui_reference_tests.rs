@@ -1074,8 +1074,11 @@ pub(super) fn fixture(
                     waveform[(x, y)] = Color32::WHITE;
                 }
             }
-            app.waveform =
-                Some(context.load_texture("generated waveform", waveform, TextureOptions::LINEAR));
+            app.waveform = Some(
+                context
+                    .load_texture("generated waveform", waveform, TextureOptions::LINEAR)
+                    .into(),
+            );
         }
     }
     app

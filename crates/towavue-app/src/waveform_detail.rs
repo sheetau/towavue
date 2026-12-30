@@ -1,5 +1,52 @@
 use super::*;
 use towavue_core::EditTimeline;
+use towavue_runtime_windows::waveform_extent;
+
+type GainPreview = Option<(towavue_core::TimeRange, f32)>;
+
+pub(super) struct Overview {
+    pub texture: TextureHandle,
+    pub columns: Vec<f32>,
+    pub extent: f32,
+}
+
+impl Overview {
+    pub fn new(texture: TextureHandle, columns: Vec<f32>) -> Self {
+        let extent = waveform_extent(columns.iter().copied().fold(0., f32::max));
+        Self {
+            texture,
+            columns,
+            extent,
+        }
+    }
+
+    pub fn id(&self) -> egui::TextureId {
+        self.texture.id()
+    }
+}
+
+#[cfg(any(test, feature = "presentation-verification"))]
+impl From<TextureHandle> for Overview {
+    fn from(texture: TextureHandle) -> Self {
+        Self::new(texture, Vec::new())
+    }
+}
+
+pub(super) fn guides(rect: egui::Rect, density: f32, extent: f32) -> egui::Mesh {
+    let mut mesh = egui::Mesh::default();
+    let half = rect.height() * 0.5 / extent;
+    for y in [rect.center().y - half, rect.center().y + half] {
+        let top = (y * density).floor() / density;
+        mesh.add_colored_rect(
+            egui::Rect::from_min_max(
+                egui::pos2(rect.left(), top),
+                egui::pos2(rect.right(), top + 1. / density),
+            ),
+            chrome::TRACK,
+        );
+    }
+    mesh
+}
 
 const SETTLE_TIME: Duration = Duration::from_millis(150);
 pub(super) fn color() -> Color32 {
@@ -108,7 +155,30 @@ mod tests {
     }
 
     #[test]
-    fn gain_preview_scales_the_unclipped_envelope_only_inside_selection() {
+    fn full_scale_guides_are_single_physical_rows_clipped_at_the_ends() {
+        for density in [1., 1.25, 2.] {
+            let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(200., 12.));
+            let mesh = guides(rect, density, 1.2);
+            assert_eq!(mesh.vertices.len(), 8);
+            for (i, vertices) in mesh.vertices.as_chunks::<4>().0.iter().enumerate() {
+                assert!(vertices.iter().all(|v| v.color == Color32::from_gray(0x2a)));
+                let bounds = egui::Rect::from_points(&vertices.map(|v| v.pos));
+                assert_eq!(bounds.width(), rect.width());
+                assert!((bounds.height() * density - 1.).abs() < 0.001);
+                assert!((bounds.center().y - [1., 11.][i]).abs() * density <= 0.501);
+            }
+            let clipped = crate::timeline_waveform_clip::rounded(mesh, rect, true, true);
+            assert!(!clipped.indices.is_empty());
+            for index in clipped.indices {
+                let p = clipped.vertices[index as usize].pos;
+                let center = rect.shrink(3.).clamp(p);
+                assert!(center.distance(p) <= 3.001);
+            }
+        }
+    }
+
+    #[test]
+    fn gain_preview_sets_one_linear_extent_for_the_entire_edited_signal() {
         let range = towavue_core::TimeRange::new(
             media_time(Duration::from_millis(2500)),
             media_time(Duration::from_millis(7500)),
@@ -129,13 +199,14 @@ mod tests {
         };
         let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 100.0));
         for density in [1.0, 1.25, 2.0] {
-            for (preview, heights) in [
-                (None, [10.0, 20.0, 100.0, 40.0]),
-                (Some((range, 0.5)), [10.0, 10.0, 75.0, 40.0]),
-                (Some((range, 2.0)), [10.0, 40.0, 100.0, 40.0]),
+            for (preview, extent, heights) in [
+                (None, 1.575, [10.0, 20.0, 150.0, 40.0]),
+                (Some((range, 0.5)), 1.2, [10.0, 10.0, 75.0, 40.0]),
+                (Some((range, 2.0)), 3.15, [10.0, 40.0, 300.0, 40.0]),
             ] {
                 let mesh = detail.mesh(rect, density, preview).expect("mesh");
                 for (index, height) in heights.into_iter().enumerate() {
+                    let height = height / extent;
                     let x = index as f32 * 100.0 + 50.0;
                     let bounds = mesh
                         .vertices
@@ -323,11 +394,15 @@ mod tests {
             app.media_kind = Some(kind);
             app.media_duration = Some(Duration::from_secs(10));
             app.state = PlaybackState::Paused;
-            app.waveform = Some(context.load_texture(
-                "retained overview",
-                egui::ColorImage::filled([16, 4], Color32::WHITE),
-                TextureOptions::LINEAR,
-            ));
+            app.waveform = Some(
+                context
+                    .load_texture(
+                        "retained overview",
+                        egui::ColorImage::filled([16, 4], Color32::WHITE),
+                        TextureOptions::LINEAR,
+                    )
+                    .into(),
+            );
             let texture = app.waveform.as_ref().expect("overview").id();
             let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(320.0, 96.0));
             app.detailed_waveform(&context, rect, None);
@@ -377,10 +452,13 @@ pub(super) struct Detail {
     levels: Vec<Arc<[f32]>>,
     display_plan: Option<EditTimeline>,
     display_volume: f32,
+    display_preview: GainPreview,
+    pub extent: Option<f32>,
 }
 
 impl Detail {
     fn install(&mut self, values: Vec<f32>) {
+        self.extent = None;
         self.levels.clear();
         let mut level: Arc<[f32]> = values.into();
         self.values = Some(level.clone());
@@ -427,6 +505,61 @@ impl Detail {
         peak
     }
 
+    // The scale belongs to the whole edited signal. Neither the viewport nor
+    // the playback mixer participates. Only the small pending overview lacks a tree.
+    fn edited_extent(&self, preview: GainPreview, overview: Option<&Overview>) -> f32 {
+        let Some(key) = &self.key else {
+            return waveform_extent(0.);
+        };
+        let plan = self.display_plan.as_ref().unwrap_or(&key.plan);
+        let volume = if self.display_plan.is_some() {
+            self.display_volume
+        } else {
+            1.
+        };
+        let duration = key.plan.duration().as_seconds_f64();
+        let mut offset = 0.;
+        let mut peak = 0_f32;
+        for span in plan.spans() {
+            let end = offset + span.duration().as_seconds_f64();
+            let mut cuts = [offset, offset, end, end];
+            if let Some((range, _)) = preview {
+                cuts[1] = range.start().as_seconds_f64().clamp(offset, end);
+                cuts[2] = range.end().as_seconds_f64().clamp(offset, end);
+            }
+            for (part, pair) in cuts.windows(2).enumerate() {
+                if pair[1] <= pair[0] {
+                    continue;
+                }
+                let source = |t: f64| {
+                    (span.source().start().as_seconds_f64() + (t - offset) * span.rate()) / duration
+                };
+                let (from, to) = (source(pair[0]), source(pair[1]));
+                let value = if self.values.is_some() {
+                    self.peak(from, to)
+                } else if let Some(overview) = overview {
+                    let n = overview.columns.len();
+                    let a = (from * n as f64).floor() as usize;
+                    let b = (to * n as f64).ceil() as usize;
+                    overview.columns[a.min(n)..b.min(n)]
+                        .iter()
+                        .copied()
+                        .fold(0., f32::max)
+                } else {
+                    0.
+                };
+                let factor = if part == 1 {
+                    preview.map_or(1., |(_, f)| f)
+                } else {
+                    1.
+                };
+                peak = peak.max(value * span.volume() * volume * factor);
+            }
+            offset = end;
+        }
+        waveform_extent(peak)
+    }
+
     pub(super) fn is_pending(&self) -> bool {
         self.started && !self.finished
     }
@@ -468,6 +601,9 @@ impl Detail {
         } else {
             1.0
         };
+        let extent = self
+            .extent
+            .unwrap_or_else(|| self.edited_extent(preview, None));
         let duration = plan.duration().as_seconds_f64();
         let source_duration = key.plan.duration().as_seconds_f64();
         let (start, span_seconds) =
@@ -523,7 +659,7 @@ impl Detail {
                             * span.volume()
                             * volume
                             * factor)
-                            .min(1.0);
+                            / extent;
                         let half = (rect.height() * value * 0.5 * density).round() / density;
                         let bar = egui::Rect::from_min_max(
                             egui::pos2(
@@ -698,8 +834,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         let input = self.media_input(path);
         let detail = &mut self.waveform_detail;
-        detail.display_plan = Some(plan);
-        detail.display_volume = state.volume;
+        if detail.extent.is_none()
+            || detail.display_plan.as_ref() != Some(&plan)
+            || detail.display_volume != state.volume
+            || detail.display_preview != gain_preview
+        {
+            detail.display_plan = Some(plan);
+            detail.display_volume = state.volume;
+            detail.display_preview = gain_preview;
+            detail.extent = Some(detail.edited_extent(gain_preview, self.waveform.as_ref()));
+        }
         if !detail.started
             && !self.waveform_loading
             && gain_preview.is_none()

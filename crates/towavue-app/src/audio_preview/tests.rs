@@ -32,11 +32,14 @@ fn waveform_completion_requires_current_track_and_request_even_with_same_source(
     app.media_kind = Some(MediaKind::Video);
     app.waveform_request = 7;
     app.waveform_loading = true;
-    let preview = towavue_runtime_windows::PreviewImage {
-        width: 1,
-        height: 1,
-        rgba: Arc::new(vec![255; 4]),
-    };
+    let preview = (
+        towavue_runtime_windows::PreviewImage {
+            width: 1,
+            height: 1,
+            rgba: Arc::new(vec![255; 4]),
+        },
+        vec![1.],
+    );
     for request in [
         (6, Some(track)),
         (7, None),

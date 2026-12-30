@@ -83,7 +83,7 @@ fn selected_audio_preserves_delays_edits_waveforms_and_session_restarts() {
                 continue;
             }
             let expected = if a >= start && b <= end {
-                (amplitude * 96.0).round() as usize
+                (amplitude / 1.2 * 96.0).round() as usize
             } else {
                 0
             };

@@ -1,5 +1,4 @@
 use super::{PlaybackClock, media_time, playlist};
-use egui::TextureHandle;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use towavue_core::{FolderSnapshot, ImageViewState, MediaKind, MediaTime, PlaybackState};
@@ -21,7 +20,7 @@ pub(super) struct RetainedPlaybackTab {
     pub decode_finished: bool,
     pub pending_time: Option<MediaTime>,
     pub duration: Option<Duration>,
-    pub waveform: Option<TextureHandle>,
+    pub waveform: Option<crate::waveform_detail::Overview>,
     pub waveform_detail: crate::waveform_detail::Detail,
     pub view: ImageViewState,
     pub timeline_open: bool,

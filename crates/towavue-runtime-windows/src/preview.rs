@@ -803,48 +803,92 @@ impl PreviewCache {
         width: u32,
         height: u32,
     ) -> Result<PreviewImage, PreviewError> {
+        self.waveform_overview(source, true, track, width, height)
+            .map(|(image, _)| image)
+    }
+
+    /// Cache one lossless f32 per column for the timeline. The image is scaled
+    /// for the unedited source, while the peaks let the UI rescale edits without I/O.
+    pub fn waveform_overview(
+        &self,
+        source: &Path,
+        video: bool,
+        track: Option<towavue_core::AudioTrackId>,
+        width: u32,
+        height: u32,
+    ) -> Result<(PreviewImage, Vec<f32>), PreviewError> {
         self.check_cancelled()?;
         if !(1..=8192).contains(&width) || !(1..=1024).contains(&height) {
             return Err(PreviewError::Message(
                 towavue_core::localization::Text::WaveformInvalidInput,
             ));
         }
-        let variant = format!(
-            "video-waveform-v2-peak-{}-{width}-{height}",
-            track.map_or_else(|| "default".into(), |track| track.index().to_string())
-        );
+        let variant = if video {
+            format!(
+                "video-waveform-v3-float-{}-{width}",
+                track.map_or_else(|| "default".into(), |track| track.index().to_string())
+            )
+        } else {
+            format!("audio-overview-v1-float-{width}")
+        };
         let key = cache_key(source, &variant)?;
-        self.load_or_generate_ready(key.clone(), || {
-            let duration = self.duration(source)?;
-            let duration = towavue_core::MediaTime::from_nanoseconds(
-                i64::try_from(duration.as_nanos()).map_err(|_| PreviewError::InvalidDuration)?,
-            );
-            let plan = towavue_core::EditTimeline::new(duration, Default::default())
-                .ok_or(PreviewError::InvalidDuration)?;
-            let values = crate::timeline_audio_track_waveform(
-                source,
-                track,
-                &plan,
-                1.0,
-                1.0,
-                width,
-                &self.cancellation.clone().unwrap_or_default(),
-            )?;
+        let raw = self.load_or_generate_ready(key.clone(), || {
+            let values = if video {
+                let duration = self.duration(source)?;
+                let duration = towavue_core::MediaTime::from_nanoseconds(
+                    i64::try_from(duration.as_nanos())
+                        .map_err(|_| PreviewError::InvalidDuration)?,
+                );
+                let plan = towavue_core::EditTimeline::new(duration, Default::default())
+                    .ok_or(PreviewError::InvalidDuration)?;
+                crate::timeline_audio_track_waveform(
+                    source,
+                    track,
+                    &plan,
+                    1.0,
+                    1.0,
+                    width,
+                    &self.cancellation.clone().unwrap_or_default(),
+                )?
+            } else {
+                let cancellation = self.cancellation.clone().unwrap_or_default();
+                crate::waveform::native::columns(source, width, None, false, move || {
+                    cancellation.is_cancelled()
+                })?
+            };
             self.check_cancelled()?;
             if cache_key(source, &variant)? != key {
                 return Err(PreviewError::Generate(
                     "Source changed during preview generation".into(),
                 ));
             }
-            let mut image = image::RgbaImage::new(width, height);
-            for (x, value) in values.into_iter().enumerate() {
-                let bar = (value.clamp(0.0, 1.0) * height as f32).round() as u32;
-                for y in (height - bar) / 2..(height - bar) / 2 + bar {
-                    image.put_pixel(x as u32, y, image::Rgba([255; 4]));
-                }
-            }
-            ready_preview_png(image)
-        })
+            // PNG is only a lossless byte container here, never a display texture.
+            let bytes = values.into_iter().flat_map(f32::to_le_bytes).collect();
+            ready_preview_png(
+                image::RgbaImage::from_raw(width, 1, bytes).ok_or(PreviewError::InvalidDuration)?,
+            )
+        })?;
+        let values: Vec<_> = raw
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(f32::from_le_bytes)
+            .collect();
+        if raw.width != width || raw.height != 1 || values.iter().any(|v| !v.is_finite() || *v < 0.)
+        {
+            return Err(PreviewError::Generate("invalid cached waveform".into()));
+        }
+        let image = crate::waveform::rasterize_columns(&values, height);
+        Ok((
+            PreviewImage {
+                width,
+                height,
+                rgba: image.into_raw().into(),
+            },
+            values,
+        ))
     }
 
     fn waveform_using(
@@ -858,7 +902,7 @@ impl PreviewCache {
         if width == 0 || height == 0 {
             return Err(PreviewError::Generate("invalid waveform dimensions".into()));
         }
-        let key = cache_key(source, &format!("waveform-v4-peak-{width}-{height}"))?;
+        let key = cache_key(source, &format!("waveform-v5-float-{width}-{height}"))?;
         self.load_or_generate_ready(key, || ready_preview_png(generate()?))
     }
 
@@ -871,8 +915,9 @@ impl PreviewCache {
         height: u32,
     ) -> Result<PreviewImage, PreviewError> {
         self.waveform_using(source, width, height, || {
-            let (_, stream) = crate::decode::preview_input(
+            let (_, stream) = crate::decode::preview_input_for_track(
                 source,
+                None,
                 ffmpeg_next::media::Type::Audio,
                 Duration::ZERO,
                 &|| {
@@ -894,9 +939,9 @@ impl PreviewCache {
                     "-ac",
                     "2",
                     "-c:a",
-                    "pcm_s16le",
+                    "pcm_f32le",
                     "-f",
-                    "s16le",
+                    "f32le",
                     "pipe:1",
                 ],
             );
@@ -1362,7 +1407,7 @@ fn thumbnail_view_variant(kind: MediaKind) -> &'static str {
     match kind {
         MediaKind::Image => IMAGE_PREVIEW_VARIANT,
         MediaKind::Video => "filmstrip-video-v5",
-        MediaKind::Audio => "waveform-v4-peak-240-160",
+        MediaKind::Audio => "waveform-v5-float-240-160",
     }
 }
 
@@ -2361,6 +2406,65 @@ mod tests {
     }
 
     #[test]
+    fn float_waveform_preserves_over_range_peaks_through_cache_and_thumbnail() {
+        let root = std::env::temp_dir().join(format!(
+            "towavue-float-waveform-{}-{}",
+            std::process::id(),
+            NEXT_TEMPORARY.fetch_add(1, Ordering::Relaxed)
+        ));
+        let cache = PreviewCache::new(root.join("cache")).expect("cache");
+        let source = root.join("steps.wav");
+        let status = hidden_command(
+            &tool_path("ffmpeg.exe").expect("fixed FFmpeg"),
+            [
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                r"aevalsrc=if(lt(t\,0.5)\,1.25\,-1.5)|0:s=48000:d=1",
+                "-c:a",
+                "pcm_f32le",
+            ],
+        )
+        .arg(&source)
+        .status()
+        .expect("float fixture");
+        assert!(status.success());
+        let get = |cache: &PreviewCache| {
+            cache
+                .waveform_overview(&source, false, None, 640, 96)
+                .expect("overview")
+        };
+        let overview = get(&cache);
+        assert_eq!((overview.1[100], overview.1[500]), (1.25, 1.5));
+        assert_eq!(
+            overview,
+            get(&PreviewCache::new(root.join("cache")).expect("restart"))
+        );
+        let thumbnail = cache
+            .thumbnail_view(&source, MediaKind::Audio)
+            .expect("audio thumbnail")
+            .image;
+        for image in [&overview.0, &thumbnail] {
+            let bar = |x: u32| {
+                (0..image.height)
+                    .filter(|&y| image.rgba[((y * image.width + x) * 4 + 3) as usize] != 0)
+                    .count()
+            };
+            assert_eq!(
+                bar(image.width / 4),
+                (image.height as f32 * 1.25 / 1.575).round() as usize
+            );
+            assert_eq!(
+                bar(image.width * 3 / 4),
+                (image.height as f32 * 1.5 / 1.575).round() as usize
+            );
+        }
+        fs::remove_dir_all(root).expect("remove float fixture");
+    }
+
+    #[test]
     fn streaming_waveform_matches_showwavespic_with_bounded_column_error() {
         let unique = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -2401,9 +2505,6 @@ mod tests {
                 .waveform(&source, width, 96)
                 .expect("streaming waveform");
             assert_eq!((actual.width, actual.height), (width, 96));
-            if duration == "1.37" {
-                assert_eq!(actual.rgba, reference.rgba);
-            }
             for x in 0..width as usize {
                 let bar = |image: &PreviewImage| {
                     (0..96)
@@ -2411,7 +2512,7 @@ mod tests {
                         .count()
                 };
                 assert!(
-                    bar(&actual).abs_diff(bar(&reference)) <= 1,
+                    bar(&actual).abs_diff((bar(&reference) as f32 / 1.2).round() as usize) <= 1,
                     "duration {duration}, column {x}"
                 );
             }

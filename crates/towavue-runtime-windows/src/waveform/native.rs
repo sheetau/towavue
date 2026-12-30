@@ -1,4 +1,4 @@
-//! Selected audio stream directly to the bounded stereo-s16 peak envelope.
+//! Selected audio stream directly to the bounded stereo-f32 peak envelope.
 
 use super::Envelope;
 use crate::decode::discard_other_streams;
@@ -32,7 +32,7 @@ fn decode_cancellable(
     source: &Path,
     width: u32,
     height: u32,
-    mut input: Option<format::context::Input>,
+    input: Option<format::context::Input>,
     cancelled: impl Fn() -> bool + Clone + Send + 'static,
 ) -> Result<image::RgbaImage, PreviewError> {
     if cancelled() {
@@ -41,7 +41,23 @@ fn decode_cancellable(
     if width == 0 || height == 0 {
         return Err(PreviewError::Generate("invalid waveform dimensions".into()));
     }
-    let mut allow_projection = width == 240 && height == 160;
+    let values = columns(
+        source,
+        width,
+        input,
+        width == 240 && height == 160,
+        cancelled,
+    )?;
+    Ok(super::rasterize_columns(&values, height))
+}
+
+pub(crate) fn columns(
+    source: &Path,
+    width: u32,
+    mut input: Option<format::context::Input>,
+    mut allow_projection: bool,
+    cancelled: impl Fn() -> bool + Clone + Send + 'static,
+) -> Result<Vec<f32>, PreviewError> {
     loop {
         let result = decode_peaks(source, input.take(), width, allow_projection, &cancelled);
         if cancelled() {
@@ -49,11 +65,12 @@ fn decode_cancellable(
         }
         match result.map_err(|error| PreviewError::Generate(error.to_string()))? {
             Peaks::Adaptive(envelope) => {
-                return super::rasterize(&envelope, width, height)
+                return envelope
+                    .column_peaks(width)
                     .map_err(|error| PreviewError::Generate(error.to_string()));
             }
             Peaks::Projected(projection) if projection.position == projection.frames => {
-                return Ok(super::rasterize_columns(projection.columns, height));
+                return Ok(projection.columns);
             }
             // A damaged header can disagree with decoded length. Derive the
             // boundaries from the actual stream on one ordinary retry.
@@ -106,7 +123,7 @@ fn decode_peaks(
         Peaks::Adaptive(Envelope::new(width))
     };
     discard_other_streams(&mut input, index);
-    let sample = format::Sample::I16(format::sample::Type::Packed);
+    let sample = format::Sample::F32(format::sample::Type::Packed);
     let mut resampler: Option<resampling::Context> = None;
     let mut mix_levels = None;
     {
@@ -166,7 +183,7 @@ fn decode_peaks(
                             frame::Audio::new(sample, count as usize, ChannelLayout::STEREO);
                         current.run(&decoded, &mut converted)?;
                         if converted.samples() != 0 {
-                            envelope.push_stereo(&converted.data(0)[..converted.samples() * 4]);
+                            envelope.push_stereo(&converted.data(0)[..converted.samples() * 8]);
                         }
                     }
                     Err(Error::Eof)
@@ -204,7 +221,7 @@ fn decode_peaks(
         if converted.samples() == 0 {
             break;
         }
-        envelope.push_stereo(&converted.data(0)[..converted.samples() * 4]);
+        envelope.push_stereo(&converted.data(0)[..converted.samples() * 8]);
         if remaining.is_none() {
             break;
         }
@@ -227,7 +244,7 @@ impl Peaks {
 }
 
 struct ProjectedPeaks {
-    columns: Vec<u16>,
+    columns: Vec<f32>,
     frames: u64,
     position: u64,
     first_column: usize,
@@ -241,7 +258,7 @@ impl ProjectedPeaks {
         let limit = u64::from(width) * super::BINS_PER_COLUMN as u64;
         let bin = ((frames / limit) + 1).next_power_of_two();
         Self {
-            columns: vec![0; width as usize],
+            columns: vec![0.; width as usize],
             frames,
             position: 0,
             first_column: 0,
@@ -250,7 +267,7 @@ impl ProjectedPeaks {
     }
 
     fn push(&mut self, pcm: &[u8]) {
-        let next = self.position + (pcm.len() / 4) as u64;
+        let next = self.position + (pcm.len() / 8) as u64;
         let width = self.columns.len();
         let per_column = self.frames / width as u64;
         for column in self.first_column..width {
@@ -265,8 +282,8 @@ impl ProjectedPeaks {
             } else {
                 ((column as u64 + 1) * per_column).div_ceil(self.bin) * self.bin
             };
-            let from = start.saturating_sub(self.position) as usize * 4;
-            let to = end.min(next).saturating_sub(self.position) as usize * 4;
+            let from = start.saturating_sub(self.position) as usize * 8;
+            let to = end.min(next).saturating_sub(self.position) as usize * 8;
             self.columns[column] = self.columns[column].max(super::pcm_peak(&pcm[from..to]));
             if end <= next {
                 self.first_column = column + 1;

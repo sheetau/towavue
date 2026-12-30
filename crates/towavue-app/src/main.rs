@@ -577,7 +577,10 @@ enum AppEvent {
         PathBuf,
         u64,
         (u64, Option<towavue_core::AudioTrackId>),
-        Result<towavue_runtime_windows::PreviewImage, towavue_runtime_windows::PreviewError>,
+        Result<
+            (towavue_runtime_windows::PreviewImage, Vec<f32>),
+            towavue_runtime_windows::PreviewError,
+        >,
     ),
     DetailedWaveform(
         u64,
@@ -1395,7 +1398,7 @@ struct Application<N> {
     held_speed: Option<hold_speed::Held>,
     space_hold: Option<hold_speed::keyboard::Press>,
     timeline_open: bool,
-    waveform: Option<TextureHandle>,
+    waveform: Option<waveform_detail::Overview>,
     waveform_detail: waveform_detail::Detail,
     media_duration: Option<Duration>,
     time_selection: Option<towavue_core::TimeRange>,
@@ -2860,11 +2863,7 @@ where
         let input = self.media_input(&path);
         self.waveform_worker.submit(move |cancellation| {
             let cache = cache.cancellable(cancellation);
-            let result = if video {
-                cache.video_waveform(input.path(), request.1, 640, 96)
-            } else {
-                cache.waveform(input.path(), 640, 96)
-            };
+            let result = cache.waveform_overview(input.path(), video, request.1, 640, 96);
             notify(AppEvent::Waveform(path, generation, request, result));
         });
     }
@@ -4188,13 +4187,17 @@ where
             {
                 self.waveform_loading = false;
                 match result {
-                    Ok(preview) => {
+                    Ok((preview, columns)) => {
                         if let Some(context) = self.ui_context.as_ref() {
                             let image = image_color::preview_color_image(&preview);
-                            self.waveform = Some(context.load_texture(
-                                format!("waveform:{}", path.display()),
-                                image,
-                                TextureOptions::LINEAR,
+                            self.waveform_detail.extent = None;
+                            self.waveform = Some(waveform_detail::Overview::new(
+                                context.load_texture(
+                                    format!("waveform:{}", path.display()),
+                                    image,
+                                    TextureOptions::LINEAR,
+                                ),
+                                columns,
                             ));
                             self.request_redraw();
                         }
@@ -7545,10 +7548,20 @@ where
                 // Reserve the waveform's layer below selection and gain controls.
                 let waveform_painter = ui.painter().with_clip_rect(rect);
                 let waveform_slot = waveform_painter.add(egui::Shape::Noop);
+                let guide_slot = waveform_painter.add(egui::Shape::Noop);
+                let paint_guides = |extent| {
+                    let mesh = waveform_detail::guides(
+                        rect,
+                        waveform_painter.ctx().pixels_per_point(),
+                        extent,
+                    );
+                    waveform_painter.set(guide_slot, egui::Shape::mesh(layout.clip_waveform(mesh)));
+                };
                 let response =
                     ui.allocate_rect(layout.interaction(), egui::Sense::click_and_drag());
                 if duration.is_zero() {
                     self.clear_detailed_waveform();
+                    paint_guides(self.waveform.as_ref().map_or(1.2, |w| w.extent));
                     if let Some(waveform) = &self.waveform
                         && self
                             .session
@@ -7612,6 +7625,11 @@ where
                     result.stretch_preview,
                     Some(layout.view),
                 );
+                let extent = self
+                    .waveform_detail
+                    .extent
+                    .unwrap_or_else(|| self.waveform.as_ref().map_or(1.2, |w| w.extent));
+                paint_guides(extent);
                 if let Some(mut mesh) = detail {
                     if self.waveform_track_muted() {
                         for vertex in &mut mesh.vertices {
@@ -7626,7 +7644,7 @@ where
                         full_rect,
                         self.media_duration.unwrap_or(duration),
                         self.session.as_ref().and_then(PlaybackSession::timeline),
-                        self.edit_state().volume,
+                        self.edit_state().volume * waveform.extent / extent,
                         result.gain_preview,
                     );
                     for (destination, uv) in timeline_edit::stretch_waveform_regions(
@@ -17719,7 +17737,7 @@ mod tests {
                         egui::TextureOptions::NEAREST,
                     );
                     let waveform_id = waveform.id();
-                    app.waveform = Some(waveform);
+                    app.waveform = Some(waveform.into());
                     context.enable_accesskit();
                     context.global_style_mut(chrome::style);
                     let mut output = egui::FullOutput::default();
@@ -19516,11 +19534,14 @@ mod tests {
                 source.clone(),
                 app.media_generation,
                 (app.waveform_request, app.waveform_audio_track()),
-                Ok(towavue_runtime_windows::PreviewImage {
-                    width: 2,
-                    height: 1,
-                    rgba: vec![255; 8].into(),
-                }),
+                Ok((
+                    towavue_runtime_windows::PreviewImage {
+                        width: 2,
+                        height: 1,
+                        rgba: vec![255; 8].into(),
+                    },
+                    vec![1., 1.],
+                )),
             ));
             assert!(!app.waveform_loading && app.waveform.is_some());
             assert_eq!(app.status_notice().as_deref(), Some("Copied fixture"));
@@ -29324,7 +29345,7 @@ mod tests {
                 egui::ColorImage::new([1, 1], vec![Color32::WHITE]),
                 TextureOptions::LINEAR,
             );
-            app.waveform = Some(texture.clone());
+            app.waveform = Some(texture.clone().into());
             app.hover_thumbnail = Some((2, texture));
             app.waveform_loading = true;
             app.thumbnail_loading = Some(3);
@@ -29443,11 +29464,14 @@ mod tests {
         app.status_message = None;
         app.waveform_loading = true;
         app.ui_context = Some(fonts::test_context());
-        let preview = towavue_runtime_windows::PreviewImage {
-            width: 1,
-            height: 1,
-            rgba: vec![255; 4].into(),
-        };
+        let preview = (
+            towavue_runtime_windows::PreviewImage {
+                width: 1,
+                height: 1,
+                rgba: vec![255; 4].into(),
+            },
+            vec![1.],
+        );
         for result in [
             Ok(Duration::from_secs(99)),
             Err(towavue_runtime_windows::PreviewError::Generate(

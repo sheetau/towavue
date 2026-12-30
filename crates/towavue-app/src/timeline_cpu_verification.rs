@@ -114,11 +114,15 @@ fn setup(
     context
         .data_mut(|data| data.insert_temp(egui::Id::new("timeline-verification-density"), density));
     if mode != "none" {
-        app.waveform = Some(context.load_texture(
-            "verification-overview",
-            egui::ColorImage::filled([1024, 64], Color32::WHITE),
-            TextureOptions::LINEAR,
-        ));
+        app.waveform = Some(
+            context
+                .load_texture(
+                    "verification-overview",
+                    egui::ColorImage::filled([1024, 64], Color32::WHITE),
+                    TextureOptions::LINEAR,
+                )
+                .into(),
+        );
     }
     app.ui_context = Some(context);
     let size = egui::vec2(width, 600.0);

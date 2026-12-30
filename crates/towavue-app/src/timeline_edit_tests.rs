@@ -644,7 +644,7 @@ fn gain_drag_updates_waveform_mesh_before_commit_without_reloading_pixels() {
                 TextureOptions::LINEAR,
             );
             let id = texture.id();
-            app.waveform = Some(texture);
+            app.waveform = Some(texture.into());
             let frame = |app: &mut Application<_>, events| {
                 let mut actions = Vec::new();
                 let output = context.run_ui(
@@ -1154,7 +1154,7 @@ fn run_app_trial(root: PathBuf, audio: bool) {
                 TextureOptions::LINEAR,
             );
             let texture = waveform.id();
-            app.waveform = Some(waveform);
+            app.waveform = Some(waveform.into());
             render(&mut app, &context, vec![]);
             let (output, _) = render(&mut app, &context, vec![]);
             let tree = output

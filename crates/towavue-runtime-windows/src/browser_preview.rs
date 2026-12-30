@@ -33,6 +33,14 @@ struct PendingPublication {
     image: Option<ImagePublication>,
 }
 
+fn browser_variant(path: &Path) -> &'static str {
+    if MediaKind::from_path(path) == Some(MediaKind::Audio) {
+        thumbnail_view_variant(MediaKind::Audio)
+    } else {
+        "browser-v1"
+    }
+}
+
 impl BrowserCache {
     pub(crate) fn new(source: PreviewCache) -> Self {
         Self {
@@ -114,7 +122,7 @@ impl BrowserCache {
     }
 
     pub(crate) fn key(&self, path: &Path) -> Option<String> {
-        cache_key(path, "browser-v1").ok()
+        cache_key(path, browser_variant(path)).ok()
     }
 
     pub(crate) fn memory(&self, key: &str) -> Option<MediaPreview> {
@@ -173,7 +181,7 @@ impl BrowserCache {
         keys: &mut Option<BrowserKeys>,
     ) -> Option<MediaPreview> {
         let identity = source_identity(path).ok()?;
-        let browser = variant_key(path, &identity, "browser-v1");
+        let browser = variant_key(path, &identity, browser_variant(path));
         if let Some(hit) = self.memory(&browser) {
             return Some(hit);
         }
@@ -733,6 +741,10 @@ mod tests {
             // These are deliberately undecodable: success proves cache-only reuse.
             fs::write(&path, b"source identity only").expect("source");
             let key = store.key(&path).expect("key");
+            assert_eq!(
+                key == cache_key(&path, "browser-v1").expect("legacy key"),
+                kind != MediaKind::Audio
+            );
             let expected = MediaPreview {
                 image: PreviewImage {
                     width: 2,

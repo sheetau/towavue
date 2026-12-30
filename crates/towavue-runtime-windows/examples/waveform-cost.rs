@@ -117,7 +117,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                     PreviewCache::new(root.join(format!("cli-{seconds}-{codec}-{round}")))?;
                 let overview = || {
                     let start = Instant::now();
-                    let image = cache.waveform(&path, 640, 96)?;
+                    let (image, _) = cache.waveform_overview(&path, false, None, 640, 96)?;
                     Ok::<_, Box<dyn Error>>((image, start.elapsed()))
                 };
                 let cli = || {
@@ -140,7 +140,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 };
                 assert!(overview.0 == cli.0, "native and CLI overviews differ");
                 let cached_start = Instant::now();
-                let cached = cache.waveform(&path, 640, 96)?;
+                let (cached, _) = cache.waveform_overview(&path, false, None, 640, 96)?;
                 let cached_time = cached_start.elapsed();
                 assert_eq!(cached, overview.0);
                 assert_eq!((overview.0.width, overview.0.height), (640, 96));

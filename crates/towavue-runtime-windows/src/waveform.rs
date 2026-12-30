@@ -244,21 +244,35 @@ impl DisplayEnvelope {
     }
 }
 
-fn pcm_peak(bytes: &[u8]) -> u16 {
-    bytes
-        .as_chunks::<2>()
+/// Use one linear scale for the entire edited source, including over-range audio.
+pub fn waveform_extent(peak: f32) -> f32 {
+    1.2_f32.max(peak * 1.05)
+}
+
+fn pcm_peak(bytes: &[u8]) -> f32 {
+    // Positive IEEE-754 values sort by bits. Integer max also vectorizes for long bins.
+    let peak = bytes
+        .as_chunks::<4>()
         .0
         .iter()
-        .map(|&sample| i16::from_le_bytes(sample).unsigned_abs())
+        .map(|&sample| {
+            let bits = u32::from_le_bytes(sample) & 0x7fff_ffff;
+            if bits < f32::INFINITY.to_bits() {
+                bits
+            } else {
+                0
+            }
+        })
         .max()
-        .unwrap_or(0)
+        .unwrap_or(0);
+    f32::from_bits(peak)
 }
 
 struct Envelope {
     // Completed bins have equal sample counts; only the pending tail may be shorter.
-    peaks: Vec<u16>,
+    peaks: Vec<f32>,
     bin_samples: u64,
-    pending_peak: u16,
+    pending_peak: f32,
     pending_samples: u64,
     total_samples: u64,
     limit: usize,
@@ -270,7 +284,7 @@ impl Envelope {
         Self {
             peaks: Vec::with_capacity(limit),
             bin_samples: 1,
-            pending_peak: 0,
+            pending_peak: 0.,
             pending_samples: 0,
             total_samples: 0,
             limit,
@@ -287,17 +301,17 @@ impl Envelope {
     }
 
     fn push_channels(&mut self, pcm: &mut &[u8], channels: usize) {
-        while !pcm.is_empty() {
+        while pcm.len() >= 4 * channels {
             let count =
-                (self.bin_samples - self.pending_samples).min((pcm.len() / (2 * channels)) as u64);
-            let bytes = count as usize * 2 * channels;
+                (self.bin_samples - self.pending_samples).min((pcm.len() / (4 * channels)) as u64);
+            let bytes = count as usize * 4 * channels;
             self.pending_peak = self.pending_peak.max(pcm_peak(&pcm[..bytes]));
             self.pending_samples += count;
             self.total_samples += count;
             *pcm = &pcm[bytes..];
             if self.pending_samples == self.bin_samples {
                 self.peaks.push(self.pending_peak);
-                self.pending_peak = 0;
+                self.pending_peak = 0.;
                 self.pending_samples = 0;
                 if self.peaks.len() == self.limit {
                     for index in 0..self.limit / 2 {
@@ -310,7 +324,7 @@ impl Envelope {
         }
     }
 
-    fn column_peaks(&self, width: u32) -> io::Result<Vec<u16>> {
+    fn column_peaks(&self, width: u32) -> io::Result<Vec<f32>> {
         let per_column = self.total_samples / u64::from(width);
         if per_column == 0 {
             return Err(io::Error::new(
@@ -329,7 +343,7 @@ impl Envelope {
                 start + per_column
             };
             let mut position = start;
-            let mut peak = 0;
+            let mut peak = 0_f32;
             while position < end {
                 let index = (position / self.bin_samples) as usize;
                 let (bin_peak, count) = self
@@ -380,7 +394,7 @@ fn read_channels(
             break;
         }
         let total = carried + count;
-        let stride = channels * 2;
+        let stride = channels * 4;
         let consumed = total / stride * stride;
         if channels == 2 {
             envelope.push_stereo(&buffer[..consumed]);
@@ -395,15 +409,16 @@ fn read_channels(
     rasterize(&envelope, width, height)
 }
 
+#[cfg(any(test, feature = "waveform-verification"))]
 fn rasterize(envelope: &Envelope, width: u32, height: u32) -> io::Result<image::RgbaImage> {
-    Ok(rasterize_columns(envelope.column_peaks(width)?, height))
+    Ok(rasterize_columns(&envelope.column_peaks(width)?, height))
 }
 
-fn rasterize_columns(columns: Vec<u16>, height: u32) -> image::RgbaImage {
+pub(crate) fn rasterize_columns(columns: &[f32], height: u32) -> image::RgbaImage {
+    let extent = waveform_extent(columns.iter().copied().fold(0., f32::max));
     let mut image = image::RgbaImage::new(columns.len() as u32, height);
-    for (x, peak) in columns.into_iter().enumerate() {
-        let bar =
-            ((u64::from(peak) * u64::from(height) + 16_383) / 32_767).min(u64::from(height)) as u32;
+    for (x, &peak) in columns.iter().enumerate() {
+        let bar = ((peak / extent) * height as f32).round() as u32;
         for y in (height - bar) / 2..(height - bar) / 2 + bar {
             image.put_pixel(x as u32, y, image::Rgba([255; 4]));
         }
@@ -441,19 +456,18 @@ mod tests {
         let mut detail = DisplayEnvelope::new(2, 4);
         assert!(detail.push_stereo(&pcm, 1.0));
         assert_eq!(detail.finish().expect("peak detail"), [1.5, 0.25]);
-        let pcm = [(0_i16, 0_i16), (i16::MAX, -i16::MAX), (0, 0), (0, -8192)]
-            .into_iter()
-            .flat_map(|(left, right)| [left, right])
-            .flat_map(i16::to_le_bytes)
-            .collect::<Vec<_>>();
         let mut source = Envelope::new(2);
         source.push_stereo(&pcm);
-        assert_eq!(source.column_peaks(2).expect("peak source"), [32767, 8192]);
+        assert_eq!(source.column_peaks(2).expect("peak source"), [1.5, 0.25]);
         let pixels = rasterize(&source, 2, 80).expect("peak raster");
-        assert!(
-            (0..80).all(|y| pixels.get_pixel(0, y)[3] == 255),
-            "a full-scale transient reaches both edges"
-        );
+        let bar = |x| {
+            (0..80)
+                .filter(|&y| pixels.get_pixel(x, y)[3] == 255)
+                .count()
+        };
+        assert_eq!((bar(0), bar(1)), (76, 13));
+        assert_eq!(waveform_extent(1.), 1.2);
+        assert_eq!(waveform_extent(2.), 2.1);
     }
     #[test]
     fn display_envelope_preserves_peaks_in_short_and_fractional_columns() {
@@ -764,6 +778,7 @@ mod tests {
                         }
                         _ => (i * 257) as i16,
                     })
+                    .map(|sample| f32::from(sample) / 32768.)
                     .collect::<Vec<_>>();
                 let mut envelope = Envelope::new(width);
                 for chunk in samples.chunks(257) {
@@ -786,17 +801,16 @@ mod tests {
                     };
                     let exact = samples[start..end]
                         .iter()
-                        .map(|sample| u64::from(sample.unsigned_abs()))
-                        .max()
-                        .expect("nonempty column") as u16;
+                        .map(|sample| sample.abs())
+                        .fold(0., f32::max);
                     if envelope.bin_samples == 1 {
                         assert_eq!(peak, exact);
                     }
                     assert!(
-                        peak.abs_diff(exact) <= 129,
+                        (peak - exact).abs() <= 129. / 32768.,
                         "length {length}, pattern {pattern}, column {column}: {peak} != {exact}"
                     );
-                    let bar = |value: u16| (u64::from(value) * 160 + 16_383) / 32_767;
+                    let bar = |value: f32| (value / 1.2 * 160.).round() as u32;
                     assert!(bar(peak).abs_diff(bar(exact)) <= 1);
                 }
             }
@@ -815,7 +829,7 @@ mod tests {
             }
         }
         let pcm = (0..1000_i16)
-            .flat_map(|sample| (sample * 30).to_le_bytes())
+            .flat_map(|sample| (f32::from(sample) / 1000.).to_le_bytes())
             .collect::<Vec<_>>();
         let expected = read(&mut pcm.as_slice(), 10, 96).expect("contiguous PCM");
         assert_eq!(

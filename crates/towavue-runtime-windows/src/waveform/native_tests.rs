@@ -164,9 +164,9 @@ fn compare(source: &Path, stream: &str, label: &str) {
             "-ac",
             "2",
             "-c:a",
-            "pcm_s16le",
+            "pcm_f32le",
             "-f",
-            "s16le",
+            "f32le",
             "pipe:1",
         ])
         .output()
@@ -185,7 +185,7 @@ fn compare(source: &Path, stream: &str, label: &str) {
                 "{label} {width}x{height}: pixels differ"
             ),
             (Err(_), Err(_)) => assert!(
-                output.stdout.len() / 4 < width as usize,
+                output.stdout.len() / 8 < width as usize,
                 "only too-short sources may fail"
             ),
             (expected, actual) => panic!(
@@ -411,15 +411,15 @@ fn thumbnail_columns_match_adaptive_bins_for_boundary_transients_and_partial_chu
     let width = 24;
     let limit = width * super::super::BINS_PER_COLUMN;
     for frames in [width, limit - 1, limit, 2 * limit, 5 * limit + 17] {
-        let mut pcm = vec![0; frames * 4];
+        let mut pcm = vec![0; frames * 8];
         for column in 0..width {
             let boundary = column * (frames / width);
             for (index, sample) in [
-                (boundary.saturating_sub(1), -29001_i16),
-                (boundary + 1, i16::MIN),
+                (boundary.saturating_sub(1), -0.88_f32),
+                (boundary + 1, -1.45),
             ] {
                 if index < frames && column % 3 == 1 {
-                    pcm[index * 4 + 2..index * 4 + 4].copy_from_slice(&sample.to_le_bytes());
+                    pcm[index * 8 + 4..index * 8 + 8].copy_from_slice(&sample.to_le_bytes());
                 }
             }
         }
@@ -430,7 +430,7 @@ fn thumbnail_columns_match_adaptive_bins_for_boundary_transients_and_partial_chu
             .expect("reference peaks");
         for chunk in [1, 127, 4096] {
             let mut projection = ProjectedPeaks::new(width as u32, frames as u64);
-            for pcm in pcm.chunks(chunk * 4) {
+            for pcm in pcm.chunks(chunk * 8) {
                 projection.push(pcm);
             }
             assert_eq!(projection.columns, expected);

@@ -6,15 +6,21 @@ pub(super) const MINIMUM: LogicalSize<u32> = LogicalSize::new(420, 260);
 // Work in physical client pixels. The timeline's 30% cap depends on the
 // requested height, so its current height cannot simply be added to the image.
 fn media_height(client: u32, density: f32, timeline: Option<f32>, expanded: bool) -> u32 {
+    // Window zoom always leaves fullscreen and restores a maximized window.
+    let top_frame = if expanded {
+        chrome::RESTORED_TOP_FRAME_PX
+    } else {
+        0
+    };
     if expanded && timeline.is_none() {
-        return client;
+        return client.saturating_sub(top_frame);
     }
     let title = if expanded { 0. } else { chrome::TITLE_HEIGHT };
     let body = client as f32 / density - title - chrome::STATUS_HEIGHT;
     let panel = timeline.map_or(0.0, |height| {
         height.max(64.0).min((body * 0.3).floor().max(0.0))
     });
-    (((body - panel) * density).round() as u32).saturating_sub(1)
+    (((body - panel) * density).round() as u32).saturating_sub(1 + top_frame)
 }
 
 fn fit(
@@ -137,8 +143,8 @@ mod tests {
 
     #[test]
     fn window_zoom_preserves_physical_scale_and_reserves_controls() {
-        assert_eq!(media_height(700, 1., None, true), 700);
-        assert_eq!(media_height(700, 1., Some(96.), true), 573);
+        assert_eq!(media_height(700, 1., None, true), 699);
+        assert_eq!(media_height(700, 1., Some(96.), true), 572);
         let limit = PhysicalSize::new(1904, 1032);
         let hd = egui::vec2(1920.0, 1080.0);
         for density in [1.0, 1.25, 1.5, 2.0] {
@@ -168,6 +174,12 @@ mod tests {
                     }
                 }
             }
+        }
+        for density in [1.0, 1.25, 1.5, 2.0] {
+            assert_eq!(
+                fit(hd, 0.5, limit, density, None, true),
+                Some((PhysicalSize::new(960, 541), 0.5))
+            );
         }
         assert_eq!(
             fit(hd, 0.5, limit, 1.0, None, false),

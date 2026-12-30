@@ -442,6 +442,79 @@ fn folder_order_notice_waits_for_its_request_and_preserves_explicit_feedback() {
 }
 
 #[test]
+fn expanded_fit_and_progress_share_the_first_visible_client_pixel() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "export_progress::tests::expanded_fit_and_progress_share_the_first_visible_client_pixel",
+    ) else {
+        return;
+    };
+    for density in [1.0, 1.25, 1.5, 2.0] {
+        let mut app = Application::new(None, |_| {}).expect("app");
+        context(&mut app);
+        let ctx = app.ui_context.clone().expect("context");
+        let path = root.join("square.png");
+        let tab = tab_transfer::tests::install(
+            &mut app,
+            path.clone(),
+            tab_transfer::tests::decoded(false),
+        );
+        let texture = app.image.as_ref().expect("image").texture.id();
+        app.set_expanded_media(true);
+        app.image_view.zoom = ZoomMode::Fit;
+        app.image_view.selection = Some(UnitRect::FULL);
+        app.active_export = Some(active(
+            &path,
+            tab,
+            MediaKind::Video,
+            Some(Duration::from_secs(10)),
+            false,
+        ));
+        app.handle_export_event(ExportEvent::Progress(Duration::from_secs(4)));
+        // Restored, maximized with a native safe area, then borderless fullscreen.
+        for (fullscreen, inset, top) in [(false, 0., 1.), (false, 12., 12.), (true, 0., 0.)] {
+            app.fullscreen = fullscreen;
+            let size = egui::vec2(960., 960. + top) / density;
+            let mut input = egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+                safe_area_insets: Some(egui::SafeAreaInsets(egui::epaint::MarginF32 {
+                    top: inset / density,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            input
+                .viewports
+                .get_mut(&egui::ViewportId::ROOT)
+                .expect("viewport")
+                .native_pixels_per_point = Some(density);
+            let output = ctx.run_ui(input, |ui| app.draw_ui(ui, &mut Vec::new()));
+            assert_eq!(output.pixels_per_point, density);
+            let image = output
+                .shapes
+                .iter()
+                .find_map(|shape| match &shape.shape {
+                    egui::Shape::Mesh(mesh) if mesh.texture_id == texture => {
+                        Some(mesh.calc_bounds() * density)
+                    }
+                    _ => None,
+                })
+                .expect("fitted image");
+            assert_eq!(image.min.round(), egui::pos2(0., top));
+            assert_eq!(image.max.round(), egui::pos2(960., 960. + top));
+            let line = fill_at(&output, (top + 1.) / density).unwrap_or_else(|| {
+                panic!("missing progress at density {density}, top {top}, fullscreen {fullscreen}, indicator {:?}", indicator(&output).and_then(|node| node.bounds()))
+            }) * density;
+            assert!((line.top() - top).abs() < 0.001 && (line.width() - 384.).abs() < 0.001);
+            let bounds = indicator(&output)
+                .expect("accessible progress")
+                .bounds()
+                .expect("bounds");
+            assert!((bounds.y0 as f32 * density - top).abs() < 0.001);
+        }
+    }
+}
+
+#[test]
 fn reference_io_uses_the_shared_delay_and_clears_on_completion() {
     let Some(root) = crate::tests::isolated_test_root(
         "export_progress::tests::reference_io_uses_the_shared_delay_and_clears_on_completion",
@@ -496,7 +569,7 @@ fn reference_io_uses_the_shared_delay_and_clears_on_completion() {
             );
             assert!(indicator.numeric_value().is_none());
             let bottom = if expanded {
-                1.0 / density
+                2.0 / density
             } else {
                 chrome::TITLE_HEIGHT
             };

@@ -4933,7 +4933,6 @@ where
         if !self.toolbar_visible() {
             logo_menu::cancel(&context);
             self.tab_preview.clear();
-            self.draw_toolbar_progress(root, None);
         } else if !self.edge_controls() {
             self.draw_top_bar(root, actions);
         }
@@ -4969,6 +4968,28 @@ where
                 &mut strip_requests,
                 actions,
             );
+        }
+        // Preserve the original layout for the filmstrip, dialogs and volume HUD.
+        let hud_bounds = media_bounds;
+        let mut visible_bounds = unsplit_bounds;
+        if self.edge_controls() && !self.fullscreen {
+            // Only the top frame overlaps the restored client. The maximized
+            // safe area already clears it, even when the root spans the viewport.
+            // Read the unrounded inset before egui snaps it to the layout grid.
+            let top = context.input(|input| {
+                input
+                    .content_rect()
+                    .top()
+                    .max(chrome::RESTORED_TOP_FRAME_PX as f32 / input.pixels_per_point)
+            });
+            visible_bounds.min.y = visible_bounds.top().max(top).min(visible_bounds.bottom());
+            media_bounds.min.y = media_bounds
+                .top()
+                .max(visible_bounds.top())
+                .min(media_bounds.bottom());
+        }
+        if !self.toolbar_visible() {
+            self.draw_toolbar_progress(root, visible_bounds);
         }
         let mut media_ui = root.new_child(egui::UiBuilder::new().max_rect(media_bounds));
         media_ui.shrink_clip_rect(media_bounds);
@@ -5012,10 +5033,14 @@ where
                         .active()
                         .map(|tab| (tab.id, self.media_generation));
                     let volume = self.playback_volume();
-                    if let Some(level) =
-                        self.volume_hud
-                            .show(ui, owner, self.video_rect, volume, Instant::now())
-                        && let Some((tab, _)) = owner
+                    if let Some(level) = self.volume_hud.show(
+                        ui,
+                        hud_bounds,
+                        owner,
+                        self.video_rect,
+                        volume,
+                        Instant::now(),
+                    ) && let Some((tab, _)) = owner
                     {
                         actions.push(UiAction::Volume(tab, level));
                     }
@@ -7066,7 +7091,7 @@ where
                     }
                 });
             });
-        self.draw_toolbar_progress(root, Some(panel.response.rect));
+        self.draw_toolbar_progress(root, panel.response.rect);
         self.prepare_image_tab(image_preparation_target);
         if let Some(tab) = playback_preparation_target {
             self.prepare_playback_tab(tab);

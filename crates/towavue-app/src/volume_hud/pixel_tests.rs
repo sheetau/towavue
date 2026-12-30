@@ -85,7 +85,14 @@ fn native_hud_caps_and_cti_slopes_are_smooth_and_symmetric() {
                                 }
                                 "new-shadow" => paint_shadow(ui.painter(), track),
                                 "new-hud" => {
-                                    hud.show(ui, Some((tab, 1)), media, 0.0, start + FADE);
+                                    hud.show(
+                                        ui,
+                                        ui.max_rect(),
+                                        Some((tab, 1)),
+                                        media,
+                                        0.0,
+                                        start + FADE,
+                                    );
                                 }
                                 "old-cti" => {
                                     let x = (100.0 * density).floor() / density + 0.5 / density;

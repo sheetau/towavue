@@ -76,13 +76,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
     }
 
-    pub(super) fn draw_toolbar_progress(&mut self, ui: &egui::Ui, toolbar: Option<egui::Rect>) {
+    pub(super) fn draw_toolbar_progress(&mut self, ui: &egui::Ui, bounds: egui::Rect) {
         let loading = self.toolbar_loading(ui.ctx());
-        let export = self.active_export.as_mut();
-        if let Some(panel) = toolbar {
-            draw(ui, panel, export, loading);
-        } else if loading.is_some() || export.is_some() {
-            draw_edge(ui, export, loading);
+        if self.toolbar_visible() {
+            draw(ui, bounds, self.active_export.as_mut(), loading);
+        } else if loading.is_some() || self.active_export.is_some() {
+            draw_edge(ui, bounds, self.active_export.as_mut(), loading);
         }
     }
 
@@ -633,13 +632,13 @@ pub(super) fn draw(
 
 fn draw_edge(
     ui: &egui::Ui,
+    media: egui::Rect,
     export: Option<&mut ActiveExport>,
     loading: Option<(&'static str, f64)>,
 ) {
     // A painter alone adds neither layout space nor a hit target over the media.
     let ctx = ui.ctx();
-    let screen = ctx.content_rect();
-    let track = screen.with_max_y(screen.top() + 1.0 / ctx.pixels_per_point());
+    let track = media.with_max_y(media.top() + 1.0 / ctx.pixels_per_point());
     let painter = ctx.layer_painter(egui::LayerId::new(
         egui::Order::Foreground,
         "edge-loading-progress".into(),

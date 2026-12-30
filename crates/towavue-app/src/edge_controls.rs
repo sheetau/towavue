@@ -192,7 +192,9 @@ mod tests {
                 let (_, bounds) = context
                     .data(|d| d.get_temp::<(u64, egui::Rect)>(egui::Id::new("modal-media-bounds")))
                     .expect("media bounds");
-                assert_eq!(bounds.size(), size);
+                assert_eq!(bounds.size(), size, "dialog layout stays fixed");
+                let top = if fullscreen { 0. } else { 1. };
+                assert_eq!(app.image_viewport, size - vec2(0., top));
             }
             app.thumbnail_view_open = true;
             frame(&mut app, size, vec![PointerMoved(pos2(90., 16.))]);

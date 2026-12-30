@@ -47,6 +47,8 @@ pub use theme::{configure_input, flat_buttons, menu, menu_style, style, surface_
 mod inputs;
 pub(crate) use inputs::edit_number;
 pub use inputs::{integer_input, number_input, text_edit};
+// Only the native top frame overlaps the restored client (WM_NCCALCSIZE).
+pub(super) const RESTORED_TOP_FRAME_PX: u32 = 1;
 pub const TITLE_HEIGHT: f32 = 32.0;
 pub const STATUS_HEIGHT: f32 = 30.0;
 pub const STATUS_BUTTON_SIZE: f32 = ROW_HEIGHT;

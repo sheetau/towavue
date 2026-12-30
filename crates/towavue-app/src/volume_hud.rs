@@ -75,6 +75,7 @@ impl Hud {
     pub fn show(
         &mut self,
         ui: &Ui,
+        viewport: Rect,
         owner: Option<(TabId, u64)>,
         media: Option<Rect>,
         volume: f32,
@@ -88,7 +89,6 @@ impl Hud {
             return None;
         }
         let interactive = now < notice.until || self.dragging;
-        let viewport = ui.max_rect();
         if !viewport.is_positive() {
             return None;
         }
@@ -205,7 +205,7 @@ mod tests {
                     },
                     |ui| {
                         track = geometry(ui.max_rect(), None, 0.5).0;
-                        hud.show(ui, Some((tab, 1)), None, 0.5, start + FADE);
+                        hud.show(ui, ui.max_rect(), Some((tab, 1)), None, 0.5, start + FADE);
                     },
                 );
                 let rectangles: Vec<_> = output
@@ -256,6 +256,7 @@ mod tests {
                         track = geometry(ui.max_rect(), media, 0.5).0;
                         changed = hud.show(
                             ui,
+                            ui.max_rect(),
                             Some((tab, 1)),
                             media,
                             0.5,
@@ -322,7 +323,10 @@ mod tests {
                     },
                     |ui| {
                         fill = geometry(ui.max_rect(), None, 1.0).1;
-                        assert_eq!(hud.show(ui, Some((tab, 1)), None, 1.0, at(ms)), None);
+                        assert_eq!(
+                            hud.show(ui, ui.max_rect(), Some((tab, 1)), None, 1.0, at(ms)),
+                            None
+                        );
                     },
                 );
                 output
@@ -394,6 +398,7 @@ mod tests {
                     assert_eq!(
                         hud.show(
                             ui,
+                            ui.max_rect(),
                             Some((tab, 1)),
                             None,
                             1.0,
@@ -445,6 +450,7 @@ mod tests {
                     |ui| {
                         hud.show(
                             ui,
+                            ui.max_rect(),
                             Some((tab, generation)),
                             None,
                             1.0,
@@ -459,7 +465,7 @@ mod tests {
             assert!(!frame(1320, 1).shapes.iter().any(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == crate::chrome::FOREGROUND)));
             hud.changed(tab, 1, start);
             let _ = context.run_ui(Default::default(), |ui| {
-                hud.show(ui, Some((tab, 2)), None, 1.0, start);
+                hud.show(ui, ui.max_rect(), Some((tab, 2)), None, 1.0, start);
             });
             assert!(
                 hud.notice.is_none(),

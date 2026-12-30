@@ -55,6 +55,7 @@ pub struct CaptionButton {
 struct ClientMouse {
     primary: ClientPress,
     secondary: ClientPress,
+    middle: ClientPress,
 }
 
 #[derive(Default)]
@@ -95,9 +96,11 @@ impl ClientMouse {
             WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => self.secondary.begin(),
             WM_LBUTTONUP => self.primary.finish(lparam),
             WM_RBUTTONUP => self.secondary.finish(lparam),
+            WM_MBUTTONDOWN | WM_MBUTTONDBLCLK => self.middle.begin(),
+            WM_MBUTTONUP => self.middle.finish(lparam),
             WM_CANCELMODE | WM_CAPTURECHANGED | WM_KILLFOCUS => {
-                // Clear both buttons even when the first was held.
-                return self.primary.cancel() | self.secondary.cancel();
+                // Clear every button even when the first was held.
+                return self.primary.cancel() | self.secondary.cancel() | self.middle.cancel();
             }
             _ => {}
         }
@@ -148,6 +151,9 @@ impl NativeCaption {
             winit::event::MouseButton::Left => {
                 Some((egui::PointerButton::Primary, mouse.primary.release.take()?))
             }
+            winit::event::MouseButton::Middle => {
+                Some((egui::PointerButton::Middle, mouse.middle.release.take()?))
+            }
             winit::event::MouseButton::Right => Some((
                 egui::PointerButton::Secondary,
                 mouse.secondary.release.take()?,
@@ -159,6 +165,42 @@ impl NativeCaption {
     /// A client press lost capture before Windows delivered its button-up.
     pub fn take_cancelled_press(&self) -> bool {
         self.state.client_mouse.primary.lost.take()
+    }
+
+    pub fn take_cancelled_middle_press(&self) -> bool {
+        self.state.client_mouse.middle.lost.take()
+    }
+
+    /// Keep the same fraction of the client under the pointer across restore or DPI changes.
+    /// Winit retains middle-button capture. A native caption drag expects the left button.
+    pub fn move_with_pointer(&self, anchor: egui::Vec2) {
+        let mut cursor = POINT::default();
+        // SAFETY: synchronous screen position query into a local output. Read it
+        // afresh because client mouse events may predate the last window move.
+        if unsafe { GetCursorPos(&mut cursor) }.is_ok() {
+            self.move_to_pointer(anchor, cursor);
+        }
+    }
+
+    fn move_to_pointer(&self, anchor: egui::Vec2, cursor: POINT) {
+        if self.state.fullscreen.get() || !anchor.is_finite() {
+            return;
+        }
+        if self.window.is_maximized() {
+            self.window.set_maximized(false);
+        }
+        let (Ok(outer), Ok(inner)) = (self.window.outer_position(), self.window.inner_position())
+        else {
+            return;
+        };
+        let size = self.window.inner_size();
+        let target = winit::dpi::PhysicalPosition::new(
+            cursor.x - (anchor.x * size.width as f32).round() as i32 + (outer.x - inner.x),
+            cursor.y - (anchor.y * size.height as f32).round() as i32 + (outer.y - inner.y),
+        );
+        if target != outer {
+            self.window.set_outer_position(target);
+        }
     }
 
     pub fn take_cancelled_secondary_press(&self) -> bool {
@@ -468,6 +510,16 @@ impl NativeCaption {
             egui::pos2(bounds.left as f32, bounds.top as f32),
             egui::pos2(bounds.right as f32, bounds.bottom as f32),
         )
+    }
+
+    /// A hidden windowed toolbar must not leave native buttons or a drag target
+    /// over media. Keep resize hit testing and window placement unchanged.
+    pub fn set_toolbar_visible(&self, visible: bool) {
+        let was_hidden = self.state.controls.hidden.replace(!visible);
+        if !visible && !was_hidden {
+            self.state.drag.set(None);
+            self.state.controls.clear(self.handle, &self.state);
+        }
     }
 
     /// Publish the actual toolbar bounds; native hit testing and egui share them.
@@ -1254,6 +1306,17 @@ mod tests {
             // SAFETY: synchronous client messages to our own hidden window only.
             unsafe { SendMessageW(handle, message, Some(WPARAM(buttons)), Some(LPARAM(point))) };
         };
+        send(WM_MBUTTONDOWN, 16, 0);
+        send(WM_MBUTTONUP, 0, 0x0002_fffe);
+        assert_eq!(
+            caption.take_client_release(MouseButton::Middle),
+            Some((egui::PointerButton::Middle, (-2, 2)))
+        );
+        assert!(!caption.take_cancelled_middle_press());
+        send(WM_MBUTTONDOWN, 16, 0);
+        send(WM_CANCELMODE, 0, 0);
+        assert!(caption.take_cancelled_middle_press());
+        send(WM_MBUTTONUP, 0, 0);
         send(WM_LBUTTONDOWN, 1, 0);
         send(WM_RBUTTONDOWN, 3, 0);
         // Also cover systems that omit the redundant SetCapture notification.
@@ -1334,6 +1397,19 @@ mod tests {
                 );
                 let caption = NativeCaption::new(window.clone()).expect("native frame");
                 let handle = caption.handle;
+                let before = window.inner_position().expect("client");
+                let size = window.inner_size();
+                let delta = POINT { x: 24, y: 12 };
+                caption.move_to_pointer(
+                    egui::vec2(0.5, 0.5),
+                    POINT {
+                        x: before.x + (size.width / 2) as i32 + delta.x,
+                        y: before.y + (size.height / 2) as i32 + delta.y,
+                    },
+                );
+                let after = window.inner_position().expect("moved client");
+                assert_eq!((after.x - before.x, after.y - before.y), (delta.x, delta.y));
+                assert_eq!(size, window.inner_size());
                 verify_client_capture(&caption);
                 verify_move_size_timer(&caption);
                 verify_top_gutter_hits(&caption);

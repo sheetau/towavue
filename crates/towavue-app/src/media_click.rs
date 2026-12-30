@@ -58,7 +58,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let owner = response.id.with((
             self.tabs.active_id(),
             self.media_generation,
-            self.fullscreen,
+            self.edge_controls(),
         ));
         let clicked = allow_release
             && response.clicked_by(primary)

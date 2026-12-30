@@ -61,6 +61,7 @@ pub fn record_scroll_area<R>(ui: &egui::Ui, output: &egui::scroll_area::ScrollAr
             .read_response(output.id.with(axis))
             .is_some_and(|bar| {
                 bounds = bounds.union(bar.rect);
+                crate::window_drag::reserve_scrollbar(&bar);
                 bar.enabled() && output.content_size[axis] > output.inner_rect.size()[axis]
             })
     });

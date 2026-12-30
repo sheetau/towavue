@@ -206,6 +206,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         ExportQualityHigh | ExportQualityBalanced | ExportQualitySmaller => {
             "compression|file size|image quality|video quality|圧縮|画質|ファイルサイズ"
         }
+        ToggleExpandedMedia => {
+            "expand media|hide toolbar|hide status bar|window|メディア領域|拡大|ツールバー|ステータスバー"
+        }
         ToggleFullscreen => "full screen|maximize view|全画面|フルスクリーン",
         PreviousImage => "previous picture|previous page|前の画像|前のページ",
         NextImage => "next picture|next page|次の画像|次のページ",

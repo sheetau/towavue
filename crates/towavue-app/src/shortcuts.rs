@@ -70,6 +70,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::SearchCurrentFiles, "Ctrl+G"),
         (CommandId::SearchCurrentFolders, "Ctrl+Shift+G"),
         (CommandId::ToggleFullscreen, "F11"),
+        (CommandId::ToggleExpandedMedia, "Shift+F11"),
         (CommandId::OpenFolder, "Ctrl+Shift+O"),
         (CommandId::CloseTab, "Ctrl+W"),
         (CommandId::DuplicateTab, "Ctrl+D"),
@@ -647,6 +648,7 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 || matches!(
                     definition.id,
                     CommandId::ToggleGalleryView
+                        | CommandId::ToggleExpandedMedia
                         | CommandId::ToggleFilmstrip
                         | CommandId::CycleAudioTrack
                         | CommandId::WindowZoom25

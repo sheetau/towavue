@@ -230,7 +230,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     fn reference_top(&self) -> Option<i32> {
         self.reference_active().then(|| {
-            if self.fullscreen {
+            if !self.toolbar_visible() {
                 return 0;
             }
             self.ui_context
@@ -251,7 +251,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let point = self
             .file_drop
             .pointer
-            .insertion_pointer(ctx, self.modal_input_blocked() || self.fullscreen)?;
+            .insertion_pointer(ctx, self.modal_input_blocked() || !self.toolbar_visible())?;
         if self
             .reference_top()
             .is_some_and(|top| (point.y * ctx.pixels_per_point()).round() >= top as f32)
@@ -314,7 +314,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             let gap = self
                 .ui_context
                 .as_ref()
-                .filter(|_| !self.fullscreen)
+                .filter(|_| self.toolbar_visible())
                 .and_then(|context| {
                     let point = self
                         .file_drop

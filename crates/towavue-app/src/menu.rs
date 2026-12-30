@@ -249,7 +249,7 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
     (
         Text::MenuView,
         &[
-            &[ToggleFullscreen, ResizeViewFit],
+            &[ToggleFullscreen, ToggleExpandedMedia, ResizeViewFit],
             &[
                 ToggleImageInterpolation,
                 ToggleImageMinification,
@@ -1823,6 +1823,7 @@ mod tests {
         navigate(egui::Key::ArrowLeft, false, "Edit");
         navigate(egui::Key::ArrowDown, false, "View");
         navigate(egui::Key::ArrowRight, false, "Toggle fullscreen");
+        navigate(egui::Key::ArrowDown, false, "Toggle expanded media area");
         navigate(egui::Key::ArrowDown, false, "On window resize");
         navigate(egui::Key::ArrowDown, false, "Transparency background");
         navigate(egui::Key::ArrowRight, false, "Off");
@@ -2121,7 +2122,7 @@ mod tests {
             (
                 "View",
                 2,
-                14,
+                15,
                 "step_audio_",
                 StepAudioForward,
                 towavue_core::MediaKind::Audio,
@@ -2239,6 +2240,11 @@ mod tests {
             frame(vec![key(egui::Key::ArrowRight)]);
             if category == "Video seek" {
                 for step in 0..30 {
+                    // Video seek can now fall below the initial viewport.
+                    // Let the keyboard reveal settle before moving again.
+                    for _ in 0..15 {
+                        assert!(frame(vec![]).1.is_empty());
+                    }
                     let (output, _) = frame(vec![]);
                     let focused = context
                         .memory(|memory| memory.focused())

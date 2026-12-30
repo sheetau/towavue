@@ -16,7 +16,7 @@ struct DragFeedback {
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(crate) fn accepts_tab_drop(&self) -> bool {
-        !self.fullscreen
+        self.toolbar_visible()
             && !self.exit_requested
             && !self.modal_input_blocked()
             && !self.palette_open

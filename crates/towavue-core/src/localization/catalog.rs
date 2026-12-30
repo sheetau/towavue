@@ -1217,6 +1217,7 @@ messages! {
     CommandOpenFile => ("Open file", "ファイルを開く", "Открыть файл"),
     CommandPasteImageNewTab => ("Paste image in new tab", "画像を新しいタブに貼り付け", "Вставить изображение в новую вкладку"),
     CommandPasteImage => ("Paste image", "画像を貼り付け", "Вставить изображение"),
+    CommandToggleExpandedMedia => ("Toggle expanded media area", "メディア領域の拡大を切り替え", "Развернуть область просмотра в окне"),
     CommandToggleFullscreen => ("Toggle fullscreen", "全画面表示を切り替え", "Полноэкранный режим"),
     CommandOpenFolder => ("Open folder", "フォルダーを開く", "Открыть папку"),
     CommandGroupDroppedImages => ("Group dropped images", "ドロップした画像をまとめる", "Группировать перетащенные изображения"),

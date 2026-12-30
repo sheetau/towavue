@@ -335,7 +335,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             })
             .collect();
         let enabled = self.view_wheel_allowed(ui.ctx()) && self.view_drag.is_none();
-        if !self.fullscreen
+        if !self.edge_controls()
             && image_scroll::bars(ui, viewport, displayed, &mut self.image_view, enabled)
         {
             self.forget_pointer_selection_focus(ui.ctx());

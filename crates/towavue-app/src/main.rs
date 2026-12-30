@@ -23,6 +23,7 @@ mod closed_tabs;
 mod color_adjustment;
 mod configuration;
 mod cursor;
+mod edge_controls;
 mod export_notice;
 mod export_progress;
 mod external_open;
@@ -153,6 +154,7 @@ mod volume_hud;
 mod waveform_detail;
 mod welcome;
 mod wheel_input;
+mod window_drag;
 mod window_host;
 mod window_icon;
 mod window_open;
@@ -1198,6 +1200,9 @@ struct Application<N> {
     native_taskbar: Option<NativeTaskbar>,
     taskbar_ui: taskbar::State,
     fullscreen: bool,
+    expanded_media: bool,
+    overlay_toolbar: bool,
+    window_drag: window_drag::WindowDrag,
     fullscreen_from_maximized: bool,
     fullscreen_controls_visible: bool,
     fullscreen_seek_bar: bool,
@@ -1556,6 +1561,9 @@ where
             native_taskbar: None,
             taskbar_ui: taskbar::State::default(),
             fullscreen: false,
+            expanded_media: false,
+            overlay_toolbar: false,
+            window_drag: Default::default(),
             fullscreen_from_maximized: false,
             fullscreen_controls_visible: false,
             fullscreen_seek_bar: false,
@@ -4468,6 +4476,29 @@ where
             .as_mut()
             .expect("UI state exists")
             .take_egui_input(window);
+        if self
+            .native_caption
+            .as_ref()
+            .is_some_and(NativeCaption::take_cancelled_middle_press)
+        {
+            self.window_drag = Default::default();
+            // Winit may not deliver a release after capture loss. End the
+            // gesture outside all targets before processing any new presses.
+            let outside = egui::pos2(-10000., -10000.);
+            input.events.splice(
+                ..0,
+                [
+                    egui::Event::PointerMoved(outside),
+                    egui::Event::PointerButton {
+                        pos: outside,
+                        button: egui::PointerButton::Middle,
+                        pressed: false,
+                        modifiers: input.modifiers,
+                    },
+                    egui::Event::PointerGone,
+                ],
+            );
+        }
         self.file_drop.pointer.route(
             &mut input,
             towavue_runtime_windows::FileDropTarget::local_drag_active(),
@@ -4483,6 +4514,11 @@ where
         let mut output = context.run_ui(input, |ui| {
             self.draw_ui(ui, &mut actions);
         });
+        if let Some(anchor) = self.window_drag.take_move()
+            && let Some(caption) = &self.native_caption
+        {
+            caption.move_with_pointer(anchor);
+        }
         let image_presentation = self.image_sequence_token(&output);
         keep_accessibility_focus_live(&context, &mut output.platform_output);
         if self.restore_ui_textures {
@@ -4888,13 +4924,14 @@ where
             self.media_duration,
             self.session.as_ref().and_then(PlaybackSession::timeline),
         );
-        if self.fullscreen {
+        self.update_toolbar(&context);
+        if !self.toolbar_visible() {
             logo_menu::cancel(&context);
             self.tab_preview.clear();
             if self.update_close.is_some()
                 && let Some(loading) = self.toolbar_loading(root.ctx())
             {
-                // Fullscreen has no toolbar. Paint its activity line at the top
+                // With the toolbar hidden, paint the activity line at the top
                 // edge without reserving space or changing the fitted media size.
                 let screen = context.content_rect();
                 let track = screen.with_max_y(screen.top() + 1.0 / context.pixels_per_point());
@@ -4903,7 +4940,7 @@ where
                     root.new_child(egui::UiBuilder::new().max_rect(track).layer_id(layer));
                 export_progress::draw(&overlay, track, None, Some(loading));
             }
-        } else {
+        } else if !self.edge_controls() {
             self.draw_top_bar(root, actions);
         }
         let audio_volume_surface = (self.media_kind == Some(MediaKind::Audio)).then(|| {
@@ -4914,7 +4951,7 @@ where
             )
         });
         let held = self.prepare_filmstrip();
-        let status_rect = if !self.fullscreen {
+        let status_rect = if !self.edge_controls() {
             let rect = self.draw_status_bar(root, actions, &mut volume_targets);
             Some(rect)
         } else {
@@ -4922,7 +4959,7 @@ where
         };
         self.draw_timeline(root, actions);
         let mut media_bounds = root.available_rect_before_wrap();
-        if !self.fullscreen {
+        if !self.edge_controls() {
             media_bounds.max.y =
                 chrome::lower_border_top(media_bounds.bottom(), context.pixels_per_point())
                     .max(media_bounds.top());
@@ -4997,6 +5034,9 @@ where
             && self.playlist_duration_pending.take().is_some()
         {
             self.playlist_duration_worker.clear();
+        }
+        if self.overlay_toolbar {
+            self.draw_overlay_toolbar(&context, actions);
         }
         self.draw_fullscreen_controls(&context, actions, &mut volume_targets);
         self.draw_video_scrub();
@@ -5080,10 +5120,11 @@ where
             }
         }
         self.draw_update_panel(&context, actions);
+        self.handle_window_drag(&context, unsplit_bounds);
         tab_focus::finish(
             &context,
             self.image_loading || self.state == PlaybackState::Loading,
-            !self.fullscreen,
+            self.toolbar_visible(),
         );
         if self.image_view.selection != previous_selection {
             // Windowed status is laid out before the media processes input.
@@ -5098,7 +5139,7 @@ where
 
     fn draw_image_surface(&mut self, ui: &mut egui::Ui, actions: &mut Vec<UiAction>) {
         if let Some(held) = &self.image_handoff {
-            held.draw(ui, !self.fullscreen);
+            held.draw(ui, !self.edge_controls());
             return;
         }
         self.cancel_stale_rotation_drag();
@@ -5112,7 +5153,7 @@ where
                     .applied_color_preview
                     .as_ref()
                     .map_or(image.texture.id(), egui::TextureHandle::id);
-                held.draw(ui, texture, !self.fullscreen);
+                held.draw(ui, texture, !self.edge_controls());
             }
             return;
         }
@@ -5162,7 +5203,7 @@ where
             .and_then(|dialog| dialog.preview_texture(&image.decoded))
             .unwrap_or_else(|| image.texture.id());
         if let Some(preview) = self.image_modal_preview() {
-            preview.draw(ui, texture, !self.fullscreen);
+            preview.draw(ui, texture, !self.edge_controls());
             return;
         }
         let transform = self.visual_transform(image.dimensions());
@@ -5300,7 +5341,7 @@ where
         // Compute bar input first, but keep the updated image behind the bars.
         let background = transparency::reserve(&painter);
         let image_shape = painter.add(egui::Shape::Noop);
-        if !self.fullscreen
+        if !self.edge_controls()
             && image_scroll::bars(
                 ui,
                 viewport,
@@ -6081,8 +6122,14 @@ where
                 data.remove::<f32>(key);
             }
         });
-        let controls_width = 3.0 * chrome::CAPTION_BUTTON_WIDTH;
-        if let Some(caption) = &self.native_caption {
+        let controls_width = if self.fullscreen {
+            0.
+        } else {
+            3.0 * chrome::CAPTION_BUTTON_WIDTH
+        };
+        if !self.fullscreen
+            && let Some(caption) = &self.native_caption
+        {
             caption.set_controls_bounds(
                 egui::Rect::from_min_max(
                     egui::pos2(root.max_rect().right() - controls_width, layout.drag_top),
@@ -6974,7 +7021,9 @@ where
                             ),
                         );
                     });
-                    if let Some(caption) = &self.native_caption {
+                    if !self.fullscreen
+                        && let Some(caption) = &self.native_caption
+                    {
                         actions.extend(
                             chrome::caption_controls(
                                 ui,
@@ -7018,11 +7067,12 @@ where
         volume_targets: &mut Vec<egui::Response>,
     ) {
         let screen = context.content_rect();
-        let eligible = self.fullscreen
+        let eligible = self.edge_controls()
             && !self.modal_input_blocked()
             && !self.palette_open
             && !self.thumbnail_view_open
-            && !egui::Popup::is_any_open(context)
+            && (!egui::Popup::is_any_open(context)
+                || self.fullscreen_controls_visible && self.gallery_active())
             && self.view_drag.is_none();
         let controls_have_focus = || {
             context
@@ -7077,15 +7127,18 @@ where
                 context.request_repaint_after(remaining);
             }
         }
-        self.fullscreen_controls_visible = (self.fullscreen
+        self.fullscreen_controls_visible = (self.edge_controls()
             && (self.update_is_held()
                 || self.active_export.is_some() && self.export_error.is_none()))
             || (eligible
                 && focused
                 && (self.fullscreen_seek_until.is_some()
+                    || self.gallery_active()
+                        && (self.gallery_search_focused(context)
+                            || was_visible && egui::Popup::is_any_open(context))
                     || (!held && at_edge)
                     || (was_visible && held && !outside_press)));
-        if self.fullscreen
+        if self.edge_controls()
             && !self.fullscreen_controls_visible
             && controls_have_focus()
             && let Some(id) = context.memory(egui::Memory::focused)
@@ -7096,7 +7149,7 @@ where
             return;
         }
         let rect = egui::Rect::from_min_max(
-            egui::pos2(screen.left(), screen.bottom() - 30.0),
+            egui::pos2(screen.left(), screen.bottom() - chrome::STATUS_HEIGHT),
             screen.max,
         );
         egui::Area::new("fullscreen-controls".into())
@@ -7446,7 +7499,7 @@ where
     fn timeline_is_visible(&self) -> bool {
         matches!(self.media_kind, Some(MediaKind::Audio | MediaKind::Video))
             && self.timeline_open
-            && !self.fullscreen
+            && !self.edge_controls()
     }
 
     fn draw_timeline(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
@@ -7689,7 +7742,7 @@ where
             self.folder_snapshot.as_ref(),
             (self.path.as_deref(), self.state == PlaybackState::Playing),
             enabled,
-            !self.fullscreen,
+            !self.edge_controls(),
             (owner, actions),
         ) {
             actions.push(UiAction::OpenMedia(path, false));
@@ -8087,7 +8140,7 @@ where
                 if !self.modal_input_blocked() {
                     if query == "resize / resample"
                         && self.media_kind == Some(MediaKind::Video)
-                        && !self.timeline_open
+                        && !self.timeline_is_visible()
                     {
                         self.dispatch(CommandId::ToggleTimeline);
                     }
@@ -8623,6 +8676,7 @@ where
             | CommandId::ResetReferenceTransform
             | CommandId::RemoveReference => {}
             CommandId::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
+            CommandId::ToggleExpandedMedia => self.set_expanded_media(!self.expanded_media),
             CommandId::ResizeViewFit
             | CommandId::ResizeViewKeepArea
             | CommandId::ResizeViewKeepScale => {
@@ -9295,8 +9349,8 @@ where
                 self.thumbnail_worker.clear();
                 self.thumbnail_loading = None;
                 self.hover_thumbnail = None;
-                if self.fullscreen {
-                    self.set_fullscreen(false);
+                if self.edge_controls() {
+                    self.leave_edge_controls();
                     self.timeline_open = true;
                 } else {
                     self.timeline_open = !self.timeline_open;
@@ -9886,7 +9940,7 @@ where
             );
             return false;
         }
-        self.set_fullscreen(false);
+        self.leave_edge_controls();
         self.timeline_open = true;
         self.load_waveform();
         true
@@ -12964,19 +13018,10 @@ where
                 "towavue: fullscreen background presentation failed: {error}"
             );
         }
+        self.expanded_media = false;
         self.fullscreen = enabled;
         self.surface_resize_pending = true;
-        // Apply the selected behavior even if the client size does not change.
-        self.cancel_view_drag();
-        self.prepare_view_resize();
-        if !self.visual_selection_enabled()
-            && let Some(context) = &self.ui_context
-        {
-            selection::release_focus(context);
-        }
-        self.fullscreen_controls_visible = false;
-        self.fullscreen_seek_until = None;
-        self.viewing_cursor.activity();
+        self.reset_edge_controls();
         if let Some(window) = &self.window {
             let _transitions = self
                 .native_caption
@@ -13306,8 +13351,8 @@ where
             true
         } else if self.cancel_view_drag() || self.reference.cancel() {
             true
-        } else if self.fullscreen {
-            self.set_fullscreen(false);
+        } else if self.edge_controls() {
+            self.leave_edge_controls();
             true
         } else {
             false
@@ -14094,6 +14139,7 @@ where
     fn cursor_can_hide(&self, pointer_ready: bool) -> bool {
         pointer_ready
             && self.fullscreen
+            && !self.overlay_toolbar
             && (!self.fullscreen_controls_visible
                 || (self.viewing_cursor.hidden && self.fullscreen_seek_until.is_some()))
             && matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
@@ -14757,12 +14803,11 @@ where
             }
             self.viewing_cursor.activity();
         }
-        if (self.fullscreen
-            || (self.thumbnail_view_open
-                && !self
-                    .ui_context
-                    .as_ref()
-                    .is_some_and(egui::Popup::is_any_open))
+        if (((self.edge_controls() || self.thumbnail_view_open)
+            && !self
+                .ui_context
+                .as_ref()
+                .is_some_and(|ctx| egui::Popup::is_any_open(ctx) || ctx.text_edit_focused()))
             || self.view_drag.is_some()
             || self.rotation_drag.is_some()
             || self.video_rotation_drag.is_some()

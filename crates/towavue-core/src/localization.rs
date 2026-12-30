@@ -43,6 +43,7 @@ pub const fn command_text(command: CommandId) -> Text {
         CommandId::PasteImageNewTab => Text::CommandPasteImageNewTab,
         CommandId::PasteImage => Text::CommandPasteImage,
         CommandId::ToggleFullscreen => Text::CommandToggleFullscreen,
+        CommandId::ToggleExpandedMedia => Text::CommandToggleExpandedMedia,
         CommandId::ResizeViewFit => Text::ResizeViewFit,
         CommandId::ResizeViewKeepArea => Text::ResizeViewKeepArea,
         CommandId::ResizeViewKeepScale => Text::ResizeViewKeepScale,

@@ -16,6 +16,7 @@ struct Layout {
 #[derive(Default)]
 pub(super) struct State {
     layout: Cell<Option<Layout>>,
+    pub(super) hidden: Cell<bool>,
     hovered: Cell<Option<CaptionAction>>,
     pressed: Cell<Option<CaptionAction>>,
 }
@@ -144,7 +145,7 @@ pub(super) fn snapshot(
     state: &CaptionState,
     language: Language,
 ) -> Vec<CaptionButton> {
-    if state.fullscreen.get() {
+    if state.fullscreen.get() || state.controls.hidden.get() {
         return Vec::new();
     }
     // SAFETY: scalar query; caption owns the HWND on this thread.
@@ -172,7 +173,7 @@ pub(super) fn snapshot(
 }
 
 pub(super) fn hit(handle: HWND, state: &CaptionState, point: POINT) -> Option<CaptionAction> {
-    if state.fullscreen.get() {
+    if state.fullscreen.get() || state.controls.hidden.get() {
         return None;
     }
     let bounds = state.controls.bounds(handle);
@@ -227,7 +228,7 @@ pub(super) fn message(
         controls.clear(handle, state);
         return None;
     }
-    if state.fullscreen.get() {
+    if state.fullscreen.get() || state.controls.hidden.get() {
         return None;
     }
     let mut point = POINT {

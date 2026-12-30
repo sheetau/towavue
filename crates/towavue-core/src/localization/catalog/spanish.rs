@@ -1189,6 +1189,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::CommandOpenFile => "Abrir archivo",
         Text::CommandPasteImageNewTab => "Pegar imagen en una pestaña nueva",
         Text::CommandPasteImage => "Pegar imagen",
+        Text::CommandToggleExpandedMedia => "Alternar área multimedia ampliada",
         Text::CommandToggleFullscreen => "Alternar pantalla completa",
         Text::CommandOpenFolder => "Abrir carpeta",
         Text::CommandGroupDroppedImages => "Agrupar imágenes arrastradas",

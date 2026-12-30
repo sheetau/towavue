@@ -33,6 +33,7 @@ impl<N: Fn(crate::AppEvent) + Send + Sync + 'static> crate::Application<N> {
             (ToggleTimeline, self.timeline_is_visible()),
             (ToggleHardwareEncode, self.prefer_hardware_encode),
             (ToggleFullscreen, self.fullscreen),
+            (ToggleExpandedMedia, self.expanded_media),
             (ToggleSubtitles, self.subtitle_settings().visible),
             (ToggleVideoRepeat, self.video_repeat),
             (ToggleAudioShuffle, self.audio_mode().1),

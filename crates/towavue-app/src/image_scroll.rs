@@ -10,7 +10,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         displayed: egui::Vec2,
         bar_width: f32,
     ) -> egui::Rect {
-        if self.fullscreen {
+        if self.edge_controls() {
             viewport
         } else {
             surface(viewport, displayed, bar_width)

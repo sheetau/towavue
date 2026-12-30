@@ -70,7 +70,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(work) = towavue_runtime_windows::monitor_work_area(center) else {
             return;
         };
-        self.set_fullscreen(false);
+        self.leave_edge_controls();
         let animation = self.animation_timeline_visible();
         let timeline =
             (animation || self.timeline_is_visible()).then(|| self.timeline_height(animation));

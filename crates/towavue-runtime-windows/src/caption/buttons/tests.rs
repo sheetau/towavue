@@ -26,6 +26,13 @@ pub(in crate::caption) fn verify_native_controls(caption: &NativeCaption) {
         caption.set_controls_bounds(bounds.translate(egui::vec2(0.0001, 0.0001)));
         let buttons = caption.accessible_buttons(Language::English);
         assert_eq!(buttons.len(), 3);
+        caption.set_toolbar_visible(false);
+        assert!(caption.accessible_buttons(Language::English).is_empty());
+        assert_eq!(
+            send(WM_NCHITTEST, screen(bounds.center())).0,
+            HTCLIENT as isize
+        );
+        caption.set_toolbar_visible(true);
         for button in buttons {
             assert!((button.bounds.width() - 36.0 * scale).abs() < 0.01);
             assert!((button.bounds.height() - 32.0 * scale).abs() < 0.01);

@@ -1042,7 +1042,18 @@ fn export_progress_toolbar_geometry_uia_hover_and_lightweight_loading() {
                 Duration::from_secs(4)
             );
             app.fullscreen = true;
-            let full = paint(&mut app, size, density, 8.0, vec![]);
+            // The previous gesture ended on the toolbar. Fullscreen now
+            // exposes the same progress while the pointer stays at that edge.
+            paint(&mut app, size, density, 7.6, vec![]);
+            let hovered = paint(&mut app, size, density, 7.9, vec![]);
+            assert!(fill(&hovered).is_some() && indicator(&hovered).is_some());
+            let full = paint(
+                &mut app,
+                size,
+                density,
+                8.0,
+                vec![egui::Event::PointerMoved(egui::pos2(width * 0.4, 200.))],
+            );
             assert!(fill(&full).is_none() && indicator(&full).is_none());
             assert!(
                 full.platform_output

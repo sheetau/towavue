@@ -17,16 +17,32 @@ pub(super) enum Transport {
     Restart,
 }
 
-// Fixed steps keep the playing indicator independent of the decoder and audio clock.
-// Quantize the whole group in device pixels so all four bars and three gaps match.
-fn bars(center: egui::Pos2, density: f32, tick: usize) -> [egui::Rect; 4] {
-    const LEVELS: [u8; 16] = [3, 6, 10, 8, 5, 7, 12, 9, 6, 4, 8, 11, 7, 4, 2, 5];
+// Independent attack and release times, unrelated to the decoder or audio clock.
+const BAR_PERIOD: f64 = 1.2;
+
+fn bar_level(time: f64, index: usize) -> f32 {
+    let (phase, peak, cycles) = [
+        (0.07, 0.40, 2.),
+        (0.38, 0.36, 1.),
+        (0.74, 0.54, 1.),
+        (0.19, 0.46, 1.),
+    ][index];
+    let t = (time / BAR_PERIOD * cycles + phase).rem_euclid(1.);
+    let x = if t < peak {
+        t / peak
+    } else {
+        (1. - t) / (1. - peak)
+    };
+    (1.5 + 10.5 * x * x * (3. - 2. * x)) as f32
+}
+
+// Quantize after interpolation so all four bars and three gaps stay pixel-aligned.
+fn bars(center: egui::Pos2, density: f32, time: f64) -> [egui::Rect; 4] {
     let unit = (2.0 * density).round().max(1.);
     let left = (center.x * density - 3.5 * unit).round();
     let base = (center.y * density + 6. * density).round();
     std::array::from_fn(|i| {
-        let level = LEVELS[(tick + [0, 5, 12, 8][i]) % LEVELS.len()];
-        let height = (f32::from(level) * density).round().max(1.);
+        let height = (bar_level(time, i) * density).round().max(1.);
         let x = left + i as f32 * 2. * unit;
         egui::Rect::from_min_max(
             egui::pos2(x, base - height) / density,
@@ -62,11 +78,11 @@ fn paint_leading(
             },
         );
     } else if selected && playing {
-        let tick = ui.input(|input| (input.time * 12.) as usize);
-        for bar in bars(slot.center(), ui.ctx().pixels_per_point(), tick) {
+        let time = ui.input(|input| input.time);
+        for bar in bars(slot.center(), ui.ctx().pixels_per_point(), time) {
             ui.painter().rect_filled(bar, 0., chrome::FOREGROUND);
         }
-        ui.ctx().request_repaint_after(Duration::from_millis(83));
+        ui.ctx().request_repaint_after(Duration::from_millis(30));
     } else {
         let number = RichText::new((index + 1).to_string()).size(chrome::TEXT_LG);
         let number = egui::WidgetText::from(number).into_galley(
@@ -486,12 +502,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn playing_bars_ease_through_turns_and_loop_without_a_jump() {
+        for index in 0..4 {
+            let samples: Vec<_> = (0..=120)
+                .map(|i| bar_level(BAR_PERIOD * i as f64 / 120., index))
+                .collect();
+            assert!((samples[0] - samples[120]).abs() < 0.001);
+            let steps: Vec<_> = samples.windows(2).map(|p| p[1] - p[0]).collect();
+            assert!(steps.iter().all(|s| s.abs() < 0.7));
+            assert!(steps.iter().any(|s| s.abs() < 0.02));
+            assert!(steps.iter().any(|s| s.abs() > 0.2));
+            assert!(steps.windows(2).all(|s| (s[0] - s[1]).abs() < 0.13));
+        }
+    }
+
+    #[test]
     fn playing_bars_keep_equal_pixel_width_spacing_and_baseline() {
         let center = egui::pos2(26.25, 24.5);
         for density in [1., 1.25, 1.5, 1.75, 2.] {
-            let first = bars(center, density, 0);
-            assert_ne!(first, bars(center, density, 1));
-            assert_eq!(first, bars(center, density, 16));
+            let first = bars(center, density, 0.);
+            assert_ne!(first, bars(center, density, 0.12));
+            assert_eq!(first, bars(center, density, BAR_PERIOD));
             for bar in first {
                 for coord in [bar.left(), bar.right(), bar.top(), bar.bottom()] {
                     let px = coord * density;

@@ -71,6 +71,7 @@ FFmpeg provides broad video and audio support, including MP4, MKV, WebM, MP3, FL
 | Search current folder / direct subfolders                              | Ctrl+G / Ctrl+Shift+G                                                     |
 | Toggle Folder view / Gallery view / reading mode / timeline            | F / G / B / T                                                             |
 | Toggle Filmstrip                                                       | Shift+F                                                                   |
+| Toggle expanded media area                                             | E                                                                         |
 | Open Gallery                                                           | Ctrl+E                                                                    |
 | New Reference                                                          | Ctrl+N                                                                    |
 | Resize window and media to 25%, 50%, 100% or 200% / fit current zoom   | Alt+1 through Alt+4 / Alt+5                                               |

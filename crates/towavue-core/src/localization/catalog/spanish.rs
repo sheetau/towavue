@@ -488,6 +488,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::TransferCloseDialog => "cierre el diálogo antes de mover una pestaña",
         Text::TransferWaitGraphics => "espere a que el dispositivo gráfico de la ventana esté disponible",
         Text::TransferTabClosed => "la pestaña ya no está abierta",
+        Text::TransferWaitReference => "espere a que termine la carga o el guardado de la pestaña Referencia",
         Text::TransferWaitExport => "espere a que finalice la exportación de esta pestaña",
         Text::TransferImageUnavailable => "el estado de imagen de la pestaña no está disponible",
         Text::TransferPlaybackUnavailable => "el estado de reproducción de la pestaña no está disponible",

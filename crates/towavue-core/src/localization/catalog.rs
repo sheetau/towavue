@@ -516,6 +516,7 @@ messages! {
     TransferCloseDialog => ("close the dialog before moving a tab", "タブを移動する前にダイアログを閉じてください", "закройте диалог перед перемещением вкладки"),
     TransferWaitGraphics => ("wait for the window's graphics device to become available", "ウィンドウの描画準備が整うまでお待ちください", "дождитесь, пока графическое устройство окна станет доступно"),
     TransferTabClosed => ("the tab is no longer open", "対象のタブはすでに閉じられています", "вкладка больше не открыта"),
+    TransferWaitReference => ("wait for the Reference tab to finish loading or saving", "リファレンスの読み込みや保存が完了するまでお待ちください", "дождитесь завершения загрузки или сохранения вкладки «Референс»"),
     TransferWaitExport => ("wait for this tab's export to finish", "このタブの書き出しが完了するまでお待ちください", "дождитесь завершения экспорта этой вкладки"),
     TransferImageUnavailable => ("the tab's image state is unavailable", "タブの画像状態を取得できません", "состояние изображения вкладки недоступно"),
     TransferPlaybackUnavailable => ("the tab's playback state is unavailable", "タブの再生状態を取得できません", "состояние воспроизведения вкладки недоступно"),

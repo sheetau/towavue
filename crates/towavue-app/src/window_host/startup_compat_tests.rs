@@ -21,6 +21,7 @@ fn pending_cpu_windows_transfer_without_losing_originals_or_edits() {
         fn resumed(&mut self, event_loop: &ActiveEventLoop) {
             exercise_move(event_loop, &self.path, &self.proxy);
             exercise_detach(event_loop, &self.path, &self.proxy);
+            exercise_reference(event_loop, &self.proxy);
             exercise_thumbnail_view(event_loop, &self.path, &self.proxy);
             exercise_failure(event_loop, &self.path, &self.proxy);
             exercise_zero_size(event_loop, &self.path, &self.proxy);
@@ -176,6 +177,38 @@ fn exercise_move(event_loop: &ActiveEventLoop, path: &Path, proxy: &EventLoopPro
             .any(|tab| tab.id == id)
     );
     assert_device(&mut host, source, &job);
+    assert_device(&mut host, target, &job);
+}
+
+fn exercise_reference(event_loop: &ActiveEventLoop, proxy: &EventLoopProxy<Event>) {
+    let (mut host, source, job) = pending_host(event_loop, proxy);
+    let app = host.windows.get_mut(&source).expect("source");
+    app.open_reference();
+    let id = app.tabs.reference().expect("board");
+    app.reference_pixels(tab_transfer::tests::decoded(false));
+    app.request_tab_drop(id, egui::pos2(0., 800.), egui::Vec2::ZERO);
+    let (request, _, _) = app
+        .pending_tab_drop
+        .take()
+        .expect("Reference drag-out request");
+    job.release();
+    let result = host.detach_tab_with(source, &request, false, |_, _| {
+        Err("injected failure".into())
+    });
+    assert!(result.is_err());
+    assert_eq!(host.windows.len(), 1);
+    assert!(host.windows[&source].tab_dirty(id));
+    let target = host
+        .detach_tab_with(source, &request, false, |app, device| {
+            assert!(job.matches(&device));
+            app.start_on_device(event_loop, Some(device), false)
+                .map_err(|error| error.to_string())
+        })
+        .expect("detach Reference");
+    assert!(!host.windows[&source].tabs.is_reference(id));
+    let moved = host.windows[&target].tabs.reference().expect("moved board");
+    assert!(host.windows[&target].tab_dirty(moved));
+    assert_eq!(host.windows[&target].reference.len(), 1);
     assert_device(&mut host, target, &job);
 }
 

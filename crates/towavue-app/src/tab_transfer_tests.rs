@@ -1868,3 +1868,82 @@ fn unavailable_source_version_is_preserved_through_tab_transfer() {
         "unknown original cannot acquire a later version"
     );
 }
+
+#[test]
+fn reference_transfer_keeps_the_board_lease_history_camera_and_folder() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "tab_transfer::tests::reference_transfer_keeps_the_board_lease_history_camera_and_folder",
+    ) else {
+        return;
+    };
+    for parked in [false, true] {
+        let (mut source, _) = app();
+        let (mut destination, _) = app();
+        destination.reference_registry = source.reference_registry.clone();
+        destination.open_reference();
+        let existing = destination.tabs.reference().expect("other board");
+        source.open_reference();
+        let id = source.tabs.reference().expect("source board");
+        source
+            .tabs
+            .take_gallery(source.tabs.gallery().expect("gallery"));
+        let path = root.join("moving.ref");
+        source.reference.path = Some(path.clone());
+        source.reference.lease = source.reference_registry.reserve(&path);
+        let original = decoded(false);
+        source.reference_pixels(original.clone());
+        source.reference_command(CommandId::ZoomIn);
+        let zoom = source.reference.zoom();
+        source.open_reference_browser();
+        source.thumbnail_header.query = "move me".into();
+        if parked {
+            source.open_reference();
+        }
+        let request = source.capture_tab_transfer(id).expect("ready");
+        let packet = source.take_tab_transfer(&request, None);
+        assert_eq!(source.exit_requested, !parked);
+        assert!(!source.tabs.is_reference(id) && source.closed_tabs.is_empty());
+        assert!(source.reference_registry.reserve(&path).is_none());
+        let moved = destination.accept_tab_transfer(packet, 0);
+        assert_ne!(moved, existing);
+        assert_eq!(destination.tabs.reference(), Some(moved));
+        assert!(destination.tabs.is_reference(existing));
+        assert_eq!(destination.reference_at(&path), Some(moved));
+        assert_eq!(destination.reference.zoom(), zoom);
+        assert!(destination.reference.dirty());
+        assert_eq!(destination.reference.len(), 1);
+        assert!(destination.thumbnail_view_open);
+        assert_eq!(destination.thumbnail_header.query, "move me");
+        assert_eq!(destination.thumbnail_header.tab, Some(moved));
+        destination.reference_command(CommandId::Undo);
+        assert_eq!(destination.reference.len(), 0);
+        destination.reference_command(CommandId::Redo);
+        assert_eq!(destination.reference.len(), 1);
+        assert!(Arc::strong_count(&original) > 1);
+        destination.close_tab_unchecked(moved);
+        assert!(source.reference_registry.reserve(&path).is_some());
+    }
+}
+
+#[test]
+fn reference_transfer_waits_for_read_and_save_notifications() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "tab_transfer::tests::reference_transfer_waits_for_read_and_save_notifications",
+    ) else {
+        return;
+    };
+    let (mut source, _) = app();
+    source.open_reference();
+    let id = source.tabs.reference().expect("board");
+    source.reference_save = Some(reference::Saving {
+        _worker: LatestTask::new("test-reference-save").expect("worker"),
+        destination: Arc::new(root.join("moving.ref")),
+        continuation: None,
+    });
+    assert!(source.capture_tab_transfer(id).is_err());
+    source.reference_save = None;
+    source.reference_paths(vec![root.join("missing.png")], None);
+    assert!(source.reference.loading());
+    assert!(source.capture_tab_transfer(id).is_err());
+    assert!(source.tabs.is_reference(id));
+}

@@ -11209,46 +11209,65 @@ where
         self.remove_tab(id, true);
     }
 
+    fn take_reference_tab(
+        &mut self,
+        id: TabId,
+        transferring: bool,
+    ) -> (Option<reference::Board>, Option<thumbnail_header::View>) {
+        self.image_tab_preparation.cancel_for(id);
+        resume::record(self, true);
+        let active = self.tabs.active_id() == Some(id);
+        if transferring && active {
+            self.park_reference_browser(true);
+        }
+        let board = if self.reference_id == Some(id) {
+            self.reference_id = None;
+            Some(std::mem::take(&mut self.reference))
+        } else {
+            self.parked_references.remove(&id)
+        };
+        self.tabs.take_reference(id);
+        let browser = self
+            .thumbnail_header
+            .remove_tab(id, self.ui_context.as_ref());
+        if self.tabs.is_empty() {
+            if transferring {
+                self.exit_requested = true;
+            } else {
+                self.tabs.open_gallery();
+            }
+        }
+        if active {
+            if let Some(tab) = self.tabs.active() {
+                self.load_document(
+                    tab.target.current_path().map(Path::to_owned),
+                    tab.target.media_kind(),
+                    false,
+                );
+            } else {
+                self.clear_active_media();
+            }
+        }
+        self.refresh_title();
+        self.request_redraw();
+        (board, browser)
+    }
+
     fn remove_tab(&mut self, id: TabId, remember: bool) {
         let position = self
             .tabs
             .tab_ids()
             .position(|tab| tab == id)
             .unwrap_or(self.tabs.len());
-        self.image_tab_preparation.cancel_for(id);
-        resume::record(self, true);
         if self.tabs.is_reference(id) {
-            let active = self.tabs.active_id() == Some(id);
-            let board = if self.reference_id == Some(id) {
-                self.reference_id = None;
-                Some(std::mem::take(&mut self.reference))
-            } else {
-                self.parked_references.remove(&id)
-            };
+            let (board, _) = self.take_reference_tab(id, false);
             if remember && let Some(path) = board.and_then(|b| b.path) {
                 self.remember_closed_tab(closed_tabs::ClosedTab::Media(path, position));
             }
-            self.tabs.take_reference(id);
-            self.thumbnail_header
-                .remove_tab(id, self.ui_context.as_ref());
-            if self.tabs.is_empty() {
-                self.tabs.open_gallery();
-            }
-            if active {
-                if let Some(tab) = self.tabs.active() {
-                    self.load_document(
-                        tab.target.current_path().map(Path::to_owned),
-                        tab.target.media_kind(),
-                        false,
-                    );
-                } else {
-                    self.clear_active_media();
-                }
-            }
-            self.refresh_title();
-            self.request_redraw();
             return;
         }
+        self.image_tab_preparation.cancel_for(id);
+        resume::record(self, true);
         if self.tabs.keyboard_settings() == Some(id) {
             let was_active = self.tabs.active_id() == Some(id);
             if self.tabs.take_keyboard_settings(id) {

@@ -14,6 +14,7 @@ pub(super) struct DetachRequest {
 pub(super) enum TabTransfer {
     Gallery(String, Option<MediaKind>, Option<PathBuf>, bool),
     KeyboardSettings(keyboard_settings::KeyboardSettings),
+    Reference(Box<reference::Board>, Option<thumbnail_header::View>),
     Media(Box<MediaTabTransfer>),
 }
 
@@ -120,9 +121,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     fn capture_tab_transfer(&self, id: TabId) -> Result<DetachRequest, String> {
         if self.tabs.is_reference(id) {
-            return Err(localization::Text::ReferenceEmpty
-                .in_language(self.language())
-                .into());
+            let board = self
+                .board(id)
+                .ok_or(localization::Text::TransferTabClosed.in_language(self.language()))?;
+            let revision = board
+                .transfer_revision()
+                .filter(|_| self.reference_save.is_none())
+                .ok_or(localization::Text::TransferWaitReference.in_language(self.language()))?;
+            return Ok(DetachRequest {
+                tab: id,
+                path: board.path.clone(),
+                instance: Some(revision),
+            });
         }
         if self.tabs.is_utility(id) {
             return Ok(DetachRequest {
@@ -270,6 +280,12 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         stage: Option<ImageStage>,
     ) -> TabTransfer {
         let id = request.tab;
+        if self.tabs.is_reference(id) {
+            let (board, browser) = self.take_reference_tab(id, true);
+            let mut board = board.expect("validated Reference transfer");
+            board.leave_window();
+            return TabTransfer::Reference(Box::new(board), browser);
+        }
         if self.tabs.keyboard_settings() == Some(id) {
             let mut state = std::mem::take(&mut self.keyboard_settings);
             state.cancel_capture();
@@ -370,6 +386,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn accept_tab_transfer(&mut self, transfer: TabTransfer, gap: usize) -> TabId {
         let mut transfer = match transfer {
             TabTransfer::Media(transfer) => transfer,
+            TabTransfer::Reference(board, browser) => {
+                let id = self.tabs.open_reference();
+                self.tabs.reorder(id, gap);
+                self.parked_references.insert(id, *board);
+                if let Some(browser) = browser {
+                    self.thumbnail_header.adopt_tab(id, browser);
+                }
+                self.activate_new_reference();
+                return id;
+            }
             TabTransfer::KeyboardSettings(state) => {
                 self.dispatch(CommandId::OpenKeyboardSettings);
                 self.keyboard_settings = state;

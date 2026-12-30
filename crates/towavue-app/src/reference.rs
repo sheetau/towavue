@@ -82,6 +82,18 @@ impl Board {
             && self.scene.revision != self.saved_revision
             && (self.path.is_none() || !self.scene.matches_saved)
     }
+    pub fn transfer_revision(&self) -> Option<u64> {
+        (!self.busy && self.queue.is_empty()).then_some(self.scene.revision)
+    }
+
+    pub fn leave_window(&mut self) {
+        self.cancel_drag();
+        // Tile handles and the detail worker's redraw callback belong to the
+        // old window. The immutable image store and file lease follow the board.
+        self.surface.display = Default::default();
+        self.surface.rotation_cursor = None;
+    }
+
     pub fn release_display(&mut self) {
         self.surface.display.inactive();
     }
@@ -276,6 +288,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 
     pub(super) fn open_reference(&mut self) {
         self.tabs.open_reference();
+        self.activate_new_reference();
+    }
+
+    pub(super) fn activate_new_reference(&mut self) {
         self.cancel_hold_speed();
         self.retain_image_tab();
         self.retain_playback_tab();

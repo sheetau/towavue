@@ -1,295 +1,312 @@
-//! A separate vertical viewport shared by the two browser sources and Gallery.
-use egui::{Rect, Vec2, pos2};
-use std::ops::Range;
-use std::path::Path;
+//! An independent scroll surface in the grid's existing left gutter.
+use egui::{Rect, pos2};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
-use towavue_runtime_windows::{MediaCounts, PinCounts};
 
 use crate::{
-    AppEvent, Application, UiAction, chrome,
+    AppEvent, Application, FolderIntent, UiAction, chrome,
     hover_help::HoverHelp,
-    thumbnail_menu::{self, Action, Intent, Scope},
-    thumbnail_view::{
-        self as view, GALLERY_CELL_SIZE as CELL, GALLERY_DIAMETER as DIAMETER, GALLERY_GAP as GAP,
-        swipe,
-    },
+    thumbnail_menu::{self, Action, Intent, Owner, Scope},
+    thumbnail_view::swipe,
 };
-const SIZE: f32 = 100.;
-const PITCH: f32 = SIZE + 10.;
-const SETTLE: f64 = 0.18;
 
-#[derive(Clone, Copy)]
-pub(super) struct Column {
-    pub bounds: Rect,
-    pub grid: Rect,
-    x: f32,
-    padding: f32,
-    tab: bool,
+const GAP: f32 = 10.;
+const PAD: f32 = chrome::ITEM_PADDING as f32;
+
+pub(super) fn bounds(viewport: Rect) -> Option<Rect> {
+    let mut rail = viewport.shrink(8.);
+    rail.max.x = rail.left() + crate::gallery_rail::WIDTH;
+    (rail.is_positive()
+        && crate::thumbnail_view::gallery_minimum_inset(viewport.width())
+            >= rail.right() - viewport.left())
+    .then_some(rail)
 }
 
-impl Column {
-    pub fn new(full: Rect, tab: bool) -> Option<Self> {
-        let media_cell = if tab { CELL } else { DIAMETER };
-        // Preserve the Gallery cell's inset on both sides of the smaller square.
-        let cell = SIZE + media_cell - DIAMETER;
-        let mut grid = full;
-        grid.min.x += cell + GAP;
-        if grid.width() < media_cell + 2. * view::gallery_minimum_inset(full.width()) {
-            return None;
-        }
-        let (left, padding) = if tab {
-            (
-                view::gallery_side_inset(grid.width()),
-                GAP + (CELL - DIAMETER) / 2.,
-            )
-        } else {
-            view::pin_alignment(grid)
-        };
-        let x = full.left() + left + cell / 2.;
-        let mut bounds = full;
-        bounds.max.x = x + (cell + GAP) / 2.;
-        Some(Self {
-            bounds,
-            grid,
-            x,
-            padding,
-            tab,
-        })
+// Only pointer ownership changes. Grid layout still uses the whole viewport.
+pub(super) fn grid_input(mut viewport: Rect) -> Rect {
+    if let Some(rail) = bounds(viewport) {
+        viewport.min.x = rail.right();
     }
-    fn square(self, i: usize, offset: f32) -> Rect {
-        Rect::from_center_size(
-            pos2(
-                self.x,
-                self.bounds.top() + self.padding + SIZE / 2. + i as f32 * PITCH - offset,
-            ),
-            Vec2::splat(SIZE),
-        )
-    }
-    fn maximum(self, count: usize) -> f32 {
-        (2. * self.padding + SIZE + count.saturating_sub(1) as f32 * PITCH - self.bounds.height())
-            .max(0.)
-    }
-    fn visible(self, offset: f32, count: usize) -> Range<usize> {
-        let first = ((offset - self.padding - SIZE) / PITCH).floor() as isize + 1;
-        let end = ((offset + self.bounds.height() - self.padding) / PITCH).ceil() as usize;
-        (first.max(0) as usize).min(count)..end.min(count)
-    }
+    viewport
+}
+
+struct Label {
+    name: String,
+    top: f32,
+    bottom: f32,
 }
 
 #[derive(Default)]
 pub(super) struct Sidebar {
     offset: f32,
-    swipe: swipe::State,
+    gesture: Option<swipe::State>,
     wheel_active: bool,
-    counts: Option<PinCounts>,
-    shown: bool,
-    settle_until: f64,
+    pins: Arc<Vec<PathBuf>>,
+    density: f32,
+    labels: Vec<Label>,
 }
 
 impl Sidebar {
-    pub fn finish_frame(&mut self) {
-        if !std::mem::take(&mut self.shown)
-            && let Some(worker) = &mut self.counts
+    fn measure(&mut self, ui: &egui::Ui, pins: Arc<Vec<PathBuf>>) {
+        let gallery = crate::gallery::title(None, crate::localization::language(ui.ctx()));
+        let density = ui.ctx().pixels_per_point();
+        if Arc::ptr_eq(&pins, &self.pins)
+            && density == self.density
+            && self
+                .labels
+                .first()
+                .is_some_and(|first| first.name == gallery)
         {
-            worker.request(&[]);
+            return;
         }
+        self.density = density;
+        self.pins = pins;
+        let mut top = 0.;
+        self.labels = std::iter::once(gallery)
+            .chain(
+                self.pins
+                    .iter()
+                    .map(|path| crate::folder_navigation::folder_name(path)),
+            )
+            .map(|name| {
+                let width = layout(ui, &name, chrome::FOREGROUND).size().x;
+                let bottom = top + width + 2. * PAD;
+                let label = Label { name, top, bottom };
+                top = bottom + GAP;
+                label
+            })
+            .collect();
+    }
+
+    fn scroll(
+        &mut self,
+        ui: &egui::Ui,
+        bounds: Rect,
+        id: egui::Id,
+        blocked: bool,
+    ) -> egui::Response {
+        let maximum = self.labels.last().map_or(0., |label| label.bottom) - bounds.height();
+        if maximum <= 0. {
+            self.offset = 0.;
+            self.gesture = None;
+            self.wheel_active = false;
+            return ui.interact(bounds, id, egui::Sense::hover());
+        }
+        let response = ui.interact(bounds, id, egui::Sense::drag());
+        self.gesture.get_or_insert_default().update_vertical(
+            &response,
+            id,
+            &mut self.offset,
+            maximum,
+            blocked,
+        );
+        // Never inherit a smoothed wheel tail from the media grid.
+        if !blocked && ui.rect_contains_pointer(bounds) {
+            ui.input_mut(|input| {
+                if input.pointer.any_pressed() {
+                    self.wheel_active = false;
+                } else if input
+                    .events
+                    .iter()
+                    .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
+                {
+                    self.wheel_active = true;
+                }
+                let delta = std::mem::take(&mut input.smooth_scroll_delta.y);
+                if self.wheel_active {
+                    self.offset -= delta;
+                }
+            });
+        } else {
+            self.wheel_active = false;
+        }
+        self.offset = self.offset.clamp(0., maximum);
+        response
     }
 }
 
-fn paint(
-    ui: &egui::Ui,
-    square: Rect,
-    name: String,
-    counts: Option<MediaCounts>,
-    selected: bool,
-    hovered: bool,
-) {
-    let border = if selected {
+fn layout(ui: &egui::Ui, name: &str, color: egui::Color32) -> Arc<egui::Galley> {
+    ui.painter().layout_no_wrap(
+        name.to_owned(),
+        egui::FontId::proportional(chrome::TEXT_MD),
+        color,
+    )
+}
+
+fn paint(ui: &egui::Ui, rect: Rect, name: &str, selected: bool, hovered: bool) {
+    let color = if selected {
         chrome::FOREGROUND
     } else if hovered {
         chrome::MUTED
     } else {
         chrome::FAINT
     };
-    ui.painter().rect_stroke(
-        square,
-        0.,
-        egui::Stroke::new(1., border),
-        egui::StrokeKind::Inside,
+    let text = layout(ui, name, color);
+    let pos = pos2(rect.center().x - text.size().y * 0.5, rect.bottom() - PAD);
+    ui.painter().add(
+        egui::epaint::TextShape::new(pos, text, color).with_angle(-std::f32::consts::FRAC_PI_2),
     );
-    let content = square.shrink(f32::from(chrome::ITEM_PADDING));
-    let line = |text, size| {
-        crate::hover_help::filename_galley(
-            ui,
-            text,
-            chrome::FOREGROUND,
-            content.width(),
-            1,
-            size,
-            0.,
-        )
-    };
-    let title = line(name, chrome::TEXT_MD);
-    let rows = counts.map(|c| {
-        towavue_core::localization::formatted::pin_media_counts(
-            crate::localization::language(ui.ctx()),
-            c.images,
-            c.videos,
-            c.audio,
-        )
-        .map(|label| line(label, chrome::TEXT_SM))
-    });
-    let gap = 10.;
-    let height = title.size().y
-        + rows.as_ref().map_or(0., |rows| {
-            gap + rows.iter().map(|r| r.size().y).sum::<f32>()
-        });
-    let painter = ui.painter().with_clip_rect(content);
-    let mut y = content.center().y - height / 2.;
-    for (i, row) in std::iter::once(title)
-        .chain(rows.into_iter().flatten())
-        .enumerate()
-    {
-        if i == 1 {
-            y += gap;
-        }
-        let size = row.size();
-        painter.galley(
-            pos2(content.center().x - size.x / 2., y),
-            row,
-            chrome::FOREGROUND,
-        );
-        y += size.y;
-    }
 }
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
-    pub(super) fn draw_pins(
-        &mut self,
-        ui: &mut egui::Ui,
-        column: Column,
-        enabled: bool,
-        actions: &mut Vec<UiAction>,
-    ) {
-        let ctx = ui.ctx().clone();
-        ui.set_clip_rect(column.bounds.intersect(ui.clip_rect()));
-        let pins = self.pinned_folders();
-        let selected = if column.tab {
-            self.gallery_folder.path.as_deref()
-        } else if self.gallery_view_active() {
-            None
-        } else {
-            self.browsing_folder()
-        };
-        let selected = selected.map(Path::to_owned);
-        let labels = enabled.then(|| self.original_labels());
-        let background = enabled.then(|| self.background_menu()).flatten();
-        let owner = self.thumbnail_view.menu_owner;
-        let scope = Scope::Pin { tab: column.tab };
-        let state = &mut self.pin_sidebar;
-        let id = ui.make_persistent_id("pinned-folders");
-        let response = ui.interact(column.bounds, id, egui::Sense::drag());
-        let maximum = column.maximum(pins.len());
-        let before = state.offset;
-        let blocked = !enabled || egui::Popup::is_any_open(&ctx);
-        state
-            .swipe
-            .update_vertical(&response, id, &mut state.offset, maximum, blocked);
-        // egui smooths wheel events across frames. A click brakes that tail and
-        // moving between columns must not transfer momentum to the pin list.
-        if !blocked && ui.rect_contains_pointer(column.bounds) {
-            ui.input_mut(|input| {
-                if input.pointer.any_pressed() {
-                    state.wheel_active = false;
-                } else if input
-                    .events
-                    .iter()
-                    .any(|e| matches!(e, egui::Event::MouseWheel { .. }))
-                {
-                    state.wheel_active = true;
-                }
-                let delta = std::mem::take(&mut input.smooth_scroll_delta.y);
-                if state.wheel_active {
-                    state.offset -= delta;
-                }
-            });
-        } else {
-            state.wheel_active = false;
-        }
-        state.offset = state.offset.clamp(0., maximum);
-        if state.offset != before || ui.input(|i| i.smooth_scroll_delta.y != 0.) {
-            state.settle_until = ui.input(|i| i.time) + SETTLE;
-        }
-        let visible = column.visible(state.offset, pins.len());
-        state.shown = true;
-        let delay = state.settle_until - ui.input(|i| i.time);
-        if delay > 0. {
-            ctx.request_repaint_after(Duration::from_secs_f64(delay));
-        } else if state.counts.is_none() && !visible.is_empty() {
-            let notify = Arc::clone(&self.notify);
-            state.counts = PinCounts::new(move || notify(AppEvent::PinCountsReady)).ok();
-        }
-        if let Some(worker) = &mut state.counts {
-            worker.request(if delay > 0. {
-                &[]
+    pub(super) fn pin_source_valid(&self, owner: Owner, tab: bool) -> bool {
+        self.tabs.active_id() == Some(owner.tab)
+            && self.media_generation == owner.instance
+            && !self.modal_input_blocked()
+            && !self.palette_open
+            && !self
+                .ui_context
+                .as_ref()
+                .is_some_and(egui::Popup::is_any_open)
+            && if tab {
+                self.gallery_active() && !self.showing_guide()
             } else {
-                &pins[visible.clone()]
-            });
-        }
-        let mut excluded = Vec::with_capacity(visible.len());
-        for index in visible {
-            let path = &pins[index];
-            let square = column.square(index, state.offset);
-            let name = crate::folder_navigation::folder_name(path);
-            let card = ui
-                .interact(square, id.with(path), egui::Sense::click())
-                .help_path(path);
-            card.widget_info(|| {
-                egui::WidgetInfo::labeled(egui::WidgetType::Button, !blocked, name.clone())
-            });
-            let counts = state.counts.as_ref().and_then(|worker| worker.get(path));
-            paint(
-                ui,
-                square,
-                name,
-                counts,
-                selected.as_ref() == Some(path),
-                !blocked && card.hovered(),
-            );
-            excluded.push(square);
-            if let Some(labels) = labels.as_ref()
-                && let Some(intent) = thumbnail_menu::show_context(
-                    ui,
-                    &card,
-                    path,
-                    scope,
-                    owner,
-                    Some((labels, true)),
-                )
-            {
-                actions.push(UiAction::ThumbnailMenu(intent));
+                self.thumbnail_view_open
             }
-            if !blocked && (swipe::clicked(&card) || card.middle_clicked()) {
-                let action = if card.middle_clicked() {
-                    Action::Tab
-                } else {
-                    Action::Open
-                };
-                actions.push(UiAction::ThumbnailMenu(Intent {
-                    owner,
-                    scope,
-                    path: path.clone(),
-                    action,
-                }));
-            }
+    }
+
+    pub(super) fn open_pin_source(&mut self, owner: Owner, tab: bool, folder: Option<PathBuf>) {
+        if !self.pin_source_valid(owner, tab) {
+            return;
         }
-        if let Some(menu) = background {
-            menu.show(ui, &response, &excluded, actions);
+        if let Some(path) = folder {
+            if tab && self.pinned_folders().contains(&path) {
+                self.request_folder_open(path, FolderIntent::GalleryPin(owner));
+            }
+        } else if tab {
+            self.select_gallery_folder(None);
+        } else if !self.gallery_view_active() {
+            self.switch_thumbnail_source();
         }
     }
-}
 
+    pub(super) fn draw_pins(
+        &mut self,
+        ctx: &egui::Context,
+        bounds: Rect,
+        tab: bool,
+        enabled: bool,
+        actions: &mut Vec<UiAction>,
+    ) -> Rect {
+        egui::Area::new(egui::Id::new(("browser-pins", tab)))
+            .order(egui::Order::Middle)
+            .fade_in(false)
+            .movable(false)
+            .sense(egui::Sense::hover())
+            .fixed_pos(bounds.min)
+            .constrain(false)
+            .show(ctx, |ui| {
+                if !tab {
+                    ctx.set_sublayer(
+                        egui::LayerId::new(egui::Order::Middle, "thumbnail_view".into()),
+                        ui.layer_id(),
+                    );
+                }
+                let pins = self.pinned_folders();
+                let selected = if tab {
+                    self.gallery_folder.path.as_deref()
+                } else if self.gallery_view_active() {
+                    None
+                } else {
+                    self.browsing_folder()
+                }
+                .map(Path::to_owned);
+                let labels = (enabled && !pins.is_empty()).then(|| self.original_labels());
+                let background = enabled.then(|| self.background_menu()).flatten();
+                let owner = self.thumbnail_view.menu_owner;
+                let scope = Scope::Pin { tab };
+                let state = &mut self.pin_sidebar;
+                state.measure(ui, pins);
+                // Leave the empty gutter below a short list to the media grid.
+                let mut occupied = bounds;
+                if let Some(last) = state.labels.last() {
+                    occupied.max.y = occupied.bottom().min(occupied.top() + last.bottom);
+                }
+                ui.set_min_size(occupied.size());
+                ui.set_max_size(occupied.size());
+                ui.set_clip_rect(occupied.intersect(ui.clip_rect()));
+                let id = ui.make_persistent_id("pinned-folders");
+                let blocked = !enabled || egui::Popup::is_any_open(ctx);
+                let response = state.scroll(ui, bounds, id, blocked);
+                let first = state
+                    .labels
+                    .partition_point(|label| label.bottom <= state.offset);
+                let end = state
+                    .labels
+                    .partition_point(|label| label.top < state.offset + bounds.height());
+                let mut excluded = Vec::with_capacity(end - first);
+                for index in first..end {
+                    let label = &state.labels[index];
+                    let path = index.checked_sub(1).map(|i| &state.pins[i]);
+                    let mut rect = bounds;
+                    rect.min.y = bounds.top() + label.top - state.offset;
+                    rect.max.y = bounds.top() + label.bottom - state.offset;
+                    let mut card = ui.interact(rect, id.with(path), egui::Sense::click());
+                    if let Some(path) = path {
+                        card = card.help_path(path);
+                    }
+                    card.widget_info(|| {
+                        egui::WidgetInfo::labeled(
+                            egui::WidgetType::Button,
+                            !blocked,
+                            label.name.clone(),
+                        )
+                    });
+                    paint(
+                        ui,
+                        rect,
+                        &label.name,
+                        selected.as_ref() == path,
+                        !blocked && card.hovered(),
+                    );
+                    excluded.push(rect);
+                    if let (Some(path), Some(labels)) = (path, labels.as_ref())
+                        && let Some(intent) = thumbnail_menu::show_context(
+                            ui,
+                            &card,
+                            path,
+                            scope,
+                            owner,
+                            Some((labels, true)),
+                        )
+                    {
+                        actions.push(UiAction::ThumbnailMenu(intent));
+                    }
+                    if blocked {
+                        continue;
+                    }
+                    let clicked = if state.gesture.is_some() {
+                        swipe::clicked(&card)
+                    } else {
+                        card.clicked()
+                    };
+                    if clicked && (path.is_none() || (tab && card.double_clicked())) {
+                        if let Some(owner) = owner {
+                            actions.push(UiAction::PinSource(owner, tab, path.cloned()));
+                        }
+                    } else if let Some(path) = path
+                        && (clicked || card.middle_clicked())
+                    {
+                        actions.push(UiAction::ThumbnailMenu(Intent {
+                            owner,
+                            scope,
+                            path: path.clone(),
+                            action: if card.middle_clicked() {
+                                Action::Tab
+                            } else {
+                                Action::Open
+                            },
+                        }));
+                    }
+                }
+                if let Some(menu) = background {
+                    menu.show(ui, &response, &excluded, actions);
+                }
+                occupied
+            })
+            .inner
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -298,117 +315,132 @@ mod tests {
     use std::time::Instant;
     use towavue_core::{MediaKind, PlaybackState};
 
+    use std::time::Duration;
+
     #[test]
-    fn pin_pitch_outer_margins_and_grid_gaps() {
-        for width in [480., 660., 1100., 1920.] {
-            let full = Rect::from_min_size(pos2(0., 25.), vec2(width, 400.));
-            for tab in [true, false] {
-                let column = Column::new(full, tab).expect("space for both");
-                let square = column.square(0, 0.);
-                assert_eq!(column.square(1, 0.).top() - square.top(), 110.);
-                assert_eq!(square.width(), 100.);
-                if tab {
-                    assert_eq!(
-                        square.center().x,
-                        view::gallery_side_inset(column.grid.width()) + 58.
-                    );
-                    assert_eq!(square.center().y, 131.);
-                    assert_eq!(
-                        view::gallery_side_inset(column.grid.width()) + column.grid.left()
-                            - square.right(),
-                        GAP + 8.
-                    );
-                } else {
-                    assert_eq!(
-                        column.grid.left() + view::pin_alignment(column.grid).0 - square.right(),
-                        48.
-                    );
-                    assert_eq!(square.top(), 117.);
+    fn compact_rail_hugs_rotated_text_and_only_scrolls_on_overflow() {
+        let ctx = crate::fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let mut state = Sidebar::default();
+        for density in [1., 1.25, 2.] {
+            ctx.set_pixels_per_point(density);
+            let viewport = Rect::from_min_size(pos2(0., 25.), vec2(480., 400.));
+            let rail = bounds(viewport).expect("rail");
+            assert_eq!(rail.width(), 20.);
+            assert_eq!(rail.min, pos2(8., 33.));
+            assert_eq!(rail.bottom(), 417.);
+            let pins = Arc::new(vec![PathBuf::from("Short"), PathBuf::from("Long folder")]);
+            let output = ctx.run_ui(egui::RawInput::default(), |ui| {
+                state.measure(ui, pins.clone());
+                assert_eq!(state.labels[1].top - state.labels[0].bottom, GAP);
+                let mut short = rail;
+                short.max.y = short.top() + 20.;
+                state.scroll(ui, short, ui.id().with(1), false);
+                assert!(state.gesture.is_some());
+                state.offset = 10.;
+                state.scroll(ui, rail, ui.id().with(2), false);
+                assert!(state.gesture.is_none());
+                assert_eq!(state.offset, 0.);
+                for (index, label) in state.labels.iter().enumerate() {
+                    let mut rect = rail;
+                    rect.min.y += label.top;
+                    rect.max.y = rail.top() + label.bottom;
+                    paint(ui, rect, &label.name, index == 0, index == 1);
                 }
-                assert!(column.visible(0., 10000).len() <= 4);
-                assert_eq!(column.visible(column.maximum(10000), 10000).end, 10000);
+            });
+            let lines: Vec<_> = output
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Text(t) => Some(t),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(lines.len(), 3);
+            for ((line, label), color) in lines.iter().zip(&state.labels).zip([
+                chrome::FOREGROUND,
+                chrome::MUTED,
+                chrome::FAINT,
+            ]) {
+                assert_eq!(line.angle, -std::f32::consts::FRAC_PI_2);
+                assert_eq!(line.fallback_color, color);
+                assert!((line.pos.x + line.galley.size().y * 0.5 - rail.center().x).abs() < 0.01);
+                assert!((label.bottom - label.top - line.galley.size().x - 14.).abs() < 0.01);
             }
         }
-        assert!(
-            Column::new(
-                Rect::from_min_size(egui::Pos2::ZERO, vec2(340., 400.)),
-                true
-            )
-            .is_none()
-        );
     }
 
     #[test]
-    fn pin_labels_and_border_keep_their_size_and_spacing() {
+    fn gallery_pin_switches_source_then_opens_folder_view_in_place() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "pin_sidebar::tests::gallery_pin_switches_source_then_opens_folder_view_in_place",
+        ) else {
+            return;
+        };
+        let mut app = Application::new(None, |_| {}).expect("app");
         let ctx = crate::fonts::test_context();
+        ctx.enable_accesskit();
         ctx.global_style_mut(chrome::style);
-        let square = Rect::from_min_size(pos2(20., 20.), Vec2::splat(SIZE));
-        for density in [1., 1.25, 2.] {
-            ctx.set_pixels_per_point(density);
-            for (selected, hovered, border) in [
-                (false, false, chrome::FAINT),
-                (false, true, chrome::MUTED),
-                (true, false, chrome::FOREGROUND),
-                (true, true, chrome::FOREGROUND),
-            ] {
-                let output = ctx.run_ui(
-                    egui::RawInput {
-                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(180.))),
-                        ..Default::default()
-                    },
-                    |ui| {
-                        paint(
-                            ui,
-                            square,
-                            "A long folder name that needs an ellipsis".into(),
-                            Some(MediaCounts {
-                                images: 1,
-                                videos: 0,
-                                audio: 2,
-                            }),
-                            selected,
-                            hovered,
-                        );
-                    },
+        app.ui_context = Some(ctx);
+        let size = vec2(900., 500.);
+        let folder = root.join("album");
+        std::fs::create_dir(&folder).expect("folder");
+        let path = folder.join("first.bmp");
+        crate::tab_transfer::tests::bitmap(&path);
+        app.set_folder_pin(folder.clone(), true);
+        for _ in 0..3 {
+            frame(&mut app, size, vec![]);
+        }
+        let pos = center(&frame(&mut app, size, vec![]), "album");
+        let count = app.tabs.tab_ids().count();
+        for i in 0..2 {
+            for pressed in [true, false] {
+                frame(
+                    &mut app,
+                    size,
+                    button(pos, pressed, egui::PointerButton::Primary),
                 );
-                assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.rect==square&&r.stroke.width==1.&&r.stroke.color==border&&r.stroke_kind==egui::StrokeKind::Inside)));
-                let lines: Vec<_> = output
-                    .shapes
-                    .iter()
-                    .filter_map(|s| match &s.shape {
-                        egui::Shape::Text(t) => Some(t),
-                        _ => None,
-                    })
-                    .collect();
-                assert_eq!(lines.len(), 4);
-                assert!(lines[0].galley.elided);
-                for (index, line) in lines.iter().enumerate() {
-                    let format = &line.galley.job.sections[0].format;
-                    assert_eq!(format.color, chrome::FOREGROUND);
-                    assert_eq!(
-                        format.font_id.size,
-                        if index == 0 {
-                            chrome::TEXT_MD
-                        } else {
-                            chrome::TEXT_SM
-                        }
-                    );
-                    assert!(line.galley.size().x <= 86.5);
-                    assert_eq!(line.galley.rows.len(), 1);
-                    assert!(
-                        (line.pos.x + line.galley.size().x / 2. - square.center().x).abs() < 1.
-                    );
-                }
-                assert_eq!(lines[1].galley.text(), "1 image");
-                assert_eq!(lines[2].galley.text(), "0 videos");
-                assert_eq!(lines[3].galley.text(), "2 audio files");
-                assert!(
-                    (lines[1].pos.y - lines[0].pos.y - lines[0].galley.size().y - 10.).abs() < 1.
-                );
-                let bottom = lines[3].pos.y + lines[3].galley.size().y;
-                assert!(((lines[0].pos.y + bottom) / 2. - square.center().y).abs() < 1.);
+            }
+            if i == 0 {
+                assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
+                assert!(app.gallery_active());
             }
         }
+        assert!(matches!(
+            app.pending_folder,
+            Some((_, FolderIntent::GalleryPin(_)))
+        ));
+        let deadline = Instant::now() + Duration::from_secs(12);
+        while app.pending_folder.is_some() {
+            app.finish_folder_load();
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(app.tabs.tab_ids().count(), count);
+        assert_eq!(app.path, Some(path));
+        assert!(app.thumbnail_view_open && !app.gallery_view_active());
+        for _ in 0..4 {
+            frame(&mut app, size, vec![]);
+        }
+        let output = frame(&mut app, size, vec![]);
+        let gallery = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.angle < 0. && t.galley.text() == "Gallery" => {
+                    Some(t.pos + vec2(t.galley.size().y / 2., -t.galley.size().x / 2.))
+                }
+                _ => None,
+            })
+            .expect("leading Gallery control");
+        for pressed in [true, false] {
+            frame(
+                &mut app,
+                size,
+                button(gallery, pressed, egui::PointerButton::Primary),
+            );
+        }
+        assert!(app.gallery_view_active());
     }
 
     fn button(p: egui::Pos2, pressed: bool, button: egui::PointerButton) -> Vec<egui::Event> {
@@ -472,7 +504,7 @@ mod tests {
             ],
         );
         assert!(app.pin_sidebar.offset > 0.);
-        app.pin_sidebar.offset = 2. * PITCH;
+        app.pin_sidebar.offset = 105.;
         for _ in 0..3 {
             frame(&mut app, size, vec![]);
         }
@@ -527,7 +559,7 @@ mod tests {
         std::fs::create_dir(&folder).expect("directory");
         let path = folder.join("file.bmp");
         crate::tab_transfer::tests::bitmap(&path);
-        app.pin_sidebar.offset = 3. * PITCH;
+        app.pin_sidebar.offset = 130.;
         for _ in 0..4 {
             frame(&mut app, size, vec![]);
         }
@@ -549,7 +581,7 @@ mod tests {
         frame(&mut app, size, vec![]);
         assert_eq!(app.path, Some(path));
         assert!(app.thumbnail_view_open && !app.gallery_view_active());
-        assert_eq!(app.pin_sidebar.offset, 3. * PITCH);
+        assert_eq!(app.pin_sidebar.offset, 130.);
         let pos = center(&frame(&mut app, size, vec![]), "sub-3");
         for pressed in [true, false] {
             frame(

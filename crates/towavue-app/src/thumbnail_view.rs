@@ -67,17 +67,12 @@ mod layout;
 pub(crate) mod swipe;
 
 pub(crate) const GALLERY_GAP: f32 = 48.0;
-pub(super) const GALLERY_CELL_SIZE: f32 = 136.0;
-pub(super) const GALLERY_DIAMETER: f32 = layout::DIAMETER;
+const GALLERY_CELL_SIZE: f32 = 136.0;
+const GALLERY_DIAMETER: f32 = layout::DIAMETER;
 
 pub(super) fn thumbnail_outline(card: Rect, texture: Option<Rect>, density: f32) -> Rect {
     let bounds = texture.map_or(card, |target| indicator::texture_bounds(target, density));
     bounds.expand(3.0 / density)
-}
-
-pub(super) fn pin_alignment(grid: Rect) -> (f32, f32) {
-    let geometry = grid::Grid::new(grid, grid);
-    (geometry.left, geometry.padding())
 }
 
 pub(crate) fn gallery_side_inset(width: f32) -> f32 {
@@ -187,7 +182,6 @@ pub struct ThumbnailView {
     #[cfg(test)]
     grid_mode: bool,
     pub(crate) reference: bool,
-    pub(super) pin_column: Option<crate::pin_sidebar::Column>,
     pub(crate) browse_scope: crate::thumbnail_menu::Scope,
     restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
@@ -267,7 +261,6 @@ impl ThumbnailView {
             background: None,
             marquee: Default::default(),
             reference: false,
-            pin_column: None,
             browse_scope: crate::thumbnail_menu::Scope::ThumbnailView,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
@@ -952,12 +945,7 @@ impl ThumbnailView {
         grid: bool,
     ) {
         let language = localization::language(context);
-        let mut screen = media_rect.intersect(context.content_rect());
-        let mut grid_screen = screen;
-        if grid && let Some(column) = self.pin_column {
-            grid_screen = column.grid;
-            screen.min.x = column.bounds.right();
-        }
+        let screen = media_rect.intersect(context.content_rect());
         let padding = screen.shrink(8.0_f32.min(screen.size().min_elem().max(0.0) * 0.25));
         let inset = if grid {
             Rect::from_min_max(
@@ -967,7 +955,7 @@ impl ThumbnailView {
         } else {
             padding
         };
-        let geometry = grid.then(|| grid::Grid::new(grid_screen, inset));
+        let geometry = grid.then(|| grid::Grid::new(screen, inset));
         let reflow_anchor = self
             .layout
             .grid
@@ -993,7 +981,13 @@ impl ThumbnailView {
         };
         self.layout.grid = geometry;
         let columns = self.layout.grid.map_or(1, |grid| grid.columns);
-        self.drag.begin(context, snapshot, current, screen, enabled);
+        let input_rect = if grid {
+            crate::pin_sidebar::grid_input(screen)
+        } else {
+            screen
+        };
+        self.drag
+            .begin(context, snapshot, current, input_rect, enabled);
         self.marquee
             .bind(self.menu_owner, self.browse_scope, snapshot);
         let pointer = context.input(|input| input.pointer.hover_pos());
@@ -1376,7 +1370,7 @@ impl ThumbnailView {
                         menu.owner.tab,
                         menu.owner.instance,
                     ));
-                    ui.interact(screen, id, egui::Sense::hover())
+                    ui.interact(input_rect, id, egui::Sense::hover())
                 });
                 if !enabled || egui::Popup::is_any_open(context) {
                     let opacity = ui.opacity();
@@ -1599,7 +1593,7 @@ impl ThumbnailView {
                     };
                     let sweep = self.marquee.update(
                         ui,
-                        screen,
+                        input_rect,
                         if gallery || content_extent > viewport.size()[usize::from(grid)] {
                             rail
                         } else {

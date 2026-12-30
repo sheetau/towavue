@@ -121,6 +121,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     .as_ref()
                     .and_then(|(generation, intent)| match intent {
                         FolderIntent::Open
+                        | FolderIntent::GalleryPin(_)
                         | FolderIntent::OpenReplacing(_, _, _)
                         | FolderIntent::Related(_, _)
                         | FolderIntent::History(_)

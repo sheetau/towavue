@@ -93,10 +93,8 @@ mod view_preferences;
 pub use view_preferences::{ViewPreference, ViewPreferences, move_pinned_folder};
 mod playback_preferences;
 pub use playback_preferences::PlaybackVolumePreferences;
-mod pin_counts;
 #[cfg(feature = "presentation-verification")]
 mod presentation_verification;
-pub use pin_counts::{MediaCounts, PinCounts};
 mod preview;
 mod preview_loader;
 mod project_link;

@@ -369,6 +369,7 @@ impl PlaybackClock {
 #[derive(Clone, PartialEq)]
 enum UiAction {
     PlaylistTransport(thumbnail_menu::Owner, PathBuf, playlist::Transport),
+    PinSource(thumbnail_menu::Owner, bool, Option<PathBuf>),
     Language(localization::Language),
     AudioTrack(Option<TabId>, u64, towavue_core::AudioTrackSelection),
     VideoTrack(Option<TabId>, u64, towavue_core::VideoTrackId),
@@ -521,7 +522,6 @@ enum AppEvent {
         Option<towavue_runtime_windows::VideoResumeSource>,
     ),
     ThumbnailViewReady,
-    PinCountsReady,
     PickerPreviewReady,
     PlaylistDuration(playlist::DurationRequest, u64, Option<Duration>),
     StatusFileDetails(u64, Option<towavue_runtime_windows::FileDetails>),
@@ -629,6 +629,7 @@ fn keep_accessibility_focus_live(context: &egui::Context, output: &mut egui::Pla
 }
 
 enum FolderIntent {
+    GalleryPin(thumbnail_menu::Owner),
     Open,
     OpenReplacing(Option<TabId>, u64, bool),
     Related(Option<TabId>, u64),
@@ -2962,6 +2963,7 @@ where
             Some((
                 _,
                 FolderIntent::Open
+                    | FolderIntent::GalleryPin(_)
                     | FolderIntent::OpenReplacing(_, _, _)
                     | FolderIntent::Related(_, _)
                     | FolderIntent::History(_)
@@ -3052,7 +3054,17 @@ where
             return;
         }
         match intent {
-            FolderIntent::Open | FolderIntent::OpenReplacing(_, _, _) => {
+            FolderIntent::Open
+            | FolderIntent::OpenReplacing(_, _, _)
+            | FolderIntent::GalleryPin(_) => {
+                let from_pin = matches!(intent, FolderIntent::GalleryPin(_));
+                if let FolderIntent::GalleryPin(owner) = &intent
+                    && (!self.pin_source_valid(*owner, true)
+                        || !self.pinned_folders().contains(&snapshot.folder_path))
+                {
+                    self.request_redraw();
+                    return;
+                }
                 if let FolderIntent::OpenReplacing(tab, generation, _) = &intent
                     && (*tab != self.tabs.active_id() || *generation != self.media_generation)
                 {
@@ -3065,14 +3077,22 @@ where
                     let used_name_fallback = snapshot.source
                         == FolderSnapshotSource::NaturalNameFallback
                         || matches!(intent, FolderIntent::OpenReplacing(_, _, true));
-                    let replacing = matches!(intent, FolderIntent::OpenReplacing(_, _, _))
+                    let replacing = (from_pin
+                        || matches!(intent, FolderIntent::OpenReplacing(_, _, _)))
                         && self.can_replace_active_tab();
                     if replacing {
+                        // Opening a Gallery pin must prime audio/video paused in Folder view.
+                        if from_pin {
+                            self.thumbnail_view_open = true;
+                        }
                         self.request_guarded(GuardedAction::NavigateFromFolder(
                             path.clone(),
                             snapshot.folder_path.clone(),
                             used_name_fallback,
                         ));
+                        if from_pin && self.gallery_active() {
+                            self.thumbnail_view_open = false;
+                        }
                     } else {
                         let browsing = self.thumbnail_view_open;
                         self.with_path_route(path_history::Route::OpenFolder, |app| {
@@ -3918,7 +3938,6 @@ where
                 self.finish_audio_folder_loads();
                 self.finish_image_tab_preparation();
             }
-            AppEvent::PinCountsReady => self.request_redraw(),
             AppEvent::ThumbnailViewReady => {
                 if let Some(context) = self.ui_context.clone() {
                     let changed = self.thumbnail_view.finish(&context);
@@ -5023,7 +5042,6 @@ where
         {
             self.prepare_thumbnail_view(&context);
         }
-        self.pin_sidebar.finish_frame();
         if self.save_picker.is_some() {
             self.draw_save_picker(&context, unsplit_bounds.top(), actions);
         } else if self.palette_open && !modal_blocked {
@@ -8205,6 +8223,7 @@ where
                     }
                 }
             }
+            UiAction::PinSource(owner, tab, folder) => self.open_pin_source(owner, tab, folder),
             UiAction::OpenMedia(path, force_new) => {
                 if force_new {
                     self.open_viewed(path, true);
@@ -9984,6 +10003,7 @@ where
             Some((
                 _,
                 FolderIntent::Open
+                    | FolderIntent::GalleryPin(_)
                     | FolderIntent::OpenReplacing(_, _, _)
                     | FolderIntent::Related(_, _)
                     | FolderIntent::History(_)
@@ -10825,6 +10845,7 @@ where
                 Some((
                     _,
                     FolderIntent::Open
+                        | FolderIntent::GalleryPin(_)
                         | FolderIntent::OpenReplacing(_, _, _)
                         | FolderIntent::Related(_, _)
                         | FolderIntent::History(_)
@@ -12675,6 +12696,7 @@ where
             .as_ref()
             .and_then(|(_, intent)| match intent {
                 FolderIntent::Open
+                | FolderIntent::GalleryPin(_)
                 | FolderIntent::OpenReplacing(_, _, _)
                 | FolderIntent::Related(_, _)
                 | FolderIntent::History(_)
@@ -13175,16 +13197,9 @@ where
         if changed || projection_changed {
             self.thumbnail_view.filter_changed();
         }
-        let column = (!self.pinned_folders().is_empty())
-            .then(|| pin_sidebar::Column::new(body.intersect(context.content_rect()), false))
-            .flatten();
-        self.thumbnail_view.pin_column = column;
+        let viewport = body.intersect(context.content_rect());
         if !gallery && !reference {
-            let mut target = body;
-            if let Some(column) = column {
-                target.min.x = column.bounds.right();
-            }
-            self.transfer_body(context, target);
+            self.transfer_body(context, pin_sidebar::grid_input(viewport));
         }
         self.thumbnail_view.timeline = self.thumbnail_header.timeline.clone();
         self.thumbnail_view.reference = reference;
@@ -13202,22 +13217,8 @@ where
             body.top() - rect.top(),
             rect,
         );
-        if let Some(column) = column {
-            egui::Area::new("thumbnail-view-pins".into())
-                .order(egui::Order::Middle)
-                .fade_in(false)
-                .movable(false)
-                .fixed_pos(column.bounds.min)
-                .constrain(false)
-                .show(context, |ui| {
-                    context.set_sublayer(
-                        egui::LayerId::new(egui::Order::Middle, "thumbnail_view".into()),
-                        ui.layer_id(),
-                    );
-                    ui.set_min_size(column.bounds.size());
-                    ui.set_max_size(column.bounds.size());
-                    self.draw_pins(ui, column, enabled, actions);
-                });
+        if let Some(bounds) = pin_sidebar::bounds(viewport) {
+            self.draw_pins(context, bounds, false, enabled, actions);
         }
     }
 

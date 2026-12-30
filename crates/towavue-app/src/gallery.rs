@@ -527,25 +527,18 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             }
             return;
         }
-        let mut grid_ui;
-        let ui = if self.gallery_active()
-            && !self.pinned_folders().is_empty()
-            && let Some(column) =
-                crate::pin_sidebar::Column::new(ui.available_rect_before_wrap(), true)
+        let pin_bounds = if self.gallery_active()
+            && let Some(bounds) = crate::pin_sidebar::bounds(ui.available_rect_before_wrap())
         {
-            let mut pins = ui.new_child(
-                egui::UiBuilder::new()
-                    .id_salt("gallery-pins")
-                    .max_rect(column.bounds),
-            );
-            self.draw_pins(&mut pins, column, enabled && !self.palette_open, actions);
-            grid_ui = ui.new_child(egui::UiBuilder::new().max_rect(column.grid));
-            let mut clip = grid_ui.clip_rect();
-            clip.min.x = column.bounds.right();
-            grid_ui.set_clip_rect(clip);
-            &mut grid_ui
+            Some(self.draw_pins(
+                ui.ctx(),
+                bounds,
+                true,
+                enabled && !self.palette_open,
+                actions,
+            ))
         } else {
-            ui
+            None
         };
         let listing = &mut self.gallery_listing;
         let Listing {
@@ -666,6 +659,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                 policy,
                             );
                             *exclusions = std::mem::take(&mut grid.thumbnails);
+                            exclusions.extend(pin_bounds);
                             let dates = (history && !grid.visible.is_empty()).then(|| {
                                 // Only the first and last visible records are needed. Focus
                                 // overscan and cached thumbnails do not affect this range.
@@ -1005,15 +999,15 @@ mod tests {
             .accesskit_update
             .expect("menu tree")
             .nodes;
+        // The status selector and the leading rail button share a localized label.
         let selector = nodes
             .iter()
-            .find(|(_, n)| {
+            .filter(|(_, n)| {
                 n.role() == egui::accesskit::Role::Button && n.label() == Some("Gallery")
             })
-            .expect("Gallery selector")
-            .1
-            .bounds()
-            .expect("selector bounds");
+            .filter_map(|(_, n)| n.bounds())
+            .max_by(|a, b| a.y0.total_cmp(&b.y0))
+            .expect("Gallery selector bounds");
         let text_width = context.fonts_mut(|fonts| {
             fonts
                 .layout_no_wrap(

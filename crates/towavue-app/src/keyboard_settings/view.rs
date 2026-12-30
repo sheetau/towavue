@@ -303,24 +303,10 @@ impl KeyboardSettings {
                     });
                 }
             };
-            let list = scroll.show_rows_padded_styled(
-                ui,
-                height,
-                count,
-                [chrome::ITEM_GAP, 8.0],
-                draw_rows,
-            );
+            scroll.show_rows_padded_styled(ui, height, count, [chrome::ITEM_GAP, 8.0], draw_rows);
             let rule = egui::Stroke::new(1.0, chrome::TRACK);
             ui.painter()
                 .hline(header.x_range(), header.bottom() + 0.5, rule);
-            if count > 0 {
-                let top = list.inner_rect.top();
-                let bottom = (top - list.state.offset.y + row_pitch * count as f32)
-                    .min(list.inner_rect.bottom());
-                for x in [34.0, command_width, command_width + keys_width] {
-                    ui.painter().vline(header.left() + x, top..=bottom, rule);
-                }
-            }
         });
         self.edit_dialog(ui.ctx(), bindings).or(change)
     }
@@ -424,7 +410,7 @@ impl KeyboardSettings {
             });
         }
         let stroke = if search.has_focus() {
-            ui.visuals().selection.stroke
+            egui::Stroke::new(1., chrome::FAINT)
         } else {
             ui.style().interact(&search).bg_stroke
         };

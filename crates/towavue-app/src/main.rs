@@ -13133,7 +13133,13 @@ where
             self.thumbnail_header.sync_folder(folder, context);
             self.thumbnail_header.pins = self.pinned_folders();
             self.thumbnail_header.current_path = self.path.clone();
-            self.thumbnail_header.notice = self.status_notice();
+            self.thumbnail_header.notice = self.status_notice().or_else(|| {
+                source.is_none().then(|| {
+                    localization::Text::LoadingFolderOrderNotice
+                        .in_language(self.language())
+                        .to_owned()
+                })
+            });
             projection_changed = self.thumbnail_header.project_source(source, gallery_data).1;
             if let Some(target) = self.thumbnail_header.show(
                 context,
@@ -13198,8 +13204,11 @@ where
             self.thumbnail_view.filter_changed();
         }
         let viewport = body.intersect(context.content_rect());
+        let pins = pin_sidebar::bounds(viewport).filter(|_| !self.pinned_folders().is_empty());
+        self.thumbnail_view.pin_bounds = pins;
+        self.thumbnail_view.query_error = self.thumbnail_header.query_error();
         if !gallery && !reference {
-            self.transfer_body(context, pin_sidebar::grid_input(viewport));
+            self.transfer_body(context, pin_sidebar::grid_input(viewport, pins));
         }
         self.thumbnail_view.timeline = self.thumbnail_header.timeline.clone();
         self.thumbnail_view.reference = reference;
@@ -13217,7 +13226,7 @@ where
             body.top() - rect.top(),
             rect,
         );
-        if let Some(bounds) = pin_sidebar::bounds(viewport) {
+        if let Some(bounds) = pins {
             self.draw_pins(context, bounds, false, enabled, actions);
         }
     }

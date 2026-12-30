@@ -563,6 +563,30 @@ pub(super) fn gallery_source_popup(status: Id) -> Id {
     status.with("source-popup")
 }
 
+pub(super) fn empty_result(ui: &Ui, center: egui::Pos2, error: Option<crate::localization::Text>) {
+    ui.painter().text(
+        center,
+        egui::Align2::CENTER_CENTER,
+        crate::localization::text(
+            ui.ctx(),
+            error.unwrap_or(crate::localization::Text::NoMatchingFiles),
+        ),
+        FontId::proportional(crate::chrome::TEXT_LG),
+        crate::chrome::MUTED,
+    );
+}
+
+pub(super) fn search_editor(search: Rect, notice: Option<&str>) -> Rect {
+    // Keep messages next to the editor during a search, never over the media.
+    if notice.is_some() {
+        let controls = 26. + f32::from(crate::chrome::PADDING) + 24.;
+        let width = (search.width() - 150.).clamp(controls + SEARCH_MIN, controls + SEARCH_MAX);
+        search.with_max_x((search.left() + width).min(search.right()))
+    } else {
+        search
+    }
+}
+
 /// Shared status layout keeps search and filters within the same 24-point row.
 pub(super) fn gallery_status(
     ui: &mut Ui,
@@ -590,14 +614,7 @@ pub(super) fn gallery_status(
         rect.min,
         egui::pos2((filters.left() - 2.0).max(rect.left()), rect.bottom()),
     );
-    // Keep messages next to the editor during a search, never over the media.
-    let editor = if notice.is_some() {
-        let controls = 26. + f32::from(crate::chrome::PADDING) + 24.;
-        let width = (search.width() - 150.).clamp(controls + SEARCH_MIN, controls + SEARCH_MAX);
-        search.with_max_x((search.left() + width).min(search.right()))
-    } else {
-        search
-    };
+    let editor = search_editor(search, notice);
     if crate::browser_controls::search(
         ui,
         editor,

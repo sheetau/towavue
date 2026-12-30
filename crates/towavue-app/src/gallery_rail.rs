@@ -344,7 +344,10 @@ fn show_months<R>(
         }
     };
     let position_id = output.id.with("gallery-rail-position");
-    if months.is_empty() || rect.size()[axis] < 12.0 {
+    if months.is_empty()
+        || rect.size()[axis] < 12.0
+        || (!history && output.content_size[axis] <= output.inner_rect.size()[axis])
+    {
         ui.data_mut(|data| {
             data.remove::<Position>(position_id);
             data.remove::<Motion>(output.id.with("rail-motion"));

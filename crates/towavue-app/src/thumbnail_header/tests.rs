@@ -987,6 +987,27 @@ fn file_expressions_filter_without_changing_shell_order_identity_or_source() {
 }
 
 #[test]
+fn search_keeps_notices_beside_the_editor() {
+    let context = context(1.);
+    let mut browser = Browser {
+        query: "query".into(),
+        notice: Some("Folder pending".into()),
+        ..Default::default()
+    };
+    browser.sync_folder(Path::new("C:/Pictures"), &context);
+    browser.query = "query".into();
+    let size = egui::vec2(960., 576.);
+    for _ in 0..3 {
+        frame(&context, &mut browser, size, vec![]);
+    }
+    let output = frame(&context, &mut browser, size, vec![]).0;
+    let input = context
+        .read_response(browser.search_id.expect("search ID"))
+        .expect("editor");
+    assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="Folder pending" && t.pos.x>input.rect.right() && t.pos.y>size.y-30.)));
+}
+
+#[test]
 fn browser_filters_use_bottom_insets_and_one_row_at_every_height() {
     for density in [1.0, 1.25, 2.0] {
         for compact in [false, true] {

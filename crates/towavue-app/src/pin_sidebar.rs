@@ -25,8 +25,8 @@ pub(super) fn bounds(viewport: Rect) -> Option<Rect> {
 }
 
 // Only pointer ownership changes. Grid layout still uses the whole viewport.
-pub(super) fn grid_input(mut viewport: Rect) -> Rect {
-    if let Some(rail) = bounds(viewport) {
+pub(super) fn grid_input(mut viewport: Rect, rail: Option<Rect>) -> Rect {
+    if let Some(rail) = rail {
         viewport.min.x = rail.right();
     }
     viewport
@@ -229,6 +229,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn pin_drag_pointer(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
         let drag = self.pin_sidebar.drag.as_ref()?;
         if !drag.crossed
+            || self.pinned_folders().is_empty()
             || ctx.cumulative_frame_nr() > drag.frame + 1
             || !self.pin_source_valid(drag.owner, drag.tab)
         {
@@ -604,6 +605,10 @@ mod tests {
             );
         }
         assert!(app.gallery_view_active());
+        app.set_folder_pin(folder, false);
+        let output = frame(&mut app, size, vec![]);
+        assert!(app.thumbnail_view.pin_bounds.is_none());
+        assert!(!output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.angle < 0. && t.galley.text()=="Gallery")));
     }
 
     fn button(p: egui::Pos2, pressed: bool, button: egui::PointerButton) -> Vec<egui::Event> {

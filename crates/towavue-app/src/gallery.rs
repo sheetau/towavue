@@ -459,19 +459,15 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
         let notice = notice.or_else(|| {
-            if counts.values[0] != 0 {
+            if !self.gallery_listing.available.is_empty() {
                 return None;
             }
-            let message = if self.gallery_listing.available.is_empty() {
-                if !counts.folder {
-                    Text::GalleryDrop
-                } else if self.gallery_folder.generation.is_some() {
-                    Text::LoadingFolderOrderNotice
-                } else {
-                    Text::NoMatchingFiles
-                }
+            let message = if !counts.folder {
+                Text::GalleryDrop
+            } else if self.gallery_folder.generation.is_some() {
+                Text::LoadingFolderOrderNotice
             } else {
-                counts.query_error.unwrap_or(Text::NoMatchingFiles)
+                return None;
             };
             Some(message.in_language(language).to_owned())
         });
@@ -539,6 +535,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             return;
         }
         let pin_bounds = if self.gallery_active()
+            && !self.pinned_folders().is_empty()
             && let Some(bounds) = crate::pin_sidebar::bounds(ui.available_rect_before_wrap())
         {
             Some(self.draw_pins(
@@ -551,6 +548,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         } else {
             None
         };
+        let center = ui.available_rect_before_wrap().center();
         let listing = &mut self.gallery_listing;
         let Listing {
             available,
@@ -681,6 +679,11 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             .inner
         {
             actions.push(action);
+        }
+        if counts.values[0] == 0
+            && (!available.is_empty() || (!history && self.gallery_folder.generation.is_none()))
+        {
+            crate::browser_controls::empty_result(ui, center, counts.query_error);
         }
     }
 }
@@ -911,10 +914,18 @@ mod tests {
                 if let egui::Shape::Text(t) = &shape.shape
                     && t.galley.text() == message.in_language(Language::English)
                 {
-                    assert!(
-                        t.pos.y >= window.y - 30.,
-                        "Gallery notices belong in the status bar"
-                    );
+                    if message == Text::NoMatchingFiles {
+                        let center = t.pos + t.galley.size() * 0.5;
+                        assert!(
+                            (center.x - window.x * 0.5).abs() < 1.
+                                && (center.y - window.y * 0.5).abs() < 10.
+                        );
+                    } else {
+                        assert!(
+                            t.pos.y >= window.y - 30.,
+                            "loading belongs in the status bar"
+                        );
+                    }
                     assert!(!found, "only one copy of the notice");
                     found = true;
                 }
@@ -940,6 +951,7 @@ mod tests {
             std::slice::from_ref(&image)
         );
         let output = frame(&mut app, window, vec![]);
+        assert!(!output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.fill==crate::gallery_rail::thumb_color() && r.rect.center().x > window.x - 32.)), "a one-item folder needs no scroll thumb");
         let tree = output.platform_output.accesskit_update.expect("tree");
         assert!(
             tree.nodes

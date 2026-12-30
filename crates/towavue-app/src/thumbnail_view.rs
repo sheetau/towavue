@@ -182,6 +182,8 @@ pub struct ThumbnailView {
     #[cfg(test)]
     grid_mode: bool,
     pub(crate) reference: bool,
+    pub(crate) pin_bounds: Option<Rect>,
+    pub(crate) query_error: Option<Text>,
     pub(crate) browse_scope: crate::thumbnail_menu::Scope,
     restored_grid: Option<bool>,
     pub(crate) menu_owner: Option<crate::thumbnail_menu::Owner>,
@@ -261,6 +263,8 @@ impl ThumbnailView {
             background: None,
             marquee: Default::default(),
             reference: false,
+            pin_bounds: None,
+            query_error: None,
             browse_scope: crate::thumbnail_menu::Scope::ThumbnailView,
             menu_owner: None,
             loader: PreviewLoader::new(cache, notify)?,
@@ -982,7 +986,7 @@ impl ThumbnailView {
         self.layout.grid = geometry;
         let columns = self.layout.grid.map_or(1, |grid| grid.columns);
         let input_rect = if grid {
-            crate::pin_sidebar::grid_input(screen)
+            crate::pin_sidebar::grid_input(screen, self.pin_bounds)
         } else {
             screen
         };
@@ -1386,13 +1390,6 @@ impl ThumbnailView {
                 ui.set_min_size(screen.size());
                 ui.set_max_size(screen.size());
                 let Some(snapshot) = snapshot else {
-                    ui.painter().text(
-                        screen.center() - egui::vec2(0.0, header_height * 0.5),
-                        Align2::CENTER_CENTER,
-                        localization::text(ui.ctx(), Text::LoadingFolderOrderNotice),
-                        FontId::proportional(crate::chrome::TEXT_LG),
-                        crate::chrome::FOREGROUND,
-                    );
                     return;
                 };
                 if snapshot.items.is_empty() {
@@ -1400,12 +1397,10 @@ impl ThumbnailView {
                     if let (Some(menu), Some(response)) = (&self.background, &menu_response) {
                         menu.show(ui, response, &[], actions);
                     }
-                    ui.painter().text(
+                    crate::browser_controls::empty_result(
+                        ui,
                         screen.center() - egui::vec2(0.0, header_height * 0.5),
-                        Align2::CENTER_CENTER,
-                        localization::text(context, Text::NoMatchingFiles),
-                        FontId::proportional(crate::chrome::TEXT_LG),
-                        crate::chrome::MUTED,
+                        self.query_error,
                     );
                     return;
                 }
@@ -1732,7 +1727,10 @@ impl ThumbnailView {
                             let border = thumbnail_outline(rect, textured.then_some(rect), density);
                             if marked {
                                 ui.painter().rect_filled(
-                                    border.expand(1.),
+                                    Rect::from_center_size(
+                                        rect.center(),
+                                        Vec2::splat(rect.size().length()),
+                                    ),
                                     0.,
                                     crate::gallery_rail::thumb_color(),
                                 );

@@ -249,7 +249,6 @@ pub fn show(
                 // Cards use the full media viewport; controls live in the status bar.
                 ui.set_clip_rect(ui.clip_rect().intersect(body));
                 let months = recent(ui, query, *filter, &mut swipe.gesture.exclusions);
-                swipe.gesture.exclusions.push(rail);
                 ui.add_space(16.0);
                 months
             },
@@ -257,6 +256,9 @@ pub fn show(
         .inner
     });
     swipe.maximum = (output.content_size.y - output.inner_rect.height()).max(0.0);
+    if !output.inner.is_empty() && (!counts.folder || swipe.maximum > 0.) {
+        swipe.gesture.exclusions.push(rail);
+    }
     let mut actions = Vec::new();
     if let Some(menu) = menu {
         menu.show(ui, &background, &swipe.gesture.exclusions, &mut actions);

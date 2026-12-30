@@ -663,16 +663,7 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     _ => None,
                 })
                 .collect();
-            assert_eq!(dividers.len(), 3);
-            // ScrollArea snaps the row origin to physical pixels independently of its viewport.
-            for &top in &dividers {
-                let leading = rows[0].y0 as f32 - top;
-                assert!(
-                    (leading - chrome::ITEM_GAP).abs() <= 0.5 / density + 1.0 / 64.0,
-                    "first row at {}, divider starts at {top} at {density}x",
-                    rows[0].y0
-                );
-            }
+            assert!(dividers.is_empty());
             assert!(rows[0].x0 >= 8.0);
             let point = egui::pos2(rows[0].x0 as f32 + 70.0, rows[0].y0 as f32 + 12.0);
             let hovered = frame(&mut settings, true, vec![egui::Event::PointerMoved(point)]);
@@ -692,10 +683,7 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                 matches!(&shape.shape, egui::Shape::LineSegment {points, stroke} if
                     stroke.color == chrome::TRACK && points[0].distance(points[1]) > width.min(300.0) * 0.8)
             ).count();
-            assert_eq!(
-                rules_above_hover, 4,
-                "header underline and three list dividers"
-            );
+            assert_eq!(rules_above_hover, 1, "only the header underline");
             assert_ne!(hovered.platform_output.cursor_icon, egui::CursorIcon::Text);
             let colors = |output: &egui::FullOutput| {
                 output
@@ -736,7 +724,10 @@ fn settings_list_is_dense_inset_nonselectable_and_keeps_colors_while_blocked() {
                     _ => None,
                 })
                 .expect("first row text");
-            assert!(dividers.iter().all(|top| (*top - clip.top()).abs() <= 0.01));
+            assert!(
+                (rows[0].y0 as f32 - clip.top() - chrome::ITEM_GAP).abs()
+                    <= 0.5 / density + 1.0 / 64.0
+            );
             assert!((clip.top() - border - 0.5).abs() <= 1.0 / density);
             assert!(
                 (clip.bottom() - 440.0).abs() <= 1.0 / density,

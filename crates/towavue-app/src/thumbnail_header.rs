@@ -235,6 +235,10 @@ impl Browser {
         }
     }
 
+    pub fn query_error(&self) -> Option<Text> {
+        self.counts.query_error
+    }
+
     pub fn project_source(
         &mut self,
         source: Option<&FolderSnapshot>,
@@ -262,6 +266,8 @@ impl Browser {
             self.projected_query.clone_from(&self.query);
             let expression = towavue_core::FileQuery::new(&self.query, today);
             self.counts.values = [0; 4];
+            self.counts.query_error =
+                crate::browser_controls::query_error(&expression, gallery.is_some());
             let mut items: Vec<_> = source
                 .items
                 .iter()
@@ -485,14 +491,29 @@ impl Browser {
                     ui.memory_mut(|memory| memory.request_focus(search_id));
                     self.restore_search_focus = false;
                 }
+                let editor = crate::browser_controls::search_editor(search, self.notice.as_deref());
                 crate::browser_controls::search(
                     ui,
-                    search,
+                    editor,
                     search_id,
                     localization::text(context, Text::MenuSearch),
                     &mut self.query,
                 );
-                if !crate::browser_controls::search_active(ui, search_id, &self.query) {
+                if crate::browser_controls::search_active(ui, search_id, &self.query) {
+                    let label = search.with_min_x((editor.right() + 2.).min(search.right()));
+                    if let Some(notice) = &self.notice
+                        && label.width() > 2. * chrome::TAB_PADDING
+                    {
+                        crate::status_bar::item_at(
+                            ui,
+                            label,
+                            egui::RichText::new(notice)
+                                .size(chrome::TEXT_MD)
+                                .color(chrome::FOREGROUND),
+                            false,
+                        );
+                    }
+                } else {
                     let left = search.left() + 26.0 + chrome::TAB_PADDING;
                     let path = self.current_path.clone();
                     let name = self

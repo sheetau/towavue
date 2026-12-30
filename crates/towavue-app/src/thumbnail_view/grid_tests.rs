@@ -726,7 +726,10 @@ fn secondary_sweep_survives_drag_and_tab_restore_until_an_outside_click() {
         vec![PointerMoved(b), button(b, true)],
     );
     frame(&mut strip, &context, &snapshot, 0.2, vec![PointerMoved(a)]);
-    frame(&mut strip, &context, &snapshot, 0.3, vec![button(a, false)]);
+    let (_, output) = frame(&mut strip, &context, &snapshot, 0.3, vec![button(a, false)]);
+    for center in [a, b] {
+        assert!(output.shapes.iter().any(|s|matches!(&s.shape, egui::Shape::Rect(r) if r.fill == crate::gallery_rail::thumb_color() && r.rect.center().distance(center)<0.1 && (r.rect.size()-Vec2::splat(layout::DIAMETER)).length()<0.1)));
+    }
     assert!(!egui::Popup::is_any_open(&context));
     let paths = strip.selected_files(&path).expect("group");
     assert_eq!(paths, [path.clone(), root.join("second.png")]);

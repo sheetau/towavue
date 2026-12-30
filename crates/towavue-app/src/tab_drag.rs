@@ -284,23 +284,8 @@ impl Layout {
                         .hover_pos()
                         .filter(|_| input.pointer.primary_down())
                 })
-                && strip.contains(pointer)
             {
-                let direction = if pointer.x < strip.left() + 12.0 {
-                    1.0
-                } else if pointer.x > strip.right() - 12.0 {
-                    -1.0
-                } else {
-                    0.0
-                };
-                if direction != 0.0 {
-                    let delta = ui.input(|input| input.stable_dt.min(0.05)) * 360.0 * direction;
-                    ui.scroll_with_delta_animation(
-                        egui::vec2(delta, 0.0),
-                        egui::style::ScrollAnimation::none(),
-                    );
-                    context.request_repaint();
-                }
+                scroll_tabs(ui, strip, pointer);
             }
             // The two gaps touching the source still own the drop locally.
             // Only suppress their marker, so releasing cannot detach the tab.
@@ -512,22 +497,34 @@ pub(super) fn incoming(
             [egui::pos2(x, strip.top()), egui::pos2(x, strip.bottom())],
             egui::Stroke::new(2.0, chrome::FOREGROUND),
         );
-        let direction = if point.x < strip.left() + 12.0 {
-            1.0
-        } else if point.x > strip.right() - 12.0 {
-            -1.0
-        } else {
-            0.0
-        };
-        if direction != 0.0 && !layout.tabs.is_empty() && strip.contains(point) {
-            let delta = ui.input(|input| input.stable_dt.min(0.05)) * 360.0 * direction;
-            ui.scroll_with_delta_animation(
-                egui::vec2(delta, 0.0),
-                egui::style::ScrollAnimation::none(),
-            );
-            ui.ctx().request_repaint();
+        if !layout.tabs.is_empty() {
+            scroll_tabs(ui, strip, point);
         }
     }
     ui.ctx()
         .data_mut(|data| data.insert_temp("incoming-tab-strip".into(), layout));
+}
+
+// Return content motion, positive towards the trailing edge. Tab strips use
+// egui's scroll delta directly, while the pin rail stores a viewport offset.
+pub(super) fn edge_scroll(ui: &egui::Ui, strip: egui::Rect, point: egui::Pos2, axis: usize) -> f32 {
+    if !strip.contains(point) {
+        return 0.;
+    }
+    let direction = if point[axis] < strip.min[axis] + 12. {
+        1.
+    } else if point[axis] > strip.max[axis] - 12. {
+        -1.
+    } else {
+        return 0.;
+    };
+    ui.input(|input| input.stable_dt.min(0.05)) * 360. * direction
+}
+
+fn scroll_tabs(ui: &egui::Ui, strip: egui::Rect, point: egui::Pos2) {
+    let delta = edge_scroll(ui, strip, point, 0);
+    if delta != 0. {
+        ui.scroll_with_delta_animation(egui::vec2(delta, 0.), egui::style::ScrollAnimation::none());
+        ui.ctx().request_repaint();
+    }
 }

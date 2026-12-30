@@ -14683,7 +14683,8 @@ where
                 let tab_cancelled = tab_drag::cancel(context);
                 let thumbnail_view_cancelled = self.thumbnail_view.cancel_native_drag(context);
                 let menu_cancelled = logo_menu::cancel(context);
-                if tab_cancelled || thumbnail_view_cancelled || menu_cancelled {
+                let pin_cancelled = self.pin_sidebar.cancel_drag();
+                if tab_cancelled || thumbnail_view_cancelled || menu_cancelled || pin_cancelled {
                     self.request_redraw();
                     if escape {
                         return;

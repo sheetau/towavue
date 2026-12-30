@@ -4933,18 +4933,7 @@ where
         if !self.toolbar_visible() {
             logo_menu::cancel(&context);
             self.tab_preview.clear();
-            if self.update_close.is_some()
-                && let Some(loading) = self.toolbar_loading(root.ctx())
-            {
-                // With the toolbar hidden, paint the activity line at the top
-                // edge without reserving space or changing the fitted media size.
-                let screen = context.content_rect();
-                let track = screen.with_max_y(screen.top() + 1.0 / context.pixels_per_point());
-                let layer = egui::LayerId::new(egui::Order::Foreground, "restart-progress".into());
-                let overlay =
-                    root.new_child(egui::UiBuilder::new().max_rect(track).layer_id(layer));
-                export_progress::draw(&overlay, track, None, Some(loading));
-            }
+            self.draw_toolbar_progress(root, None);
         } else if !self.edge_controls() {
             self.draw_top_bar(root, actions);
         }
@@ -6484,6 +6473,7 @@ where
                                                         &self.notify,
                                                     );
                                                 }
+                                                media_preview::thumbnail_divider(ui);
                                                 media_preview::caption(ui, |ui| {
                                                     let text = hover_help::filename(
                                                         ui,
@@ -7076,13 +7066,7 @@ where
                     }
                 });
             });
-        let loading = self.toolbar_loading(root.ctx());
-        export_progress::draw(
-            root,
-            panel.response.rect,
-            self.active_export.as_mut(),
-            loading,
-        );
+        self.draw_toolbar_progress(root, Some(panel.response.rect));
         self.prepare_image_tab(image_preparation_target);
         if let Some(tab) = playback_preparation_target {
             self.prepare_playback_tab(tab);

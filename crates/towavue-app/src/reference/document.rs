@@ -197,6 +197,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 FileResult::Saved(result, revision),
             ));
         });
+        // Two saves can start without an idle frame between them.
+        self.loading_progress = Default::default();
         self.reference_save = Some(Saving {
             _worker: worker,
             continuation,

@@ -320,10 +320,14 @@ fn paint<N: Fn(AppEvent) + Send + Sync + 'static>(
 }
 
 fn fill(output: &egui::FullOutput) -> Option<egui::Rect> {
+    fill_at(output, chrome::TITLE_HEIGHT)
+}
+
+fn fill_at(output: &egui::FullOutput, bottom: f32) -> Option<egui::Rect> {
     output.shapes.iter().find_map(|shape| match &shape.shape {
         egui::Shape::Rect(rect)
             if rect.fill == chrome::FOREGROUND
-                && (rect.rect.bottom() - chrome::TITLE_HEIGHT).abs() < 0.001
+                && (rect.rect.bottom() - bottom).abs() < 0.001
                 && rect.rect.height() <= 1.0 =>
         {
             Some(rect.rect)
@@ -438,6 +442,84 @@ fn folder_order_notice_waits_for_its_request_and_preserves_explicit_feedback() {
 }
 
 #[test]
+fn reference_io_uses_the_shared_delay_and_clears_on_completion() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "export_progress::tests::reference_io_uses_the_shared_delay_and_clears_on_completion",
+    ) else {
+        return;
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = Application::new(None, move |event| {
+        let _ = tx.send(event);
+    })
+    .expect("app");
+    context(&mut app);
+    app.open_reference();
+    app.reference_pixels(crate::tab_transfer::tests::decoded(false));
+    let size = egui::vec2(960., 540.);
+    let delay = LOADING_DELAY.as_secs_f64();
+    for (index, (reading, expanded, density, short)) in [
+        (false, false, 1., true),
+        (false, false, 1.25, false),
+        (false, true, 2., false),
+        (false, true, 2., true),
+        (true, false, 1., true),
+        (true, false, 1.25, false),
+        (true, true, 2., false),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let start = index as f64;
+        app.set_expanded_media(expanded);
+        if reading {
+            app.close_tab_unchecked(app.tabs.reference().expect("previous board"));
+            app.open_reference_path(root.join("board-0.ref"));
+            assert!(app.reference.loading());
+        } else {
+            let path = root.join(format!("board-{index}.ref"));
+            assert!(
+                app.start_reference_save(towavue_runtime_windows::SaveAsTarget::New(path), None)
+            );
+        }
+        for time in [start, start + delay * 0.9] {
+            let output = paint(&mut app, size, density, time, vec![]);
+            assert!(loading_indicator(&output).is_none() && fill(&output).is_none());
+        }
+        // Deliver the real worker completion after the simulated UI interval.
+        if !short {
+            let output = paint(&mut app, size, density, start + delay + 0.1, vec![]);
+            let indicator = loading_indicator(&output).expect("delayed Reference operation");
+            assert_eq!(
+                indicator.value(),
+                Some(if reading { "Loading images" } else { "Saving" })
+            );
+            assert!(indicator.numeric_value().is_none());
+            let bottom = if expanded {
+                1.0 / density
+            } else {
+                chrome::TITLE_HEIGHT
+            };
+            let line = fill_at(&output, bottom).expect("Reference activity");
+            assert!((line.height() * density - 1.0).abs() < 0.001 && line.width() > 0.0);
+        }
+        loop {
+            let event = rx
+                .recv_timeout(Duration::from_secs(10))
+                .expect("document completion");
+            if matches!(event, AppEvent::ReferenceDocument(..)) {
+                app.handle_app_event(event);
+                break;
+            }
+        }
+        assert!(app.reference_save.is_none() && !app.reference.loading());
+        assert_eq!(app.reference.len(), 1);
+        let output = paint(&mut app, size, density, start + delay + 0.2, vec![]);
+        assert!(loading_indicator(&output).is_none() && fill(&output).is_none());
+    }
+}
+
+#[test]
 fn toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashes() {
     let Some(root) = crate::tests::isolated_test_root(
         "export_progress::tests::toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashes",
@@ -470,7 +552,17 @@ fn toolbar_loading_waits_for_sustained_foreground_work_and_clears_without_flashe
         let first = fill(&output).expect("white loading segment");
         assert!((first.height() * density - 1.0).abs() < 0.001);
         let next = paint(&mut app, size, density, 0.65, vec![]);
-        assert!(fill(&next).expect("moving segment").left() > first.left());
+        let moving = fill(&next).expect("moving segment");
+        assert!(moving.left() > first.left());
+        app.fullscreen = true;
+        let hidden = paint(&mut app, size, density, 0.68, vec![]);
+        assert!(fill(&hidden).is_none());
+        let edge = fill_at(&hidden, 1.0 / density).expect("top edge image loading");
+        assert!(
+            edge.left() > moving.left(),
+            "hiding the toolbar preserves the animation"
+        );
+        app.fullscreen = false;
         app.image_loading = false;
         let output = paint(&mut app, size, density, 0.7, vec![]);
         assert!(fill(&output).is_none() && loading_indicator(&output).is_none());
@@ -1054,7 +1146,16 @@ fn export_progress_toolbar_geometry_uia_hover_and_lightweight_loading() {
                 8.0,
                 vec![egui::Event::PointerMoved(egui::pos2(width * 0.4, 200.))],
             );
-            assert!(fill(&full).is_none() && indicator(&full).is_none());
+            assert!(fill(&full).is_none());
+            assert_eq!(
+                indicator(&full).expect("top edge progress").numeric_value(),
+                indicator(&hovered)
+                    .expect("toolbar progress")
+                    .numeric_value()
+            );
+            let line = fill_at(&full, 1.0 / density).expect("top edge export progress");
+            assert!(line.top().abs() < 0.001);
+            assert!((line.width() - width * 0.4).abs() < 0.001);
             assert!(
                 full.platform_output
                     .accesskit_update

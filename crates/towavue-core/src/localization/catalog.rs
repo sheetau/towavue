@@ -1251,7 +1251,6 @@ messages! {
     CommandRemoveReference => ("Remove from Reference", "リファレンスから削除", "Убрать из референсов"),
     Reference => ("Reference", "リファレンス", "Референсы"),
     NewReference => ("New Reference", "リファレンスを新規作成", "Создать референсы"),
-    ReferenceEmpty => ("Drop or paste still images onto the canvas.", "キャンバスに静止画をドロップまたは貼り付けます。", "Перетащите или вставьте изображения."),
     ReferenceCrop => ("Drag to select · Crop again to apply · Esc to cancel", "ドラッグで選択 · 再度切り抜きで確定 · Escでキャンセル", "Выделите область · Повторите обрезку для применения · Esc для отмены"),
     ReferenceSkipped => ("Some images could not be added. Use still images within the memory limit.", "追加できない画像があります。メモリ上限内の静止画を使用してください。", "Не все изображения добавлены. Используйте статичные изображения в пределах лимита памяти."),
     ReferenceTemporary => ("Finish loading and save or close modified Reference tabs before restarting.", "再起動する前に読み込みを終え、変更したリファレンスを保存するか閉じてください。", "Перед перезапуском дождитесь загрузки и сохраните или закройте изменённые вкладки референсов."),

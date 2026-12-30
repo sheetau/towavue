@@ -267,6 +267,8 @@ mod tests {
         let frame = |app: &mut Application<_>, y| {
             ctx.run_ui(
                 egui::RawInput {
+                    // Sample settled card colors after the 120 ms hover fade.
+                    time: Some(ctx.cumulative_frame_nr() as f64 * 0.2),
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(960., 576.))),
                     events: vec![egui::Event::PointerMoved(pos2(90., y))],
                     ..Default::default()
@@ -295,8 +297,17 @@ mod tests {
             })
         };
         let texture = thumbnail(&output).expect("parked canvas preview");
+        let divider = |output: &egui::FullOutput| {
+            output.shapes.iter().any(|s| {
+                matches!(&s.shape, egui::Shape::LineSegment { points: [a,b], stroke }
+                if a.y > SIZE.y && a.y == b.y && (b.x - a.x - SIZE.x).abs() < 0.1
+                    && *stroke == egui::Stroke::new(1.,chrome::BORDER))
+            })
+        };
+        assert!(divider(&output));
         assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Text(t) if t.pos.y>120. && t.galley.text().contains("detail.ref"))));
         frame(&mut app, 300.);
+        frame(&mut app, 16.);
         assert_eq!(thumbnail(&frame(&mut app, 16.)), Some(texture));
         assert!(app.tab_preview.is_idle());
         let parked = app
@@ -306,6 +317,7 @@ mod tests {
         parked.scene.camera.center.x += 1.;
         let output = frame(&mut app, 16.);
         assert_ne!(thumbnail(&output), Some(texture));
+        assert!(divider(&output), "the pending card keeps its divider");
         assert_eq!(app.tabs.reference(), selected);
     }
 }

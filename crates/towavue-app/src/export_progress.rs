@@ -26,6 +26,7 @@ enum LoadingOwner {
     Folder(u64),
     Search(u64),
     SavePicker(u64),
+    ReferenceSave,
     Restart(u64),
 }
 
@@ -72,6 +73,16 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && let Err(error) = taskbar.set_progress(progress)
         {
             towavue_runtime_windows::diagnostic!("Could not update taskbar progress: {error}");
+        }
+    }
+
+    pub(super) fn draw_toolbar_progress(&mut self, ui: &egui::Ui, toolbar: Option<egui::Rect>) {
+        let loading = self.toolbar_loading(ui.ctx());
+        let export = self.active_export.as_mut();
+        if let Some(panel) = toolbar {
+            draw(ui, panel, export, loading);
+        } else if loading.is_some() || export.is_some() {
+            draw_edge(ui, export, loading);
         }
     }
 
@@ -175,7 +186,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     Text::LanguageRestartPreparing.in_language(language),
                 )
             })
-            .or_else(|| pending.filter(|_| self.active_export.is_none()));
+            .or_else(|| {
+                self.reference_save
+                    .as_ref()
+                    .map(|_| {
+                        (
+                            LoadingOwner::ReferenceSave,
+                            Text::Saving.in_language(language),
+                        )
+                    })
+                    .or(pending)
+                    .filter(|_| self.active_export.is_none())
+            });
         let Some((owner, label)) = pending else {
             progress.owner = None;
             return None;
@@ -595,7 +617,6 @@ pub(super) fn draw(
     export: Option<&mut ActiveExport>,
     loading: Option<(&'static str, f64)>,
 ) {
-    let language = localization::language(ui.ctx());
     let density = ui.ctx().pixels_per_point();
     let bottom = (panel.bottom() * density).round() / density;
     let track = egui::Rect::from_min_max(
@@ -607,9 +628,36 @@ pub(super) fn draw(
         track.center().y,
         egui::Stroke::new(1.0 / density, chrome::BORDER),
     );
+    draw_activity(ui, ui.painter(), track, export, loading);
+}
+
+fn draw_edge(
+    ui: &egui::Ui,
+    export: Option<&mut ActiveExport>,
+    loading: Option<(&'static str, f64)>,
+) {
+    // A painter alone adds neither layout space nor a hit target over the media.
+    let ctx = ui.ctx();
+    let screen = ctx.content_rect();
+    let track = screen.with_max_y(screen.top() + 1.0 / ctx.pixels_per_point());
+    let painter = ctx.layer_painter(egui::LayerId::new(
+        egui::Order::Foreground,
+        "edge-loading-progress".into(),
+    ));
+    draw_activity(ui, &painter, track, export, loading);
+}
+
+fn draw_activity(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    track: egui::Rect,
+    export: Option<&mut ActiveExport>,
+    loading: Option<(&'static str, f64)>,
+) {
+    let language = localization::language(ui.ctx());
     if let Some((label, elapsed)) = loading {
         let (start, end) = indeterminate_span(elapsed);
-        paint_span(ui, track, start, end);
+        paint_span(painter, track, start, end);
         ui.ctx().request_repaint_after(Duration::from_millis(60));
         accessibility(
             ui,
@@ -640,7 +688,7 @@ pub(super) fn draw(
         };
         indeterminate_span(elapsed)
     };
-    paint_span(ui, track, start, end);
+    paint_span(painter, track, start, end);
     accessibility(
         ui,
         track,
@@ -672,8 +720,8 @@ fn indeterminate_span(elapsed: f64) -> (f32, f32) {
     ((end - 0.25).max(0.0), end.min(1.0))
 }
 
-fn paint_span(ui: &egui::Ui, track: egui::Rect, start: f32, end: f32) {
-    ui.painter().rect_filled(
+fn paint_span(painter: &egui::Painter, track: egui::Rect, start: f32, end: f32) {
+    painter.rect_filled(
         egui::Rect::from_min_max(
             egui::pos2(egui::lerp(track.x_range(), start), track.top()),
             egui::pos2(egui::lerp(track.x_range(), end), track.bottom()),

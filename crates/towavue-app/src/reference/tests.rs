@@ -82,7 +82,7 @@ fn opacity_steps_preserve_selection_differences_and_skip_noop_history() {
     s.layers[2].opacity = 0.02;
     s.change(DecreaseReferenceOpacity);
     let values = |s: &Scene| s.layers.iter().map(|l| l.opacity).collect::<Vec<_>>();
-    assert_eq!(values(&s), [0.95, 1., 0.]);
+    assert_eq!(values(&s), [0.9, 1., 0.]);
     s.history(false);
     assert_eq!(values(&s), [1., 1., 0.02]);
     s.history(true);
@@ -91,7 +91,7 @@ fn opacity_steps_preserve_selection_differences_and_skip_noop_history() {
     s.change(IncreaseReferenceOpacity);
     assert_eq!(values(&s), [1., 1., 0.]);
     s.history(false);
-    assert_eq!(values(&s), [0.95, 1., 0.]);
+    assert_eq!(values(&s), [0.9, 1., 0.]);
 }
 
 #[test]

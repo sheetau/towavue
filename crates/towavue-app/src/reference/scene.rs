@@ -604,9 +604,9 @@ impl Scene {
                     }
                     if matches!(command, IncreaseReferenceOpacity | DecreaseReferenceOpacity) {
                         let step = if command == IncreaseReferenceOpacity {
-                            0.05
+                            0.10
                         } else {
-                            -0.05
+                            -0.10
                         };
                         layer.opacity = (layer.opacity + step).clamp(0., 1.);
                     } else if command == ResetReferenceTransform {

@@ -148,6 +148,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             },
             shuffled: store.value(Key::AudioShuffle) != 0,
         };
+        self.expanded_media = store.value(Key::ExpandedMedia) != 0;
         self.fullscreen_seek_bar = store.value(Key::FullscreenSeekBar) != 0;
         self.everything_dialogs = store.value(Key::EverythingDialogs) != 0;
         self.tab_icons = store.value(Key::TabIcons) != 0;
@@ -397,6 +398,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 (Key::AudioShuffle, u16::from(shuffled))
             }
             ToggleEverythingDialogs => (Key::EverythingDialogs, u16::from(self.everything_dialogs)),
+            ToggleExpandedMedia => (Key::ExpandedMedia, u16::from(self.expanded_media)),
             ToggleFullscreenSeekBar => {
                 (Key::FullscreenSeekBar, u16::from(self.fullscreen_seek_bar))
             }

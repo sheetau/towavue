@@ -296,14 +296,6 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             && self.tabs.active_id() == self.tabs.gallery()
     }
 
-    pub(super) fn gallery_search_focused(&self, context: &egui::Context) -> bool {
-        let id = self.gallery_status_id();
-        context.memory(|m| m.has_focus(id))
-            || context
-                .data(|d| d.get_temp::<bool>(egui::Id::new("browser-search-focus")))
-                .unwrap_or_default()
-    }
-
     fn gallery_status_id(&self) -> egui::Id {
         egui::Id::new(("gallery-status-search", self.tabs.gallery()))
     }

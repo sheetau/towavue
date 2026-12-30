@@ -100,6 +100,7 @@ fn preference_restart_child() {
             CommandId::FolderNavigationStop,
             CommandId::ToggleReuseFolderTab,
             CommandId::ReuseFolderTabSameKind,
+            CommandId::ToggleExpandedMedia,
             CommandId::ToggleFullscreenSeekBar,
             CommandId::ToggleTabIcons,
             CommandId::ToggleTransparencyBackground,
@@ -160,6 +161,10 @@ fn preference_restart_child() {
         );
         assert_eq!(app.view_resize_mode, view_resize::Mode::Fit);
         assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+        assert!(
+            !app.expanded_media,
+            "existing windows keep their own placement and view"
+        );
         assert!(app.shows_fullscreen_seek_bar());
         assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));
         assert!(app.shows_transparency_background());
@@ -226,6 +231,7 @@ fn preference_restart_child() {
 
 fn verify(app: &WindowApplication) {
     assert_eq!((app.seek_step_seconds(), app.seek_multiplier()), (7, 3));
+    assert!(app.expanded_media);
     assert!(app.shows_fullscreen_seek_bar());
     assert_eq!(app.subtitle_settings().appearance.scale_percent, 145);
     assert_eq!(app.subtitle_settings().appearance.edge_percent, Some(0));

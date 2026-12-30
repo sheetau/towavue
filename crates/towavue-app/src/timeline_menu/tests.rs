@@ -557,13 +557,12 @@ fn timeline_context_rejects_changed_owners_selection_and_blocked_views() {
         });
         assert!(app.edits.is_empty());
     }
-    for gate in (0..7).filter(|&gate| gate != 3) {
+    for gate in 0..5 {
         app.timeline_open = gate != 0;
-        app.fullscreen = gate == 1;
-        app.palette_open = gate == 2;
-        app.thumbnail_view_open = gate == 4;
-        app.about_open = gate == 5;
-        app.state = if gate == 6 {
+        app.palette_open = gate == 1;
+        app.thumbnail_view_open = gate == 2;
+        app.about_open = gate == 3;
+        app.state = if gate == 4 {
             PlaybackState::Loading
         } else {
             PlaybackState::Paused
@@ -574,6 +573,13 @@ fn timeline_context_rejects_changed_owners_selection_and_blocked_views() {
         });
         assert!(app.edits.is_empty(), "blocked view {gate}");
     }
+    app.state = PlaybackState::Paused;
+    app.fullscreen = true;
+    app.handle_timeline_menu(Intent {
+        owner,
+        action: Action::Crop,
+    });
+    assert_eq!(app.edits[&owner.tab].operations().len(), 1);
 }
 
 #[test]

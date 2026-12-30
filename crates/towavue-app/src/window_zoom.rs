@@ -5,8 +5,12 @@ pub(super) const MINIMUM: LogicalSize<u32> = LogicalSize::new(420, 260);
 
 // Work in physical client pixels. The timeline's 30% cap depends on the
 // requested height, so its current height cannot simply be added to the image.
-fn media_height(client: u32, density: f32, timeline: Option<f32>) -> u32 {
-    let body = client as f32 / density - chrome::TITLE_HEIGHT - chrome::STATUS_HEIGHT;
+fn media_height(client: u32, density: f32, timeline: Option<f32>, expanded: bool) -> u32 {
+    if expanded && timeline.is_none() {
+        return client;
+    }
+    let title = if expanded { 0. } else { chrome::TITLE_HEIGHT };
+    let body = client as f32 / density - title - chrome::STATUS_HEIGHT;
     let panel = timeline.map_or(0.0, |height| {
         height.max(64.0).min((body * 0.3).floor().max(0.0))
     });
@@ -19,10 +23,11 @@ fn fit(
     limit: PhysicalSize<u32>,
     density: f32,
     timeline: Option<f32>,
+    expanded: bool,
 ) -> Option<(PhysicalSize<u32>, f32)> {
     let available = egui::vec2(
         limit.width as f32,
-        media_height(limit.height, density, timeline) as f32,
+        media_height(limit.height, density, timeline, expanded) as f32,
     );
     if !extent.is_finite() || extent.min_elem() <= 0.0 || !requested.is_finite() || requested <= 0.0
     {
@@ -41,7 +46,7 @@ fn fit(
     let mut upper = limit.height;
     while height < upper {
         let mid = height + (upper - height) / 2;
-        if media_height(mid, density, timeline) < wanted {
+        if media_height(mid, density, timeline, expanded) < wanted {
             height = mid + 1;
         } else {
             upper = mid;
@@ -70,7 +75,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(work) = towavue_runtime_windows::monitor_work_area(center) else {
             return;
         };
-        self.leave_edge_controls();
+        self.set_fullscreen(false);
         let animation = self.animation_timeline_visible();
         let timeline =
             (animation || self.timeline_is_visible()).then(|| self.timeline_height(animation));
@@ -96,6 +101,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             limit,
             window.scale_factor() as f32,
             timeline,
+            self.edge_controls(),
         ) else {
             return;
         };
@@ -131,16 +137,18 @@ mod tests {
 
     #[test]
     fn window_zoom_preserves_physical_scale_and_reserves_controls() {
+        assert_eq!(media_height(700, 1., None, true), 700);
+        assert_eq!(media_height(700, 1., Some(96.), true), 573);
         let limit = PhysicalSize::new(1904, 1032);
         let hd = egui::vec2(1920.0, 1080.0);
         for density in [1.0, 1.25, 1.5, 2.0] {
             for panel in [None, Some(96.0), Some(450.0)] {
                 for requested in [0.25, 0.5, 1.0, 2.0, 0.625] {
                     for extent in [hd, egui::vec2(hd.y, hd.x), egui::vec2(964.5, 711.0)] {
-                        let (size, scale) = fit(extent, requested, limit, density, panel)
+                        let (size, scale) = fit(extent, requested, limit, density, panel, false)
                             .expect("positive viewport");
                         assert!(size.width <= limit.width && size.height <= limit.height);
-                        let height = media_height(size.height, density, panel);
+                        let height = media_height(size.height, density, panel, false);
                         let minimum = MINIMUM.to_physical::<u32>(density.into());
                         assert!(scale <= requested);
                         if size.width > minimum.width {
@@ -154,7 +162,7 @@ mod tests {
                         if scale < requested {
                             assert!(
                                 size.width == limit.width
-                                    || height == media_height(limit.height, density, panel)
+                                    || height == media_height(limit.height, density, panel, false)
                             );
                         }
                     }
@@ -162,15 +170,15 @@ mod tests {
             }
         }
         assert_eq!(
-            fit(hd, 0.5, limit, 1.0, None),
+            fit(hd, 0.5, limit, 1.0, None, false),
             Some((PhysicalSize::new(960, 603), 0.5))
         );
         assert_eq!(
-            fit(hd, 0.25, limit, 2.0, None),
+            fit(hd, 0.25, limit, 2.0, None, false),
             Some((PhysicalSize::new(840, 520), 0.25))
         );
         assert_eq!(
-            fit(egui::vec2(1280.0, 720.0), 0.25, limit, 1.0, None),
+            fit(egui::vec2(1280.0, 720.0), 0.25, limit, 1.0, None, false),
             Some((PhysicalSize::new(420, 260), 0.25))
         );
     }

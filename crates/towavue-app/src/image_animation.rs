@@ -174,7 +174,7 @@ where
     }
 
     pub(super) fn animation_timeline_visible(&self) -> bool {
-        self.animation_timeline_open() && !self.edge_controls()
+        self.animation_timeline_open()
     }
 
     pub(super) fn animation_command(&mut self, command: CommandId) -> bool {
@@ -187,12 +187,7 @@ where
                 .as_ref()
                 .is_some_and(|image| image.decoded.is_animated())
         {
-            if self.edge_controls() {
-                self.leave_edge_controls();
-                self.timeline_open = true;
-            } else {
-                self.timeline_open = !self.timeline_open;
-            }
+            self.timeline_open = !self.timeline_open;
             let image = self.image.as_mut().expect("animated image");
             if self.timeline_open {
                 image.open_transport();

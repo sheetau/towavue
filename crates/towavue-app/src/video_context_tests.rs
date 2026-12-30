@@ -157,11 +157,10 @@ fn video_visual_commands_and_selection_follow_the_visible_timeline() {
     );
     app.timeline_open = true;
     app.set_fullscreen(true);
-    assert!(
-        !app.visual_selection_enabled(),
-        "hidden fullscreen timeline is not editing mode"
-    );
+    assert!(app.timeline_is_visible() && app.visual_selection_enabled());
     app.dispatch(CommandId::FlipVertical);
+    assert_eq!(app.edits[&tab].operations().len(), 2);
+    app.dispatch(CommandId::Undo);
     assert_eq!(app.edits[&tab].operations().len(), 1);
     app.set_fullscreen(false);
     assert!(app.visual_selection_enabled());

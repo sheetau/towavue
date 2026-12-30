@@ -762,6 +762,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::ExportAlreadyFinished => "La exportación ya terminó; se canceló la salida automática.",
         Text::ResamplingImage => "Remuestreando imagen…",
         Text::NoImagePages => "No hay páginas de imagen disponibles",
+        Text::FullscreenExitHint => "Pantalla completa — Escape/Enter para volver",
         Text::FullscreenHint => "Pantalla completa — Borde inferior para controles · Escape/Enter para volver",
         Text::MainMenu => "Menú de towavue",
         Text::MainMenuDragHelp => "Menú de towavue · arrastrar → Archivo / ↘ Editar / ↓ Ver",

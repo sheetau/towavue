@@ -694,6 +694,7 @@ fn video_rotation_modal_previews_commits_crops_undoes_and_exports_without_changi
             app.request_guarded(GuardedAction::Exit);
             assert!(app.video_rotation_dialog.is_some() && app.pending_guard.is_none());
             app.handle_ui_action(UiAction::FinishVideoRotation(current, None));
+            app.fullscreen = true;
             for changed in 0..6 {
                 app.dispatch(CommandId::FreeRotateVideo);
                 let dialog = app
@@ -708,7 +709,7 @@ fn video_rotation_modal_previews_commits_crops_undoes_and_exports_without_changi
                     0 => app.media_generation = app.media_generation.wrapping_add(1),
                     1 => app.generation = app.generation.next(),
                     2 => app.timeline_open = false,
-                    3 => app.fullscreen = true,
+                    3 => app.media_kind = Some(MediaKind::Audio),
                     4 => app.path = Some(PathBuf::from("different-video.mkv")),
                     5 => {
                         app.edits
@@ -728,10 +729,11 @@ fn video_rotation_modal_previews_commits_crops_undoes_and_exports_without_changi
                 app.media_generation = original_media_generation;
                 app.generation = generation;
                 app.timeline_open = true;
-                app.fullscreen = false;
+                app.media_kind = Some(MediaKind::Video);
                 app.path = Some(self.source.clone());
                 app.edits.insert(tab, final_history.clone());
             }
+            app.fullscreen = false;
             let before = app.image_view;
             app.push_visual_edit(EditOperation::RotateVideo(
                 VideoRotation::new(317, (16, 16), 1.0).expect("wrong input"),

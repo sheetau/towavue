@@ -4,26 +4,23 @@ use super::*;
 
 impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn edge_controls(&self) -> bool {
-        self.fullscreen || self.expanded_media
+        (self.fullscreen || self.expanded_media)
+            && !self.thumbnail_view_open
+            && matches!(self.media_kind, Some(MediaKind::Image | MediaKind::Video))
+    }
+
+    pub(super) fn overlay_status(&self) -> bool {
+        self.edge_controls() && !self.timeline_is_visible() && !self.animation_timeline_visible()
     }
 
     pub(super) fn toolbar_visible(&self) -> bool {
         !self.edge_controls() || self.overlay_toolbar
     }
 
-    pub(super) fn leave_edge_controls(&mut self) {
-        if self.fullscreen {
-            self.set_fullscreen(false);
-        } else {
-            self.set_expanded_media(false);
-        }
-    }
-
     pub(super) fn set_expanded_media(&mut self, enabled: bool) {
         if self.expanded_media == enabled {
             return;
         }
-        self.set_fullscreen(false);
         self.expanded_media = enabled;
         self.reset_edge_controls();
         self.request_redraw();
@@ -140,8 +137,12 @@ mod tests {
         context.global_style_mut(chrome::style);
         app.ui_context = Some(context.clone());
         let size = vec2(960., 576.);
-        app.gallery_paths.push(root.join("preview.png"));
-        let key = || "Shift+F11".parse().expect("binding");
+        tab_transfer::tests::install(
+            &mut app,
+            root.join("preview.png"),
+            tab_transfer::tests::decoded(false),
+        );
+        let key = || "E".parse().expect("binding");
         for fullscreen in [false, true] {
             if fullscreen {
                 app.dispatch(CommandId::ToggleFullscreen);
@@ -177,15 +178,20 @@ mod tests {
                     .expect("media bounds");
                 assert_eq!(bounds.size(), size);
             }
-            assert!(app.dismiss_overlay_or_fullscreen());
-            assert!(!app.edge_controls());
+            app.thumbnail_view_open = true;
+            frame(&mut app, size, vec![]);
+            assert!(app.toolbar_visible() && !app.overlay_status());
+            app.thumbnail_view_open = false;
+            assert_eq!(app.dismiss_overlay_or_fullscreen(), fullscreen);
+            assert!(app.expanded_media && app.edge_controls() && !app.fullscreen);
         }
         app.tabs.open_new(root.join("clip.mp4"), MediaKind::Video);
         app.media_kind = Some(MediaKind::Video);
         app.timeline_open = true;
-        app.process_shortcut(key());
-        assert!(app.expanded_media && !app.timeline_is_visible());
+        assert!(app.timeline_is_visible() && app.edge_controls() && !app.overlay_status());
         app.dispatch(CommandId::ToggleTimeline);
-        assert!(!app.edge_controls() && app.timeline_is_visible());
+        assert!(app.expanded_media && !app.timeline_is_visible() && app.overlay_status());
+        app.process_shortcut(key());
+        assert!(!app.expanded_media && !app.edge_controls());
     }
 }

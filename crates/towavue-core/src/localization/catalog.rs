@@ -790,6 +790,7 @@ messages! {
     ExportAlreadyFinished => ("Export already finished; automatic leaving cancelled.", "書き出しはすでに完了しています。書き出し後の移動・終了は取り消しました。", "Экспорт уже завершён; автоматический выход отменён."),
     ResamplingImage => ("Resampling image…", "画像を再サンプリング中…", "Пересэмплирование изображения…"),
     NoImagePages => ("No image pages available", "表示できる画像ページがありません", "Нет доступных страниц изображений"),
+    FullscreenExitHint => ("Fullscreen — Escape/Enter to return", "全画面表示 — Escape／Enterで戻る", "Полный экран — Escape/Enter для возврата"),
     FullscreenHint => ("Fullscreen — Bottom edge for controls · Escape/Enter to return", "全画面表示 — 下端で操作ボタンを表示 · Escape／Enterで戻る", "Полный экран — нижний край для элементов управления · Escape/Enter для возврата"),
     MainMenu => ("towavue menu", "towavue メニュー", "меню towavue"),
     MainMenuDragHelp => ("towavue menu · drag → File / ↘ Edit / ↓ View", "towavue メニュー · ドラッグ → ファイル／↘ 編集／↓ 表示", "меню towavue · перетащите → Файл / ↘ Правка / ↓ Вид"),

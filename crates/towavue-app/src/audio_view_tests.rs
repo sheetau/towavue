@@ -143,7 +143,8 @@ fn audio_viewing_seek_and_editing_modes_preserve_live_state_without_hover_cards(
                 let output = frame(&mut app, size, vec![]);
                 assert!(slider(&output).1.height() <= 14.1);
                 app.dispatch(CommandId::ToggleTimeline);
-                assert!(!app.fullscreen && app.timeline_is_visible());
+                assert!(app.fullscreen && app.timeline_is_visible());
+                app.set_fullscreen(false);
                 app.dispatch(CommandId::ToggleTimeline);
                 assert_eq!(app.media_generation, media_generation);
                 assert_eq!(app.edits[&tab], history);

@@ -2449,19 +2449,11 @@ fn thumbnail_view_media_bounds_own_dimming_wheel_and_scrollbar_without_dragging_
                     .expect("thumbnail_view dim");
                 assert_eq!(bounds.left(), 0.0);
                 assert_eq!(bounds.right(), 960.0);
-                if fullscreen {
-                    assert_eq!(bounds.top(), 0.0, "no reserved tab area in fullscreen");
-                } else {
-                    assert!(bounds.top() >= 24.0, "tab bar remains outside dim");
-                }
-                if fullscreen {
-                    assert_eq!(bounds.bottom(), 576.0);
-                } else {
-                    assert!(
-                        bounds.bottom() < 556.0,
-                        "status/timeline remain outside dim"
-                    );
-                }
+                assert!(bounds.top() >= 24.0, "tab bar remains outside dim");
+                assert!(
+                    bounds.bottom() < 556.0,
+                    "status/timeline remain outside dim"
+                );
             }
         }
     }

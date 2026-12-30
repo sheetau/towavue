@@ -9,7 +9,8 @@ use towavue_core::{CommandId, KeySequence, ShortcutBindings};
 mod editor;
 pub use editor::save_command;
 
-const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v21";
+const CURRENT_BINDING_HEADER: &str = "# towavue shortcuts v22";
+const REFERENCE_BINDING_HEADER: &str = "# towavue shortcuts v21";
 const ADD_TAB_BINDING_HEADER: &str = "# towavue shortcuts v20";
 const SEARCH_EVERYTHING_BINDING_HEADER: &str = "# towavue shortcuts v19";
 const UNBOUND_SEARCH_HEADER: &str = "# towavue shortcuts v18";
@@ -70,7 +71,7 @@ pub fn defaults() -> ShortcutBindings {
         (CommandId::SearchCurrentFiles, "Ctrl+G"),
         (CommandId::SearchCurrentFolders, "Ctrl+Shift+G"),
         (CommandId::ToggleFullscreen, "F11"),
-        (CommandId::ToggleExpandedMedia, "Shift+F11"),
+        (CommandId::ToggleExpandedMedia, "E"),
         (CommandId::OpenFolder, "Ctrl+Shift+O"),
         (CommandId::CloseTab, "Ctrl+W"),
         (CommandId::DuplicateTab, "Ctrl+D"),
@@ -247,9 +248,13 @@ pub fn defaults() -> ShortcutBindings {
 
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
-    let reference_bindings = text
+    let original_expanded_binding = text
         .lines()
-        .any(|line| line.trim() == CURRENT_BINDING_HEADER);
+        .any(|line| line.trim() == REFERENCE_BINDING_HEADER);
+    let reference_bindings = original_expanded_binding
+        || text
+            .lines()
+            .any(|line| line.trim() == CURRENT_BINDING_HEADER);
     let add_tab_bindings = reference_bindings
         || text
             .lines()
@@ -370,6 +375,13 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 file: "shortcuts.conf",
                 line: index + 1,
             })?;
+        // Inherit the easier default only for the original generated binding.
+        if command == CommandId::ToggleExpandedMedia
+            && sequence.trim() == "Shift+F11"
+            && original_expanded_binding
+        {
+            continue;
+        }
         declared.insert(command);
         if sequence.trim().is_empty() {
             // Generated v20 files had no default for New Reference.
@@ -1241,6 +1253,37 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn expanded_media_migrates_only_the_free_development_default() {
+        let old = format!("{REFERENCE_BINDING_HEADER}\ntoggle_expanded_media = Shift+F11\n");
+        let id = CommandId::ToggleExpandedMedia;
+        assert_eq!(
+            parse(&old, defaults())
+                .expect("binding")
+                .get(id)
+                .expect("binding")
+                .to_string(),
+            "E"
+        );
+        assert!(
+            parse(&format!("{old}open_file = E X\n"), defaults())
+                .expect("binding")
+                .all(id)
+                .is_empty()
+        );
+        assert_eq!(
+            parse(
+                &old.replace(REFERENCE_BINDING_HEADER, CURRENT_BINDING_HEADER),
+                defaults()
+            )
+            .expect("binding")
+            .get(id)
+            .expect("binding")
+            .to_string(),
+            "Shift+F11"
+        );
     }
 
     #[test]

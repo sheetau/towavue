@@ -106,7 +106,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if self.overlay_toolbar {
             media.min.y += chrome::TITLE_HEIGHT;
         }
-        if self.edge_controls() && (self.fullscreen_controls_visible || self.thumbnail_view_open) {
+        if self.fullscreen_controls_visible {
             media.max.y -= chrome::STATUS_HEIGHT;
         }
         let enabled = !self.fullscreen

@@ -4951,7 +4951,7 @@ where
             )
         });
         let held = self.prepare_filmstrip();
-        let status_rect = if !self.edge_controls() {
+        let status_rect = if !self.overlay_status() {
             let rect = self.draw_status_bar(root, actions, &mut volume_targets);
             Some(rect)
         } else {
@@ -4959,7 +4959,7 @@ where
         };
         self.draw_timeline(root, actions);
         let mut media_bounds = root.available_rect_before_wrap();
-        if !self.edge_controls() {
+        if !self.overlay_status() {
             media_bounds.max.y =
                 chrome::lower_border_top(media_bounds.bottom(), context.pixels_per_point())
                     .max(media_bounds.top());
@@ -7067,12 +7067,10 @@ where
         volume_targets: &mut Vec<egui::Response>,
     ) {
         let screen = context.content_rect();
-        let eligible = self.edge_controls()
+        let eligible = self.overlay_status()
             && !self.modal_input_blocked()
             && !self.palette_open
-            && !self.thumbnail_view_open
-            && (!egui::Popup::is_any_open(context)
-                || self.fullscreen_controls_visible && self.gallery_active())
+            && !egui::Popup::is_any_open(context)
             && self.view_drag.is_none();
         let controls_have_focus = || {
             context
@@ -7127,18 +7125,15 @@ where
                 context.request_repaint_after(remaining);
             }
         }
-        self.fullscreen_controls_visible = (self.edge_controls()
+        self.fullscreen_controls_visible = (self.overlay_status()
             && (self.update_is_held()
                 || self.active_export.is_some() && self.export_error.is_none()))
             || (eligible
                 && focused
                 && (self.fullscreen_seek_until.is_some()
-                    || self.gallery_active()
-                        && (self.gallery_search_focused(context)
-                            || was_visible && egui::Popup::is_any_open(context))
                     || (!held && at_edge)
                     || (was_visible && held && !outside_press)));
-        if self.edge_controls()
+        if self.overlay_status()
             && !self.fullscreen_controls_visible
             && controls_have_focus()
             && let Some(id) = context.memory(egui::Memory::focused)
@@ -7497,9 +7492,7 @@ where
     }
 
     fn timeline_is_visible(&self) -> bool {
-        matches!(self.media_kind, Some(MediaKind::Audio | MediaKind::Video))
-            && self.timeline_open
-            && !self.edge_controls()
+        matches!(self.media_kind, Some(MediaKind::Audio | MediaKind::Video)) && self.timeline_open
     }
 
     fn draw_timeline(&mut self, root: &mut egui::Ui, actions: &mut Vec<UiAction>) {
@@ -9351,12 +9344,7 @@ where
                 self.thumbnail_worker.clear();
                 self.thumbnail_loading = None;
                 self.hover_thumbnail = None;
-                if self.edge_controls() {
-                    self.leave_edge_controls();
-                    self.timeline_open = true;
-                } else {
-                    self.timeline_open = !self.timeline_open;
-                }
+                self.timeline_open = !self.timeline_open;
                 if !self.visual_selection_enabled()
                     && let Some(context) = &self.ui_context
                 {
@@ -9942,7 +9930,6 @@ where
             );
             return false;
         }
-        self.leave_edge_controls();
         self.timeline_open = true;
         self.load_waveform();
         true
@@ -11909,6 +11896,7 @@ where
         let position = self.seek_to_target(target);
         if self.generation != previous
             && self.fullscreen
+            && self.overlay_status()
             && (!self.fullscreen_controls_visible || self.fullscreen_seek_until.is_some())
             && self.shows_fullscreen_seek_bar()
         {
@@ -13020,7 +13008,6 @@ where
                 "towavue: fullscreen background presentation failed: {error}"
             );
         }
-        self.expanded_media = false;
         self.fullscreen = enabled;
         self.surface_resize_pending = true;
         self.reset_edge_controls();
@@ -13039,13 +13026,21 @@ where
             }
         }
         let hint = localization::Text::FullscreenHint.in_language(language);
+        let exit_hint = localization::Text::FullscreenExitHint.in_language(language);
         if enabled {
-            self.set_status(hint.into());
+            self.set_status(
+                if self.overlay_status() {
+                    hint
+                } else {
+                    exit_hint
+                }
+                .into(),
+            );
         } else {
             if self
                 .status_message
                 .as_ref()
-                .is_some_and(|(text, _)| text == hint)
+                .is_some_and(|(text, _)| text == hint || text == exit_hint)
             {
                 self.status_message = None;
             }
@@ -13353,8 +13348,8 @@ where
             true
         } else if self.cancel_view_drag() || self.reference.cancel() {
             true
-        } else if self.edge_controls() {
-            self.leave_edge_controls();
+        } else if self.fullscreen {
+            self.set_fullscreen(false);
             true
         } else {
             false
@@ -14805,7 +14800,7 @@ where
             }
             self.viewing_cursor.activity();
         }
-        if (((self.edge_controls() || self.thumbnail_view_open)
+        if (((self.fullscreen || self.thumbnail_view_open)
             && !self
                 .ui_context
                 .as_ref()
@@ -16497,12 +16492,12 @@ mod tests {
                     if fullscreen && kind == MediaKind::Audio {
                         assert_eq!(
                             app.status_message.as_ref().expect("fullscreen hint").0,
-                            "Fullscreen — Bottom edge for controls · Escape/Enter to return"
+                            "Fullscreen — Escape/Enter to return"
                         );
                     }
                     app.timeline_open = false;
                     app.process_shortcut(stroke("T"));
-                    assert!(!app.fullscreen);
+                    assert_eq!(app.fullscreen, fullscreen);
                     assert!(app.timeline_open);
                     assert!(app.timeline_is_visible());
                     let context = fonts::test_context();
@@ -16526,7 +16521,7 @@ mod tests {
                             |ui| app.draw_ui(ui, &mut actions),
                         );
                         assert!(actions.is_empty());
-                        if !app.fullscreen && width == 960.0 {
+                        if width == 960.0 {
                             assert!(output.shapes.iter().any(|shape| matches!(&shape.shape,
                                 egui::Shape::Text(text) if text.galley.text() == "0:02:000 / 0:10:000")),
                                 "visible timeline clock includes milliseconds");
@@ -18772,8 +18767,9 @@ mod tests {
             app.timeline_open = was_open;
             app.dispatch(CommandId::ToggleFullscreen);
             app.dispatch(CommandId::ToggleTimeline);
-            assert!(!app.fullscreen);
-            assert!(app.timeline_open);
+            assert!(app.fullscreen);
+            assert_eq!(app.timeline_open, !was_open);
+            app.set_fullscreen(false);
         }
     }
 
@@ -22413,10 +22409,10 @@ mod tests {
     }
 
     #[test]
-    fn fullscreen_status_is_hover_only_for_every_media_kind() {
-        let Some(root) =
-            isolated_test_root("tests::fullscreen_status_is_hover_only_for_every_media_kind")
-        else {
+    fn fullscreen_status_overlays_visual_media_and_stays_visible_on_audio() {
+        let Some(root) = isolated_test_root(
+            "tests::fullscreen_status_overlays_visual_media_and_stays_visible_on_audio",
+        ) else {
             return;
         };
         for kind in [MediaKind::Image, MediaKind::Video, MediaKind::Audio] {
@@ -22448,7 +22444,11 @@ mod tests {
                 app.set_fullscreen(true);
                 assert_eq!(
                     app.status_notice().as_deref(),
-                    Some("Fullscreen — Bottom edge for controls · Escape/Enter to return")
+                    Some(if kind == MediaKind::Audio {
+                        "Fullscreen — Escape/Enter to return"
+                    } else {
+                        "Fullscreen — Bottom edge for controls · Escape/Enter to return"
+                    })
                 );
                 let context = fonts::test_context();
                 context.enable_accesskit();
@@ -22492,6 +22492,14 @@ mod tests {
                             .then(|| node.bounds().expect("timeline bounds"))
                     })
                 };
+                if kind == MediaKind::Audio {
+                    for _ in 0..3 {
+                        let tree = frame(&mut app, vec![], true);
+                        assert!(app.toolbar_visible() && status_control(&tree).is_some());
+                        assert!(!app.fullscreen_controls_visible);
+                    }
+                    continue;
+                }
                 for _ in 0..3 {
                     let tree = frame(&mut app, vec![], true);
                     assert!(
@@ -22540,7 +22548,10 @@ mod tests {
                     );
                 }
                 let before = frame(&mut app, vec![], true);
-                assert!(timeline(&before).is_none(), "fullscreen hides editing");
+                assert!(
+                    timeline(&before).is_none(),
+                    "no timeline until explicitly opened"
+                );
                 let edge = egui::pos2(600.0, 465.0);
                 let mut tree = frame(&mut app, vec![egui::Event::PointerMoved(edge)], true);
                 for _ in 0..3 {
@@ -22548,13 +22559,6 @@ mod tests {
                 }
                 let target = status_control(&tree).expect("hover reveals status");
                 assert!(app.fullscreen_controls_visible);
-                if kind == MediaKind::Audio {
-                    assert_eq!(
-                        timeline(&tree),
-                        timeline(&before),
-                        "hover cannot reveal editing without a live session"
-                    );
-                }
                 frame(
                     &mut app,
                     vec![egui::Event::AccessKitActionRequest(
@@ -27840,50 +27844,56 @@ mod tests {
                     app.seek_to(time(0));
                     assert!(app.fullscreen_seek_until.is_none(), "internal seek");
                     app.process_shortcut("Right".parse().expect("relative seek"));
-                    assert!(app.fullscreen_seek_until.is_some());
-                    let context = fonts::test_context();
-                    context.enable_accesskit();
-                    let draw = |app: &mut Application<_>| {
-                        let output = context.run_ui(
-                            egui::RawInput {
-                                focused: true,
-                                screen_rect: Some(egui::Rect::from_min_size(
-                                    egui::Pos2::ZERO,
-                                    egui::vec2(960.0, 576.0),
-                                )),
-                                ..Default::default()
-                            },
-                            |_| {
-                                app.draw_fullscreen_controls(
-                                    &context,
-                                    &mut Vec::new(),
-                                    &mut Vec::new(),
-                                );
-                            },
-                        );
-                        output
-                            .platform_output
-                            .accesskit_update
-                            .expect("controls")
-                            .nodes
-                            .iter()
-                            .any(|(_, node)| node.label() == Some("Playback position (seconds)"))
-                    };
-                    draw(&mut app);
-                    assert!(draw(&mut app), "seek shows compact progress for {kind:?}");
-                    let now = Instant::now();
-                    app.fullscreen_seek_until = Some(now + Duration::from_millis(100));
-                    app.process_shortcut("5".parse().expect("percentage seek"));
-                    let until = app.fullscreen_seek_until.expect("refreshed reveal");
-                    assert!(until >= now + FULLSCREEN_SEEK_DURATION);
-                    assert!(until <= Instant::now() + FULLSCREEN_SEEK_DURATION);
-                    app.fullscreen_seek_until = Some(Instant::now());
-                    assert!(!draw(&mut app));
-                    assert!(!app.fullscreen_controls_visible);
-                    app.fullscreen_controls_visible = true;
-                    app.dispatch(CommandId::SeekBackward);
-                    assert!(app.fullscreen_seek_until.is_none(), "hover keeps ownership");
-                    app.fullscreen_controls_visible = false;
+                    if kind == MediaKind::Audio {
+                        assert!(app.fullscreen_seek_until.is_none() && !app.overlay_status());
+                    } else {
+                        assert!(app.fullscreen_seek_until.is_some());
+                        let context = fonts::test_context();
+                        context.enable_accesskit();
+                        let draw = |app: &mut Application<_>| {
+                            let output = context.run_ui(
+                                egui::RawInput {
+                                    focused: true,
+                                    screen_rect: Some(egui::Rect::from_min_size(
+                                        egui::Pos2::ZERO,
+                                        egui::vec2(960.0, 576.0),
+                                    )),
+                                    ..Default::default()
+                                },
+                                |_| {
+                                    app.draw_fullscreen_controls(
+                                        &context,
+                                        &mut Vec::new(),
+                                        &mut Vec::new(),
+                                    );
+                                },
+                            );
+                            output
+                                .platform_output
+                                .accesskit_update
+                                .expect("controls")
+                                .nodes
+                                .iter()
+                                .any(|(_, node)| {
+                                    node.label() == Some("Playback position (seconds)")
+                                })
+                        };
+                        draw(&mut app);
+                        assert!(draw(&mut app), "seek shows compact progress for {kind:?}");
+                        let now = Instant::now();
+                        app.fullscreen_seek_until = Some(now + Duration::from_millis(100));
+                        app.process_shortcut("5".parse().expect("percentage seek"));
+                        let until = app.fullscreen_seek_until.expect("refreshed reveal");
+                        assert!(until >= now + FULLSCREEN_SEEK_DURATION);
+                        assert!(until <= Instant::now() + FULLSCREEN_SEEK_DURATION);
+                        app.fullscreen_seek_until = Some(Instant::now());
+                        assert!(!draw(&mut app));
+                        assert!(!app.fullscreen_controls_visible);
+                        app.fullscreen_controls_visible = true;
+                        app.dispatch(CommandId::SeekBackward);
+                        assert!(app.fullscreen_seek_until.is_none(), "hover keeps ownership");
+                        app.fullscreen_controls_visible = false;
+                    }
                     app.fullscreen = false;
                     app.dispatch(CommandId::SeekBackward);
                     assert!(app.fullscreen_seek_until.is_none(), "windowed");
@@ -28240,7 +28250,7 @@ mod tests {
         );
         app.fullscreen = true;
         app.push_edit(start);
-        assert!(!app.fullscreen);
+        assert!(app.fullscreen);
         assert!(app.timeline_open);
         assert_eq!(app.state, PlaybackState::Paused);
         assert_eq!(app.pending_time, Some(time(2)));

@@ -419,7 +419,9 @@ fn run_session_trial(audio: bool, test: &str) {
                     .expect("renderer")
                     .resize_surface(480, 300)
                     .expect("size the fullscreen transition surface");
-                for (timeline, fullscreen) in [(false, false), (true, false), (true, true)] {
+                for (timeline, fullscreen) in
+                    [(false, false), (false, true), (true, false), (true, true)]
+                {
                     app.timeline_open = timeline;
                     app.fullscreen = fullscreen;
                     app.seek_to(time(400));
@@ -449,11 +451,7 @@ fn run_session_trial(audio: bool, test: &str) {
                     body_frame(&mut app, &context, ui_time, vec![]);
                     body_frame(&mut app, &context, ui_time + 0.1, vec![body_button(true)]);
                     body_frame(&mut app, &context, ui_time + 0.51, vec![]);
-                    assert_eq!(
-                        app.held_speed.is_some(),
-                        !timeline || fullscreen,
-                        "viewing surface only"
-                    );
+                    assert_eq!(app.held_speed.is_some(), !timeline, "viewing surface only");
                     body_frame(&mut app, &context, ui_time + 0.7, vec![body_button(false)]);
                     assert!(app.held_speed.is_none());
                     assert_eq!(app.playback_rate(), 1.25);
@@ -467,7 +465,7 @@ fn run_session_trial(audio: bool, test: &str) {
                             ui_time,
                             vec![egui::Event::PointerMoved(point)],
                         );
-                        let viewing = !timeline || fullscreen;
+                        let viewing = !timeline;
                         if viewing {
                             assert_eq!(cursor, egui::CursorIcon::PointingHand);
                             if point.y == 1.0 {

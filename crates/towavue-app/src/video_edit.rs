@@ -64,7 +64,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     pub(super) fn video_edit_is_current(&self, snapshot: &VideoEditSnapshot) -> bool {
         self.media_kind == Some(MediaKind::Video)
             && self.timeline_open
-            && !self.edge_controls()
             && self.tabs.active().is_some_and(|tab| tab.id == snapshot.tab)
             && self.path.as_ref() == Some(&snapshot.path)
             && self.media_generation == snapshot.media_generation

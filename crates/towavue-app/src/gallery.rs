@@ -458,6 +458,23 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         let pins = self.pinned_folders();
         let counts = &mut self.gallery_listing.counts;
         counts.update(&self.gallery_listing.available, &self.gallery_search);
+        let notice = notice.or_else(|| {
+            if counts.values[0] != 0 {
+                return None;
+            }
+            let message = if self.gallery_listing.available.is_empty() {
+                if !counts.folder {
+                    Text::GalleryDrop
+                } else if self.gallery_folder.generation.is_some() {
+                    Text::LoadingFolderOrderNotice
+                } else {
+                    Text::NoMatchingFiles
+                }
+            } else {
+                counts.query_error.unwrap_or(Text::NoMatchingFiles)
+            };
+            Some(message.in_language(language).to_owned())
+        });
         let selection = crate::browser_controls::gallery_status(
             ui,
             id,
@@ -465,13 +482,7 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
             (&pins, self.gallery_folder.path.as_deref()),
             &mut self.gallery_search,
             &mut self.gallery_filter,
-            egui::RichText::new(notice.clone().unwrap_or(date))
-                .size(crate::chrome::TEXT_MD)
-                .color(if notice.is_some() {
-                    crate::chrome::FOREGROUND
-                } else {
-                    crate::chrome::MUTED
-                }),
+            (&date, notice.as_deref()),
         );
         use crate::browser_controls::GalleryFolderAction;
         match selection {
@@ -618,30 +629,6 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
                                 *old_today = today;
                                 *filter_valid = true;
                                 *revision = revision.wrapping_add(1);
-                            }
-                            if !history && available.is_empty() {
-                                let message = if self.gallery_folder.generation.is_some() {
-                                    Text::LoadingFolderOrderNotice
-                                } else {
-                                    Text::NoMatchingFiles
-                                };
-                                ui.add(
-                                    egui::Label::new(
-                                        egui::RichText::new(crate::localization::text(
-                                            ui.ctx(),
-                                            message,
-                                        ))
-                                        .color(crate::chrome::MUTED),
-                                    )
-                                    .wrap(),
-                                );
-                            } else if !available.is_empty() && filtered.is_empty() {
-                                let expression = towavue_core::FileQuery::new(query, today);
-                                ui.label(crate::localization::text(
-                                    ui.ctx(),
-                                    crate::browser_controls::query_error(&expression, history)
-                                        .unwrap_or(Text::NoMatchingFiles),
-                                ));
                             }
                             let mut grid = self.thumbnail_view.show_recent_with_policy(
                                 ui,
@@ -919,9 +906,20 @@ mod tests {
         assert_eq!(app.gallery_folder.path.as_ref(), Some(&folder));
         let pending = frame(&mut app, window, vec![]);
         let has = |output: &egui::FullOutput, message: Text| {
-            output.shapes.iter().any(|shape| {
-                matches!(&shape.shape, egui::Shape::Text(t) if t.galley.text() == message.in_language(Language::English))
-            })
+            let mut found = false;
+            for shape in &output.shapes {
+                if let egui::Shape::Text(t) = &shape.shape
+                    && t.galley.text() == message.in_language(Language::English)
+                {
+                    assert!(
+                        t.pos.y >= window.y - 30.,
+                        "Gallery notices belong in the status bar"
+                    );
+                    assert!(!found, "only one copy of the notice");
+                    found = true;
+                }
+            }
+            found
         };
         assert!(has(&pending, Text::LoadingFolderOrderNotice));
         assert!(!has(&pending, Text::NoMatchingFiles));

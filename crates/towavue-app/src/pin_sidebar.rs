@@ -11,10 +11,13 @@ use crate::{
 };
 
 const GAP: f32 = 10.;
+const EDGE: f32 = 8.;
 const PAD: f32 = chrome::ITEM_PADDING as f32;
 
 pub(super) fn bounds(viewport: Rect) -> Option<Rect> {
-    let mut rail = viewport.shrink(8.);
+    // Vertical padding scrolls with the labels. Clip only at the viewport edges.
+    let mut rail = viewport;
+    rail.min.x += EDGE;
     rail.max.x = rail.left() + crate::gallery_rail::WIDTH;
     (rail.is_positive()
         && crate::thumbnail_view::gallery_minimum_inset(viewport.width())
@@ -61,7 +64,7 @@ impl Sidebar {
         }
         self.density = density;
         self.pins = pins;
-        let mut top = 0.;
+        let mut top = EDGE;
         self.labels = std::iter::once(gallery)
             .chain(
                 self.pins
@@ -85,7 +88,7 @@ impl Sidebar {
         id: egui::Id,
         blocked: bool,
     ) -> egui::Response {
-        let maximum = self.labels.last().map_or(0., |label| label.bottom) - bounds.height();
+        let maximum = self.labels.last().map_or(0., |label| label.bottom + EDGE) - bounds.height();
         if maximum <= 0. {
             self.offset = 0.;
             self.gesture = None;
@@ -214,6 +217,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                 let labels = (enabled && !pins.is_empty()).then(|| self.original_labels());
                 let background = enabled.then(|| self.background_menu()).flatten();
                 let owner = self.thumbnail_view.menu_owner;
+                let accepts_drop =
+                    enabled && !tab && !self.gallery_view_active() && !self.reference_active();
                 let scope = Scope::Pin { tab };
                 let state = &mut self.pin_sidebar;
                 state.measure(ui, pins);
@@ -252,12 +257,21 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                             label.name.clone(),
                         )
                     });
+                    let hovered = !blocked && card.hovered();
+                    if hovered && !response.dragged() {
+                        ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let menu_open = blocked
+                        && egui::Popup::is_id_open(ctx, egui::Popup::default_response_id(&card));
+                    let drag_target = accepts_drop
+                        && !blocked
+                        && path.is_some_and(|path| crate::file_drop::transfer::pin(&card, path));
                     paint(
                         ui,
                         rect,
                         &label.name,
                         selected.as_ref() == path,
-                        !blocked && card.hovered(),
+                        hovered || menu_open || drag_target,
                     );
                     excluded.push(rect);
                     if let (Some(path), Some(labels)) = (path, labels.as_ref())
@@ -327,16 +341,20 @@ mod tests {
             let viewport = Rect::from_min_size(pos2(0., 25.), vec2(480., 400.));
             let rail = bounds(viewport).expect("rail");
             assert_eq!(rail.width(), 20.);
-            assert_eq!(rail.min, pos2(8., 33.));
-            assert_eq!(rail.bottom(), 417.);
+            assert_eq!(rail.min, pos2(8., 25.));
+            assert_eq!(rail.bottom(), 425.);
             let pins = Arc::new(vec![PathBuf::from("Short"), PathBuf::from("Long folder")]);
             let output = ctx.run_ui(egui::RawInput::default(), |ui| {
                 state.measure(ui, pins.clone());
                 assert_eq!(state.labels[1].top - state.labels[0].bottom, GAP);
                 let mut short = rail;
                 short.max.y = short.top() + 20.;
+                state.offset = f32::MAX;
                 state.scroll(ui, short, ui.id().with(1), false);
                 assert!(state.gesture.is_some());
+                assert_eq!(state.labels[0].top, 8.);
+                let last = state.labels.last().expect("last label");
+                assert!((short.height() - (last.bottom - state.offset) - 8.).abs() < 0.001);
                 state.offset = 10.;
                 state.scroll(ui, rail, ui.id().with(2), false);
                 assert!(state.gesture.is_none());
@@ -490,6 +508,23 @@ mod tests {
             frame(&mut app, size, vec![]);
         }
         let pos = center(&frame(&mut app, size, vec![]), "album-0");
+        let hovered = frame(&mut app, size, vec![egui::Event::PointerMoved(pos)]);
+        assert_eq!(
+            hovered.platform_output.cursor_icon,
+            egui::CursorIcon::PointingHand
+        );
+        let rail = hovered
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.angle < 0. && t.galley.text() == "Gallery" => {
+                    Some((s.clip_rect, t))
+                }
+                _ => None,
+            })
+            .expect("Gallery rail");
+        // The title begins after eight points of scrollable space and seven of padding.
+        assert!((rail.1.pos.y - rail.1.galley.size().x - rail.0.top() - 15.).abs() < 0.01);
         frame(
             &mut app,
             size,
@@ -557,6 +592,7 @@ mod tests {
         }
         let folder = root.join("sub-3");
         std::fs::create_dir(&folder).expect("directory");
+        std::fs::create_dir(root.join("sub-4")).expect("inactive folder");
         let path = folder.join("file.bmp");
         crate::tab_transfer::tests::bitmap(&path);
         app.pin_sidebar.offset = 130.;
@@ -582,7 +618,7 @@ mod tests {
         assert_eq!(app.path, Some(path));
         assert!(app.thumbnail_view_open && !app.gallery_view_active());
         assert_eq!(app.pin_sidebar.offset, 130.);
-        let pos = center(&frame(&mut app, size, vec![]), "sub-3");
+        let pos = center(&frame(&mut app, size, vec![]), "sub-4");
         for pressed in [true, false] {
             frame(
                 &mut app,
@@ -591,7 +627,19 @@ mod tests {
             );
         }
         frame(&mut app, size, vec![]);
-        let output = frame(&mut app, size, vec![]);
+        let output = frame(
+            &mut app,
+            size,
+            vec![egui::Event::PointerMoved(pos2(750., 300.))],
+        );
+        assert!(
+            output
+                .shapes
+                .iter()
+                .any(|s| matches!(&s.shape, egui::Shape::Text(t)
+            if t.galley.text()=="sub-4" && t.angle<0. && t.fallback_color==chrome::MUTED)),
+            "the context menu keeps its inactive pin highlighted"
+        );
         use crate::localization::{Language, Text};
         for action in [
             Text::ThumbnailOpen,

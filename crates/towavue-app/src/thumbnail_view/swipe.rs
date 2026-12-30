@@ -53,6 +53,56 @@ impl Held {
     }
 }
 
+// Store signed scroll travel, not pointer velocity. Fit the deceleration to
+// the available distance at release, rather than cutting off a fast coast
+// at the edge. Short tails still get several frames of visible easing.
+#[derive(Clone, Copy)]
+struct Coast {
+    start: f64,
+    initial: f32,
+    distance: f32,
+    duration: f32,
+}
+
+impl Coast {
+    fn new(start: f64, initial: f32, speed: f32, maximum: f32) -> Self {
+        let duration = speed.abs() / DECELERATION;
+        let mut coast = Self {
+            start,
+            initial,
+            distance: -0.5 * speed * duration,
+            duration,
+        };
+        if maximum.is_finite() {
+            coast.limit(if speed > 0. {
+                initial
+            } else {
+                maximum - initial
+            });
+        }
+        coast
+    }
+
+    fn limit(&mut self, available: f32) {
+        if available < self.distance.abs() {
+            self.distance = available.max(0.).copysign(self.distance);
+            self.duration = (2. * self.distance.abs() / DECELERATION).sqrt().max(0.12);
+        }
+    }
+
+    fn progress(self, now: f64) -> f32 {
+        ((now - self.start) as f32 / self.duration).clamp(0., 1.)
+    }
+
+    fn position(self, progress: f32) -> f32 {
+        self.initial + self.distance * (progress * (2. - progress))
+    }
+
+    fn pointer_speed(self, now: f64) -> f32 {
+        -2. * self.distance / self.duration * (1. - self.progress(now))
+    }
+}
+
 #[derive(Clone, Default)]
 pub(crate) struct State {
     scope: Option<Scope>,
@@ -60,7 +110,7 @@ pub(crate) struct State {
     press_origin: Option<egui::Pos2>,
     pub(crate) exclusions: Vec<Rect>,
     pointer: Option<Held>,
-    coast: Option<(f64, f32, f32)>,
+    coast: Option<Coast>,
     carry: Option<(f64, f32)>,
 }
 
@@ -141,10 +191,20 @@ impl State {
         // card. Keep inertia relative too when a decoded card changes size.
         let mut offset = 0.0;
         self.update_axis(response, scope, axis, &mut offset, f32::INFINITY, reset);
-        if let Some((_, _, initial)) = &mut self.coast {
-            *initial -= offset;
+        if let Some(coast) = &mut self.coast {
+            coast.initial -= offset;
         }
         offset
+    }
+
+    // A strip only knows the remaining variable-pitch distance after applying
+    // the final held delta. Resolve it once, before the first coast step.
+    pub(crate) fn limit_strip_coast(&mut self, ctx: &Context, available: impl FnOnce(f32) -> f32) {
+        if let Some(coast) = &mut self.coast
+            && coast.start == ctx.input(|i| i.time)
+        {
+            coast.limit(available(coast.distance));
+        }
     }
 
     pub(crate) fn update_vertical(
@@ -240,8 +300,8 @@ impl State {
         // A press brakes immediately. Only a new background swipe may reuse the
         // remaining speed, and only if it releases promptly in the same direction.
         if pointer.any_pressed() {
-            self.carry = self.coast.take().and_then(|(started, speed, _)| {
-                let remaining = remaining_speed(speed, time - started);
+            self.carry = self.coast.take().and_then(|coast| {
+                let remaining = coast.pointer_speed(time);
                 (press.is_some() && origin.is_some() && remaining.abs() >= MIN_SPEED)
                     .then_some((time, remaining))
             });
@@ -310,7 +370,8 @@ impl State {
             );
             if released {
                 let velocity = self.release_speed(time, speed);
-                self.coast = (velocity.abs() >= MIN_SPEED).then_some((time, velocity, *offset));
+                self.coast = (velocity.abs() >= MIN_SPEED)
+                    .then(|| Coast::new(time, *offset, velocity, maximum));
             }
             self.pointer = (pointer.primary_down() && !released).then_some(held);
             if response.dragged() {
@@ -320,14 +381,14 @@ impl State {
             self.pointer = None;
             self.carry = None;
         }
-        if let Some((started, speed, initial)) = self.coast {
-            let duration = f64::from(speed.abs() / DECELERATION);
-            let elapsed = (time - started).clamp(0.0, duration);
-            // Constant deceleration gives faster flicks more time and distance.
-            // Integrate from release time so repaint frequency cannot alter travel.
-            let travel = speed * (elapsed - elapsed * elapsed / (2.0 * duration)) as f32;
-            *offset = (initial - travel).clamp(minimum, maximum);
-            if elapsed >= duration || *offset <= minimum || *offset >= maximum {
+        if let Some(coast) = self.coast {
+            let progress = coast.progress(time);
+            *offset = coast.position(progress).clamp(minimum, maximum);
+            if progress >= 1.
+                || coast.distance == 0.
+                || (*offset <= minimum && coast.distance < 0.)
+                || (*offset >= maximum && coast.distance > 0.)
+            {
                 self.coast = None;
             } else {
                 context.request_repaint();
@@ -356,4 +417,34 @@ impl State {
 
 fn remaining_speed(speed: f32, elapsed: f64) -> f32 {
     speed.signum() * (speed.abs() - DECELERATION * elapsed.max(0.0) as f32).max(0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn short_coasts_ease_to_both_edges_without_changing_unbounded_motion() {
+        for (initial, speed, end) in [(0., -4000., 12.), (12., 4000., 0.)] {
+            let bounded = Coast::new(0., initial, speed, 12.);
+            let mut strip = Coast::new(0., initial, speed, f32::INFINITY);
+            strip.limit(12.);
+            for coast in [bounded, strip] {
+                let at = |t| coast.position(coast.progress(t));
+                assert_eq!(at(0.), initial);
+                assert_eq!(at(0.15), end);
+                let mut step = f32::INFINITY;
+                for frame in 1..=7 {
+                    let next = (at(frame as f64 / 60.) - at((frame - 1) as f64 / 60.)).abs();
+                    assert!(next > 0. && next < step);
+                    step = next;
+                }
+                assert_eq!(coast.pointer_speed(0.15), 0.);
+            }
+        }
+        let free = Coast::new(0., 100., -2000., 5000.);
+        assert_eq!(free.position(free.progress(0.25)), 475.);
+        assert_eq!(free.pointer_speed(0.25), -1000.);
+        assert_eq!(free.position(free.progress(1.)), 600.);
+    }
 }

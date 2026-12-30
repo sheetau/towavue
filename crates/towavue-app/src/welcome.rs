@@ -250,15 +250,6 @@ pub fn show(
                 ui.set_clip_rect(ui.clip_rect().intersect(body));
                 let months = recent(ui, query, *filter, &mut swipe.gesture.exclusions);
                 swipe.gesture.exclusions.push(rail);
-                if !counts.folder && paths.is_empty() {
-                    ui.add(
-                        egui::Label::new(
-                            egui::RichText::new(localization::text(ui.ctx(), Text::GalleryDrop))
-                                .color(chrome::MUTED),
-                        )
-                        .wrap(),
-                    );
-                }
                 ui.add_space(16.0);
                 months
             },
@@ -316,7 +307,7 @@ mod tests {
                                         (&[], None),
                                         &mut query,
                                         &mut filter,
-                                        egui::RichText::new("Date unknown"),
+                                        ("Date unknown", None),
                                     );
                                 });
                         },

@@ -15496,7 +15496,7 @@ mod tests {
                                     (&[], None),
                                     &mut String::new(),
                                     &mut None,
-                                    egui::RichText::new(""),
+                                    ("", None),
                                 );
                             });
                     },

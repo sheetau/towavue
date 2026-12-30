@@ -33,6 +33,7 @@ struct Destination {
     generation: u64,
     bounds: egui::Rect,
     folder: PathBuf,
+    pinned: bool,
     copy: bool,
     scale: f32,
 }
@@ -41,7 +42,11 @@ struct Destination {
 enum Hit {
     Tab(TabId),
     Menu(egui::Id),
-    Folder(PathBuf, egui::Rect),
+    Folder {
+        path: PathBuf,
+        bounds: egui::Rect,
+        pinned: bool,
+    },
 }
 
 fn key() -> egui::Id {
@@ -74,13 +79,28 @@ pub(crate) fn over(response: &egui::Response) -> bool {
 }
 
 pub(crate) fn crumb(response: &egui::Response, folder: &Path) {
-    if over(response) {
-        record(
-            &response.ctx,
-            Hit::Folder(folder.to_owned(), response.interact_rect),
-        );
+    if folder_target(response, folder, false) {
         response.ctx.highlight_widget(response.id);
     }
+}
+
+pub(crate) fn pin(response: &egui::Response, folder: &Path) -> bool {
+    folder_target(response, folder, true)
+}
+
+fn folder_target(response: &egui::Response, folder: &Path, pinned: bool) -> bool {
+    if !over(response) {
+        return false;
+    }
+    record(
+        &response.ctx,
+        Hit::Folder {
+            path: folder.to_owned(),
+            bounds: response.interact_rect,
+            pinned,
+        },
+    );
+    true
 }
 
 pub(crate) fn arrow(response: &egui::Response) -> bool {
@@ -304,7 +324,14 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && !snapshot.is_image_selection()
             && self.path.as_deref().and_then(Path::parent) == Some(snapshot.folder_path.as_path())
         {
-            record(ctx, Hit::Folder(snapshot.folder_path.clone(), body));
+            record(
+                ctx,
+                Hit::Folder {
+                    path: snapshot.folder_path.clone(),
+                    bounds: body,
+                    pinned: false,
+                },
+            );
         }
     }
 
@@ -368,7 +395,11 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         if let Some(native) = &self.native_file_drop {
             let copy = native.drag_control();
-            if let Some(Hit::Folder(folder, bounds)) = hit
+            if let Some(Hit::Folder {
+                path: folder,
+                bounds,
+                pinned,
+            }) = hit
                 && !self.reference_active()
                 && !self.gallery_view_active()
                 && let Some(tab) = self.tabs.active_id()
@@ -390,6 +421,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     generation: self.media_generation,
                     bounds,
                     folder,
+                    pinned,
                     copy,
                     scale: ctx.pixels_per_point(),
                 });
@@ -521,6 +553,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             && self.tabs.active_id() == Some(dest.tab)
             && self.media_generation == dest.generation
             && self.thumbnail_view_open
+            && (!dest.pinned
+                || (!self.gallery_view_active() && self.pinned_folders().contains(&dest.folder)))
             && copy == dest.copy
             && !self.modal_input_blocked()
             && !self.palette_open
@@ -743,6 +777,50 @@ mod tests {
         assert_eq!(app.tabs.active_id(), Some(board));
         assert!(app.thumbnail_view_open && !app.gallery_view_active());
         assert!(source.is_file());
+    }
+
+    #[test]
+    fn folder_pin_drop_uses_only_visible_label_bounds_and_excludes_gallery() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "file_drop::transfer::tests::folder_pin_drop_uses_only_visible_label_bounds_and_excludes_gallery",
+        ) else {
+            return;
+        };
+        let mut app = Application::new(None, |_| {}).expect("app");
+        let file = root.join("source.png");
+        app.tabs.open_new(file.clone(), MediaKind::Image);
+        app.path = Some(file);
+        app.media_kind = Some(MediaKind::Image);
+        app.thumbnail_view_open = true;
+        let folder = root.join("destination");
+        app.set_folder_pin(folder.clone(), true);
+        let ctx = fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let rail = egui::Rect::from_min_size(pos2(8., 30.), egui::vec2(20., 120.));
+        let frame = |app: &mut Application<_>, y| {
+            ctx.data_mut(|d| {
+                d.remove::<Hit>(key());
+                d.insert_temp(key(), pos2(18., y));
+            });
+            let _ = ctx.run_ui(egui::RawInput::default(), |_| {
+                app.draw_pins(&ctx, rail, false, true, &mut Vec::new());
+            });
+            ctx.data(|d| d.get_temp::<Hit>(key()))
+        };
+        for _ in 0..3 {
+            frame(&mut app, 50.);
+        }
+        assert!(
+            frame(&mut app, 50.).is_none(),
+            "Gallery is not a folder target"
+        );
+        assert!(
+            matches!(frame(&mut app,130.),Some(Hit::Folder{path,bounds,pinned:true})
+            if path==folder && bounds.bottom()<=rail.bottom())
+        );
+        assert!(frame(&mut app, 152.).is_none());
+        app.thumbnail_header.set_gallery(true);
+        assert!(frame(&mut app, 130.).is_none());
     }
 
     #[test]

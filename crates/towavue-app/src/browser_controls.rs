@@ -54,6 +54,7 @@ pub(super) struct Counts {
     query: String,
     valid: bool,
     pub folder: bool,
+    pub query_error: Option<crate::localization::Text>,
     dates: std::collections::BTreeMap<PathBuf, towavue_core::SearchDate>,
     today: Option<towavue_core::SearchDate>,
     pub values: [usize; 4],
@@ -84,6 +85,7 @@ impl Counts {
         }
         self.today = today;
         let expression = towavue_core::FileQuery::new(query, today);
+        self.query_error = query_error(&expression, !self.folder);
         self.values = [0; 4];
         for path in paths {
             let matches = if self.folder {
@@ -569,7 +571,7 @@ pub(super) fn gallery_status(
     (folders, folder): (&[PathBuf], Option<&std::path::Path>),
     query: &mut String,
     filter: &mut Option<MediaKind>,
-    summary: egui::RichText,
+    (summary, notice): (&str, Option<&str>),
 ) -> Option<GalleryFolderAction> {
     use crate::localization::Text;
     let language = crate::localization::language(ui.ctx());
@@ -588,15 +590,27 @@ pub(super) fn gallery_status(
         rect.min,
         egui::pos2((filters.left() - 2.0).max(rect.left()), rect.bottom()),
     );
-    crate::browser_controls::search(
+    // Keep messages next to the editor during a search, never over the media.
+    let editor = if notice.is_some() {
+        let controls = 26. + f32::from(crate::chrome::PADDING) + 24.;
+        let width = (search.width() - 150.).clamp(controls + SEARCH_MIN, controls + SEARCH_MAX);
+        search.with_max_x((search.left() + width).min(search.right()))
+    } else {
+        search
+    };
+    if crate::browser_controls::search(
         ui,
-        search,
+        editor,
         id,
         Text::GallerySearch.in_language(language),
         query,
-    );
+    ) {
+        ui.ctx().request_discard("Refresh Gallery search status");
+    }
     let mut choice = None;
-    if !crate::browser_controls::search_active(ui, id, query) {
+    let label = if crate::browser_controls::search_active(ui, id, query) {
+        search.with_min_x((editor.right() + 2.).min(search.right()))
+    } else {
         let gallery = Text::Gallery.in_language(language);
         let title = crate::gallery::title(folder, language);
         let width = ui
@@ -697,8 +711,22 @@ pub(super) fn gallery_status(
                     }
                 });
         }
-        let label = area.with_min_x((button.right() + 2.0).min(area.right()));
-        crate::status_bar::item_at(ui, label, summary, false);
+        area.with_min_x((button.right() + 2.0).min(area.right()))
+    };
+    if label.width() > 2. * crate::chrome::TAB_PADDING {
+        let color = if notice.is_some() {
+            crate::chrome::FOREGROUND
+        } else {
+            crate::chrome::MUTED
+        };
+        crate::status_bar::item_at(
+            ui,
+            label,
+            egui::RichText::new(notice.unwrap_or(summary))
+                .size(crate::chrome::TEXT_MD)
+                .color(color),
+            false,
+        );
     }
     crate::browser_controls::filters(ui, filters, counts, filter);
     choice

@@ -381,6 +381,27 @@ impl Filmstrip {
             self.anchor = next;
             width = adjacent;
         }
+        self.swipe.limit_strip_coast(ctx, |travel| {
+            // Only measure cards within reach of this flick, starting at the
+            // current anchor. The first and last centers are the scroll limits.
+            let direction = if travel > 0. { 1 } else { -1 };
+            let mut remaining = -self.shift * travel.signum();
+            let mut index = self.anchor;
+            let mut previous = width;
+            while remaining < travel.abs() {
+                let Some(next) = index
+                    .checked_add_signed(direction)
+                    .filter(|&i| i < self.indices.len())
+                else {
+                    break;
+                };
+                let adjacent = length(next);
+                remaining += (previous + adjacent) * 0.5 + GAP;
+                previous = adjacent;
+                index = next;
+            }
+            remaining
+        });
         let center = band.strip.center()[band.axis] - self.shift;
         let mut cards = vec![(self.anchor, band.rect(center, width))];
         for direction in [-1isize, 1] {

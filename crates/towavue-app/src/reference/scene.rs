@@ -270,6 +270,7 @@ pub(super) struct Scene {
     pub camera: Camera,
     pub previous: Option<Camera>,
     pub revision: u64,
+    pub canvas_epoch: u64,
     saved: Vec<SavedLayer>,
     pub matches_saved: bool,
     serial: u64,
@@ -552,6 +553,7 @@ impl Scene {
     }
 
     fn apply_canvas(&mut self, change: Orientation, pivot: Pos2) {
+        self.canvas_epoch = self.canvas_epoch.wrapping_add(1);
         self.orientation = self.orientation.then(change);
         let pivot = if pivot.is_finite() {
             pivot

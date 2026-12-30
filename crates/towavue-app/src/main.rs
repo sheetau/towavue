@@ -6083,6 +6083,7 @@ where
             .filter(|_| self.accepts_tab_drop())
             .or_else(|| self.file_insertion_pointer(root.ctx()));
         let mut preview_target = None;
+        let mut reference_hovered = false;
         let mut image_preparation_target = None;
         let mut playback_preparation_target = None;
         let preview_allowed = !self.modal_input_blocked()
@@ -6463,6 +6464,38 @@ where
                                             })
                                         {
                                             actions.push(UiAction::TabCommand(id, command, focus));
+                                        }
+                                        if preview_allowed && self.tabs.is_reference(id) {
+                                            let mut response = response.clone();
+                                            response.rect = rect;
+                                            response.interact_rect = rect.intersect(ui.clip_rect());
+                                            media_preview::Preview::tab(&response).show(|ui| {
+                                                let board = if self.reference_id == Some(id) {
+                                                    Some(&self.reference)
+                                                } else {
+                                                    self.parked_references.get(&id)
+                                                };
+                                                if let Some(board) = board {
+                                                    reference_hovered = true;
+                                                    self.tab_preview.draw_reference(
+                                                        ui,
+                                                        board,
+                                                        (id, self.graphics_epoch),
+                                                        &self.notify,
+                                                    );
+                                                }
+                                                media_preview::caption(ui, |ui| {
+                                                    let text = hover_help::filename(
+                                                        ui,
+                                                        title,
+                                                        ui.available_width(),
+                                                    );
+                                                    ui.add(
+                                                        egui::Label::new(text)
+                                                            .show_tooltip_when_elided(false),
+                                                    );
+                                                });
+                                            });
                                         }
                                         continue;
                                     }
@@ -7053,6 +7086,9 @@ where
         self.prepare_image_tab(image_preparation_target);
         if let Some(tab) = playback_preparation_target {
             self.prepare_playback_tab(tab);
+        }
+        if reference_hovered {
+            return;
         }
         let input = preview_target
             .as_ref()

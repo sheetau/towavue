@@ -161,6 +161,7 @@ struct LastPosition {
 
 pub struct TabPreview {
     worker: LatestTask,
+    reference: crate::reference::Card,
     generation: u64,
     target: Option<Target>,
     texture: Option<Result<TextureHandle, String>>,
@@ -178,6 +179,7 @@ impl TabPreview {
     pub fn new() -> std::io::Result<Self> {
         Ok(Self {
             worker: LatestTask::new("towavue-tab-preview")?,
+            reference: Default::default(),
             generation: 0,
             target: None,
             texture: None,
@@ -258,7 +260,23 @@ impl TabPreview {
         Some(target)
     }
 
+    pub fn draw_reference<N: Fn(crate::AppEvent) + Send + Sync + 'static>(
+        &mut self,
+        ui: &mut egui::Ui,
+        board: &crate::reference::Board,
+        identity: (TabId, u64),
+        notify: &Arc<N>,
+    ) {
+        if self.target.is_some() {
+            self.clear();
+        }
+        self.input_path = None;
+        self.reference
+            .draw(ui, board, identity, &self.worker, notify);
+    }
+
     pub fn clear(&mut self) {
+        self.reference.cancel(&self.worker);
         if self.target.take().is_some() {
             self.worker.clear();
             self.generation = self.generation.wrapping_add(1);
@@ -288,6 +306,7 @@ impl TabPreview {
     ) where
         N: Fn(crate::AppEvent) + Send + Sync + 'static,
     {
+        self.reference.cancel(&self.worker);
         if self.input_path.as_deref()
             != input
                 .as_ref()

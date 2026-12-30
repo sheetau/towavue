@@ -520,7 +520,7 @@ enum AppEvent {
         Option<towavue_runtime_windows::VideoResumeSource>,
     ),
     ThumbnailViewReady,
-    PinPreviewReady,
+    PinCountsReady,
     PickerPreviewReady,
     PlaylistDuration(playlist::DurationRequest, u64, Option<Duration>),
     StatusFileDetails(u64, Option<towavue_runtime_windows::FileDetails>),
@@ -3917,7 +3917,7 @@ where
                 self.finish_audio_folder_loads();
                 self.finish_image_tab_preparation();
             }
-            AppEvent::PinPreviewReady => self.request_redraw(),
+            AppEvent::PinCountsReady => self.request_redraw(),
             AppEvent::ThumbnailViewReady => {
                 if let Some(context) = self.ui_context.clone() {
                     let changed = self.thumbnail_view.finish(&context);
@@ -5022,7 +5022,7 @@ where
         {
             self.prepare_thumbnail_view(&context);
         }
-        self.finish_pins(&context);
+        self.pin_sidebar.finish_frame();
         if self.save_picker.is_some() {
             self.draw_save_picker(&context, unsplit_bounds.top(), actions);
         } else if self.palette_open && !modal_blocked {

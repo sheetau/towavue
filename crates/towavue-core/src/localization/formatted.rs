@@ -155,6 +155,37 @@ fn conflict_labels_distinguish_total_files_from_name_matches() {
     assert_eq!(many.replace, "Replace the files in the destination");
 }
 
+pub fn pin_media_counts(
+    language: Language,
+    images: usize,
+    videos: usize,
+    audio: usize,
+) -> [String; 3] {
+    let counted = |n, one, many| format!("{n} {}", if n == 1 { one } else { many });
+    match language {
+        Language::English => [
+            counted(images, "image", "images"),
+            counted(videos, "video", "videos"),
+            counted(audio, "audio file", "audio files"),
+        ],
+        Language::Japanese => [
+            format!("画像 {images} 件"),
+            format!("動画 {videos} 件"),
+            format!("音声 {audio} 件"),
+        ],
+        Language::Russian => [
+            format!("{images} фото"),
+            format!("{videos} видео"),
+            format!("{audio} аудио"),
+        ],
+        Language::Spanish => [
+            counted(images, "imagen", "imágenes"),
+            counted(videos, "video", "videos"),
+            counted(audio, "audio", "audios"),
+        ],
+    }
+}
+
 pub fn calendar_day(language: Language, name: &str, year: u16, month: u16, day: u16) -> String {
     match language {
         Language::English => format!("{name} {day}, {year}"),

@@ -1,25 +1,22 @@
 //! A separate vertical viewport shared by the two browser sources and Gallery.
-mod stack;
-
-use egui::{Context, Rect, Vec2, pos2, vec2};
-use std::collections::VecDeque;
+use egui::{Rect, Vec2, pos2};
 use std::ops::Range;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
-use towavue_core::{MediaKind, PlaybackState};
-use towavue_runtime_windows::{PIN_IMAGES, PinLoader, PinStack};
+use towavue_runtime_windows::{MediaCounts, PinCounts};
 
 use crate::{
     AppEvent, Application, UiAction, chrome,
     hover_help::HoverHelp,
     thumbnail_menu::{self, Action, Intent, Scope},
     thumbnail_view::{
-        self as view, GALLERY_CELL_SIZE as CELL, GALLERY_DIAMETER as SIZE, GALLERY_GAP as GAP,
+        self as view, GALLERY_CELL_SIZE as CELL, GALLERY_DIAMETER as DIAMETER, GALLERY_GAP as GAP,
         swipe,
     },
 };
-const PITCH: f32 = CELL + GAP;
+const SIZE: f32 = 100.;
+const PITCH: f32 = SIZE + 10.;
 const SETTLE: f64 = 0.18;
 
 #[derive(Clone, Copy)]
@@ -33,16 +30,18 @@ pub(super) struct Column {
 
 impl Column {
     pub fn new(full: Rect, tab: bool) -> Option<Self> {
-        let cell = if tab { CELL } else { SIZE };
+        let media_cell = if tab { CELL } else { DIAMETER };
+        // Preserve the Gallery cell's inset on both sides of the smaller square.
+        let cell = SIZE + media_cell - DIAMETER;
         let mut grid = full;
         grid.min.x += cell + GAP;
-        if grid.width() < cell + 2. * view::gallery_minimum_inset(full.width()) {
+        if grid.width() < media_cell + 2. * view::gallery_minimum_inset(full.width()) {
             return None;
         }
         let (left, padding) = if tab {
             (
-                view::gallery_side_inset(full.width()),
-                GAP + (CELL - SIZE) / 2.,
+                view::gallery_side_inset(grid.width()),
+                GAP + (CELL - DIAMETER) / 2.,
             )
         } else {
             view::pin_alignment(grid)
@@ -72,22 +71,10 @@ impl Column {
             .max(0.)
     }
     fn visible(self, offset: f32, count: usize) -> Range<usize> {
-        let first = ((offset - self.padding - SIZE - 32.) / PITCH).floor() as isize + 1;
+        let first = ((offset - self.padding - SIZE) / PITCH).floor() as isize + 1;
         let end = ((offset + self.bounds.height() - self.padding) / PITCH).ceil() as usize;
         (first.max(0) as usize).min(count)..end.min(count)
     }
-}
-
-struct Image {
-    key: String,
-    texture: egui::TextureHandle,
-    uv: Rect,
-    kind: MediaKind,
-}
-struct Stack {
-    path: PathBuf,
-    images: Vec<Image>,
-    rects: Vec<Rect>,
 }
 
 #[derive(Default)]
@@ -95,118 +82,85 @@ pub(super) struct Sidebar {
     offset: f32,
     swipe: swipe::State,
     wheel_active: bool,
-    loader: Option<PinLoader>,
-    stacks: VecDeque<Stack>,
-    layouts: stack::Layouts,
-    visible: Option<(Arc<Vec<PathBuf>>, Range<usize>)>,
+    counts: Option<PinCounts>,
+    shown: bool,
     settle_until: f64,
 }
 
 impl Sidebar {
-    fn install(&mut self, ctx: &Context, row: PinStack) {
-        let mut old = self
-            .stacks
-            .iter()
-            .position(|s| s.path == row.path)
-            .and_then(|i| self.stacks.remove(i));
-        if row.images.is_empty() {
-            return;
-        }
-        if let Some(stack) = &old
-            && stack
-                .images
-                .iter()
-                .map(|i| &i.key)
-                .eq(row.images.iter().map(|i| &i.key))
+    pub fn finish_frame(&mut self) {
+        if !std::mem::take(&mut self.shown)
+            && let Some(worker) = &mut self.counts
         {
-            self.stacks.push_back(old.expect("matching stack"));
-            return;
-        }
-        let images: Vec<_> = row
-            .images
-            .into_iter()
-            .map(|image| {
-                if let Some(stack) = &mut old
-                    && let Some(i) = stack.images.iter().position(|p| p.key == image.key)
-                {
-                    return stack.images.swap_remove(i);
-                }
-                let uv = if image.kind == MediaKind::Video {
-                    view::video_thumbnail_uv(&image.image)
-                } else {
-                    Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(1.))
-                };
-                let texture = crate::image_color::load_thumbnail(
-                    ctx,
-                    "pin".into(),
-                    crate::image_color::preview_color_image(&image.image),
-                    Some(image.kind),
-                );
-                Image {
-                    key: image.key.clone(),
-                    texture,
-                    uv,
-                    kind: image.kind,
-                }
-            })
-            .collect();
-        let ratios: Vec<_> = images
-            .iter()
-            .map(|i| {
-                let size = i.texture.size_vec2() * i.uv.size();
-                f64::from(size.x) / f64::from(size.y)
-            })
-            .collect();
-        let rects = self
-            .layouts
-            .rectangles(&ratios, egui::Id::new(&row.path).value() as u32);
-        self.stacks.push_back(Stack {
-            path: row.path,
-            images,
-            rects,
-        });
-        if self.stacks.len() > 24 {
-            self.stacks.pop_front();
+            worker.request(&[]);
         }
     }
-    fn paint(&self, ui: &egui::Ui, path: &Path, square: Rect, selected: bool) {
-        if let Some(stack) = self.stacks.iter().find(|s| s.path == path) {
-            for (i, rect) in stack.images.iter().zip(&stack.rects).rev() {
-                let target =
-                    Rect::from_min_size(square.min + rect.min.to_vec2() * SIZE, rect.size() * SIZE);
-                ui.painter()
-                    .image(i.texture.id(), target, i.uv, view::thumbnail_tint(i.kind));
-            }
-        } else {
-            ui.painter().rect_filled(square, 0., chrome::BORDER);
-        }
-        if selected {
-            ui.painter().rect_stroke(
-                view::thumbnail_outline(square, None, ui.pixels_per_point()),
-                0.,
-                egui::Stroke::new(1., chrome::FOREGROUND),
-                egui::StrokeKind::Outside,
-            );
-        }
-        let galley = crate::hover_help::filename_galley(
+}
+
+fn paint(
+    ui: &egui::Ui,
+    square: Rect,
+    name: String,
+    counts: Option<MediaCounts>,
+    selected: bool,
+    hovered: bool,
+) {
+    let border = if selected {
+        chrome::FOREGROUND
+    } else if hovered {
+        chrome::MUTED
+    } else {
+        chrome::FAINT
+    };
+    ui.painter().rect_stroke(
+        square,
+        0.,
+        egui::Stroke::new(1., border),
+        egui::StrokeKind::Inside,
+    );
+    let content = square.shrink(f32::from(chrome::ITEM_PADDING));
+    let line = |text, size| {
+        crate::hover_help::filename_galley(
             ui,
-            crate::folder_navigation::folder_name(path),
+            text,
             chrome::FOREGROUND,
-            CELL,
-            2,
-            chrome::TEXT_SM,
+            content.width(),
+            1,
+            size,
             0.,
-        );
-        ui.painter().galley(
-            square.center_bottom() + vec2(-galley.size().x / 2., 8.),
-            galley,
+        )
+    };
+    let title = line(name, chrome::TEXT_MD);
+    let rows = counts.map(|c| {
+        towavue_core::localization::formatted::pin_media_counts(
+            crate::localization::language(ui.ctx()),
+            c.images,
+            c.videos,
+            c.audio,
+        )
+        .map(|label| line(label, chrome::TEXT_SM))
+    });
+    let gap = 10.;
+    let height = title.size().y
+        + rows.as_ref().map_or(0., |rows| {
+            gap + rows.iter().map(|r| r.size().y).sum::<f32>()
+        });
+    let painter = ui.painter().with_clip_rect(content);
+    let mut y = content.center().y - height / 2.;
+    for (i, row) in std::iter::once(title)
+        .chain(rows.into_iter().flatten())
+        .enumerate()
+    {
+        if i == 1 {
+            y += gap;
+        }
+        let size = row.size();
+        painter.galley(
+            pos2(content.center().x - size.x / 2., y),
+            row,
             chrome::FOREGROUND,
         );
-    }
-    fn pause(&mut self) {
-        if let Some(loader) = &mut self.loader {
-            loader.request(&[], Default::default(), None);
-        }
+        y += size.y;
     }
 }
 
@@ -268,24 +222,42 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             state.settle_until = ui.input(|i| i.time) + SETTLE;
         }
         let visible = column.visible(state.offset, pins.len());
+        state.shown = true;
+        let delay = state.settle_until - ui.input(|i| i.time);
+        if delay > 0. {
+            ctx.request_repaint_after(Duration::from_secs_f64(delay));
+        } else if state.counts.is_none() && !visible.is_empty() {
+            let notify = Arc::clone(&self.notify);
+            state.counts = PinCounts::new(move || notify(AppEvent::PinCountsReady)).ok();
+        }
+        if let Some(worker) = &mut state.counts {
+            worker.request(if delay > 0. {
+                &[]
+            } else {
+                &pins[visible.clone()]
+            });
+        }
         let mut excluded = Vec::with_capacity(visible.len());
-        for index in visible.clone() {
+        for index in visible {
             let path = &pins[index];
             let square = column.square(index, state.offset);
-            let hit =
-                Rect::from_center_size(square.center() + vec2(0., 16.), vec2(CELL, SIZE + 32.));
+            let name = crate::folder_navigation::folder_name(path);
             let card = ui
-                .interact(hit, id.with(path), egui::Sense::click())
+                .interact(square, id.with(path), egui::Sense::click())
                 .help_path(path);
             card.widget_info(|| {
-                egui::WidgetInfo::labeled(
-                    egui::WidgetType::Button,
-                    !blocked,
-                    crate::folder_navigation::folder_name(path),
-                )
+                egui::WidgetInfo::labeled(egui::WidgetType::Button, !blocked, name.clone())
             });
-            state.paint(ui, path, square, selected.as_ref() == Some(path));
-            excluded.push(hit);
+            let counts = state.counts.as_ref().and_then(|worker| worker.get(path));
+            paint(
+                ui,
+                square,
+                name,
+                counts,
+                selected.as_ref() == Some(path),
+                !blocked && card.hovered(),
+            );
+            excluded.push(square);
             if let Some(labels) = labels.as_ref()
                 && let Some(intent) = thumbnail_menu::show_context(
                     ui,
@@ -315,71 +287,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         if let Some(menu) = background {
             menu.show(ui, &response, &excluded, actions);
         }
-        state.visible = Some((pins, visible));
-    }
-
-    /// Schedule after the central grid has submitted its visible work.
-    pub(super) fn finish_pins(&mut self, ctx: &Context) {
-        let Some((pins, range)) = self.pin_sidebar.visible.take() else {
-            self.pin_sidebar.pause();
-            return;
-        };
-        let delay = self.pin_sidebar.settle_until - ctx.input(|i| i.time);
-        if delay > 0. {
-            ctx.request_repaint_after(Duration::from_secs_f64(delay));
-        }
-        if delay > 0.
-            || self.gallery_preparation_policy(ctx) != view::PreparationPolicy::All
-            || (self.media_kind.is_some()
-                && matches!(self.state, PlaybackState::Loading | PlaybackState::Playing))
-            || self.thumbnail_view.visible_loading()
-            || (self.gallery_active() && self.gallery_folder.loading_for_pins())
-        {
-            self.pin_sidebar.pause();
-            return;
-        }
-        let source = if self.gallery_active() {
-            self.gallery_folder.pin_head()
-        } else {
-            let snapshot = if self.reference_active() {
-                self.reference.folder.as_ref()
-            } else {
-                self.folder_snapshot.as_ref()
-            };
-            snapshot.filter(|s| !s.is_image_selection()).map(|s| {
-                (
-                    s.folder_path.as_path(),
-                    s.items
-                        .iter()
-                        .take(PIN_IMAGES)
-                        .map(|i| i.path.as_path())
-                        .collect(),
-                )
-            })
-        };
-        let state = &mut self.pin_sidebar;
-        if state.loader.is_none() {
-            let notify = Arc::clone(&self.notify);
-            state.loader = PinLoader::new(self.preview_cache.clone(), move || {
-                notify(AppEvent::PinPreviewReady)
-            })
-            .ok();
-        }
-        if let Some(loader) = &mut state.loader {
-            loader.request(
-                &pins[range],
-                self.media_order,
-                source.as_ref().map(|(p, h)| (*p, h.as_slice())),
-            );
-            let completed: Vec<_> = loader.completed().collect();
-            let changed = !completed.is_empty();
-            for row in completed {
-                state.install(ctx, row);
-            }
-            if changed {
-                ctx.request_repaint();
-            }
-        }
     }
 }
 
@@ -387,7 +294,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
 mod tests {
     use super::*;
     use crate::audio_export::tests::frame;
+    use egui::vec2;
     use std::time::Instant;
+    use towavue_core::{MediaKind, PlaybackState};
 
     #[test]
     fn pin_pitch_outer_margins_and_grid_gaps() {
@@ -396,16 +305,18 @@ mod tests {
             for tab in [true, false] {
                 let column = Column::new(full, tab).expect("space for both");
                 let square = column.square(0, 0.);
-                assert_eq!(column.square(1, 0.).top() - square.top(), 184.);
-                assert_eq!(square.width(), 120.);
+                assert_eq!(column.square(1, 0.).top() - square.top(), 110.);
+                assert_eq!(square.width(), 100.);
                 if tab {
-                    assert_eq!(square.center().x, view::gallery_side_inset(width) + 68.);
-                    assert_eq!(square.center().y, 141.);
+                    assert_eq!(
+                        square.center().x,
+                        view::gallery_side_inset(column.grid.width()) + 58.
+                    );
+                    assert_eq!(square.center().y, 131.);
                     assert_eq!(
                         view::gallery_side_inset(column.grid.width()) + column.grid.left()
-                            - square.center().x
-                            + 68.,
-                        184.
+                            - square.right(),
+                        GAP + 8.
                     );
                 } else {
                     assert_eq!(
@@ -414,7 +325,7 @@ mod tests {
                     );
                     assert_eq!(square.top(), 117.);
                 }
-                assert!(column.visible(0., 10000).len() <= 3);
+                assert!(column.visible(0., 10000).len() <= 4);
                 assert_eq!(column.visible(column.maximum(10000), 10000).end, 10000);
             }
         }
@@ -425,6 +336,79 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn pin_labels_and_border_keep_their_size_and_spacing() {
+        let ctx = crate::fonts::test_context();
+        ctx.global_style_mut(chrome::style);
+        let square = Rect::from_min_size(pos2(20., 20.), Vec2::splat(SIZE));
+        for density in [1., 1.25, 2.] {
+            ctx.set_pixels_per_point(density);
+            for (selected, hovered, border) in [
+                (false, false, chrome::FAINT),
+                (false, true, chrome::MUTED),
+                (true, false, chrome::FOREGROUND),
+                (true, true, chrome::FOREGROUND),
+            ] {
+                let output = ctx.run_ui(
+                    egui::RawInput {
+                        screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(180.))),
+                        ..Default::default()
+                    },
+                    |ui| {
+                        paint(
+                            ui,
+                            square,
+                            "A long folder name that needs an ellipsis".into(),
+                            Some(MediaCounts {
+                                images: 1,
+                                videos: 0,
+                                audio: 2,
+                            }),
+                            selected,
+                            hovered,
+                        );
+                    },
+                );
+                assert!(output.shapes.iter().any(|s|matches!(&s.shape,egui::Shape::Rect(r) if r.rect==square&&r.stroke.width==1.&&r.stroke.color==border&&r.stroke_kind==egui::StrokeKind::Inside)));
+                let lines: Vec<_> = output
+                    .shapes
+                    .iter()
+                    .filter_map(|s| match &s.shape {
+                        egui::Shape::Text(t) => Some(t),
+                        _ => None,
+                    })
+                    .collect();
+                assert_eq!(lines.len(), 4);
+                assert!(lines[0].galley.elided);
+                for (index, line) in lines.iter().enumerate() {
+                    let format = &line.galley.job.sections[0].format;
+                    assert_eq!(format.color, chrome::FOREGROUND);
+                    assert_eq!(
+                        format.font_id.size,
+                        if index == 0 {
+                            chrome::TEXT_MD
+                        } else {
+                            chrome::TEXT_SM
+                        }
+                    );
+                    assert!(line.galley.size().x <= 86.5);
+                    assert_eq!(line.galley.rows.len(), 1);
+                    assert!(
+                        (line.pos.x + line.galley.size().x / 2. - square.center().x).abs() < 1.
+                    );
+                }
+                assert_eq!(lines[1].galley.text(), "1 image");
+                assert_eq!(lines[2].galley.text(), "0 videos");
+                assert_eq!(lines[3].galley.text(), "2 audio files");
+                assert!(
+                    (lines[1].pos.y - lines[0].pos.y - lines[0].galley.size().y - 10.).abs() < 1.
+                );
+                let bottom = lines[3].pos.y + lines[3].galley.size().y;
+                assert!(((lines[0].pos.y + bottom) / 2. - square.center().y).abs() < 1.);
+            }
+        }
     }
 
     fn button(p: egui::Pos2, pressed: bool, button: egui::PointerButton) -> Vec<egui::Event> {

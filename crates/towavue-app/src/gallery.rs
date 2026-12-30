@@ -16,22 +16,6 @@ pub(super) struct FolderSource {
     refresh_on_focus: bool,
 }
 
-impl FolderSource {
-    pub(super) fn loading_for_pins(&self) -> bool {
-        self.generation.is_some()
-    }
-    pub(super) fn pin_head(&self) -> Option<(&std::path::Path, Vec<&std::path::Path>)> {
-        Some((
-            self.path.as_deref()?,
-            self.paths
-                .iter()
-                .take(towavue_runtime_windows::PIN_IMAGES)
-                .map(PathBuf::as_path)
-                .collect(),
-        ))
-    }
-}
-
 type LocalDate = (u16, u16, u16);
 
 pub(super) fn format_day(date: Option<LocalDate>, language: Language) -> String {

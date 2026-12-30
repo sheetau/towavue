@@ -258,10 +258,6 @@ impl ThumbnailView {
         self.indicator = Default::default();
     }
 
-    pub(super) fn visible_loading(&self) -> bool {
-        self.warming.is_none() && !self.is_idle()
-    }
-
     pub fn is_idle(&self) -> bool {
         self.loader.is_idle()
     }

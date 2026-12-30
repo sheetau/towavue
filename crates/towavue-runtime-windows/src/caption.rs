@@ -563,6 +563,24 @@ unsafe fn extend_frame(handle: HWND, fullscreen: bool) {
     }
 }
 
+// A restored window can retain the larger monitor's non-client margins even
+// after its DPI has changed. Only shrink an oversized, symmetric frame. Never
+// grow a native margin or disturb a special (e.g. snapped) asymmetric layout.
+fn limit_restored_frame(outer: RECT, client: &mut RECT, border: i32) {
+    let inset = client.left - outer.left;
+    if border > 0
+        && inset > border
+        && outer.right - client.right == inset
+        && outer.bottom - client.bottom == inset
+        && client.right > client.left
+        && client.bottom > client.top
+    {
+        client.left = outer.left + border;
+        client.right = outer.right - border;
+        client.bottom = outer.bottom - border;
+    }
+}
+
 unsafe extern "system" fn caption_proc(
     handle: HWND,
     message: u32,
@@ -739,7 +757,7 @@ unsafe extern "system" fn caption_proc(
             return LRESULT(1);
         } else if !state.fullscreen.get() {
             if message == WM_NCCALCSIZE && wparam.0 != 0 {
-                let proposed_top = (*(lparam.0 as *const NCCALCSIZE_PARAMS)).rgrc[0].top;
+                let outer = (*(lparam.0 as *const NCCALCSIZE_PARAMS)).rgrc[0];
                 // Retain the native left/right/bottom frame calculation, including
                 // invisible resize borders. Extending those into the client makes
                 // the close button's invisible outer margin visible as a gap.
@@ -747,7 +765,16 @@ unsafe extern "system" fn caption_proc(
                 DefSubclassProc(handle, message, wparam, lparam);
                 // Keep the hidden maximized strip in the existing UI safe-area contract.
                 // Custom controls use the full visible toolbar below it.
-                (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0].top = proposed_top;
+                let client = &mut (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0];
+                client.top = outer.top;
+                if !IsZoomed(handle).as_bool() && !IsIconic(handle).as_bool() {
+                    let dpi = GetDpiForWindow(handle);
+                    if dpi != 0 {
+                        let border = GetSystemMetricsForDpi(SM_CXSIZEFRAME, dpi)
+                            + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                        limit_restored_frame(outer, client, border);
+                    }
+                }
                 return LRESULT(0);
             }
             if matches!(message, WM_ACTIVATE | WM_DWMCOMPOSITIONCHANGED) {
@@ -937,6 +964,42 @@ mod tests {
     use winit::event::WindowEvent;
     use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
     use winit::platform::windows::EventLoopBuilderExtWindows;
+
+    #[test]
+    fn restored_frame_only_caps_stale_symmetric_insets() {
+        let outer = RECT {
+            left: 232,
+            top: 110,
+            right: 1544,
+            bottom: 937,
+        };
+        let inset = |n| RECT {
+            left: outer.left + n,
+            top: outer.top,
+            right: outer.right - n,
+            bottom: outer.bottom - n,
+        };
+        let mut stale = inset(11);
+        limit_restored_frame(outer, &mut stale, 8);
+        assert_eq!(stale, inset(8));
+        for (mut client, border) in [
+            (inset(8), 8),
+            (inset(11), 11),
+            (inset(8), 11),
+            (inset(11), 0),
+            (
+                RECT {
+                    left: 240,
+                    ..inset(11)
+                },
+                8,
+            ),
+        ] {
+            let original = client;
+            limit_restored_frame(outer, &mut client, border);
+            assert_eq!(client, original);
+        }
+    }
 
     #[test]
     fn native_resize_edges_scale_and_preserve_interior_input() {

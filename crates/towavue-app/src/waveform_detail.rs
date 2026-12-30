@@ -42,7 +42,7 @@ pub(super) fn guides(rect: egui::Rect, density: f32, extent: f32) -> egui::Mesh 
                 egui::pos2(rect.left(), top),
                 egui::pos2(rect.right(), top + 1. / density),
             ),
-            chrome::TRACK,
+            crate::time_selection::selection_fill(),
         );
     }
     mesh
@@ -161,7 +161,11 @@ mod tests {
             let mesh = guides(rect, density, 1.2);
             assert_eq!(mesh.vertices.len(), 8);
             for (i, vertices) in mesh.vertices.as_chunks::<4>().0.iter().enumerate() {
-                assert!(vertices.iter().all(|v| v.color == Color32::from_gray(0x2a)));
+                assert!(
+                    vertices
+                        .iter()
+                        .all(|v| v.color == chrome::MUTED.gamma_multiply(0.25))
+                );
                 let bounds = egui::Rect::from_points(&vertices.map(|v| v.pos));
                 assert_eq!(bounds.width(), rect.width());
                 assert!((bounds.height() * density - 1.).abs() < 0.001);

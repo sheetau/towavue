@@ -9,6 +9,10 @@ pub(super) use adjustment::stretch_limits;
 #[cfg(test)]
 mod presentation_tests;
 
+pub(super) fn selection_fill() -> egui::Color32 {
+    crate::chrome::MUTED.gamma_multiply(0.25)
+}
+
 pub(super) const LABEL_SIZE: f32 = crate::chrome::TEXT_SM;
 pub(super) const LABEL_INSET: f32 = 24.0;
 
@@ -555,7 +559,7 @@ pub(super) fn show_in_view(
         painter.rect(
             selected,
             crate::chrome::RADIUS_XS,
-            crate::chrome::MUTED.gamma_multiply(0.25),
+            selection_fill(),
             egui::Stroke::new(pixel, crate::chrome::FOREGROUND.gamma_multiply(0.25)),
             egui::StrokeKind::Inside,
         );

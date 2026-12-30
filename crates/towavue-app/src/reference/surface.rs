@@ -764,14 +764,11 @@ impl Surface {
             }
         } else if !scene.selected.is_empty() {
             let corners = self.corners(scene);
-            towavue_runtime_windows::paint_selection_outline(
-                &painter,
-                Rect::from_min_max(corners[0], corners[2]),
-            );
-            for p in corners {
-                let rect = Rect::from_center_size(p, Vec2::splat(7.));
-                painter.rect_filled(rect, 1., chrome::BACKGROUND);
-                painter.rect_filled(rect.shrink(1.), 0., chrome::FOREGROUND);
+            let bounds = Rect::from_min_max(corners[0], corners[2]);
+            towavue_runtime_windows::paint_selection_outline(&painter, bounds);
+            for (outer, inner) in corner_handles(bounds, painter.ctx().pixels_per_point()) {
+                painter.rect_filled(outer, 1., chrome::BACKGROUND);
+                painter.rect_filled(inner, 0., chrome::FOREGROUND);
             }
         }
         if let Some(Drag {
@@ -789,9 +786,50 @@ impl Surface {
     }
 }
 
+fn corner_handles(bounds: Rect, density: f32) -> [(Rect, Rect); 4] {
+    // The outline occupies the innermost half-pixel on each outer edge.
+    // Odd physical widths put both squares on its actual pixel centers.
+    let centers = towavue_runtime_windows::selection_outline_pixels(bounds, density).shrink(0.5);
+    let side = (3.5 * density).floor() * 2. + 1.;
+    let border = density.round().max(1.).min((side - 1.) * 0.5);
+    [
+        centers.left_top(),
+        centers.right_top(),
+        centers.right_bottom(),
+        centers.left_bottom(),
+    ]
+    .map(|p| {
+        let outer = Rect::from_center_size(p, Vec2::splat(side));
+        (outer / density, outer.shrink(border) / density)
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn square_centers_follow_the_inner_outline_pixels_at_fractional_zoom() {
+        for density in [1., 1.25, 1.5, 1.75, 2., 3.] {
+            for size in [vec2(101.7, 82.4), vec2(0.1, 0.2)] {
+                let rect = Rect::from_min_size(egui::pos2(-13.41, 7.78), size);
+                let min = (rect.min.to_vec2() * density).round() + Vec2::splat(0.5);
+                let max = ((rect.max.to_vec2() * density).round() - Vec2::splat(0.5)).max(min);
+                let expected = [min, vec2(max.x, min.y), max, vec2(min.x, max.y)];
+                for ((outer, inner), center) in
+                    corner_handles(rect, density).into_iter().zip(expected)
+                {
+                    for square in [outer, inner] {
+                        let physical = square * density;
+                        assert!((physical.center().to_vec2() - center).length() < 0.001);
+                        for p in [physical.min, physical.max] {
+                            assert!(p.distance(p.round()) < 0.001);
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn shift_scales_edges_and_corners_about_the_original_center() {

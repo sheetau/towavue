@@ -210,7 +210,9 @@ pub use renderer::{
 };
 #[cfg(feature = "render-verification")]
 pub use renderer::{VerificationMemory, verification_thread_cpu_time};
-pub use selection_outline::{paint_selection_outline, paint_time_selection};
+pub use selection_outline::{
+    paint_selection_outline, paint_time_selection, selection_outline_pixels,
+};
 #[cfg(feature = "shell-lifecycle-verification")]
 pub use shell::verification::ShellLifetimeTrial;
 pub use shell::{

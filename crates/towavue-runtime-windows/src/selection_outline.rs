@@ -32,12 +32,7 @@ fn time_selection_meshes(rect: Rect, pixels_per_point: f32) -> (Mesh, Mesh) {
     if !rect.is_finite() || !rect.is_positive() {
         return (fill, sides);
     }
-    let min = (rect.min.to_vec2() * pixels_per_point).round().to_pos2();
-    let max = (rect.max.to_vec2() * pixels_per_point)
-        .round()
-        .to_pos2()
-        .max(min + egui::Vec2::splat(1.0));
-    let bounds = Rect::from_min_max(min, max);
+    let bounds = selection_outline_pixels(rect, pixels_per_point);
     fill.add_colored_rect(bounds / pixels_per_point, Color32::from_white_alpha(51));
     let mut y = bounds.top();
     while y < bounds.bottom() {
@@ -63,18 +58,24 @@ fn time_selection_meshes(rect: Rect, pixels_per_point: f32) -> (Mesh, Mesh) {
     (fill, sides)
 }
 
+/// Outer edges of the one-pixel outline in physical pixels. Even a
+/// subpixel selection occupies one row and column.
+pub fn selection_outline_pixels(rect: Rect, pixels_per_point: f32) -> Rect {
+    let min = (rect.min.to_vec2() * pixels_per_point).round().to_pos2();
+    let max = (rect.max.to_vec2() * pixels_per_point)
+        .round()
+        .to_pos2()
+        .max(min + egui::Vec2::splat(1.0));
+    Rect::from_min_max(min, max)
+}
+
 fn outline_mesh(rect: Rect, pixels_per_point: f32) -> Mesh {
     let mut mesh = Mesh::default();
     if !rect.is_finite() || !rect.is_positive() {
         return mesh;
     }
     let pixel = 1.0;
-    let min = (rect.min.to_vec2() * pixels_per_point).round().to_pos2();
-    let max = (rect.max.to_vec2() * pixels_per_point)
-        .round()
-        .to_pos2()
-        .max(min + egui::Vec2::splat(1.0));
-    let rect = Rect::from_min_max(min, max);
+    let rect = selection_outline_pixels(rect, pixels_per_point);
     let mut add = |rect| mesh.add_colored_rect(rect * (1.0 / pixels_per_point), Color32::WHITE);
     // Disjoint strips avoid inverting corner pixels twice. Even tiny selections
     // retain a single pixel, without antialiasing, fill, handles or outside shade.

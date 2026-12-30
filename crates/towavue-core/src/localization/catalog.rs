@@ -1242,6 +1242,8 @@ messages! {
     ReferenceCanvasSize => ("Canvas size", "キャンバスサイズ", "Размер холста"),
     ReferenceOpacity => ("Opacity", "不透明度", "Непрозрачность"),
     CommandArrangeReference => ("Arrange selection", "選択画像を整列", "Упорядочить выделение"),
+    CommandIncreaseReferenceOpacity => ("Increase opacity", "不透明度を上げる", "Повысить непрозрачность"),
+    CommandDecreaseReferenceOpacity => ("Decrease opacity", "不透明度を下げる", "Уменьшить непрозрачность"),
     CommandReferenceFront => ("Bring to front", "最前面へ移動", "На передний план"),
     CommandReferenceBack => ("Send to back", "最背面へ移動", "На задний план"),
     CommandRemoveReference => ("Remove from Reference", "リファレンスから削除", "Убрать из референсов"),

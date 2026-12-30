@@ -75,6 +75,26 @@ fn batches_share_pixels_and_history_is_independent_of_the_camera() {
 }
 
 #[test]
+fn opacity_steps_preserve_selection_differences_and_skip_noop_history() {
+    let mut s = Scene::default();
+    s.add(vec![pixels(8, 8); 3], None, view(), None);
+    s.selected = [1, 3].into_iter().collect();
+    s.layers[2].opacity = 0.02;
+    s.change(DecreaseReferenceOpacity);
+    let values = |s: &Scene| s.layers.iter().map(|l| l.opacity).collect::<Vec<_>>();
+    assert_eq!(values(&s), [0.95, 1., 0.]);
+    s.history(false);
+    assert_eq!(values(&s), [1., 1., 0.02]);
+    s.history(true);
+    s.selected = [1].into_iter().collect();
+    s.change(IncreaseReferenceOpacity);
+    s.change(IncreaseReferenceOpacity);
+    assert_eq!(values(&s), [1., 1., 0.]);
+    s.history(false);
+    assert_eq!(values(&s), [0.95, 1., 0.]);
+}
+
+#[test]
 fn center_insert_preserves_old_layers_and_explicit_drops_keep_the_pointer_anchor() {
     let mut s = Scene::default();
     s.add(vec![pixels(400, 200)], None, view(), None);

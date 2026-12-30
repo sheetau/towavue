@@ -12,6 +12,8 @@ pub enum CommandId {
     ArrangeReference,
     FitReferenceSelection,
     ResetReferenceTransform,
+    IncreaseReferenceOpacity,
+    DecreaseReferenceOpacity,
     ReferenceFront,
     ReferenceBack,
     RemoveReference,
@@ -251,6 +253,8 @@ impl CommandId {
             Self::ArrangeReference => "arrange_reference",
             Self::FitReferenceSelection => "fit_reference_selection",
             Self::ResetReferenceTransform => "reset_reference_transform",
+            Self::IncreaseReferenceOpacity => "increase_reference_opacity",
+            Self::DecreaseReferenceOpacity => "decrease_reference_opacity",
             Self::ReferenceFront => "reference_front",
             Self::ReferenceBack => "reference_back",
             Self::RemoveReference => "remove_reference",
@@ -711,7 +715,11 @@ impl CommandDefinition {
             FitReferenceSelection => return context.reference && context.reference_selection > 0,
             ResetReferenceTransform => return context.reference && context.reference_images,
             RemoveReference if context.thumbnail_view_open => return false,
-            ReferenceFront | ReferenceBack | RemoveReference => {
+            IncreaseReferenceOpacity
+            | DecreaseReferenceOpacity
+            | ReferenceFront
+            | ReferenceBack
+            | RemoveReference => {
                 return context.reference && context.reference_selection > 0;
             }
             _ => {}
@@ -1101,6 +1109,8 @@ const COMMANDS: &[CommandDefinition] = &[
     command(CommandId::ArrangeReference, &[]),
     command(CommandId::FitReferenceSelection, &[]),
     command(CommandId::ResetReferenceTransform, &[]),
+    command(CommandId::IncreaseReferenceOpacity, &[]),
+    command(CommandId::DecreaseReferenceOpacity, &[]),
     command(CommandId::ReferenceFront, &[]),
     command(CommandId::ReferenceBack, &[]),
     command(CommandId::RemoveReference, &[]),

@@ -496,6 +496,8 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             | RotateFineCounterclockwise
             | FlipHorizontal
             | FlipVertical
+            | IncreaseReferenceOpacity
+            | DecreaseReferenceOpacity
             | ReferenceFront
             | ReferenceBack
             | ArrangeReference

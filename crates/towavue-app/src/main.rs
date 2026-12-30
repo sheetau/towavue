@@ -8669,6 +8669,8 @@ where
         }
         match command {
             CommandId::OpenReference
+            | CommandId::IncreaseReferenceOpacity
+            | CommandId::DecreaseReferenceOpacity
             | CommandId::ReferenceFront
             | CommandId::ReferenceBack
             | CommandId::ArrangeReference

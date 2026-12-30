@@ -1214,6 +1214,8 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::ReferenceCanvasSize => "Tamaño del lienzo",
         Text::ReferenceOpacity => "Opacidad",
         Text::CommandArrangeReference => "Organizar selección",
+        Text::CommandIncreaseReferenceOpacity => "Aumentar opacidad",
+        Text::CommandDecreaseReferenceOpacity => "Disminuir opacidad",
         Text::CommandReferenceFront => "Traer al frente",
         Text::CommandReferenceBack => "Enviar al fondo",
         Text::CommandRemoveReference => "Quitar de referencias",

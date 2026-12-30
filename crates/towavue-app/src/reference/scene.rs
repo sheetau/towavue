@@ -602,7 +602,14 @@ impl Scene {
                     if !self.selected.contains(&layer.id) {
                         continue;
                     }
-                    if command == ResetReferenceTransform {
+                    if matches!(command, IncreaseReferenceOpacity | DecreaseReferenceOpacity) {
+                        let step = if command == IncreaseReferenceOpacity {
+                            0.05
+                        } else {
+                            -0.05
+                        };
+                        layer.opacity = (layer.opacity + step).clamp(0., 1.);
+                    } else if command == ResetReferenceTransform {
                         layer.vertical = false;
                         layer.pose.axes = [Vec2::X, Vec2::Y].map(|axis| self.orientation.map(axis));
                     } else if let Some(change) = Orientation::from_command(command) {

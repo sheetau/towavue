@@ -50,6 +50,8 @@ pub(super) fn items(
             ArrangeReference
                 | FitReferenceSelection
                 | ResetReferenceTransform
+                | IncreaseReferenceOpacity
+                | DecreaseReferenceOpacity
                 | ReferenceFront
                 | ReferenceBack
                 | RemoveReference

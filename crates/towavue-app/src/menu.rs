@@ -205,6 +205,8 @@ const MENUS: &[(Text, &[&[CommandId]])] = &[
                 ArrangeReference,
                 FitReferenceSelection,
                 ResetReferenceTransform,
+                IncreaseReferenceOpacity,
+                DecreaseReferenceOpacity,
                 ReferenceFront,
                 ReferenceBack,
                 RemoveReference,

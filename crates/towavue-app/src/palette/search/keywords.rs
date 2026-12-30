@@ -13,6 +13,9 @@ pub(super) fn phrases(command: CommandId) -> &'static str {
         FitReferenceSelection => "zoom to selection|fit selection|選択範囲にズーム",
         ResetReferenceTransform => "reset rotation|reset scale|reset flip|変形リセット",
         ArrangeReference => "align|pack|整列",
+        IncreaseReferenceOpacity | DecreaseReferenceOpacity => {
+            "opacity|transparency|透明度|不透明度"
+        }
         ReferenceFront => "layer order|重なり順",
         ReferenceBack => "layer order|重なり順",
         RemoveReference => "delete layer|画像を削除",

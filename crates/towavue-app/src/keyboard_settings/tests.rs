@@ -1081,3 +1081,50 @@ fn search_button_help_names_focused_shortcuts_and_empty_clear_is_disabled() {
         .1;
     assert!(!clear.is_disabled());
 }
+
+#[test]
+fn empty_shortcuts_notice_is_centered_below_the_column_header() {
+    let ctx = fonts::test_context();
+    ctx.global_style_mut(chrome::style);
+    let bindings = shortcuts::defaults();
+    let mut settings = KeyboardSettings {
+        query: "not-a-matching-command-12345".into(),
+        ..Default::default()
+    };
+    for density in [1., 1.25, 2.] {
+        let size = egui::vec2(640., 440.);
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            ..Default::default()
+        };
+        input
+            .viewports
+            .entry(egui::ViewportId::ROOT)
+            .or_default()
+            .native_pixels_per_point = Some(density);
+        let output = ctx.run_ui(input, |ui| {
+            settings.show(ui, &bindings, true);
+        });
+        let notice = output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t)
+                    if t.galley.text()
+                        == crate::localization::text(&ctx, Text::NoMatchingShortcuts) =>
+                {
+                    Some(t)
+                }
+                _ => None,
+            })
+            .expect("no matches");
+        let center = notice.pos + notice.galley.size() * 0.5;
+        let list_top = 8. + chrome::SEARCH_BUTTON_SIZE + 2. * chrome::ITEM_GAP + 8. + 24. + 1.;
+        assert!((center.x - size.x / 2.).abs() <= 1.);
+        assert!(
+            (center.y - (size.y + list_top) / 2.).abs() <= 1.,
+            "{center:?}"
+        );
+        assert_eq!(notice.galley.job.sections[0].format.color, chrome::MUTED);
+    }
+}

@@ -110,7 +110,21 @@ impl KeyboardSettings {
             }
             ui.add_space(1.0);
             if rows.is_empty() {
-                ui.label(Text::NoMatchingShortcuts.in_language(display_language));
+                let list = ui.available_rect_before_wrap();
+                ui.scope_builder(egui::UiBuilder::new().max_rect(list), |ui| {
+                    ui.shrink_clip_rect(list);
+                    crate::browser_controls::empty_result(
+                        ui,
+                        list.center(),
+                        Some(Text::NoMatchingShortcuts),
+                    );
+                });
+                let label = Text::NoMatchingShortcuts.in_language(display_language);
+                let response =
+                    ui.interact(list, ui.id().with("no-shortcuts"), egui::Sense::hover());
+                response.widget_info(|| {
+                    egui::WidgetInfo::labeled(egui::WidgetType::Label, ui.is_enabled(), label)
+                });
             }
             let focused_row = self.row_focus.and_then(|(command, slot, id)| {
                 ui.memory(|memory| memory.has_focus(id))

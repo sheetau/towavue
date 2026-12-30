@@ -1,6 +1,60 @@
 use super::*;
 
 #[test]
+fn pin_reordering_keeps_the_local_move_cursor_across_the_grid() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::dropping::tests::pin_reordering_keeps_the_local_move_cursor_across_the_grid",
+    ) else {
+        return;
+    };
+    use crate::audio_export::tests::frame as draw;
+    let mut host = WindowHost::new(None, None).expect("host");
+    let source = *host.windows.keys().next().expect("source");
+    let app = host.windows.get_mut(&source).expect("app");
+    let ctx = fonts::test_context();
+    ctx.enable_accesskit();
+    ctx.global_style_mut(chrome::style);
+    app.ui_context = Some(ctx);
+    for name in ["one", "two", "three"] {
+        app.set_folder_pin(root.join(name), true);
+    }
+    let size = egui::vec2(900., 500.);
+    for _ in 0..3 {
+        draw(app, size, vec![]);
+    }
+    let output = draw(app, size, vec![]);
+    let start = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.angle < 0. && t.galley.text() == "one" => Some(egui::pos2(
+                s.clip_rect.center().x,
+                t.pos.y - t.galley.size().x * 0.5,
+            )),
+            _ => None,
+        })
+        .expect("first pin");
+    draw(
+        app,
+        size,
+        vec![egui::Event::PointerMoved(start), pointer(start, true)],
+    );
+    let end = egui::pos2(500., 400.);
+    draw(app, size, vec![egui::Event::PointerMoved(end)]);
+    let feedback = host
+        .tab_drag_feedback(|_, _, _| panic!("pins are local"))
+        .expect("pin drag");
+    assert_eq!(feedback.effect, DropCursor::Move);
+    assert_eq!(feedback.source, source);
+    assert_eq!(feedback.point, end);
+    assert!(feedback.target.is_none() && feedback.destination.is_none());
+    let app = host.windows.get_mut(&source).expect("app");
+    draw(app, size, vec![pointer(end, false)]);
+    assert_eq!(app.pinned_folders().last(), Some(&root.join("one")));
+    assert!(host.tab_drag_feedback(|_, _, _| None).is_none());
+}
+
+#[test]
 fn gallery_drag_reorders_locally_but_rejects_external_targets_and_detach_fallback() {
     let Some(root) = crate::tests::isolated_test_root(
         "window_host::dropping::tests::gallery_drag_reorders_locally_but_rejects_external_targets_and_detach_fallback",

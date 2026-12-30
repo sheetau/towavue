@@ -176,8 +176,9 @@ impl Sidebar {
     fn insertion(&self, from: usize, y: f32) -> Option<(usize, f32)> {
         let gap = self
             .labels
-            .partition_point(|label| (label.top + label.bottom) * 0.5 < y);
-        if gap == 0 || y < self.labels[0].bottom || gap == from || gap == from + 1 {
+            .partition_point(|label| (label.top + label.bottom) * 0.5 < y)
+            .max(1);
+        if gap == from || gap == from + 1 {
             return None;
         }
         let target = gap - usize::from(gap > from);
@@ -223,6 +224,20 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             } else {
                 self.thumbnail_view_open
             }
+    }
+
+    pub(super) fn pin_drag_pointer(&self, ctx: &egui::Context) -> Option<egui::Pos2> {
+        let drag = self.pin_sidebar.drag.as_ref()?;
+        if !drag.crossed
+            || ctx.cumulative_frame_nr() > drag.frame + 1
+            || !self.pin_source_valid(drag.owner, drag.tab)
+        {
+            return None;
+        }
+        ctx.input(|i| {
+            (i.focused && i.pointer.primary_down())
+                .then(|| i.pointer.interact_pos().unwrap_or(drag.origin))
+        })
     }
 
     pub(super) fn open_pin_source(&mut self, owner: Owner, tab: bool, folder: Option<PathBuf>) {
@@ -327,7 +342,13 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     let advance = drag.crossed && drag.frame != frame && release.is_none();
                     drag.frame = frame;
                     if advance && let Some(pointer) = ui.input(|i| i.pointer.hover_pos()) {
-                        let delta = crate::tab_drag::edge_scroll(ui, bounds, pointer, 1);
+                        // Only the press has to hit the label. Project the captured
+                        // pointer onto the rail for both scrolling and dropping.
+                        let projected = pos2(
+                            bounds.center().x,
+                            pointer.y.clamp(bounds.top(), bounds.bottom()),
+                        );
+                        let delta = crate::tab_drag::edge_scroll(ui, bounds, projected, 1);
                         let next = (state.offset - delta).clamp(0., state.maximum(bounds));
                         if next != state.offset {
                             state.offset = next;
@@ -336,9 +357,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     }
                 }
                 let dragging = state.drag.as_ref().filter(|d| d.crossed).map(|d| d.index);
-                if dragging.is_some() {
-                    ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
                 let first = state
                     .labels
                     .partition_point(|label| label.bottom <= state.offset);
@@ -366,7 +384,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         )
                     });
                     let hovered = !blocked && card.hovered();
-                    if hovered {
+                    if hovered && dragging.is_none() {
                         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
                     }
                     let menu_open = blocked
@@ -432,19 +450,20 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     state.cancel_drag();
                 }
                 if let Some(from) = dragging
-                    && let Some(point) = point.filter(|p| {
-                        occupied.contains(*p) && ctx.layer_id_at(*p) == Some(ui.layer_id())
-                    })
-                    && let Some((target, y)) =
-                        state.insertion(from, point.y - bounds.top() + state.offset)
+                    && let Some(point) = point.filter(|p| p.y.is_finite())
+                    && let Some((target, y)) = state.insertion(
+                        from,
+                        (point.y - bounds.top()).clamp(0., bounds.height()) + state.offset,
+                    )
                 {
                     if release.is_some() {
                         let pins = state.pins.clone();
                         if Arc::ptr_eq(&pins, &self.pinned_folders()) {
                             self.move_folder_pin(pins[from - 1].clone(), pins[target - 1].clone());
                         }
-                    } else {
-                        let y = bounds.top() + y - state.offset;
+                    } else if bounds.height() >= 2. {
+                        let y = (bounds.top() + y - state.offset)
+                            .clamp(bounds.top() + 1., bounds.bottom() - 1.);
                         ui.painter().rect_filled(
                             Rect::from_center_size(pos2(bounds.center().x, y), egui::vec2(20., 2.)),
                             0,
@@ -576,16 +595,7 @@ mod tests {
             frame(&mut app, size, vec![]);
         }
         let output = frame(&mut app, size, vec![]);
-        let gallery = output
-            .shapes
-            .iter()
-            .find_map(|s| match &s.shape {
-                egui::Shape::Text(t) if t.angle < 0. && t.galley.text() == "Gallery" => {
-                    Some(t.pos + vec2(t.galley.size().y / 2., -t.galley.size().x / 2.))
-                }
-                _ => None,
-            })
-            .expect("leading Gallery control");
+        let gallery = gallery_center(&output);
         for pressed in [true, false] {
             frame(
                 &mut app,
@@ -607,6 +617,20 @@ mod tests {
             },
         ]
     }
+    // The source selector and the tab can have the same accessible name.
+    fn gallery_center(output: &egui::FullOutput) -> egui::Pos2 {
+        output
+            .shapes
+            .iter()
+            .find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.angle < 0. && t.galley.text() == "Gallery" => {
+                    Some(t.pos + vec2(t.galley.size().y / 2., -t.galley.size().x / 2.))
+                }
+                _ => None,
+            })
+            .expect("leading Gallery control")
+    }
+
     fn center(output: &egui::FullOutput, name: &str) -> egui::Pos2 {
         let bounds = output
             .platform_output
@@ -650,7 +674,7 @@ mod tests {
         let ctx = crate::fonts::test_context();
         ctx.enable_accesskit();
         ctx.global_style_mut(chrome::style);
-        app.ui_context = Some(ctx);
+        app.ui_context = Some(ctx.clone());
         let size = vec2(900., 500.);
         let pins = ["first", "second", "third"].map(|name| root.join(name));
         for pin in &pins {
@@ -663,8 +687,9 @@ mod tests {
         let first = center(&output, "first");
         let second = center(&output, "second");
         let third = center(&output, "third");
-        let gallery = center(&output, "Gallery");
-        let after = third + vec2(0., 6.);
+        let gallery = gallery_center(&output);
+        assert!(gallery.y < first.y && (gallery.x - first.x).abs() < 1.);
+        let after = third + vec2(540., 6.);
         let primary = egui::PointerButton::Primary;
         let marker = |output: &egui::FullOutput| {
             output.shapes.iter().find_map(|s| match &s.shape {
@@ -680,16 +705,22 @@ mod tests {
             frame(&mut app, size, button(first, true, primary));
             for p in [gallery, first - vec2(0., 8.), second - vec2(0., 6.)] {
                 let preview = frame(&mut app, size, vec![egui::Event::PointerMoved(p)]);
-                assert!(marker(&preview).is_none());
+                assert!(
+                    marker(&preview).is_none(),
+                    "unexpected gap at {p:?} for {first:?}"
+                );
             }
             let preview = frame(&mut app, size, vec![egui::Event::PointerMoved(after)]);
             let line = marker(&preview).expect("gap after last pin");
             assert_eq!(line.x, third.x);
             assert!(line.y > after.y);
-            assert_eq!(
-                preview.platform_output.cursor_icon,
-                egui::CursorIcon::PointingHand
+            assert_eq!(app.pin_drag_pointer(&ctx), Some(after));
+            let outside = frame(
+                &mut app,
+                size,
+                vec![egui::Event::PointerMoved(pos2(-30., after.y))],
             );
+            assert_eq!(marker(&outside), Some(line));
             assert_eq!(app.pinned_folders().as_slice(), pins.as_slice());
             if cancel {
                 frame(
@@ -704,7 +735,8 @@ mod tests {
                     }],
                 );
             }
-            frame(&mut app, size, button(after, false, primary));
+            frame(&mut app, size, button(pos2(-30., after.y), false, primary));
+            assert!(app.pin_drag_pointer(&ctx).is_none());
             if cancel {
                 assert_eq!(app.pinned_folders().as_slice(), pins.as_slice());
             }
@@ -735,13 +767,13 @@ mod tests {
             })
             .expect("rail");
         frame(&mut app, size, button(start, true, primary));
-        let bottom = pos2(start.x, rail.bottom() - 3.);
+        let bottom = pos2(550., rail.bottom() - 3.);
         frame(&mut app, size, vec![egui::Event::PointerMoved(bottom)]);
         let offset = app.pin_sidebar.offset;
         frame(&mut app, size, vec![]);
         assert!(offset > 0. && app.pin_sidebar.offset > offset);
         let before = app.pin_sidebar.offset;
-        let top = pos2(start.x, rail.top() + 3.);
+        let top = pos2(550., rail.top() + 3.);
         frame(&mut app, size, vec![egui::Event::PointerMoved(top)]);
         assert!(app.pin_sidebar.offset < before);
         frame(&mut app, size, button(top, false, primary));

@@ -82,6 +82,17 @@ impl WindowHost {
                 return None;
             }
             let context = app.ui_context.as_ref()?;
+            // Pin reordering shares the native OLE move cursor, but always
+            // stays local. It never picks a destination window or detaches.
+            if let Some(point) = app.pin_drag_pointer(context) {
+                return Some(DragFeedback {
+                    source: *key,
+                    target: None,
+                    effect: DropCursor::Move,
+                    destination: None,
+                    point,
+                });
+            }
             let tab = tab_drag::active_pointer(
                 context,
                 (

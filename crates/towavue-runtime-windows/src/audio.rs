@@ -25,6 +25,7 @@ const EVENT_WAIT_MILLISECONDS: u32 = 20;
 const BUFFERED_AUDIO_SECONDS: usize = 2;
 
 mod control_wake;
+mod meter;
 mod position_clock;
 use position_clock::PositionClock;
 mod reprime;
@@ -88,6 +89,7 @@ struct AudioRun {
     tempo_rate: f32,
     paused: bool,
     position_clock: Arc<PositionClock>,
+    meter: Arc<meter::Levels>,
     volume: Arc<AtomicU32>,
     drained: Arc<AtomicBool>,
     event_tx: mpsc::Sender<AudioOutputEvent>,
@@ -105,6 +107,7 @@ pub struct AudioOutput {
     event_rx: Receiver<AudioOutputEvent>,
     position_clock: Arc<PositionClock>,
     paused_position: Cell<Option<MediaTime>>,
+    meter: Arc<meter::Levels>,
     volume: Arc<AtomicU32>,
     drained: Arc<AtomicBool>,
     thread: Option<JoinHandle<()>>,
@@ -238,6 +241,7 @@ impl AudioOutput {
         let (event_tx, event_rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let position_clock = Arc::new(PositionClock::new(media_anchor));
+        let meter = Arc::new(meter::Levels::default());
         let volume = Arc::new(AtomicU32::new(normalized_volume(volume).to_bits()));
         let drained = Arc::new(AtomicBool::new(false));
         let control_wake = Arc::new(ControlWake::default());
@@ -249,6 +253,7 @@ impl AudioOutput {
             tempo_rate,
             paused: false,
             position_clock: Arc::clone(&position_clock),
+            meter: Arc::clone(&meter),
             volume: Arc::clone(&volume),
             drained: Arc::clone(&drained),
             event_tx,
@@ -321,6 +326,7 @@ impl AudioOutput {
             event_rx,
             position_clock,
             paused_position: Cell::new(None),
+            meter,
             volume,
             drained,
             thread: Some(thread),
@@ -352,6 +358,13 @@ impl AudioOutput {
         }
         self.control_wake.signal();
         result
+    }
+
+    pub(crate) fn band_levels(&self) -> [f32; 4] {
+        if self.drained.load(Ordering::Acquire) || self.paused_position.get().is_some() {
+            return [0.; 4];
+        }
+        self.meter.read()
     }
 
     pub fn set_volume(&self, volume: f32) {
@@ -552,6 +565,7 @@ fn run_audio_thread(
             &run.position_clock,
             &endpoint_rx,
             &run.volume,
+            &run.meter,
             run.rate,
             tempo,
             run.paused,
@@ -582,6 +596,7 @@ fn render_audio_loop(
     position_clock: &PositionClock,
     endpoint_rx: &Receiver<()>,
     volume: &AtomicU32,
+    meter: &meter::Levels,
     rate: f32,
     mut tempo: crate::tempo::AudioTempo,
     mut paused: bool,
@@ -594,6 +609,7 @@ fn render_audio_loop(
         f32::from_bits(volume.load(Ordering::Relaxed)),
         format.sample_rate,
     );
+    let mut analyzer = meter::Analyzer::new(format.sample_rate);
     let silent = crate::silent_verification();
     let mut submitted_frames = 0_u64;
     let mut input_ended = false;
@@ -664,6 +680,8 @@ fn render_audio_loop(
             let write_frames = available.min(queued_frames);
             output.clear();
             output.extend(queue.drain(..write_frames * bytes_per_frame));
+            // Meter the edited mix before the independent listening gain and mute.
+            analyzer.observe(meter, &output);
             gain.apply(&mut output, f32::from_bits(volume.load(Ordering::Relaxed)));
             render_client
                 .write_to_device(
@@ -839,6 +857,7 @@ mod tests {
             position_clock: Arc::new(PositionClock::new(MediaTime::from_nanoseconds(123))),
             paused_position: Cell::new(None),
             initial_audio_queued: Arc::new(AtomicBool::new(false)),
+            meter: Default::default(),
             volume: Arc::new(AtomicU32::new(1.0_f32.to_bits())),
             drained: Arc::new(AtomicBool::new(false)),
             thread: None,

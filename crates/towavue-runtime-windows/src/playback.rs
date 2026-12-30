@@ -1752,6 +1752,14 @@ impl PlaybackSession {
         self.audio.is_some()
     }
 
+    /// Request live low-to-high stereo band levels for a visible playlist row.
+    /// The output worker stops analysis automatically when polling stops.
+    pub fn audio_band_levels(&self) -> [f32; 4] {
+        self.audio
+            .as_ref()
+            .map_or([0.; 4], AudioOutput::band_levels)
+    }
+
     pub fn audio_position(&self) -> Option<MediaTime> {
         self.audio.as_ref().map(AudioOutput::position)
     }

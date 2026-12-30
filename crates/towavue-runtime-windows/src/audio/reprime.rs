@@ -30,6 +30,7 @@ impl AudioOutput {
         let (event_tx, event_rx) = mpsc::channel();
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let position = Arc::new(PositionClock::new(media_anchor));
+        let meter = Arc::new(meter::Levels::default());
         let volume = Arc::new(AtomicU32::new(normalized_volume(volume).to_bits()));
         let drained = Arc::new(AtomicBool::new(false));
         let run = AudioRun {
@@ -39,6 +40,7 @@ impl AudioOutput {
             tempo_rate,
             paused,
             position_clock: Arc::clone(&position),
+            meter: Arc::clone(&meter),
             volume: Arc::clone(&volume),
             drained: Arc::clone(&drained),
             event_tx,
@@ -60,6 +62,7 @@ impl AudioOutput {
         self.event_rx = event_rx;
         self.position_clock = position;
         self.paused_position.set(paused.then_some(media_anchor));
+        self.meter = meter;
         self.volume = volume;
         self.drained = drained;
         self.initial_audio_queued = Arc::new(AtomicBool::new(false));
@@ -148,6 +151,7 @@ mod tests {
             event_rx,
             position_clock: position,
             paused_position: Cell::new(None),
+            meter: Default::default(),
             volume: Arc::new(AtomicU32::new(0)),
             drained,
             thread: Some(worker),
@@ -319,6 +323,7 @@ mod tests {
                 event_rx,
                 position_clock: Arc::new(PositionClock::new(MediaTime::from_nanoseconds(100))),
                 paused_position: Cell::new(None),
+                meter: Default::default(),
                 volume: Arc::new(AtomicU32::new(0)),
                 drained: Arc::new(AtomicBool::new(false)),
                 thread: Some(worker),

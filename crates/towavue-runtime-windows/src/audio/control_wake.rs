@@ -116,6 +116,7 @@ mod tests {
                 event_rx,
                 position_clock: Arc::new(PositionClock::new(MediaTime::ZERO)),
                 paused_position: Cell::new(None),
+                meter: Default::default(),
                 volume: Arc::new(AtomicU32::new(0)),
                 drained: Arc::new(AtomicBool::new(false)),
                 thread: Some(thread),

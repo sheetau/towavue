@@ -17,90 +17,107 @@ pub(super) enum Transport {
     Restart,
 }
 
-// Independent attack and release times, unrelated to the decoder or audio clock.
-const BAR_PERIOD: f64 = 1.2;
-
-fn bar_level(time: f64, index: usize) -> f32 {
-    let (phase, peak, cycles) = [
-        (0.07, 0.40, 2.),
-        (0.38, 0.36, 1.),
-        (0.74, 0.54, 1.),
-        (0.19, 0.46, 1.),
-    ][index];
-    let t = (time / BAR_PERIOD * cycles + phase).rem_euclid(1.);
-    let x = if t < peak {
-        t / peak
-    } else {
-        (1. - t) / (1. - peak)
-    };
-    (1.5 + 10.5 * x * x * (3. - 2. * x)) as f32
+#[derive(Default)]
+struct Visualizer {
+    levels: [f32; 4],
+    last: Option<f64>,
 }
 
-// Quantize after interpolation so all four bars and three gaps stay pixel-aligned.
-fn bars(center: egui::Pos2, density: f32, time: f64) -> [egui::Rect; 4] {
-    let unit = (2.0 * density).round().max(1.);
+impl Visualizer {
+    fn advance(&mut self, now: f64, target: [f32; 4], playing: bool) {
+        let dt = self
+            .last
+            .replace(now)
+            .map_or(1. / 60., |t| (now - t).clamp(0., 0.05)) as f32;
+        for (level, goal) in self.levels.iter_mut().zip(target) {
+            let tau = if !playing {
+                0.32
+            } else if goal > *level {
+                0.045
+            } else {
+                0.14
+            };
+            *level += (goal - *level) * (1. - (-dt / tau).exp());
+            if *level < 0.002 {
+                *level = 0.;
+            }
+        }
+    }
+
+    fn paint_leading(
+        &mut self,
+        ui: &egui::Ui,
+        row: &egui::Response,
+        slot: egui::Rect,
+        (selected, playing, session): (
+            bool,
+            bool,
+            Option<&towavue_runtime_windows::PlaybackSession>,
+        ),
+        index: usize,
+        color: egui::Color32,
+    ) {
+        if row.hovered() {
+            let icon = if selected && playing {
+                chrome::Icon::Pause
+            } else {
+                chrome::Icon::Play
+            };
+            let bright = selected || row.hover_pos().is_some_and(|pos| slot.contains(pos));
+            crate::fluent::paint(
+                ui,
+                slot,
+                icon.artwork(),
+                if bright {
+                    chrome::FOREGROUND
+                } else {
+                    chrome::MUTED
+                },
+            );
+        } else if selected {
+            let target = session
+                .filter(|_| playing)
+                .map_or([0.; 4], |s| s.audio_band_levels());
+            self.advance(ui.input(|i| i.time), target, playing);
+            for bar in bars(slot.center(), ui.ctx().pixels_per_point(), self.levels) {
+                ui.painter().rect_filled(bar, 2, chrome::FOREGROUND);
+            }
+            if playing || self.levels != [0.; 4] {
+                ui.ctx().request_repaint_after(Duration::from_millis(16));
+            }
+        } else {
+            let number = RichText::new((index + 1).to_string()).size(chrome::TEXT_LG);
+            let number = egui::WidgetText::from(number).into_galley(
+                ui,
+                Some(egui::TextWrapMode::Extend),
+                f32::INFINITY,
+                egui::TextStyle::Button,
+            );
+            ui.painter().galley(
+                egui::pos2(
+                    slot.right() - number.size().x,
+                    slot.center().y - number.size().y * 0.5,
+                ),
+                number,
+                color,
+            );
+        }
+    }
+}
+
+// Match widths and gaps in device pixels. Each pill grows around the same
+// centerline and remains a dot at silence.
+fn bars(center: egui::Pos2, density: f32, levels: [f32; 4]) -> [egui::Rect; 4] {
+    let unit = (2. * density).round().max(1.);
     let left = (center.x * density - 3.5 * unit).round();
-    let base = (center.y * density + 6. * density).round();
     std::array::from_fn(|i| {
-        let height = (bar_level(time, i) * density).round().max(1.);
-        let x = left + i as f32 * 2. * unit;
-        egui::Rect::from_min_max(
-            egui::pos2(x, base - height) / density,
-            egui::pos2(x + unit, base) / density,
-        )
+        let x = (left + (i as f32 * 2. + 0.5) * unit) / density;
+        let width = unit / density;
+        let height = width + (14. - width) * levels[i];
+        egui::Rect::from_center_size(egui::pos2(x, center.y), egui::vec2(width, height))
     })
 }
 
-fn paint_leading(
-    ui: &egui::Ui,
-    row: &egui::Response,
-    slot: egui::Rect,
-    selected: bool,
-    playing: bool,
-    index: usize,
-    color: egui::Color32,
-) {
-    if row.hovered() {
-        let icon = if selected && playing {
-            chrome::Icon::Pause
-        } else {
-            chrome::Icon::Play
-        };
-        let bright = selected || row.hover_pos().is_some_and(|pos| slot.contains(pos));
-        crate::fluent::paint(
-            ui,
-            slot,
-            icon.artwork(),
-            if bright {
-                chrome::FOREGROUND
-            } else {
-                chrome::MUTED
-            },
-        );
-    } else if selected && playing {
-        let time = ui.input(|input| input.time);
-        for bar in bars(slot.center(), ui.ctx().pixels_per_point(), time) {
-            ui.painter().rect_filled(bar, 0., chrome::FOREGROUND);
-        }
-        ui.ctx().request_repaint_after(Duration::from_millis(30));
-    } else {
-        let number = RichText::new((index + 1).to_string()).size(chrome::TEXT_LG);
-        let number = egui::WidgetText::from(number).into_galley(
-            ui,
-            Some(egui::TextWrapMode::Extend),
-            f32::INFINITY,
-            egui::TextStyle::Button,
-        );
-        ui.painter().galley(
-            egui::pos2(
-                slot.right() - number.size().x,
-                slot.center().y - number.size().y * 0.5,
-            ),
-            number,
-            color,
-        );
-    }
-}
 const ROW_PITCH: f32 = ROW_HEIGHT + crate::chrome::ITEM_GAP;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,6 +128,7 @@ pub struct DurationRequest {
 
 #[derive(Default)]
 pub struct Playlist {
+    visualizer: Visualizer,
     focus: Option<(PathBuf, usize)>,
     keyboard_focus: Option<(PathBuf, egui::Id)>,
     wheel: crate::wheel_input::Scroll,
@@ -132,6 +150,7 @@ impl Playlist {
     }
 
     pub fn clear(&mut self) {
+        self.visualizer = Visualizer::default();
         self.focus = None;
         self.keyboard_focus = None;
         self.wheel.clear();
@@ -182,7 +201,7 @@ impl Playlist {
         self.show_with_menu(
             ui,
             snapshot,
-            (current, false),
+            (current, false, None),
             allow_wheel,
             true,
             (None, &mut Vec::new()),
@@ -193,7 +212,11 @@ impl Playlist {
         &mut self,
         ui: &mut egui::Ui,
         snapshot: Option<&FolderSnapshot>,
-        (current, playing): (Option<&Path>, bool),
+        (current, playing, session): (
+            Option<&Path>,
+            bool,
+            Option<&towavue_runtime_windows::PlaybackSession>,
+        ),
         allow_wheel: bool,
         show_scrollbar: bool,
         menu: (
@@ -414,7 +437,7 @@ impl Playlist {
                                             egui::pos2(response.rect.left() + padding + number_width + gap, y - text.size().y * 0.5),
                                             text, color,
                                         );
-                                        paint_leading(ui, &response, slot, selected, playing, index, color);
+                                        self.visualizer.paint_leading(ui, &response, slot, (selected, playing, session), index, color);
                                         painter.galley(
                                             egui::pos2(response.rect.right() - padding - duration.size().x, y - duration.size().y * 0.5),
                                             duration, color,
@@ -502,34 +525,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn playing_bars_ease_through_turns_and_loop_without_a_jump() {
-        for index in 0..4 {
-            let samples: Vec<_> = (0..=120)
-                .map(|i| bar_level(BAR_PERIOD * i as f64 / 120., index))
-                .collect();
-            assert!((samples[0] - samples[120]).abs() < 0.001);
-            let steps: Vec<_> = samples.windows(2).map(|p| p[1] - p[0]).collect();
-            assert!(steps.iter().all(|s| s.abs() < 0.7));
-            assert!(steps.iter().any(|s| s.abs() < 0.02));
-            assert!(steps.iter().any(|s| s.abs() > 0.2));
-            assert!(steps.windows(2).all(|s| (s[0] - s[1]).abs() < 0.13));
+    fn playing_bars_attack_and_release_smoothly_and_stop_more_slowly() {
+        let mut visualizer = Visualizer::default();
+        visualizer.advance(0., [1., 0., 0.5, 0.], true);
+        let peak = visualizer.levels[0];
+        assert!(peak > 0. && peak < 0.5);
+        assert_eq!(visualizer.levels[2], peak * 0.5);
+        visualizer.advance(0.016, [0.; 4], true);
+        let release = visualizer.levels[0];
+        visualizer.advance(0.032, [0.; 4], false);
+        let stop = visualizer.levels[0];
+        assert!(stop < release && release < peak && stop / release > release / peak);
+        for frame in 3..200 {
+            visualizer.advance(frame as f64 * 0.016, [0.; 4], false);
         }
+        assert_eq!(visualizer.levels, [0.; 4]);
     }
 
     #[test]
-    fn playing_bars_keep_equal_pixel_width_spacing_and_baseline() {
+    fn playing_bars_keep_equal_pixel_width_spacing_and_centerline() {
         let center = egui::pos2(26.25, 24.5);
         for density in [1., 1.25, 1.5, 1.75, 2.] {
-            let first = bars(center, density, 0.);
-            assert_ne!(first, bars(center, density, 0.12));
-            assert_eq!(first, bars(center, density, BAR_PERIOD));
+            let first = bars(center, density, [0., 0.25, 0.65, 1.]);
+            assert!((first[0].height() - first[0].width()).abs() < 0.001);
+            assert!(first[3].height() > first[0].height());
             for bar in first {
-                for coord in [bar.left(), bar.right(), bar.top(), bar.bottom()] {
+                for coord in [bar.left(), bar.right()] {
                     let px = coord * density;
                     assert!((px - px.round()).abs() < 0.001);
                 }
                 assert!((bar.width() - first[0].width()).abs() < 0.001);
-                assert_eq!(bar.bottom(), first[0].bottom());
+                assert!((bar.center().y - center.y).abs() < 0.001);
             }
             for pair in first.windows(2) {
                 assert!((pair[1].left() - pair[0].right() - first[0].width()).abs() < 0.001);
@@ -565,7 +591,7 @@ mod tests {
                     chosen = playlist.show_with_menu(
                         ui,
                         Some(&snapshot),
-                        (Some(path), playing),
+                        (Some(path), playing, None),
                         true,
                         true,
                         (Some(owner), &mut actions),
@@ -583,6 +609,8 @@ mod tests {
                 .expect("title")
                 .pos
         };
+        assert!(!texts(&idle).iter().any(|text| text.galley.text() == "1"));
+        assert_eq!(idle.shapes.iter().filter(|s|matches!(&s.shape, Shape::Rect(r) if r.fill==chrome::FOREGROUND && r.rect.size()==egui::Vec2::splat(2.) && r.corner_radius.nw>0)).count(),4);
         let position = title(&idle);
         let slot = position + egui::vec2(-12. - CONTROL / 2., 7.);
         let click = |pos| {
@@ -646,7 +674,7 @@ mod tests {
                                 .show_with_menu(
                                     ui,
                                     Some(&snapshot),
-                                    (Some(&snapshot.items[0].path), false),
+                                    (Some(&snapshot.items[0].path), false, None),
                                     true,
                                     show_bar,
                                     (None, &mut Vec::new())

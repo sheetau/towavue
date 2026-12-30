@@ -288,6 +288,7 @@ mod control_tests {
             event_rx,
             position_clock,
             paused_position: Cell::new(None),
+            meter: Default::default(),
             volume: Arc::new(AtomicU32::new(0)),
             drained: Arc::new(AtomicBool::new(false)),
             thread: None,

@@ -7687,11 +7687,7 @@ where
         if let Some(path) = self.playlist.show_with_menu(
             ui,
             self.folder_snapshot.as_ref(),
-            (
-                self.path.as_deref(),
-                self.state == PlaybackState::Playing,
-                self.session.as_ref(),
-            ),
+            (self.path.as_deref(), self.state == PlaybackState::Playing),
             enabled,
             !self.fullscreen,
             (owner, actions),

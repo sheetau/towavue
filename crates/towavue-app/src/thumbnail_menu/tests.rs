@@ -282,7 +282,7 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                                 .show_with_menu(
                                     ui,
                                     Some(&listing),
-                                    (Some(&paths[0]), false, None),
+                                    (Some(&paths[0]), false),
                                     true,
                                     true,
                                     (Some(active_owner), &mut actions)

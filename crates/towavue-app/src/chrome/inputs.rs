@@ -16,22 +16,49 @@ pub fn input_style(ui: &mut Ui) {
     style.spacing.interact_size.y = INPUT_HEIGHT;
 }
 
+// egui uses the selection stroke for both selected glyphs and the focused frame.
+// Keep the shared foreground on glyphs and only retint the editor's own outline.
+fn input_frame(ui: &mut Ui, show: impl FnOnce(&mut Ui) -> egui::Response) -> egui::Response {
+    let layer = ui.layer_id();
+    let start = ui.ctx().graphics_mut(|g| g.entry(layer).next_idx());
+    let response = show(ui);
+    if response.has_focus() {
+        let stroke = ui.visuals().selection.stroke;
+        ui.ctx().graphics_mut(|g| {
+            let list = g.entry(layer);
+            for index in start.0..list.next_idx().0 {
+                list.mutate_shape(egui::layers::ShapeIdx(index), |s| {
+                    if let egui::Shape::Rect(rect) = &mut s.shape
+                        && rect.stroke == stroke
+                        && rect.rect.contains(response.rect.center())
+                    {
+                        rect.stroke.color = super::MUTED;
+                    }
+                });
+            }
+        });
+    }
+    response
+}
+
 pub fn text_edit(ui: &mut Ui, editor: egui::TextEdit<'_>, multiline: bool) -> egui::Response {
     ui.scope(|ui| {
         input_style(ui);
-        if multiline {
-            ui.add(editor)
-        } else {
-            ui.add_sized(
-                [
-                    ui.spacing().text_edit_width.min(ui.available_width()),
-                    INPUT_HEIGHT,
-                ],
-                editor
-                    .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
-                    .vertical_align(egui::Align::Center),
-            )
-        }
+        input_frame(ui, |ui| {
+            if multiline {
+                ui.add(editor)
+            } else {
+                ui.add_sized(
+                    [
+                        ui.spacing().text_edit_width.min(ui.available_width()),
+                        INPUT_HEIGHT,
+                    ],
+                    editor
+                        .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
+                        .vertical_align(egui::Align::Center),
+                )
+            }
+        })
     })
     .inner
 }
@@ -176,16 +203,17 @@ pub(crate) fn edit_number(
         state.store(ui.ctx(), id);
     }
     let size = ui.spacing().interact_size;
-    ui.visuals_mut().selection.stroke.color = super::MUTED;
-    let mut response = ui.add(
-        egui::TextEdit::singleline(&mut text)
-            .id(id)
-            .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
-            .min_size(size)
-            .desired_width(size.x)
-            .vertical_align(egui::Align::Center)
-            .font(ui.style().drag_value_text_style.clone()),
-    );
+    let mut response = input_frame(ui, |ui| {
+        ui.add(
+            egui::TextEdit::singleline(&mut text)
+                .id(id)
+                .margin(egui::Margin::symmetric(super::ITEM_PADDING, 2))
+                .min_size(size)
+                .desired_width(size.x)
+                .vertical_align(egui::Align::Center)
+                .font(ui.style().drag_value_text_style.clone()),
+        )
+    });
     if response.changed() {
         let raw = text.trim().strip_suffix(unit).unwrap_or(text.trim()).trim();
         if let Ok(number) = raw.replace('−', "-").parse::<f64>()

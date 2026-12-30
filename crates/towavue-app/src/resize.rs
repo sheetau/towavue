@@ -454,10 +454,6 @@ fn text_input_rows_with_id(
             } else {
                 editor.hint_text(label)
             };
-            if framed {
-                // egui uses the selection stroke for the focused TextEdit frame.
-                ui.visuals_mut().selection.stroke.color = chrome::MUTED;
-            }
             chrome::text_edit(ui, editor.id(id), rows > 1)
         })
         .inner;

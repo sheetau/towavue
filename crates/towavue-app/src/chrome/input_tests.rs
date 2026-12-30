@@ -12,6 +12,18 @@ fn focused_number_uses_the_shared_input_outline() {
     };
     frame();
     let output = frame();
+    let selected = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text().starts_with("12") => {
+                Some(&t.galley.rows[0].visuals)
+            }
+            _ => None,
+        })
+        .expect("selected number");
+    let glyphs = &selected.mesh.vertices[selected.glyph_vertex_range.clone()];
+    assert!(!glyphs.is_empty() && glyphs.iter().all(|v| v.color == FOREGROUND));
     assert!(output.shapes.iter().any(
         |s| matches!(&s.shape,egui::Shape::Rect(r) if r.stroke.color==MUTED && r.stroke.width==1.)
     ));

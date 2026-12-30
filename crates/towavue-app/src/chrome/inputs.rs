@@ -176,6 +176,7 @@ pub(crate) fn edit_number(
         state.store(ui.ctx(), id);
     }
     let size = ui.spacing().interact_size;
+    ui.visuals_mut().selection.stroke.color = super::MUTED;
     let mut response = ui.add(
         egui::TextEdit::singleline(&mut text)
             .id(id)

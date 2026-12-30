@@ -410,7 +410,7 @@ impl KeyboardSettings {
             });
         }
         let stroke = if search.has_focus() {
-            egui::Stroke::new(1., chrome::FAINT)
+            egui::Stroke::new(1., chrome::MUTED)
         } else {
             ui.style().interact(&search).bg_stroke
         };

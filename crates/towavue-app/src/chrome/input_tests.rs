@@ -1,6 +1,23 @@
 use super::*;
 
 #[test]
+fn focused_number_uses_the_shared_input_outline() {
+    let ctx = crate::fonts::test_context();
+    ctx.global_style_mut(style);
+    let mut value = 12.;
+    let mut frame = || {
+        ctx.run_ui(egui::RawInput::default(), |ui| {
+            number_input(ui, &mut value, -180.0..=180.0, 96., "°", "Angle").request_focus();
+        })
+    };
+    frame();
+    let output = frame();
+    assert!(output.shapes.iter().any(
+        |s| matches!(&s.shape,egui::Shape::Rect(r) if r.stroke.color==MUTED && r.stroke.width==1.)
+    ));
+}
+
+#[test]
 fn application_ui_scale_ignores_zoom_input_and_keeps_native_dpi_and_media_gestures() {
     let ctrl = egui::Modifiers {
         ctrl: true,

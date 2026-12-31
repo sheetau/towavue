@@ -3,7 +3,7 @@
 use super::*;
 use std::fmt::Write as _;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 const SAMPLES: usize = 360;
 
 struct Measurement {
@@ -83,11 +83,7 @@ fn setup(
     mode: &str,
     playing: bool,
 ) -> Result<(App, egui::Vec2, u32), Box<dyn Error>> {
-    let mut app = Application::new_with_preview_cache(
-        None,
-        (|_| {}) as fn(AppEvent),
-        PreviewCache::local()?,
-    )?;
+    let mut app = App::new_with_preview_cache(None, Box::new(|_| {}), PreviewCache::local()?)?;
     let path = root.join("unopened-verification.wav");
     let tab = app.tabs.open_new(path.clone(), MediaKind::Audio);
     app.path = Some(path);

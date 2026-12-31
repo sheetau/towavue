@@ -1624,6 +1624,16 @@ pub(crate) unsafe fn pump_messages() {
 mod tests {
     mod lifetime_tests;
     pub(super) mod saved_order_tests;
+
+    // Explorer persists these views in the shared Shell property bag. Concurrent
+    // saves can change another fixture's observed sort even for different paths.
+    // Hold the guard through the fresh reads and STA teardown, not just the save.
+    pub(super) fn persisted_sort_guard() -> std::sync::MutexGuard<'static, ()> {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        LOCK.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
     #[test]
     fn rejected_property_requests_are_independent_of_navigation_generations() {
         let provider = super::FolderOrderProvider::new().expect("Shell worker");
@@ -2087,6 +2097,7 @@ mod tests {
     #[test]
     #[ignore = "opens and closes a real Explorer window"]
     fn live_explorer_sort_matrix_matches_metadata_and_view_order() {
+        let _guard = persisted_sort_guard();
         let root = test_directory("sort-matrix");
         fs::create_dir(&root).expect("create fixture folder");
         create_timed_file(&root.join("item10.jpg"), 100, 1, 4);

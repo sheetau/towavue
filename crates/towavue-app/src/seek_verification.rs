@@ -9,7 +9,7 @@ mod drag;
 #[path = "seek_verification/scrub.rs"]
 mod scrub;
 
-type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type App = WindowApplication;
 
 fn verify_decode_path(session: &PlaybackSession) {
     let metrics = session.metrics();
@@ -593,11 +593,11 @@ pub(crate) fn run() -> Result<(), Box<dyn Error>> {
         .expect("native event loop");
     let proxy = event_loop.create_proxy();
     let notify = proxy.clone();
-    let mut app: App = Application::new_with_preview_cache(
+    let mut app = App::new_with_preview_cache(
         None,
         Box::new(move |event| {
             let _ = notify.send_event(window_host::Event::Window(super::WindowKey(0), event));
-        }) as Box<dyn Fn(AppEvent) + Send + Sync>,
+        }),
         PreviewCache::local().expect("isolated preview cache"),
     )
     .expect("isolated app");

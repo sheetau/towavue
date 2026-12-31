@@ -185,7 +185,7 @@ impl WindowHost {
         let proxy = self.proxy.clone();
         #[cfg(test)]
         let captured_events = self.captured_events.clone();
-        let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+        let notify: AppNotifier = Box::new(move |event| {
             #[cfg(test)]
             if matches!(
                 event,
@@ -216,8 +216,11 @@ impl WindowHost {
                 let _ = proxy.send_event(Event::Window(key, event));
             }
         });
-        let mut app =
-            Application::new_with_preview_cache(initial_path, notify, self.preview_cache.clone())?;
+        let mut app = WindowApplication::new_with_preview_cache(
+            initial_path,
+            notify,
+            self.preview_cache.clone(),
+        )?;
         app.reference_registry = self.reference_registry.clone();
         app.language_settings = self.language.settings;
         app.audio_modes.defaults = Arc::clone(&self.audio_mode_defaults);

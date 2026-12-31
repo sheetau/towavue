@@ -8,7 +8,7 @@ The test profile keeps line tables for source locations and limits PDB size. If 
 
 For repeated app edits, reuse the normal incremental build with `cargo test -p towavue-app --bin towavue --locked <filter>`. Keep the development FFmpeg prefix, features and profile settings stable. Changing them can build another set of artifacts. Leave `target/ci-cargo` to the phase script. The workspace `target/` also holds benchmark data, worktrees and release records, so keep it out of automatic cache relocation and cleanup.
 
-Use `Application::new` for app tests. It accepts capturing callbacks and returns the same `WindowApplication` type used by the window host. For a custom cache, call `WindowApplication::new_with_preview_cache` with a boxed callback. Passing each closure directly to the generic constructor generates separate copies of the app and its workers.
+Use `Application::new` for app tests. It boxes capturing callbacks before passing them to the [shared constructor](ARCHITECTURE.md#platform-and-ownership). With a custom cache, use `WindowApplication::new_with_preview_cache` and pass `Box::new(callback)`. Keep the worker setup outside generic helpers.
 
 The external media benchmark runners and their observation boundaries are documented in [scripts/benchmark/README](../scripts/benchmark/README.md). Keep fixture profiles and raw results private. Reviewed, portable summaries are published in [Media benchmarks](BENCHMARKS.md); follow the [publication workflow](benchmarks/README.md) to update the detailed report and README overview together. Their native-input, desktop-capture and loopback timings are separate from the internal diagnostic clocks below.
 
@@ -287,6 +287,14 @@ The [workflow](../.github/workflows/ci.yml) allows 90 minutes for the Push Rust 
 
 Each phase stops on command failure and keeps logs and elapsed times under `target/tmp/ci-*`. The installer job retries transient NSIS download failures twice. Test failures stop the job. Materials and Full Rust jobs cache Cargo downloads. Only Full restores native and compiled outputs keyed by hosted image, toolchain, profile, native setup and lockfile inputs. Cache hits still execute the selected checks. Keep media, signing material and release output out of these caches. Superseded runs on the same ref are cancelled. Changes limited to `README.md`, `README.ja.md`, `AGENTS.md`, `CONTRIBUTING.md`, Markdown under `docs/` or `docs/images/**` skip automatic CI. Dependency and notice JSON, licenses, scripts, source and workflow edits still trigger CI.
 
+### Build size and reuse
+
+When changing app construction or the test profile, check both the ordinary harness and `cargo clippy -p towavue-app --all-targets --features presentation-verification --locked -- -D warnings`. Compare the app test executable reported by the Full workspace build with the previous build under the same toolchain, feature set, profile and dependency state. Use the exact path in `workspace-build.err` instead of choosing the newest executable. Check the test names and outcomes in `workspace.out`. Report build and test times separately and distinguish a cold build, an incremental edit and an unchanged run.
+
+Keep transient Cargo outputs separate from retained comparisons, diagnostics and release records. For a new benchmark, retain the inputs, commands, logs, results and any required binaries with their matching symbols. Keep compiler intermediates outside the evidence directory unless the investigation needs them.
+
+For storage audits, count junction destinations once, skip nested reparse points and identify hard links by volume and file ID. File lengths alone do not measure space recovered or drive writes. Check retained references and receipts before pruning old build directories.
+
 ### Local test environment
 
 Use the standard unoptimized test profile for the large app harness. Full CI runs Debug all-target Clippy. Also use Release Clippy when optimized product paths are affected. The tracked test profile already keeps only line tables; the historical app `debug=1` override used in older evidence is unnecessary for ordinary checks. If MSVC LNK1140 recurs, preserve the failed log and matching native executable/PDB and inspect the effective profile before rebuilding. Do not substitute a huge Release app test harness or claim Debug timing as product performance.
@@ -308,6 +316,8 @@ Explorer folder sorted by a single column. Compare every supported path in
 sequence against the fixed snapshot, recording the count, direction, mismatches
 and snapshot sources. Do not log private paths. Time enumeration separately
 from decoding and rendering. Use disposable files for missing dates and ties.
+
+Tests that persist Explorer sort settings for a generated folder must hold `persisted_sort_guard()` from before the first save through the final read and STA teardown. The guard serializes those tests within a single runtime test process. Avoid concurrent runs of this group against the same Windows user profile.
 
 For saved Shell ordering, `shell::tests::saved_order_tests::hidden_views_read_saved_shell_sort_without_overwriting_it` creates a unique mixed-media fixture, saves four sort configurations through native APIs, verifies fresh hidden reads, and checks that observer changes are not persisted. It shows no Explorer window and changes no user-folder settings. The opt-in `reference_hidden_order_reports_settling` requires `TOWAVUE_SHELL_REFERENCE_DIR` and optionally `TOWAVUE_SHELL_EXPECTED_FIRST`; run with `--ignored --nocapture --test-threads=1` to read the same hidden view at 0/20/100/500/2000 ms after EnumDone. It reports stability, not an assertion that an externally expected order is satisfied. Use `reference_first_requests_preserve_shell_order` to assert the expected first item across fresh/reused providers.
 

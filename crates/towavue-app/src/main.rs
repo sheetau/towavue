@@ -1180,7 +1180,8 @@ impl ImageTransform {
     }
 }
 
-type WindowApplication = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type AppNotifier = Box<dyn Fn(AppEvent) + Send + Sync>;
+type WindowApplication = Application<AppNotifier>;
 
 struct Application<N> {
     initial_path: Option<PathBuf>,
@@ -1486,10 +1487,10 @@ impl<N> Drop for Application<N> {
     }
 }
 
-// Erase each test's callback type before constructing the app. Otherwise every
-// closure instantiates another copy of the application and its worker callbacks.
-#[cfg(test)]
+// Keep the heavy constructor on one concrete type. A generic constructor
+// duplicates the application and worker setup for each distinct test closure.
 impl WindowApplication {
+    #[cfg(test)]
     fn new(
         initial_path: Option<PathBuf>,
         notify: impl Fn(AppEvent) + Send + Sync + 'static,
@@ -1498,15 +1499,10 @@ impl WindowApplication {
             .map_err(|error| format!("could not open preview cache: {error}"))?;
         Self::new_with_preview_cache(initial_path, Box::new(notify), preview_cache)
     }
-}
 
-impl<N> Application<N>
-where
-    N: Fn(AppEvent) + Send + Sync + 'static,
-{
     fn new_with_preview_cache(
         initial_path: Option<PathBuf>,
-        notify: N,
+        notify: AppNotifier,
         preview_cache: PreviewCache,
     ) -> Result<Self, Box<dyn Error>> {
         let shortcut_path = shortcuts::config_path()?;
@@ -1844,7 +1840,12 @@ where
             prefer_hardware_encode: false,
         })
     }
+}
 
+impl<N> Application<N>
+where
+    N: Fn(AppEvent) + Send + Sync + 'static,
+{
     fn start(&mut self, event_loop: &ActiveEventLoop) -> Result<(), Box<dyn Error>> {
         self.start_on_device(event_loop, None, true)
     }

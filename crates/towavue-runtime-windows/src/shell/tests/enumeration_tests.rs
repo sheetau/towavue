@@ -295,6 +295,7 @@ fn first_hidden_snapshot(folder: &Path) -> Result<FolderSnapshot, String> {
 
 #[test]
 fn hidden_snapshots_wait_for_complete_mixed_and_empty_folders() {
+    let _guard = tests::persisted_sort_guard();
     let nonce = SystemTime::now()
         .duration_since(SystemTime::UNIX_EPOCH)
         .expect("clock after Unix epoch")

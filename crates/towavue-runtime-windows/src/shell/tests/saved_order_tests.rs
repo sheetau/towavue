@@ -2,6 +2,7 @@ use super::*;
 
 #[test]
 fn order_requests_retry_transient_reads_before_explicit_name_fallback() {
+    let _guard = persisted_sort_guard();
     let root = test_directory("retry-native-order");
     fs::create_dir(&root).expect("fixture");
     for name in ["a.jpg", "z.jpg"] {
@@ -68,6 +69,7 @@ fn order_requests_retry_transient_reads_before_explicit_name_fallback() {
 
 #[test]
 fn related_folder_navigation_uses_saved_shell_directory_order() {
+    let _guard = persisted_sort_guard();
     let root = test_directory("saved-directory-order");
     for name in ["folder1", "folder2", "folder10"] {
         fs::create_dir_all(root.join(name)).expect("saved directory order fixture");
@@ -175,6 +177,7 @@ fn related_folder_navigation_uses_saved_shell_directory_order() {
 
 #[test]
 fn hidden_views_read_saved_shell_sort_without_overwriting_it() {
+    let _guard = persisted_sort_guard();
     let root = test_directory("saved-sort");
     fs::create_dir(&root).expect("owned fixture");
     create_timed_file(&root.join("item10.jpg"), 100, 1, 4);
@@ -372,6 +375,7 @@ impl Drop for FixtureWriter {
 
 #[test]
 fn refreshed_views_use_current_files_and_live_sort_group_without_persisting() {
+    let _guard = persisted_sort_guard();
     let root = test_directory("publication-order");
     fs::create_dir(&root).expect("owned fixture");
     for (i, name) in ["a.png", "b.jpg", "c.mp3", "d.mp4"].iter().enumerate() {
@@ -821,6 +825,7 @@ unsafe fn fixture_views(folder: &OwnedPidl) -> Vec<(IFolderView2, HWND)> {
 
 #[test]
 fn long_shell_aliases_preserve_direct_open_paths_and_saved_order() {
+    let _guard = persisted_sort_guard();
     use windows::Win32::Storage::FileSystem::GetShortPathNameW;
     let root = test_directory("long-alias-order");
     let folder = root

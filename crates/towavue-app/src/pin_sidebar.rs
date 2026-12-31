@@ -425,7 +425,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                         continue;
                     }
                     let clicked = card.clicked();
-                    if clicked && (path.is_none() || (tab && card.double_clicked())) {
+                    if !tab && path.is_none() && card.middle_clicked() {
+                        actions.push(UiAction::Command(towavue_core::CommandId::OpenGallery));
+                    } else if clicked && (path.is_none() || (tab && card.double_clicked())) {
                         if let Some(owner) = owner {
                             actions.push(UiAction::PinSource(owner, tab, path.cloned()));
                         }
@@ -540,6 +542,59 @@ mod tests {
                 assert!((line.pos.x + line.galley.size().y * 0.5 - rail.center().x).abs() < 0.01);
                 assert!((label.bottom - label.top - line.galley.size().x - 14.).abs() < 0.01);
             }
+        }
+    }
+
+    #[test]
+    fn middle_click_gallery_opens_the_tab_only_from_browser_views() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "pin_sidebar::tests::middle_click_gallery_opens_the_tab_only_from_browser_views",
+        ) else {
+            return;
+        };
+        let size = vec2(900., 500.);
+        let path = root.join("image.bmp");
+        crate::tab_transfer::tests::bitmap(&path);
+        for gallery_view in [false, true] {
+            let mut app = Application::new(None, |_| {}).expect("app");
+            let ctx = crate::fonts::test_context();
+            ctx.enable_accesskit();
+            ctx.global_style_mut(chrome::style);
+            app.ui_context = Some(ctx);
+            let existing = app.tabs.gallery().expect("initial Gallery");
+            if !gallery_view {
+                app.tabs.take_gallery(existing);
+            }
+            app.set_folder_pin(root.clone(), true);
+            let media = crate::tab_transfer::tests::install(
+                &mut app,
+                path.clone(),
+                crate::tab_transfer::tests::decoded(false),
+            );
+            app.thumbnail_view_open = true;
+            app.thumbnail_header.set_gallery(gallery_view);
+            let middle_click = |app: &mut Application<_>| {
+                for _ in 0..3 {
+                    frame(app, size, vec![]);
+                }
+                let pos = gallery_center(&frame(app, size, vec![]));
+                for pressed in [true, false] {
+                    frame(app, size, button(pos, pressed, egui::PointerButton::Middle));
+                }
+            };
+            middle_click(&mut app);
+            assert!(app.gallery_active());
+            assert_eq!(app.tabs.tab_ids().count(), 2);
+            assert!(app.tabs.tab_ids().any(|tab| tab == media));
+            if gallery_view {
+                assert_eq!(app.tabs.active_id(), Some(existing));
+            }
+            app.select_gallery_folder(Some(root.clone()));
+            let active = app.tabs.active_id();
+            middle_click(&mut app);
+            assert_eq!(app.tabs.active_id(), active);
+            assert_eq!(app.tabs.tab_ids().count(), 2);
+            assert_eq!(app.gallery_folder.path.as_ref(), Some(&root));
         }
     }
 

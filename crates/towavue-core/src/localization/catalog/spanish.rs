@@ -1260,6 +1260,7 @@ pub(super) const fn text(key: Text) -> &'static str {
         Text::GuideFolderView => "Archivos de la carpeta actual",
         Text::GuideReading => "El modo de lectura une imágenes para pasar páginas.",
         Text::GuideTimeline => "Edita pistas de vídeo y audio en la línea de tiempo.",
+        Text::GuideExpandedMedia => "Amplía el área multimedia a toda la ventana.",
         Text::GuideVideoMouse => "En un vídeo, ajusta el volumen con la rueda. Mantén pulsado el botón izquierdo para reproducir a 2×.",
         Text::GuideVideo => "En un vídeo, ajusta el volumen con la rueda. Mantén pulsado el botón izquierdo o la barra espaciadora para reproducir a 2×.",
         Text::DropExistingTab => "Abrir en la pestaña existente",

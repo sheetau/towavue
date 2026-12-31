@@ -15,7 +15,7 @@ const SECTION_GAP: f32 = 30.;
 const INSET: f32 = chrome::ITEM_PADDING as f32;
 const ROW: f32 = chrome::CONTROL_HEIGHT;
 
-fn tips(bindings: &ShortcutBindings) -> [(Text, String, bool); 12] {
+fn tips(bindings: &ShortcutBindings) -> [(Text, String, bool); 13] {
     use CommandId::*;
     let key = |id| {
         bindings
@@ -56,6 +56,7 @@ fn tips(bindings: &ShortcutBindings) -> [(Text, String, bool); 12] {
         (Text::GuideGalleryView, key(ToggleGalleryView), false),
         (Text::GuideReading, key(ToggleReadingMode), false),
         (Text::GuideTimeline, key(ToggleTimeline), false),
+        (Text::GuideExpandedMedia, key(ToggleExpandedMedia), false),
         (video, String::new(), true),
     ]
 }

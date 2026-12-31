@@ -1288,6 +1288,7 @@ messages! {
     GuideFolderView => ("Folder view shows files in this folder.", "フォルダー表示で現在のフォルダーを一覧表示", "Файлы текущей папки"),
     GuideReading => ("Reading mode joins images for page turning.", "読書モードで画像をつなげてページ送り", "Режим чтения объединяет изображения для перелистывания."),
     GuideTimeline => ("Edit video and audio tracks on the timeline.", "タイムラインで動画・音声のトラックを編集", "Монтаж видео и аудио на шкале времени"),
+    GuideExpandedMedia => ("Expand the media area to fill the window.", "メディア領域をウィンドウいっぱいに拡大", "Развернуть область просмотра на всё окно."),
     GuideVideoMouse => ("In a video, scroll to adjust volume. Hold the left mouse button for 2× playback.", "動画ではホイールの上下で音量調整。左クリックの長押しで2倍速再生。", "В видео меняйте громкость колёсиком. Удерживайте левую кнопку мыши для скорости 2×."),
     GuideVideo => ("In a video, scroll to adjust volume. Hold the left mouse button or Space for 2× playback.", "動画ではホイールの上下で音量調整。左クリックまたは Space の長押しで2倍速再生。", "В видео меняйте громкость колёсиком. Удерживайте левую кнопку мыши или пробел для скорости 2×."),
     DropExistingTab => ("Open in the existing tab", "既存のタブで開く", "Открыть в существующей вкладке"),

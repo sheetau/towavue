@@ -22,7 +22,13 @@ fn localized_guide_uses_live_bindings_and_only_start_rows_are_actions() {
     bindings.set(CommandId::ToggleCommandPalette, "F8".parse().expect("key"));
     bindings.remove(CommandId::TogglePause);
     bindings.remove(CommandId::OpenFolder);
-    assert_eq!(tips(&bindings)[11].0, Text::GuideVideoMouse);
+    assert_eq!(rows[11], (Text::GuideExpandedMedia, "E".into(), false));
+    bindings.set(CommandId::ToggleExpandedMedia, "F9".parse().expect("key"));
+    assert_eq!(tips(&bindings)[11].1, "F9");
+    bindings.remove(CommandId::ToggleExpandedMedia);
+    assert!(tips(&bindings)[11].1.is_empty());
+    assert_eq!(tips(&bindings)[12].0, Text::GuideVideoMouse);
+    bindings.set(CommandId::ToggleExpandedMedia, "E".parse().expect("key"));
     for language in [
         Language::English,
         Language::Japanese,
@@ -56,12 +62,14 @@ fn localized_guide_uses_live_bindings_and_only_start_rows_are_actions() {
                 .count(),
             START.len()
         );
-        assert!(
-            output
-                .shapes
-                .iter()
-                .any(|s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text()=="F8"))
-        );
+        for text in ["F8", "E", Text::GuideExpandedMedia.in_language(language)] {
+            assert!(
+                output.shapes.iter().any(|s| {
+                    matches!(&s.shape, egui::Shape::Text(t) if t.galley.text() == text)
+                }),
+                "missing guide text: {text}"
+            );
+        }
         for id in START {
             let label = towavue_core::localization::command_text(id).in_language(language);
             let target = crate::video_rotation::tests::node(&tree, label);

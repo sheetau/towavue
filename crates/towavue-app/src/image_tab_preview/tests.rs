@@ -1,9 +1,9 @@
 use super::*;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 
 fn fixture(root: &Path) -> (App, egui::Context, TabId, Vec<PathBuf>) {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.global_style_mut(chrome::style);
     context.enable_accesskit();

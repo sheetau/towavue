@@ -857,9 +857,9 @@ fn reference_files_restore_embedded_layers_and_independent_save_points() {
     };
     let path = root.join("board.ref");
     let (tx, rx) = std::sync::mpsc::channel();
-    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+    let notify = move |event| {
         let _ = tx.send(event);
-    });
+    };
     let mut app = Application::new(None, notify).expect("app");
     app.ui_context = Some(crate::fonts::test_context());
     let document = || loop {
@@ -960,9 +960,9 @@ fn palette_opens_tabs_unless_same_tab_was_requested_on_reference() {
     let path = root.join("select.bmp");
     crate::tab_transfer::tests::bitmap(&path);
     let (tx, rx) = std::sync::mpsc::channel();
-    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+    let notify = move |event| {
         let _ = tx.send(event);
-    });
+    };
     let mut app = Application::new(None, notify).expect("app");
     app.ui_context = Some(crate::fonts::test_context());
     app.dispatch(OpenReference);

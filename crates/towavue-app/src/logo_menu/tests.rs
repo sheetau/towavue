@@ -180,8 +180,8 @@ fn held_direction_opens_immediately_and_tracks_the_original_press() {
     }
 }
 
-fn setup(root: &Path) -> (Application<fn(AppEvent)>, egui::Pos2) {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+fn setup(root: &Path) -> (WindowApplication, egui::Pos2) {
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.enable_accesskit();
     context.global_style_mut(chrome::style);

@@ -1180,6 +1180,8 @@ impl ImageTransform {
     }
 }
 
+type WindowApplication = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+
 struct Application<N> {
     initial_path: Option<PathBuf>,
     initial_history_immediate: bool,
@@ -1484,17 +1486,24 @@ impl<N> Drop for Application<N> {
     }
 }
 
+// Erase each test's callback type before constructing the app. Otherwise every
+// closure instantiates another copy of the application and its worker callbacks.
+#[cfg(test)]
+impl WindowApplication {
+    fn new(
+        initial_path: Option<PathBuf>,
+        notify: impl Fn(AppEvent) + Send + Sync + 'static,
+    ) -> Result<Self, Box<dyn Error>> {
+        let preview_cache = PreviewCache::local()
+            .map_err(|error| format!("could not open preview cache: {error}"))?;
+        Self::new_with_preview_cache(initial_path, Box::new(notify), preview_cache)
+    }
+}
+
 impl<N> Application<N>
 where
     N: Fn(AppEvent) + Send + Sync + 'static,
 {
-    #[cfg(test)]
-    fn new(initial_path: Option<PathBuf>, notify: N) -> Result<Self, Box<dyn Error>> {
-        let preview_cache = PreviewCache::local()
-            .map_err(|error| format!("could not open preview cache: {error}"))?;
-        Self::new_with_preview_cache(initial_path, notify, preview_cache)
-    }
-
     fn new_with_preview_cache(
         initial_path: Option<PathBuf>,
         notify: N,

@@ -1,15 +1,11 @@
 use super::*;
 use winit::platform::windows::EventLoopBuilderExtWindows;
 
-fn app() -> Application<Box<dyn Fn(AppEvent) + Send + Sync>> {
-    Application::new(
-        None,
-        Box::new(|_| {}) as Box<dyn Fn(AppEvent) + Send + Sync>,
-    )
-    .expect("video track verification")
+fn app() -> WindowApplication {
+    Application::new(None, |_| {}).expect("video track verification")
 }
 
-fn advance(app: &mut Application<Box<dyn Fn(AppEvent) + Send + Sync>>, size: (u32, u32), fps: f64) {
+fn advance(app: &mut WindowApplication, size: (u32, u32), fps: f64) {
     let deadline = Instant::now() + Duration::from_secs(10);
     let session = app.session.as_mut().expect("video track verification");
     while session.pending_video_time().is_none() {
@@ -195,12 +191,9 @@ fn video_tracks_guard_edits_and_keep_selection_through_paused_playback_and_trans
             let request = app.tab_detach_request(tab).expect("transfer request");
             let transfer = app.take_tab_transfer(&request, None);
             let (send, events) = std::sync::mpsc::channel();
-            let mut destination = Application::new(
-                None,
-                Box::new(move |event| {
-                    let _ = send.send(event);
-                }) as Box<dyn Fn(AppEvent) + Send + Sync>,
-            )
+            let mut destination = Application::new(None, move |event| {
+                let _ = send.send(event);
+            })
             .expect("destination");
             destination.renderer = app.renderer.take();
             destination.window = Some(window);

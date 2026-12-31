@@ -207,7 +207,7 @@ fn keyboard_settings_transfer_reuses_one_utility_and_preserves_the_query_without
 use std::sync::mpsc;
 use towavue_runtime_windows::DecodedImageFrame;
 
-type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type App = WindowApplication;
 
 #[test]
 fn media_transfer_keeps_browser_state_and_navigation_history_on_the_new_tab_id() {
@@ -276,9 +276,9 @@ fn gallery_transfer_preserves_query_and_filter_when_reusing_the_destination() {
 
 fn app() -> (App, mpsc::Receiver<AppEvent>) {
     let (sent, received) = mpsc::channel();
-    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+    let notify = move |event| {
         let _ = sent.send(event);
-    });
+    };
     let mut app = Application::new(None, notify).expect("app");
     app.ui_context = Some(fonts::test_context());
     (app, received)

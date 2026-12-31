@@ -2623,11 +2623,11 @@ mod tests {
         let cache_path = root.join("cache");
         let cache = PreviewCache::new(cache_path.clone()).expect("owned cache");
         let (sent, events) = std::sync::mpsc::channel();
-        let mut app = crate::Application::new_with_preview_cache(
+        let mut app = crate::WindowApplication::new_with_preview_cache(
             None,
-            move |event| {
+            Box::new(move |event| {
                 let _ = sent.send(event);
-            },
+            }),
             cache,
         )
         .expect("app");
@@ -2879,11 +2879,11 @@ mod tests {
             })
             .collect();
         let (notify, events) = std::sync::mpsc::channel();
-        let mut app = crate::Application::new_with_preview_cache(
+        let mut app = crate::WindowApplication::new_with_preview_cache(
             None,
-            move |event| {
+            Box::new(move |event| {
                 let _ = notify.send(event);
-            },
+            }),
             PreviewCache::new(root.join("cache")).expect("owned cache"),
         )
         .expect("app");
@@ -3114,11 +3114,11 @@ mod tests {
         let cache_path = root.join("cache");
         let cache = PreviewCache::new(cache_path.clone()).expect("owned cache");
         let (notify, ready) = std::sync::mpsc::channel();
-        let mut app = crate::Application::new_with_preview_cache(
+        let mut app = crate::WindowApplication::new_with_preview_cache(
             None,
-            move |event| {
+            Box::new(move |event| {
                 let _ = notify.send(event);
-            },
+            }),
             cache,
         )
         .expect("app");

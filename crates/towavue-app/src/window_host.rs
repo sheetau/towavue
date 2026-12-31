@@ -82,8 +82,6 @@ impl From<accesskit_winit::Event> for Event {
     }
 }
 
-type WindowApplication = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
-
 #[cfg(test)]
 type CapturedEvents = Arc<std::sync::Mutex<Option<VecDeque<Event>>>>;
 

@@ -5,16 +5,13 @@ use towavue_runtime_windows::SubtitleContent;
 
 mod lifecycle;
 
-type TestApp = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type TestApp = WindowApplication;
 
 fn app(path: &Path) -> (TestApp, mpsc::Receiver<AppEvent>) {
     let (sender, receiver) = mpsc::channel();
-    let mut app = Application::new(
-        None,
-        Box::new(move |event| {
-            let _ = sender.send(event);
-        }) as Box<dyn Fn(AppEvent) + Send + Sync>,
-    )
+    let mut app = Application::new(None, move |event| {
+        let _ = sender.send(event);
+    })
     .expect("application");
     let tab = app.tabs.open_new(path.to_owned(), MediaKind::Video);
     app.path = Some(path.to_owned());

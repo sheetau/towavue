@@ -751,7 +751,7 @@ mod tests {
         app.dispatch(CommandId::ToggleFilmstrip);
         let point = pos2(480., 511.);
         let mut time = 0.;
-        let mut frame = |app: &mut Application<fn(AppEvent)>, wheel: f32, dt: f64| {
+        let mut frame = |app: &mut WindowApplication, wheel: f32, dt: f64| {
             time += dt;
             let mut events = vec![Event::PointerMoved(point)];
             if wheel != 0. {
@@ -855,7 +855,7 @@ mod tests {
         app.dispatch(CommandId::ToggleFilmstrip);
         app.state = PlaybackState::Loading;
         let mut time = 0.;
-        let mut draw = |app: &mut Application<fn(AppEvent)>, events| {
+        let mut draw = |app: &mut WindowApplication, events| {
             time += 0.016;
             let mut actions = vec![];
             let output = ctx.run_ui(
@@ -920,7 +920,7 @@ mod tests {
         app.dispatch(CommandId::ToggleFilmstrip);
         assert!(app.shows_filmstrip());
         let mut time = 0.;
-        let mut frame = |app: &mut Application<fn(AppEvent)>, events| {
+        let mut frame = |app: &mut WindowApplication, events| {
             time += 0.05;
             let mut actions = vec![];
             let output = ctx.run_ui(
@@ -998,7 +998,7 @@ mod tests {
         assert_eq!(app.filmstrip.shift, 0.);
         let tab = app.tabs.active_id().expect("active");
         app.filmstrip.select(tab, &next);
-        let sync = |app: &mut Application<fn(AppEvent)>, path: &Path| {
+        let sync = |app: &mut WindowApplication, path: &Path| {
             app.filmstrip.sync(
                 app.folder_snapshot.as_ref(),
                 Some(path),

@@ -568,7 +568,7 @@ mod tests {
                 for density in [1.0, 1.25, 2.0] {
                     let context = crate::fonts::test_context();
                     context.global_style_mut(chrome::style);
-                    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+                    let mut app = Application::new(None, |_| {}).expect("app");
                     let mut source = (*decoded(16, 0)).clone();
                     source.frames[1].rgba = [200, 40, 60, 255].repeat(4);
                     app.image = Some(
@@ -729,7 +729,7 @@ mod tests {
         ) else {
             return;
         };
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         let context = crate::fonts::test_context();
         let path = root.join("animated.gif");
         app.tabs.open_new(path.clone(), MediaKind::Image);
@@ -842,7 +842,7 @@ mod tests {
         ) else {
             return;
         };
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         let context = crate::fonts::test_context();
         app.image = Some(
             ImagePresentation::from_named_frame(
@@ -856,7 +856,7 @@ mod tests {
         );
         app.media_kind = Some(MediaKind::Image);
         app.timeline_open = true;
-        let frame = |app: &mut Application<fn(AppEvent)>, events| {
+        let frame = |app: &mut crate::WindowApplication, events| {
             context.run_ui(
                 egui::RawInput {
                     screen_rect: Some(Rect::from_min_size(

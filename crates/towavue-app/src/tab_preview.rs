@@ -1068,7 +1068,7 @@ mod tests {
             return;
         };
         struct Trial {
-            app: Application<fn(AppEvent)>,
+            app: WindowApplication,
             target: Target,
             deadline: Instant,
             waiting: bool,
@@ -1167,7 +1167,7 @@ mod tests {
                 }
             }
         }
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(crate::fonts::test_context());
         app.tabs
             .open_new(root.join("pending.png"), MediaKind::Image);

@@ -1,6 +1,6 @@
 use super::*;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 
 #[test]
 fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
@@ -61,7 +61,7 @@ fn resize_feedback_keeps_e0_while_idle_separator_keeps_its_border() {
 }
 
 fn setup(kind: MediaKind, scale: f32) -> App {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     let path = PathBuf::from(if kind == MediaKind::Audio {
         "unopened.wav"
     } else {

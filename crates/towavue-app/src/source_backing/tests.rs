@@ -2,12 +2,12 @@ use super::*;
 use std::sync::{atomic::AtomicBool, mpsc};
 use towavue_runtime_windows::{FileOperationSource, SavedSource, SourceSaveError};
 
-type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type App = WindowApplication;
 fn app() -> (App, mpsc::Receiver<AppEvent>) {
     let (sender, receiver) = mpsc::channel();
-    let notify: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+    let notify = move |event| {
         sender.send(event).ok();
-    });
+    };
     let mut app = Application::new(None, notify).expect("app");
     app.ui_context = Some(fonts::test_context());
     (app, receiver)

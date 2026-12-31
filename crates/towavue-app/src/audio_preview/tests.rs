@@ -1,11 +1,7 @@
 use super::*;
 
-fn app() -> Application<Box<dyn Fn(AppEvent) + Send + Sync>> {
-    Application::new(
-        None,
-        Box::new(|_| {}) as Box<dyn Fn(AppEvent) + Send + Sync>,
-    )
-    .expect("app")
+fn app() -> WindowApplication {
+    Application::new(None, |_| {}).expect("app")
 }
 
 #[test]

@@ -386,7 +386,7 @@ mod tests {
         ) else {
             return;
         };
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         let paths: Vec<_> = (0..6)
             .map(|index| root.join(format!("{index}.png")))
             .collect();

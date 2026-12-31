@@ -4,7 +4,7 @@ mod edit;
 mod gpu;
 mod release;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 
 fn decoded(width: u32, height: u32, color: [u8; 4]) -> Arc<DecodedImage> {
     Arc::new(DecodedImage {
@@ -20,7 +20,7 @@ fn decoded(width: u32, height: u32, color: [u8; 4]) -> Arc<DecodedImage> {
 }
 
 fn fixture(root: &Path) -> (App, egui::Context, TabId) {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     let path = root.join("old.png");
     let tab = app.tabs.open_new(path.clone(), MediaKind::Image);

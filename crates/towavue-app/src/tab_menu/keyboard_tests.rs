@@ -21,8 +21,8 @@ fn action(target: egui::accesskit::NodeId, action: egui::accesskit::Action) -> e
     })
 }
 
-fn setup(root: &Path) -> Application<fn(AppEvent)> {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+fn setup(root: &Path) -> WindowApplication {
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.enable_accesskit();
     context.global_style_mut(chrome::style);
@@ -37,17 +37,14 @@ fn setup(root: &Path) -> Application<fn(AppEvent)> {
     app
 }
 
-fn tree(
-    app: &mut Application<fn(AppEvent)>,
-    events: Vec<egui::Event>,
-) -> egui::accesskit::TreeUpdate {
+fn tree(app: &mut WindowApplication, events: Vec<egui::Event>) -> egui::accesskit::TreeUpdate {
     frame(app, egui::vec2(640.0, 480.0), events)
         .platform_output
         .accesskit_update
         .expect("tree")
 }
 
-fn settle(app: &mut Application<fn(AppEvent)>) -> egui::accesskit::TreeUpdate {
+fn settle(app: &mut WindowApplication) -> egui::accesskit::TreeUpdate {
     tree(app, vec![]);
     tree(app, vec![]);
     tree(app, vec![])

@@ -1,16 +1,13 @@
 use super::*;
 use std::sync::mpsc;
 
-type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type App = WindowApplication;
 
 fn app() -> (App, mpsc::Receiver<AppEvent>) {
     let (sender, receiver) = mpsc::channel();
-    let mut app = Application::new(
-        None,
-        Box::new(move |event| {
-            let _ = sender.send(event);
-        }) as Box<dyn Fn(AppEvent) + Send + Sync>,
-    )
+    let mut app = Application::new(None, move |event| {
+        let _ = sender.send(event);
+    })
     .expect("app");
     app.ui_context = Some(fonts::test_context());
     (app, receiver)

@@ -299,7 +299,7 @@ mod tests {
         for path in &paths {
             tab_transfer::tests::bitmap(path);
         }
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(fonts::test_context());
         let a = tab_transfer::tests::install(
             &mut app,
@@ -370,7 +370,7 @@ mod tests {
         tab_transfer::tests::bitmap(&folder.join("first.bmp"));
         let empty = root.join("empty");
         std::fs::create_dir(&empty).expect("empty");
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(fonts::test_context());
         let owner = tab_transfer::tests::install(
             &mut app,
@@ -380,7 +380,7 @@ mod tests {
         app.thumbnail_view_open = true;
         app.push_visual_edit(EditOperation::RotateClockwise);
         let generation = app.media_generation;
-        let settle = |app: &mut Application<fn(AppEvent)>| {
+        let settle = |app: &mut WindowApplication| {
             let deadline = Instant::now() + Duration::from_secs(30);
             while app.pending_folder.is_some() {
                 app.finish_folder_load();

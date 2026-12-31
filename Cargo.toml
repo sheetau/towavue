@@ -33,7 +33,7 @@ unwrap_used = "deny"
 lto = "thin"
 codegen-units = 1
 
-# The app's large native test binary exceeds MSVC's PDB limit with full type
-# debug data. Keep source locations without affecting ordinary product builds.
+# Keep source locations while limiting native test PDB size. Full type data
+# previously exceeded the MSVC limit for the app test binary.
 [profile.test]
 debug = "line-tables-only"

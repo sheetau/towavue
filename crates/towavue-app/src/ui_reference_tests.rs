@@ -985,12 +985,8 @@ fn fitted_image_meets_the_inside_edges_of_both_chrome_borders() {
     }
 }
 
-pub(super) fn fixture(
-    root: &Path,
-    context: &egui::Context,
-    scene: &str,
-) -> Application<fn(AppEvent)> {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("reference app");
+pub(super) fn fixture(root: &Path, context: &egui::Context, scene: &str) -> WindowApplication {
+    let mut app = Application::new(None, |_| {}).expect("reference app");
     let kind = if scene.starts_with("image") {
         MediaKind::Image
     } else if scene.starts_with("video") {

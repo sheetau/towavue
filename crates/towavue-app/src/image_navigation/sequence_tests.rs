@@ -1,15 +1,15 @@
 use super::*;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 
 fn fixture(root: &Path) -> (App, egui::Context, Vec<PathBuf>) {
-    fixture_with_notify(root, (|_| {}) as fn(AppEvent))
+    fixture_with_notify(root, |_| {})
 }
 
-fn fixture_with_notify<N: Fn(AppEvent) + Send + Sync + 'static>(
+fn fixture_with_notify(
     root: &Path,
-    notify: N,
-) -> (Application<N>, egui::Context, Vec<PathBuf>) {
+    notify: impl Fn(AppEvent) + Send + Sync + 'static,
+) -> (App, egui::Context, Vec<PathBuf>) {
     let mut app = Application::new(None, notify).expect("app");
     let context = fonts::test_context();
     let paths: Vec<_> = (0..100)

@@ -2,12 +2,16 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Rust', 'Materials', 'Installer')][string]$Phase,
     [string]$NsisArchive,
-    [ValidateSet('Full', 'Push')][string]$RustScope = 'Full'
+    [ValidateSet('Full', 'Push')][string]$RustScope = 'Full',
+    [ValidateRange(1, 8)][int]$WorkspaceTestThreads
 )
 
 $ErrorActionPreference = 'Stop'
 if ($Phase -ne 'Rust' -and $PSBoundParameters.ContainsKey('RustScope')) {
     throw '-RustScope applies only to the Rust phase.'
+}
+if ($PSBoundParameters.ContainsKey('WorkspaceTestThreads') -and ($Phase -ne 'Rust' -or $RustScope -ne 'Full')) {
+    throw '-WorkspaceTestThreads applies only to the Full Rust phase.'
 }
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
 $powerShell = (Get-Process -Id $PID).Path
@@ -74,8 +78,7 @@ switch ($Phase) {
         # Separate development FFmpeg artifacts from production packaging builds.
         $env:CARGO_TARGET_DIR = Join-Path $repositoryRoot 'target/ci-cargo'
         $env:CARGO_INCREMENTAL = '0'
-        # Match the hosted worker's bounded concurrency on high-core local PCs.
-        # Large UI test codegen otherwise exhausts commit memory before linking.
+        # Bound compiler memory independently of test execution.
         $env:CARGO_BUILD_JOBS = '2'
         Invoke-Check 'format' 'cargo' 'fmt --all --check'
         Invoke-Check 'webp-format' 'cargo' 'fmt --manifest-path vendor/image-webp/Cargo.toml --check'
@@ -94,7 +97,13 @@ switch ($Phase) {
         # Bound peak memory for the app test binary without changing production builds.
         $workspace = 'test --config profile.test.package.towavue-app.debug=0 --config profile.test.package.towavue-app.codegen-units=256 --workspace --all-targets --locked'
         Invoke-Check 'workspace-build' 'cargo' "$workspace --no-run"
-        Invoke-Check 'workspace' 'cargo' "$workspace --no-fail-fast -- --nocapture --test-threads=4"
+        # Many app tests wait for isolated children. Keep headroom for their
+        # native workers and leave hosted concurrency unchanged.
+        if (-not $PSBoundParameters.ContainsKey('WorkspaceTestThreads')) {
+            $WorkspaceTestThreads = if (-not $env:CI -and [Environment]::ProcessorCount -ge 16) { 8 } else { 4 }
+        }
+        Write-Output "Workspace test threads: $WorkspaceTestThreads"
+        Invoke-Check 'workspace' 'cargo' "$workspace --no-fail-fast -- --nocapture --test-threads=$WorkspaceTestThreads"
     }
     'Materials' {
         Invoke-Check 'fetch' 'cargo' 'fetch --locked'

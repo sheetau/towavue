@@ -250,7 +250,7 @@ mod tests {
         );
     }
 
-    fn ready(app: &mut Application<fn(AppEvent)>) {
+    fn ready(app: &mut WindowApplication) {
         app.image_generation = app.image_loader.request(Vec::new());
         app.image_loading = false;
         app.image_error = None;
@@ -276,7 +276,7 @@ mod tests {
         let path = root.join("source.bmp");
         tab_transfer::tests::bitmap(&path);
         for route in 0..3 {
-            let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+            let mut app = Application::new(None, |_| {}).expect("app");
             app.ui_context = Some(fonts::test_context());
             match route {
                 0 => app.open_external(path.clone(), false),
@@ -319,7 +319,7 @@ mod tests {
             tab_transfer::tests::bitmap(path);
         }
         let history = root.join("viewed.txt");
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(fonts::test_context());
         app.recent_files = Some(
             towavue_runtime_windows::RecentFiles::new(history.clone(), || {}).expect("history"),
@@ -380,7 +380,7 @@ mod tests {
         let path = root.join("existing.bmp");
         tab_transfer::tests::bitmap(&path);
         let history = root.join("viewed.txt");
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(fonts::test_context());
         app.recent_files = Some(
             towavue_runtime_windows::RecentFiles::new(history.clone(), || {}).expect("history"),
@@ -461,7 +461,7 @@ mod tests {
             tab_transfer::tests::bitmap(path);
         }
         let history = root.join("viewed.txt");
-        let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+        let mut app = Application::new(None, |_| {}).expect("app");
         app.ui_context = Some(fonts::test_context());
         app.recent_files = Some(
             towavue_runtime_windows::RecentFiles::new(history.clone(), || {}).expect("history"),
@@ -543,7 +543,7 @@ mod tests {
             return;
         };
         for background in [false, true] {
-            let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+            let mut app = Application::new(None, |_| {}).expect("app");
             app.ui_context = Some(fonts::test_context());
             app.recent_files = Some(
                 towavue_runtime_windows::RecentFiles::new(

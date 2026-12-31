@@ -1,6 +1,6 @@
 use super::*;
 
-type App = Application<fn(AppEvent)>;
+type App = WindowApplication;
 
 fn frame(app: &mut App, events: Vec<egui::Event>) -> (egui::FullOutput, Vec<UiAction>) {
     let context = app.ui_context.clone().expect("context");
@@ -76,7 +76,7 @@ fn compact_playback_clock_shows_selection_endpoints_only_with_the_timeline_hidde
     ) else {
         return;
     };
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     app.ui_context = Some(fonts::test_context());
     let path = root.join("clip.mp4");
     app.displayed_tab = Some(app.tabs.open_new(path.clone(), MediaKind::Video));
@@ -107,7 +107,7 @@ fn status_access_uses_commands_and_path_menu_ignores_notifications() {
     ) else {
         return;
     };
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.global_style_mut(chrome::style);
     context.enable_accesskit();
@@ -211,7 +211,7 @@ fn gallery_search_replaces_status_content_without_a_media_header() {
     ) else {
         return;
     };
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.global_style_mut(chrome::style);
     context.enable_accesskit();

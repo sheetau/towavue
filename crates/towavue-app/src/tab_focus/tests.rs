@@ -2,7 +2,7 @@ use crate::audio_export::tests::frame;
 use crate::video_rotation::tests::node;
 use crate::*;
 
-type App = Application<Box<dyn Fn(AppEvent) + Send + Sync>>;
+type App = WindowApplication;
 
 fn focus(target: egui::accesskit::NodeId) -> egui::Event {
     egui::Event::AccessKitActionRequest(egui::accesskit::ActionRequest {
@@ -213,9 +213,9 @@ fn pointer_panel_resize_releases_numeric_focus_on_press() {
 
 fn setup() -> (App, std::sync::mpsc::Receiver<AppEvent>) {
     let (sent, events) = std::sync::mpsc::channel();
-    let callback: Box<dyn Fn(AppEvent) + Send + Sync> = Box::new(move |event| {
+    let callback = move |event| {
         let _ = sent.send(event);
-    });
+    };
     let mut app = Application::new(None, callback).expect("app");
     let context = fonts::test_context();
     context.enable_accesskit();

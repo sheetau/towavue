@@ -181,7 +181,7 @@ fn pointer(pos: egui::Pos2, pressed: bool) -> egui::Event {
 }
 
 fn frame(
-    app: &mut Application<fn(AppEvent)>,
+    app: &mut WindowApplication,
     size: egui::Vec2,
     focused: bool,
     events: Vec<egui::Event>,
@@ -221,8 +221,8 @@ fn frame(
     (output, actions)
 }
 
-fn setup(root: &Path) -> Application<fn(AppEvent)> {
-    let mut app = Application::new(None, (|_| {}) as fn(AppEvent)).expect("app");
+fn setup(root: &Path) -> WindowApplication {
+    let mut app = Application::new(None, |_| {}).expect("app");
     let context = fonts::test_context();
     context.global_style_mut(chrome::style);
     context.enable_accesskit();
@@ -726,7 +726,7 @@ fn tab_scrollbar_owns_drag_and_wheel_without_widening_on_hover() {
         let mut app = setup(&root);
         let context = app.ui_context.clone().expect("context");
         let value_id = egui::Id::new("tab-scrollbar-numeric-focus");
-        let frame = |app: &mut Application<fn(AppEvent)>, size, focused, events| {
+        let frame = |app: &mut WindowApplication, size, focused, events| {
             let mut actions = Vec::new();
             let mut value = None;
             let output = context.run_ui(

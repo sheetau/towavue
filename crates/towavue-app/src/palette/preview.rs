@@ -469,11 +469,11 @@ mod tests {
             .map(|p| std::fs::read(p).expect("source"))
             .collect();
         let (sender, receiver) = std::sync::mpsc::channel();
-        let mut app = crate::Application::new_with_preview_cache(
+        let mut app = crate::WindowApplication::new_with_preview_cache(
             None,
-            move |event| {
+            Box::new(move |event| {
                 let _ = sender.send(event);
-            },
+            }),
             PreviewCache::new(root.join("cache")).expect("cache"),
         )
         .expect("app");

@@ -12,6 +12,9 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::platform::windows::EventLoopBuilderExtWindows;
 use winit::window::{Window, WindowId};
 
+#[path = "renderer/minification_tests.rs"]
+mod minification_tests;
+
 // Test-only readback. The local staging resource and row slices remain valid until
 // Unmap; no mapped pointer escapes. Production playback never takes this CPU path.
 fn pixels(renderer: &FrameRenderer) -> Vec<u8> {
@@ -296,6 +299,7 @@ fn window_surfaces_do_not_stretch_old_ui_during_resize() {
                     assert_eq!(resized.SwapEffect, desc.SwapEffect);
                     assert_eq!(resized.AlphaMode, desc.AlphaMode);
                 }
+                minification_tests::fine_lines(renderer);
                 assert_opaque_software_media_and_translucent_ui(renderer);
             }
             self.0 = true;

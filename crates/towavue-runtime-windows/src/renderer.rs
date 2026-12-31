@@ -310,6 +310,14 @@ fn built_blit_shaders_match_runtime_compilation() {
     }
 }
 
+// Quantize both edges just as the video processor and the D3D viewport do.
+fn video_extent(rect: egui::Rect) -> egui::Vec2 {
+    egui::vec2(
+        rect.right().round() - rect.left().round(),
+        rect.bottom().round() - rect.top().round(),
+    )
+}
+
 struct SoftwareBlitter {
     vertex_shader: ID3D11VertexShader,
     pixel_shader: ID3D11PixelShader,
@@ -696,7 +704,13 @@ impl FrameRenderer {
         // The frame's decoded or retained backing owns this COM reference throughout the call.
         let texture = unsafe { ID3D11Texture2D::from_raw_borrowed(&texture_raw) }
             .ok_or(RenderError::InvalidHardwareFrame)?;
-        let edited = plan.is_some()
+        // Let the video processor handle color conversion at source resolution
+        // when shrinking. Otherwise its driver-specific scaler and the single
+        // bilinear sample used for clipped frames can disagree at the same zoom.
+        let extent = video_extent(destination);
+        let needs_blit = extent.x < frame.width as f32
+            || extent.y < frame.height as f32
+            || plan.is_some()
             || uv
                 != [
                     UnitPoint { x: 0.0, y: 0.0 },
@@ -704,12 +718,12 @@ impl FrameRenderer {
                     UnitPoint { x: 1.0, y: 1.0 },
                     UnitPoint { x: 0.0, y: 1.0 },
                 ];
-        let output = if edited {
+        let output = if needs_blit {
             Some(self.prepare_edit_texture(frame.width, frame.height)?)
         } else {
             None
         };
-        let processor_destination = if edited {
+        let processor_destination = if needs_blit {
             egui::Rect::from_min_size(
                 egui::Pos2::ZERO,
                 egui::vec2(frame.width as f32, frame.height as f32),
@@ -912,12 +926,21 @@ impl FrameRenderer {
         uv: [UnitPoint; 4],
     ) -> Result<(), RenderError> {
         self.ensure_surface()?;
+        let extent = video_extent(destination);
+        if extent.min_elem() <= 0.0 {
+            return Ok(());
+        }
         let render_target = self.render_target()?;
         let mut source_view = None;
+        // UV axes may be swapped or reflected. Pass the footprint of one
+        // physical output pixel in source UVs, independent of the window size.
+        let x = egui::vec2(uv[1].x - uv[0].x, uv[1].y - uv[0].y);
+        let y = egui::vec2(uv[3].x - uv[0].x, uv[3].y - uv[0].y);
+        let span = x.abs() / extent.x + y.abs() / extent.y;
         let constants = [
-            [uv[0].x, uv[0].y, 0.0, 0.0],
-            [uv[1].x - uv[0].x, uv[1].y - uv[0].y, 0.0, 0.0],
-            [uv[3].x - uv[0].x, uv[3].y - uv[0].y, 0.0, 0.0],
+            [uv[0].x, uv[0].y, span.x, span.y],
+            [x.x, x.y, 0.0, 0.0],
+            [y.x, y.y, 0.0, 0.0],
         ];
         // The resource view borrows the renderer-owned texture. All pipeline
         // objects and the immediate context remain on the event-loop thread.
@@ -960,8 +983,8 @@ impl FrameRenderer {
             self.context.RSSetViewports(Some(&[D3D11_VIEWPORT {
                 TopLeftX: destination.left().round(),
                 TopLeftY: destination.top().round(),
-                Width: destination.right().round() - destination.left().round(),
-                Height: destination.bottom().round() - destination.top().round(),
+                Width: extent.x,
+                Height: extent.y,
                 MinDepth: 0.0,
                 MaxDepth: 1.0,
             }]));

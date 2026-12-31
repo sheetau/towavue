@@ -34,6 +34,8 @@ The app delays native FFmpeg codec, format, filter, scaling and resampling impor
 
 Hardware decoder selection checks the preferred FFmpeg implementation first, then other decoders for the same codec ID with a D3D11VA device-context configuration. Open that exact implementation on the shared device. A software-only preferred decoder, such as libdav1d, must not hide an available AV1 hardware implementation. Device or decoding failure retains the existing preferred software fallback; software image decoding is unchanged.
 
+Use the same final GPU filter for reduced video in Fit, manual zoom and clipped views. For hardware frames, convert to a reusable source-sized RGBA8 texture before reduction. Keep direct video processor output for unedited, full-frame playback at native size or larger. Software frames and edited video use the same final shader. Derive the source footprint from the visible UV axes and the rounded physical destination edges, including after rotation or reflection. Average covered texels along shrinking axes and retain linear sampling along magnified axes. Above 63 source texels per output pixel on either axis, use 32 evenly spaced samples on that axis to bound the work. Keep the result opaque and avoid playback CPU readback.
+
 The fixed blit/UI and mip-generation shaders are compiled from tracked HLSL into Cargo build output and embedded, retaining their original entry points, profiles and optimization flags. Device-owned shader resources are still created for each renderer; no native object is cached globally. Video-edit raster compilation remains separate. Do not commit generated shader bytecode.
 
 ## Playback, timing, and recovery

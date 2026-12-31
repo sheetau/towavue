@@ -25,6 +25,8 @@ After changing license packaging, run `scripts/test-application-license.ps1 -Pre
 
 ## Build exact local assets
 
+Keep the workspace Release settings (ThinLTO and one codegen unit) for the application. The [development overrides](DEVELOPMENT.md#build-and-run) apply only to interactive development. Build from source in the dedicated production target directory. Never package the executable from the shared development output.
+
 Use a clean committed checkout, the pinned Rust toolchain, Windows SDK/LLVM and a populated locked Cargo cache. Select the redistributable native FFmpeg build from [NATIVE_FFMPEG_BUILD](NATIVE_FFMPEG_BUILD.md), with headers/import libraries and its original runtime. Exclude all development runtimes. Use the replacement kit digests for FFmpeg and scoped ZVBI ([1.1.0–1.1.3](native-release-1.1.0.json), [1.1.4 onward](native-release-1.1.4.json)), plus the ten other native kits from the [baseline catalog](native-material-catalog.json). Rebuild the app kit for each release. The selected runtime has 91 files including 81 package DLLs from 68 owners, scoped ZVBI and nine FFmpeg files. The older package audit and recipes retain historical evidence. Check the selected files in RUNTIME.json and BINDING.json.
 
 The existing signing key must be available to the current Windows user. Assembly reads it from LocalApplicationData/towavue-release/update-signing-key.dpapi and checks it against the public key in the checkout. It never generates or replaces that identity. Keep private files outside the checkout and release output.

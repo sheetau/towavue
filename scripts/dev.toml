@@ -1,0 +1,12 @@
+# Opt in per development command. Never load this file for shipping or benchmarks.
+[build]
+jobs = 8
+
+[profile.release]
+lto = "off"
+
+[profile.release.package.towavue-app]
+codegen-units = 8
+
+[profile.release.package.towavue-runtime-windows]
+codegen-units = 6

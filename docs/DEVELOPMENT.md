@@ -18,17 +18,28 @@ With `presentation-verification`, native Open file/folder dialogs also emit `DIA
 
 Windows x64, Visual Studio's Desktop development with C++ workload, Windows SDK, LLVM/libclang, Git, and PowerShell are required. Rust and components are pinned by [rust-toolchain.toml](../rust-toolchain.toml); dependencies by [Cargo.lock](../Cargo.lock).
 
-From Developer PowerShell at the repository root:
+For routine development, run from the repository root in Developer PowerShell. If a compatible native prefix, LLVM and DLL search path are already configured, skip the first four lines. Keep the same path spelling across runs so native build scripts can reuse their outputs.
 
 ```powershell
 $ffmpegDir = .\scripts\setup-ffmpeg.ps1
 $env:FFMPEG_DIR = $ffmpegDir
 $env:LIBCLANG_PATH = Join-Path $env:ProgramFiles 'LLVM\bin'
 $env:PATH = (Join-Path $ffmpegDir 'bin') + ';' + $env:PATH
-cargo run -p towavue-app -- 'path/to/media.mp4'
+cargo run --config scripts/dev.toml --release --locked -p towavue-app -- 'path/to/media.mp4'
 ```
 
-For normal-speed use or performance comparisons, add `--release`: `cargo run -p towavue-app --release -- 'path/to/media.mp4'` (omit the final `--` and path to open Welcome). Plain `cargo run` uses unoptimized Debug code, including Rust image decoding and UI processing; Debug latency is not representative of the Release application.
+Omit the final `--` and path to open Gallery. For a shortcut, add this entry to the workspace's local `.cargo/config.toml` under `[alias]` and run `cargo dev` or `cargo dev 'path/to/media.mp4'` from the root.
+
+```toml
+[alias]
+dev = ["run", "--config", "scripts/dev.toml", "--release", "--locked", "-p", "towavue-app", "--"]
+```
+
+[The development configuration](../scripts/dev.toml) keeps Release optimization level 3, the baseline CPU, normal features, native resources and the selected FFmpeg build. It skips cross-crate link-time optimization and uses eight codegen units for the app and six for the Windows runtime. Cargo schedules up to eight jobs. This is a build setting, not a limit on application threads. Use fewer jobs on smaller machines. Plain `cargo run` still uses Debug.
+
+Keep the overrides on the development command only. They reuse `target/release` without a separate profile or incremental cache. Switching options in this directory can rebuild dependencies and replace the executable. For a clean migration, close the development instance, preserve any non-Cargo files in the output directory and clean only obsolete Cargo artifacts. A first build or changes to dependencies, the toolchain or native inputs can still require a full rebuild.
+
+For performance comparisons and distribution, use the unmodified workspace Release settings (ThinLTO, one codegen unit). Omit `--config scripts/dev.toml` and build in the designated benchmark or [production target](RELEASING.md#build-exact-local-assets). After changing the development settings, compare the two builds' PE imports and resources, exercise image, video and audio opens, and measure a warm launch and separate app and runtime rebuilds. Check the actual compiler options in verbose Cargo output.
 
 To test external-launch tab reuse in a development build without changing file associations, start the same executable twice with the same existing media path (wait for the first image to appear before the second invocation):
 

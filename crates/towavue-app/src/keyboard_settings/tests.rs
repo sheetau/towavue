@@ -1128,3 +1128,54 @@ fn empty_shortcuts_notice_is_centered_below_the_column_header() {
         assert_eq!(notice.galley.job.sections[0].format.color, chrome::MUTED);
     }
 }
+
+#[test]
+fn shortcut_notice_keeps_the_recorder_in_place() {
+    let Some(_root) = crate::tests::isolated_test_root(
+        "keyboard_settings::tests::shortcut_notice_keeps_the_recorder_in_place",
+    ) else {
+        return;
+    };
+    let mut app = Application::new(None, |_| {}).expect("app");
+    let context = fonts::test_context();
+    context.enable_accesskit();
+    context.global_style_mut(chrome::style);
+    app.ui_context = Some(context.clone());
+    app.dispatch(CommandId::OpenKeyboardSettings);
+    let invalid = "unknown_command = F2\n";
+    std::fs::write(&app.shortcut_path, invalid).expect("external change");
+    let frame = |app: &mut Application<_>| {
+        crate::audio_export::tests::frame(app, egui::vec2(780., 540.), vec![]);
+        context
+            .memory(|m| m.area_rect("keyboard-edit"))
+            .expect("recorder")
+    };
+    for density in [1.0, 1.25, 2.0] {
+        context.set_pixels_per_point(density);
+        app.keyboard_settings
+            .begin_edit(CommandId::OpenFile, None, &app.shortcuts);
+        frame(&mut app);
+        let empty = frame(&mut app);
+        // Adding keycaps and a conflict label changes the height. The very
+        // first painted frame must already use that height for centering.
+        app.process_shortcut("Ctrl+P".parse().expect("key"));
+        let recorded = frame(&mut app);
+        assert!(recorded.height() > empty.height());
+        assert!((recorded.center() - empty.center()).length() <= 1.0 / density);
+        app.process_shortcut("Enter".parse().expect("key"));
+        assert_eq!(frame(&mut app), recorded);
+        assert!(app.status_notice().is_some());
+        assert_eq!(frame(&mut app), recorded);
+        assert_eq!(
+            app.keyboard_settings.edit.as_ref().expect("retry").text,
+            "Ctrl+P"
+        );
+        app.clear_status();
+        assert_eq!(frame(&mut app), recorded);
+        app.process_shortcut("Escape".parse().expect("key"));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&app.shortcut_path).expect("file"),
+        invalid
+    );
+}

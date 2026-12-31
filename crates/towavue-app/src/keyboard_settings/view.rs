@@ -451,7 +451,9 @@ impl KeyboardSettings {
         let submit = std::mem::take(&mut edit.submit)
             || context
                 .input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
-        chrome::modal(context, egui::Id::new("keyboard-edit"), false).show(context, |ui| {
+        let id = egui::Id::new("keyboard-edit");
+        let previous = context.memory(|memory| memory.area_rect(id));
+        let dialog = chrome::modal(context, id, false).show(context, |ui| {
             chrome::modal_body(
                 ui,
                 Text::KeyboardShortcut.in_language(display_language),
@@ -504,6 +506,17 @@ impl KeyboardSettings {
                 },
             );
         });
+        // The centered area anchors to its previous size. Resolve keycap and
+        // conflict row changes now, before the next input or save notice.
+        if previous.is_none_or(|rect| (rect.size() - dialog.response.rect.size()).length() > 0.1) {
+            context.request_discard("shortcut recorder size changed");
+        }
+        // A final stroke and Enter can arrive together. Only the retained
+        // pass should queue a save, without capturing the stroke twice.
+        if submit && context.will_discard() {
+            edit.submit = true;
+            change = None;
+        }
         if context.input(|input| input.key_pressed(egui::Key::Escape)) {
             self.edit = None;
             self.cancel_capture();

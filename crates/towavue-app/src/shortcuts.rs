@@ -246,6 +246,20 @@ pub fn defaults() -> ShortcutBindings {
     bindings
 }
 
+// Loading and rewriting must agree on retired declarations and renamed commands.
+// Only known retired names can be dropped. Unknown names still invalidate the file.
+fn binding_command(name: &str) -> Result<Option<CommandId>, ()> {
+    match name.trim() {
+        "reverse_reading_folder_order"
+        | "toggle_grid_menu"
+        | "thumbnail_grid"
+        | "thumbnail_row"
+        | "filmstrip_grid"
+        | "filmstrip_row" => Ok(None),
+        name => name.parse().map(Some),
+    }
+}
+
 fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings, Error> {
     let text = text.trim_start_matches('\u{feff}');
     let original_expanded_binding = text
@@ -356,25 +370,13 @@ fn parse(text: &str, mut bindings: ShortcutBindings) -> Result<ShortcutBindings,
                 line: index + 1,
             });
         };
-        // Retired generated declarations must not invalidate unrelated custom keys.
-        if matches!(
-            command.trim(),
-            "reverse_reading_folder_order"
-                | "toggle_grid_menu"
-                | "thumbnail_grid"
-                | "thumbnail_row"
-                | "filmstrip_grid"
-                | "filmstrip_row"
-        ) {
+        let Some(command) = binding_command(command).map_err(|_| Error::UnknownCommand {
+            file: "shortcuts.conf",
+            line: index + 1,
+        })?
+        else {
             continue;
-        }
-        let command = command
-            .trim()
-            .parse::<CommandId>()
-            .map_err(|_| Error::UnknownCommand {
-                file: "shortcuts.conf",
-                line: index + 1,
-            })?;
+        };
         // Inherit the easier default only for the original generated binding.
         if command == CommandId::ToggleExpandedMedia
             && sequence.trim() == "Shift+F11"

@@ -78,16 +78,11 @@ fn rewrite(text: &str, bindings: &ShortcutBindings) -> Result<String, Error> {
             let (name, _) = line
                 .split_once('=')
                 .ok_or(Error::Text(Text::ShortcutsMissingEquals))?;
-            if matches!(
-                name.trim(),
-                "reverse_reading_folder_order" | "toggle_grid_menu"
-            ) {
+            let Some(command) =
+                binding_command(name).map_err(|_| Error::Text(Text::ShortcutUnknownCommand))?
+            else {
                 continue;
-            }
-            let command: CommandId = name
-                .trim()
-                .parse()
-                .map_err(|_| Error::Text(Text::ShortcutUnknownCommand))?;
+            };
             if !written.insert(command) {
                 continue;
             }
@@ -125,6 +120,46 @@ fn append_binding(output: &mut String, command: CommandId, bindings: &ShortcutBi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn retired_layout_commands_allow_edits_and_removals_on_the_first_save() {
+        let Some(root) = crate::tests::isolated_test_root(
+            "shortcuts::editor::tests::retired_layout_commands_allow_edits_and_removals_on_the_first_save",
+        ) else {
+            return;
+        };
+        let path = root.join("shortcuts.conf");
+        let original = "# towavue shortcuts v19\n# Keep this comment\n\
+            filmstrip_grid = F7\nfilmstrip_row = F8\n\
+            thumbnail_grid = F9\nthumbnail_row = F10\n\
+            toggle_filmstrip = Shift+F8\nopen_file = Ctrl+O\nopen_folder = Alt+F12\n";
+        for replacement in [vec!["F2".parse().expect("key")], vec![]] {
+            fs::write(&path, original).expect("fixture");
+            let initial = load_from(&path).expect("load old settings");
+            let command = CommandId::OpenFile;
+            let saved = save_command(&path, command, initial.all(command), &replacement)
+                .expect("save old settings");
+            let mut expected = initial;
+            expected.remove(command);
+            for key in replacement {
+                expected.add(command, key);
+            }
+            assert_eq!(saved, expected);
+            assert_eq!(load_from(&path).expect("reload"), expected);
+            let text = fs::read_to_string(&path).expect("saved settings");
+            assert!(text.starts_with(CURRENT_BINDING_HEADER));
+            assert!(text.contains("# Keep this comment\n"));
+            for old in [
+                "filmstrip_grid",
+                "filmstrip_row",
+                "thumbnail_grid",
+                "thumbnail_row",
+                "toggle_filmstrip = Shift+F8",
+            ] {
+                assert!(!text.contains(old), "{old}");
+            }
+        }
+    }
 
     #[test]
     fn editor_migrates_reload_without_stealing_custom_keys_and_preserves_explicit_removal() {

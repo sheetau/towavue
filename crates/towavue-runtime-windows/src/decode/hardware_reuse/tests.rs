@@ -613,6 +613,7 @@ fn native_metadata_preroll_preserves_seek_preview_and_reuse() {
         for enabled in [false, true] {
             omission::ENABLED.store(enabled, Ordering::Relaxed);
             let retries = omission::RETRIES.load(Ordering::Relaxed);
+            let omitted = omission::OMITTED_OUTPUTS.load(Ordering::Relaxed);
             let mut current =
                 ParallelInput::open_tracked_video(&path, &|| false).expect("preview input");
             let mut outputs = Vec::new();
@@ -636,9 +637,8 @@ fn native_metadata_preroll_preserves_seek_preview_and_reuse() {
             } else {
                 reference_pixels = outputs.pop();
             }
-            if enabled && name == "bounded" {
-                assert_eq!(omission::RETRIES.load(Ordering::Relaxed), retries + 1);
-            }
+            assert_eq!(omission::RETRIES.load(Ordering::Relaxed), retries);
+            assert_eq!(omission::OMITTED_OUTPUTS.load(Ordering::Relaxed), omitted);
             println!(
                 "PREROLL_PREVIEW kind={name} enabled={enabled} retries={} finished={finished}",
                 omission::RETRIES.load(Ordering::Relaxed) - retries
@@ -826,6 +826,7 @@ fn native_av1_preroll_preserves_seek_preview_cancel_and_reuse() {
             for enabled in [false, true] {
                 omission::ENABLED.store(enabled, Ordering::Relaxed);
                 let retries = omission::RETRIES.load(Ordering::Relaxed);
+                let omitted = omission::OMITTED_OUTPUTS.load(Ordering::Relaxed);
                 let mut current =
                     ParallelInput::open_tracked_video(path, &|| false).expect("preview");
                 let mut outputs = Vec::new();
@@ -852,7 +853,8 @@ fn native_av1_preroll_preserves_seek_preview_cancel_and_reuse() {
                     expected = outputs.pop();
                 }
                 let retries = omission::RETRIES.load(Ordering::Relaxed) - retries;
-                assert!(retries <= 1);
+                assert_eq!(omission::OMITTED_OUTPUTS.load(Ordering::Relaxed), omitted);
+                assert_eq!(retries, 0);
                 if enabled {
                     preview_retries += retries;
                 }
@@ -861,10 +863,6 @@ fn native_av1_preroll_preserves_seek_preview_cancel_and_reuse() {
                 );
             }
         }
-        assert!(
-            preview_retries > 0,
-            "omitted bounded/EOF preview reconstruction"
-        );
         omission::ENABLED.store(true, Ordering::Relaxed);
         let before = omission::OMITTED_OUTPUTS.load(Ordering::Relaxed);
         let retries = omission::RETRIES.load(Ordering::Relaxed);

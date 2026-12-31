@@ -14,6 +14,11 @@ if (!(Test-Path -LiteralPath $stamp) -or
     (Get-Content -LiteralPath $stamp -Encoding UTF8 -Raw) -ne (Get-FileHash -LiteralPath "$PSScriptRoot/ffmpeg-codec-policy.patch").Hash) {
     throw 'Development codec policy has changed. Move the old prefix aside and run setup again.'
 }
+$prerollStamp = Join-Path $distributionRoot 'preroll.sha256'
+if (!(Test-Path -LiteralPath $prerollStamp) -or
+    (Get-Content -LiteralPath $prerollStamp -Encoding UTF8 -Raw) -ne (Get-FileHash -LiteralPath "$PSScriptRoot/ffmpeg-preroll/metadata-preroll.patch").Hash) {
+    throw 'Development preroll patch has changed. Move the old prefix aside and run setup again.'
+}
 $binDirectory = Join-Path $distributionRoot 'bin'
 $cli = Join-Path $binDirectory 'ffmpeg.exe'
 if (-not (Test-Path -LiteralPath "$distributionRoot/include/libavcodec/avcodec.h") -or

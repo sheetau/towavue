@@ -17,6 +17,11 @@ $inputs = Get-Content -LiteralPath (Join-Path $BuildDirectory 'build-inputs.json
 $runtime = Get-Content -LiteralPath (Join-Path $BuildDirectory 'runtime.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $complete = Get-Content -LiteralPath (Join-Path $BuildDirectory 'COMPLETE.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $seekOptimized = $inputs.profile -eq 'seek-optimized-v1'
+if ((!$seekOptimized -and $inputs.profile -cne 'preroll-only-v1') -or
+    $inputs.preroll.applied -ne $true -or $inputs.preroll.codec_mask -ne 5 -or
+    $inputs.preroll.patch_sha256 -ne (Get-FileHash -LiteralPath "$PSScriptRoot/ffmpeg-preroll/metadata-preroll.patch").Hash) {
+    throw 'Expected the pinned HEVC/AV1 preroll build.'
+}
 $expectedCount = if ($seekOptimized) { 29 } else { 91 }
 if ($complete.runtime_files -ne $expectedCount -or $complete.distribution_approved -ne $false) { throw 'Unexpected native build completion record.' }
 $testDirectory = Join-Path $repositoryRoot ('target/tmp/native-ffmpeg-test-' + [guid]::NewGuid().ToString('N'))

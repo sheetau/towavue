@@ -1301,6 +1301,11 @@ impl ParallelInput {
             && hardware_device.is_some()
             && stream == Some(DecodeStream::Video)
             && minimum_time > MediaTime::ZERO
+            // A terminal preview selects the last picture *before* the boundary.
+            // At known EOF the same picture may be needed. Reconstruct it on
+            // the first pass instead of predictably repeating the entire GOP.
+            && maximum_time != Some(minimum_time)
+            && (input.duration() <= 0 || minimum_time.as_nanoseconds() / 1_000 < input.duration())
             && video_config
                 .as_ref()
                 .is_some_and(|config| hardware_preroll::supports(config.parameters.id()));

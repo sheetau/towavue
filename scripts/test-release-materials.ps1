@@ -27,6 +27,10 @@ $guide = Get-Content -LiteralPath (Join-Path $repositoryRoot 'third-party/RELEAS
 foreach ($topic in @('CODEC-PATENTS.txt','H.264 decoding')) {
     if (-not $guide.Contains("From 1.1.0, $topic")) { throw "Incorrect release boundary for $topic." }
 }
+if ((Get-TowavueNativeProfile '1.0.8') -or
+    (Get-TowavueNativeProfile '1.1.0') -cne 'native-release-1.1.0.json' -or
+    (Get-TowavueNativeProfile '1.1.3') -cne 'native-release-1.1.0.json' -or
+    (Get-TowavueNativeProfile '1.1.4') -cne 'native-release-1.1.4.json') { throw 'Unexpected native kit release boundary.' }
 $obsolete = [pscustomobject]@{name='libOpenH264-7.dll'}
 $linked = [pscustomobject]@{name='avcodec-63.dll';imports=@($obsolete)}
 Assert-TowavueCodecPolicy '1.0.8' @($obsolete,$linked)

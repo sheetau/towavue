@@ -29,6 +29,8 @@ Replace the example paths with your build directories. The generated pkg-config 
 
 For all release builds with scoped ZVBI, pass `-ZvbiPrefix 'path/to/verified/zvbi/prefix'`. Use the header and DLL verified by the ZVBI experiment builder and subtitle comparison. This overrides the recorded package route explicitly and records the fifth prefix. The builder checks the header hash, import library, pkg-config selection and the identity of the replacement DLL.
 
+From 1.1.4 the default builder applies the [preroll patch](../scripts/ffmpeg-preroll/README.md) after the codec policy. Use this `preroll-only-v1` profile for the 91-file runtime. Omit `-SeekOptimized`, which also changes external linkage. Run the [runtime checks](DEVELOPMENT.md) on the actual prefix before selecting it.
+
 ## Build and staging checks
 
 The pinned FFmpeg archive contains 10,548 regular-file and directory entries under one root. The archive audit checked for links and traversal. The builder verifies its size and hash before extraction into a fresh tree.

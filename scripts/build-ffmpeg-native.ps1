@@ -109,10 +109,8 @@ try {
     $sourceUnix = "$buildUnix/source/FFmpeg-$($features.ffmpeg_commit)"
     & $git -C "$BuildDirectory/source/FFmpeg-$($features.ffmpeg_commit)" -c core.autocrlf=false apply --no-index --unidiff-zero $policy
     if ($LASTEXITCODE) { throw 'FFmpeg codec policy patch failed.' }
-    $preroll = if ($SeekOptimized) {
-        & (Join-Path $PSScriptRoot 'apply-ffmpeg-preroll.ps1') `
-            -SourceDirectory "$BuildDirectory/source/FFmpeg-$($features.ffmpeg_commit)" -MsysRoot $MsysRoot
-    } else { $null }
+    $preroll = & (Join-Path $PSScriptRoot 'apply-ffmpeg-preroll.ps1') `
+        -SourceDirectory "$BuildDirectory/source/FFmpeg-$($features.ffmpeg_commit)" -MsysRoot $MsysRoot
     $prefix = "$BuildDirectory/prefix"
     $cflags = ($prefixes | ForEach-Object { "-I$_/include" }) -join ' '
     $ldflags = ($prefixes | ForEach-Object { "-L$_/lib" }) -join ' '
@@ -122,7 +120,7 @@ try {
         source_sha256 = (Get-FileHash -LiteralPath $SourceArchive).Hash.ToLowerInvariant()
         codec_policy_sha256 = (Get-FileHash -LiteralPath $policy).Hash.ToLowerInvariant()
         configure_flags = $flags; packages = $installed; source_prefixes = $prefixInputs
-        profile = if ($SeekOptimized) { 'seek-optimized-v1' } else { 'standard' }
+        profile = if ($SeekOptimized) { 'seek-optimized-v1' } else { 'preroll-only-v1' }
         preroll = $preroll
     })
     Write-Output "Configuring $($features.configure_flags.Count) native flags: $BuildDirectory/configure.log"

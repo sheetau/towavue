@@ -41,7 +41,7 @@ $viewerExe = (Resolve-Path .\target\release\towavue.exe).Path
 
 The second launch should select the existing clean tab without adding one or immediately registering another Gallery visit. A different track in the same clean audio-folder tab should reuse that tab. Forwarding is scoped to the same user/session/executable, so double-clicking an associated file normally targets the installed executable instead. Do not pass `--new-window` for this check. Automated equivalents cover acknowledged cross-process forwarding in runtime `launch::` and receiving-window reuse/guards in app `window_host::launch_tests::`, `external_open::` and `recent_views::`.
 
-On first use, the setup script builds the pinned FFmpeg revision with a verified MSYS2 package subset in a temporary directory. It needs Git, network access for uncached inputs and enough space for a native build. It rechecks the codec lists on reuse. The development prefix is `vendor/ffmpeg/development-109`. Move an outdated prefix aside before rebuilding after native input changes. Never distribute it with towavue. Use a separate Cargo target directory for production and the pinned native LGPL build with scoped ZVBI. See [native build](NATIVE_FFMPEG_BUILD.md). Development, tests and production must exclude OpenH264, including Cisco downloads. Use Windows Media Foundation for H.264 fixture generation and export. Keep HEVC decoding, exclude HEVC encoding and remove VVC from both FFmpeg builds. `generate-m1-fixtures.ps1` extracts a pinned standalone x265 CLI only in isolated test scratch space to produce HEVC playback input. Never add it to the application prefix or installer. Do not introduce WSL.
+On first use, the setup script builds the pinned FFmpeg revision with a verified MSYS2 package subset in a temporary directory. It needs Git, network access for uncached inputs and enough space for a native build. It rechecks the codec lists and both patch hashes on reuse. The full Rust CI phase checks the loaded preroll exports and codec mask. The development prefix is `vendor/ffmpeg/development-109`. Move an outdated prefix aside before rebuilding after native input changes. Never distribute it with towavue. Use a separate Cargo target directory for production and the pinned native LGPL build with scoped ZVBI. See [native build](NATIVE_FFMPEG_BUILD.md). Development, tests and production must exclude OpenH264, including Cisco downloads. Use Windows Media Foundation for H.264 fixture generation and export. Keep HEVC decoding, exclude HEVC encoding and remove VVC from both FFmpeg builds. `generate-m1-fixtures.ps1` extracts a pinned standalone x265 CLI only in isolated test scratch space to produce HEVC playback input. Never add it to the application prefix or installer. Do not introduce WSL.
 
 To use an already prepared compatible FFmpeg prefix, set `FFMPEG_DIR` to its root and add its `bin` to this shell's PATH instead. Use `CARGO_TARGET_DIR` to isolate incompatible native build variants; do not put personal absolute paths in tracked documentation.
 
@@ -193,7 +193,7 @@ read-only audio file longer than 100 seconds. Run them serially with `--ignored 
 the latter uses windowless D3D11 and muted WASAPI to verify paused/playing seeks
 and resumed PCM progress. These are correctness checks, not latency measurements.
 
-The optional native preroll source patch and its exact hash manifest are in
+The native preroll source patch and its exact hash manifest are in
 [scripts/ffmpeg-preroll](../scripts/ffmpeg-preroll/README.md). Stock FFmpeg must
 continue to work. Run the ignored
 `decode::hardware_preroll::native_capability_matches_loaded_codec` control
@@ -203,20 +203,18 @@ library. On the patched library, explicitly run runtime
 `native_metadata_preroll_preserves_seek_preview_and_reuse`,
 `native_av1_preroll_preserves_seek_preview_cancel_and_reuse` and
 `native_metadata_preroll_preserves_continuation`, serially with the existing
-HEVC/AV1 fixtures supplied through `TOWAVUE_PREROLL_FIXTURE` and the native
-reuse fixture variables. Retain damaged-timestamp, cancellation, held-frame,
+12-second fixtures. Set `TOWAVUE_PREROLL_FIXTURE` to the HEVC file,
+`TOWAVUE_AV1_PREROLL_FIXTURES` to the single AV1 file and repeat the continuation
+test with the AV1 file as `TOWAVUE_PREROLL_FIXTURE`. Check that terminal
+previews and known EOF reconstruct on the first attempt. Retain damaged-timestamp, cancellation, held-frame,
 residual-output, device and ordinary retry controls. Native readback and
 capability checks do not establish desktop speed or distribution approval.
 
-To reproduce the optimized native/helper closure, use
-`scripts/build-ffmpeg-native.ps1 -SeekOptimized` with the pinned native
-environment and all five source prefixes, including verified ZVBI. This
-explicit profile applies the codec policy followed by the checked preroll patch and static-preferred link
-policy while retaining configured features and shared FFmpeg libraries.
-It verifies the 29-module dependency graph before completing local staging.
-The default build profile remains unchanged. See the patch README for the
-complete invocation and native-build checks; never mix its DLLs with a stock
-prefix. No performance or distribution approval follows from build success.
+Use the default [native builder](NATIVE_FFMPEG_BUILD.md) with all five
+prefixes, including verified ZVBI. It applies the codec policy followed by
+the preroll patch and verifies the 91-file runtime. The separate
+`-SeekOptimized` experiment changes dependency linkage and stages 29 modules.
+Keep that experiment outside release builds. Never mix DLLs between prefixes.
 
 For the static WebP RGBA adapter, run runtime `image::webp_rgba::tests::`, the
 vendored codec's library tests, the image/animation/export regressions and

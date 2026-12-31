@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "scope": "Scoped native FFmpeg candidate source/build materials; incomplete release review, not distribution approval.",
-  "source_check_scope": "All original regular source files after listed patches match observed build sources. Generated/system-header and historical static-input closure is not established.",
+  "source_check_scope": "All regular source files including two preroll additions after listed patches match observed build sources. Generated/system-header and historical static-input closure is not established.",
   "tree_digest_format": "Ordinal-sorted relative path, space, decimal bytes, space, lowercase SHA256, LF; UTF-8 no BOM, final LF included.",
   "git_archive_options": "-c core.autocrlf=false -c core.eol=lf -c core.abbrev=no archive --format=tar --prefix=COMPONENT/",
   "aribb24_patch_origin": {
@@ -22,7 +22,7 @@
       "root": "FFmpeg-e47273f4d9227152dcbf543cebaf9e2430ddbcc4",
       "entries": 10548,
       "regular_files": 10422,
-      "patched_tree_sha256": "dae03fd0b57cddb108d4f3392abd9634f438d0acd1f01a8941400e91ebf33cab",
+      "patched_tree_sha256": "d6af25df1147722b8ce8abf3a449a959a02a3afd646e9f0c321b88a50bd5c6de",
       "patches": [],
       "notices": [
         {
@@ -56,7 +56,8 @@
           "sha256": "28ecc96d495fa5ad48c76739a8f8d2c8980548d7a171585a6eb3f27a9ac8e4a2"
         }
       ],
-      "repository_patch": "scripts/ffmpeg-codec-policy.patch"
+      "repository_patch": "scripts/ffmpeg-codec-policy.patch",
+      "preroll_patch": "scripts/ffmpeg-preroll/metadata-preroll.patch"
     },
     {
       "name": "aribb24",
@@ -228,13 +229,13 @@
   "observed_records": [
     {
       "name": "build-inputs.json",
-      "bytes": 38552,
-      "sha256": "26f6ef348607abdb37aa58b3173c9bcbd5a7cb10e62aeef8e7b71a2e5828879b"
+      "bytes": 38809,
+      "sha256": "07bece5cbb4234e3f61704621a066b40cab112dcea8d36db851ad74ea3871cfb"
     },
     {
       "name": "runtime.json",
-      "bytes": 97768,
-      "sha256": "b5c155caec304df4896dd84b40864bd1237bc20928869210723078ae6647fe3c"
+      "bytes": 98085,
+      "sha256": "575f0caa592f76063ee279a97efaf49a2fb8056bb791b851a6e160a109a65b92"
     }
   ],
   "expected_counts": {
@@ -267,8 +268,8 @@
     },
     {
       "name": "scripts/build-ffmpeg-native.ps1",
-      "bytes": 17633,
-      "sha256": "85e74d3a632e48cb589ed0eae1a0c95b906b3e992af7765bdaaa3cddc47c276d"
+      "bytes": 17585,
+      "sha256": "b7b6da0b34917b4923a5ead101402936c6edf55cff8f6424c10776aad743c385"
     },
     {
       "name": "scripts/test-ffmpeg-native-features.ps1",
@@ -332,13 +333,28 @@
     },
     {
       "name": "third-party/FFMPEG-NATIVE-MATERIALS-README.txt",
-      "bytes": 6279,
-      "sha256": "242d5a80e540df858ed6067af0d3bbb10a5d91d40b4ebeacae64006a31a8138e"
+      "bytes": 6568,
+      "sha256": "5f5aba024b307ebd3b7982259dd98e6736a2fefba15a8c027e62e2d2d872a660"
     },
     {
       "name": "scripts/ffmpeg-codec-policy.patch",
       "bytes": 14833,
       "sha256": "306a4ec398f07a4c1535b79dbc59c0593ff986b6ad36da2b716f27129c0fc659"
+    },
+    {
+      "name": "scripts/apply-ffmpeg-preroll.ps1",
+      "bytes": 3379,
+      "sha256": "34e257ea9aa8a16df79ccecca8a8e1d5923b78dee7579a873688e99ebfab5459"
+    },
+    {
+      "name": "scripts/ffmpeg-preroll/metadata-preroll.json",
+      "bytes": 2546,
+      "sha256": "7e4060b78eebb28a89d6cf0c939f524a34d70f49eabbc957c8cf869c3f99ded8"
+    },
+    {
+      "name": "scripts/ffmpeg-preroll/metadata-preroll.patch",
+      "bytes": 12943,
+      "sha256": "f5d380900512fd230ab3633de7c97b3fba28d33ccf1e42f9b20f7c24328977ba"
     }
   ]
 }

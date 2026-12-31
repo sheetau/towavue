@@ -1,0 +1,18 @@
+{
+  "package_count": 68,
+  "package_notice_count": 76,
+  "kits": [
+    {
+      "name": "native-ffmpeg-materials-v1",
+      "files": 57,
+      "bytes": 44050671,
+      "tree_sha256": "9d9798d01552aeace71474ed92ae685defcd7164af798dda68d6155baa65455f"
+    },
+    {
+      "name": "zvbi-scoped-materials-v3",
+      "files": 13,
+      "bytes": 4572183,
+      "tree_sha256": "fbdba1c3943f607895d7cd0fc24b5338c71f99b2037ce6bf17f7d57704293d87"
+    }
+  ]
+}

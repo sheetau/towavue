@@ -17,6 +17,10 @@ It removes VVC processing from shared code while preserving MPEG-TS and
 other container support. Stream IDs remain for unsupported input tracks.
 HEVC playback is retained. HEVC encoders, VVC and OpenH264 are excluded.
 H.264 export uses Windows Media Foundation.
+The builder then applies scripts/ffmpeg-preroll/metadata-preroll.patch.
+This adds a private API for skipping pixel reconstruction of eligible
+non-reference HEVC and AV1 pictures during D3D11 seek preroll. The default
+build retains the shared dependency graph. Use it without -SeekOptimized.
 EVIDENCE.json is written last after source replay and live input checks.
 
 The five Git tar files were generated at the recorded commit with:
@@ -25,8 +29,8 @@ The five Git tar files were generated at the recorded commit with:
 These are locally fixed archive hashes, not upstream recipe checksum or
 signature claims. FFmpeg's original source archive is retained unchanged.
 All five archives contain only regular files and directories, with no submodule
-or symlink entries. Source-tree verification covers original regular files after
-the listed patches, including uncompiled files, not generated/system-header or
+or symlink entries. Source-tree verification covers the patched regular files,
+including the two added preroll files. It excludes generated/system-header and
 historical static-input closure. No new library build occurs in the collector.
 
 Changes and original terms

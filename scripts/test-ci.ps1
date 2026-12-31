@@ -97,6 +97,20 @@ switch ($Phase) {
         # Bound peak memory for the app test binary without changing production builds.
         $workspace = 'test --config profile.test.package.towavue-app.debug=0 --config profile.test.package.towavue-app.codegen-units=256 --workspace --all-targets --locked'
         Invoke-Check 'workspace-build' 'cargo' "$workspace --no-run"
+        $previousAvailability = $env:TOWAVUE_PREROLL_EXPECT_AVAILABLE
+        $previousCodecs = $env:TOWAVUE_PREROLL_EXPECT_CODECS
+        try {
+            $env:TOWAVUE_PREROLL_EXPECT_AVAILABLE = '1'
+            $env:TOWAVUE_PREROLL_EXPECT_CODECS = '5'
+            # Match workspace feature unification so the existing test binary is reused.
+            Invoke-Check 'preroll' 'cargo' 'test --workspace --lib --locked decode::hardware_preroll::native_capability_matches_loaded_codec -- --exact --ignored'
+            if (!(Select-String -LiteralPath "$logDirectory/preroll.out" -Encoding UTF8 -SimpleMatch 'test result: ok. 1 passed')) {
+                throw 'The native preroll capability control did not run.'
+            }
+        } finally {
+            $env:TOWAVUE_PREROLL_EXPECT_AVAILABLE = $previousAvailability
+            $env:TOWAVUE_PREROLL_EXPECT_CODECS = $previousCodecs
+        }
         # Many app tests wait for isolated children. Keep headroom for their
         # native workers and leave hosted concurrency unchanged.
         if (-not $PSBoundParameters.ContainsKey('WorkspaceTestThreads')) {

@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$SourceDirectory,
-    [Parameter(Mandatory = $true)][string]$MsysRoot,
+    [string]$MsysRoot,
     [switch]$ValidateOnly
 )
 
@@ -10,8 +10,10 @@ $sourceRoot = (Resolve-Path -LiteralPath $SourceDirectory).Path
 $patchPath = Join-Path $PSScriptRoot 'ffmpeg-preroll/metadata-preroll.patch'
 $manifestPath = Join-Path $PSScriptRoot 'ffmpeg-preroll/metadata-preroll.json'
 $manifest = Get-Content -LiteralPath $manifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
-$patchTool = Join-Path (Resolve-Path -LiteralPath $MsysRoot).Path 'usr/bin/patch.exe'
-if (-not (Test-Path -LiteralPath $patchTool -PathType Leaf)) { throw 'Missing MSYS patch tool.' }
+if ($MsysRoot) {
+    $patchTool = Join-Path (Resolve-Path -LiteralPath $MsysRoot).Path 'usr/bin/patch.exe'
+    if (-not (Test-Path -LiteralPath $patchTool -PathType Leaf)) { throw 'Missing MSYS patch tool.' }
+}
 if ((Get-FileHash -LiteralPath $patchPath -Algorithm SHA256).Hash -ne $manifest.patch_sha256) {
     throw 'FFmpeg preroll patch checksum mismatch.'
 }
@@ -31,6 +33,14 @@ foreach ($file in $manifest.files) {
 }
 
 function Invoke-PinnedPatch([bool]$DryRun) {
+    # The reduced development toolchain and source replay already require Git.
+    if (!$MsysRoot) {
+        $options = @()
+        if ($DryRun) { $options += '--check' }
+        & git -C $sourceRoot -c core.longpaths=true -c core.autocrlf=false apply --no-index @options $patchPath
+        if ($LASTEXITCODE) { throw 'Pinned preroll patch failed.' }
+        return
+    }
     $start = [Diagnostics.ProcessStartInfo]::new()
     $start.FileName = $patchTool
     $start.Arguments = '--batch --forward --fuzz=0 -p1 --directory="' + $sourceRoot + '" --input="' + $patchPath + '"'

@@ -30,6 +30,17 @@ int main(void) {
     CHECK(!avcodec_find_encoder_by_name("libopenh264"));
     CHECK(!avcodec_find_decoder_by_name("libopenh264"));
 
+    // Exercise the four exports used by the runtime on the staged library.
+    CHECK(avcodec_towavue_preroll_v1_codecs() == 5);
+    AVBufferRef *policy = avcodec_towavue_preroll_v1_alloc(1);
+    CHECK(policy);
+    AVFrame *frame = av_frame_alloc();
+    CHECK(frame);
+    CHECK(avcodec_towavue_preroll_v1_ack(frame) == 0);
+    CHECK(avcodec_towavue_preroll_v1_stop(policy) == 0);
+    av_frame_free(&frame);
+    av_buffer_unref(&policy);
+
     // This checks registration. Device creation and actual D3D11VA playback
     // are covered separately by the Windows runtime tests.
     const enum AVCodecID ids[] = { AV_CODEC_ID_HEVC, AV_CODEC_ID_H264 };

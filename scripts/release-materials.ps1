@@ -6,6 +6,12 @@ function Assert-ReleaseVersion([string]$Version) {
         @($Version.Split('.') | Where-Object { [int]$_ -gt 65535 }).Count) { throw 'Release version must be canonical x.y.z with each component at most 65535.' }
 }
 
+function Get-TowavueNativeProfile([string]$Version) {
+    Assert-ReleaseVersion $Version
+    if ([version]$Version -ge [version]'1.1.4') { return 'native-release-1.1.4.json' }
+    if ([version]$Version -ge [version]'1.1.0') { return 'native-release-1.1.0.json' }
+}
+
 function Resolve-ReleasePath([string]$Path) {
     $resolved = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path)
     if ($resolved.StartsWith('\\')) { throw 'Release files require local drive paths.' }

@@ -1,4 +1,4 @@
-# Optional FFmpeg preroll extension
+# FFmpeg preroll extension
 
 `metadata-preroll.patch` applies to FFmpeg commit
 `e47273f4d9227152dcbf543cebaf9e2430ddbcc4`. The manifest pins the upstream
@@ -23,8 +23,14 @@ Apply only to a fresh extraction of the pinned source before configuring it:
 The helper checks every original file, dry-runs with zero fuzz, applies once,
 and verifies every resulting hash. It refuses changed and already-patched
 inputs. It does not configure, compile, install or select native libraries.
-For a complete build, the ordinary native builder has an explicit
-`-SeekOptimized` profile. Supply the same pinned MSYS environment and five
+For the standard 1.1.4 build, run the [native builder](../../docs/NATIVE_FFMPEG_BUILD.md)
+without switches. It applies both patches in order, verifies the shared
+91-file dependency graph and records `preroll-only-v1`. Development and CI
+apply the same two patches using Git and verify the output hashes.
+
+## Separate static-link experiment
+
+The explicit `-SeekOptimized` profile also changes linkage. Supply the same pinned MSYS environment and five
 source-built dependency prefixes as the verified native build, including
 the limited ZVBI prefix. The output directory must be new and use an ASCII
 path without spaces.
@@ -47,7 +53,7 @@ archives, archive groups and the Windows AVRT import library are explicit.
 `static-runtime.json` pins the expected 29-module closure and import edges;
 the builder verifies and stages only its 19 external DLLs. It records every
 selected archive hash in `static-link.json`. No package, feature or installed
-header is modified. Without the switch, the original native profile remains.
+header is modified. The standard profile keeps shared dependencies.
 
 After a successful build, compare the isolated helpers and feature lists:
 

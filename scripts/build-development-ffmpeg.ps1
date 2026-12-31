@@ -50,6 +50,7 @@ if ($proc.ExitCode) { throw 'MSYS2 extraction failed.' }
 if ($LASTEXITCODE) { throw 'FFmpeg extraction failed.' }
 & git -C $source -c core.autocrlf=false apply --no-index --unidiff-zero $patch
 if ($LASTEXITCODE) { throw 'FFmpeg codec policy patch failed.' }
+$preroll = & "$PSScriptRoot/apply-ffmpeg-preroll.ps1" -SourceDirectory $source
 $saved = @{}
 foreach ($name in @('PATH','PKG_CONFIG','PKG_CONFIG_PATH','PKG_CONFIG_LIBDIR','BASH_ENV','ENV','CC','CXX','AR','LD','NM',
         'CFLAGS','CXXFLAGS','CPPFLAGS','LDFLAGS','LIBRARY_PATH','CPATH','C_INCLUDE_PATH','CPLUS_INCLUDE_PATH',
@@ -82,6 +83,7 @@ try {
         throw 'Unexpected development codec definitions.'
     }
     [IO.File]::WriteAllText("$prefix/codec-policy.sha256",(Get-FileHash -LiteralPath $patch).Hash)
+    [IO.File]::WriteAllText("$prefix/preroll.sha256",$preroll.patch_sha256)
     foreach ($lib in 'avcodec','avformat','avutil','avfilter','avdevice','swscale','swresample') {
         Copy-Item -LiteralPath "$bin/$lib.lib" -Destination "$prefix/lib"
     }

@@ -51,11 +51,12 @@ $hashes = Get-Hashes $first
 $repeated = Get-Hashes (Join-Path $testRoot 'repeat')
 if ($hashes.Count -ne $repeated.Count) { throw 'Repeated FFmpeg material count differs.' }
 foreach ($name in $hashes.Keys) { if ($hashes[$name] -ne $repeated[$name]) { throw "Repeated FFmpeg materials differ: $name" } }
-$build = Get-Content -LiteralPath "$first/BUILD.json" -Raw | ConvertFrom-Json
-$runtime = Get-Content -LiteralPath "$first/RUNTIME.json" -Raw | ConvertFrom-Json
-$evidence = Get-Content -LiteralPath "$first/EVIDENCE.json" -Raw | ConvertFrom-Json
+$build = Get-Content -LiteralPath "$first/BUILD.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+$runtime = Get-Content -LiteralPath "$first/RUNTIME.json" -Encoding UTF8 -Raw | ConvertFrom-Json
+$evidence = Get-Content -LiteralPath "$first/EVIDENCE.json" -Encoding UTF8 -Raw | ConvertFrom-Json
 if ($build.configure_flags.Count -ne 94 -or $build.packages.Count -ne 327 -or @($build.source_prefixes.files).Count -ne 120 -or
-    $runtime.Count -ne 91 -or $evidence.distribution_approved -ne $false -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 11719) { throw 'Incomplete portable FFmpeg evidence.' }
+    $runtime.Count -ne 91 -or $evidence.distribution_approved -ne $false -or $build.profile -cne 'preroll-only-v1' -or
+    $build.preroll.codec_mask -ne 5 -or ($evidence.sources | Measure-Object regular_files -Sum).Sum -ne 11721) { throw 'Incomplete portable FFmpeg evidence.' }
 foreach ($name in @('BUILD.json','RUNTIME.json','INPUTS.json','EVIDENCE.json')) {
     if ((Get-Content -LiteralPath (Join-Path $first $name) -Raw -Encoding UTF8) -match '(?<![A-Za-z])[A-Za-z]:[/\\]') { throw 'Machine path leaked into material evidence.' }
 }
@@ -116,12 +117,13 @@ foreach ($path in $fixtureInputs) {
 # Semantic manifest failures use the unchanged observed candidate, not modified binaries.
 $arguments.FfmpegBuildDirectory = $FfmpegBuildDirectory
 $originalManifest = [IO.File]::ReadAllText($fixtureManifest,$utf8)
-foreach ($case in @('path','duplicate','count','tree','notice')) {
+foreach ($case in @('path','duplicate','count','preroll','tree','notice')) {
     $changed = $originalManifest | ConvertFrom-Json
     $message = switch ($case) {
         'path' { $changed.sources[0].root = '../outside'; 'Invalid FFmpeg material path.' }
         'duplicate' { $changed.sources[1].archive = $changed.sources[0].archive; 'Duplicate FFmpeg material destination.' }
         'count' { $changed.expected_counts.runtime_files++; 'FFmpeg observed input coverage mismatch.' }
+        'preroll' { $changed.sources[0].preroll_patch = $changed.sources[0].repository_patch; 'FFmpeg preroll patch mismatch.' }
         'tree' { $changed.sources[0].patched_tree_sha256 = '0' * 64; 'FFmpeg patched source tree mismatch.' }
         'notice' { $changed.sources[0].notices[0].sha256 = '0' * 64; 'FFmpeg material checksum mismatch:*' }
     }
@@ -134,5 +136,5 @@ foreach ($path in $originalInputs.Keys) { if ((Get-FileHash -LiteralPath $path).
 $after = Get-Hashes $first
 foreach ($name in $hashes.Keys) { if ($hashes[$name] -ne $after[$name]) { throw 'Existing FFmpeg materials changed.' } }
 if ($env:PATH -ne $oldPath -or (Get-Location).Path -ne $oldCwd) { throw 'Collector leaked process environment.' }
-Write-Output "PASS: exact/arbitrary-cwd/repeated output; $($fixtureInputs.Count) missing/corrupt pairs; five manifest failures; input/output preservation."
+Write-Output "PASS: exact/arbitrary-cwd/repeated output; $($fixtureInputs.Count) missing/corrupt pairs; six manifest failures; input/output preservation."
 Write-Output "Evidence: $testRoot"

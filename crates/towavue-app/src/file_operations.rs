@@ -20,12 +20,18 @@ pub(super) struct DragPlace {
     pub next: PathBuf,
 }
 
+pub(super) enum Origin {
+    Document(PathBuf),
+    GalleryTab(Option<PathBuf>),
+    GalleryView,
+}
+
 pub(super) struct Pending {
     pub place: Option<DragPlace>,
     pub serial: u64,
     pub tab: TabId,
     pub path: PathBuf,
-    pub origin_path: PathBuf,
+    pub origin: Origin,
     pub instance: u64,
     pub kind: Kind,
     pub source: Option<FileOperationSource>,
@@ -127,13 +133,31 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
     }
 
     pub(super) fn begin_file_selection(&mut self, kind: Kind, paths: Vec<PathBuf>) {
+        if self.gallery_view_active() && !self.reference_active() {
+            return;
+        }
+        if let Some(path) = self.operation_origin() {
+            self.inspect_selection(kind, paths, Origin::Document(path.to_owned()));
+        }
+    }
+
+    // Only explicit card menu intents may authorize a pathless Gallery owner.
+    pub(super) fn begin_gallery_selection(&mut self, kind: Kind, paths: Vec<PathBuf>) {
+        let origin = if self.gallery_view_active() {
+            Origin::GalleryView
+        } else if self.gallery_active() {
+            Origin::GalleryTab(self.gallery_folder.path.clone())
+        } else {
+            return;
+        };
+        self.inspect_selection(kind, paths, origin);
+    }
+
+    fn inspect_selection(&mut self, kind: Kind, paths: Vec<PathBuf>, origin: Origin) {
         let Some(path) = paths.first().cloned() else {
             return;
         };
         if paths.len() > 1 && kind == Kind::Rename {
-            return;
-        }
-        if self.gallery_view_active() && !self.reference_active() {
             return;
         }
         let display_language = self.language();
@@ -156,9 +180,6 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        let Some(origin_path) = self.operation_origin().map(Path::to_owned) else {
-            return;
-        };
         self.file_operations.clear_request();
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         let serial = self.file_operations.serial;
@@ -167,7 +188,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             serial,
             tab,
             path: path.clone(),
-            origin_path,
+            origin,
             instance: self.media_generation,
             kind,
             source: None,
@@ -194,9 +215,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         let Some(tab) = self.tabs.active_id() else {
             return;
         };
-        let Some(origin) = self.operation_origin().map(Path::to_owned) else {
-            return;
-        };
+        let path = self.operation_origin().map(Path::to_owned);
         let Some(pending) = self
             .file_operations
             .pending
@@ -208,7 +227,10 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         self.file_operations.serial = self.file_operations.serial.wrapping_add(1);
         pending.serial = self.file_operations.serial;
         pending.instance = self.media_generation;
-        pending.origin_path = origin;
+        if let Origin::Document(origin) = &mut pending.origin {
+            let Some(path) = path else { return };
+            *origin = path;
+        }
         pending.path = source.path().to_owned();
         if self.file_operations.remaining.is_empty() {
             pending.place = self.file_operations.last_place.take();
@@ -224,7 +246,18 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             .is_some_and(|pending| {
                 pending.instance == self.media_generation
                     && self.tabs.active_id() == Some(pending.tab)
-                    && self.operation_origin() == Some(pending.origin_path.as_ref())
+                    && match &pending.origin {
+                        Origin::Document(path) => self.operation_origin() == Some(path.as_path()),
+                        Origin::GalleryTab(folder) => {
+                            self.gallery_active()
+                                && self.gallery_folder.path == *folder
+                                && self.gallery_card_visible(&pending.path)
+                        }
+                        Origin::GalleryView => {
+                            self.gallery_view_active()
+                                && self.thumbnail_view_target(&pending.path).is_some()
+                        }
+                    }
             })
     }
 
@@ -443,6 +476,35 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
         }
         self.tab_preview.clear();
         self.request_redraw();
+    }
+
+    pub(super) fn finish_gallery_operation(
+        &mut self,
+        kind: Kind,
+        source: &Path,
+        outcome: &FileOperationOutcome,
+    ) {
+        let target = match outcome {
+            FileOperationOutcome::Moved(target) => Some(target),
+            FileOperationOutcome::Recycled => None,
+            _ => return,
+        };
+        // Every window has its own history worker and may still be presenting
+        // the moved file. A passive visit must not register the destination.
+        self.viewed_media.forget(Some(source));
+        if let Some(target) = target {
+            self.viewed_media.forget(Some(target));
+        }
+        if let Some(recent) = &self.recent_files {
+            if let Some(target) = target.filter(|_| kind == Kind::Rename) {
+                recent.rename_file(source.to_owned(), target.clone());
+            } else {
+                recent.remove(source.to_owned(), towavue_runtime_windows::RecentKind::File);
+            }
+        }
+        if self.gallery_folder.path.as_deref() == source.parent() {
+            self.refresh_gallery_folder();
+        }
     }
 
     pub(super) fn finish_file_relocation(&mut self, source: &Path, completed: Option<&Completed>) {

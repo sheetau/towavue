@@ -406,6 +406,14 @@ impl WindowHost {
             return;
         }
         let pending = self.file_operation.take().expect("matching transaction");
+        let gallery = self
+            .windows
+            .get(&owner)
+            .and_then(|app| app.file_operations.pending.as_ref())
+            .filter(|request| {
+                !matches!(request.origin, crate::file_operations::Origin::Document(_))
+            })
+            .map(|request| request.kind);
         for app in self.windows.values_mut() {
             if let Ok(completed) = &result
                 && let Some(recycle) = &completed.recycle
@@ -416,6 +424,11 @@ impl WindowHost {
                 app.thaw_source_save(&pending.source);
             } else {
                 app.finish_file_relocation(&pending.source, result.as_ref().ok());
+            }
+            if let Some(kind) = gallery
+                && let Ok(completed) = &result
+            {
+                app.finish_gallery_operation(kind, &pending.source, &completed.outcome);
             }
         }
         if let Some(place) = pending.place
@@ -461,7 +474,9 @@ impl WindowHost {
                     outcome: FileOperationOutcome::Moved(path),
                     ..
                 }) => {
-                    if let Some(recent) = &app.recent_files {
+                    if gallery.is_none()
+                        && let Some(recent) = &app.recent_files
+                    {
                         recent.remove(pending.source, towavue_runtime_windows::RecentKind::File);
                         recent.record(path.clone());
                     }
@@ -486,7 +501,9 @@ impl WindowHost {
                     ..
                 }) => {
                     self.delete_confirmation_suppressed |= pending.suppress_confirmation;
-                    if let Some(recent) = &app.recent_files {
+                    if gallery.is_none()
+                        && let Some(recent) = &app.recent_files
+                    {
                         recent.remove(pending.source, towavue_runtime_windows::RecentKind::File);
                     }
                     let message = if recycle

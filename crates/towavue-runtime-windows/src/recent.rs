@@ -171,6 +171,7 @@ impl RecentFiles {
                         .opens
                         .iter()
                         .map(|entry: &RecentEntry| &entry.path)
+                        .chain(gallery.renames.iter().map(|(_, target)| target))
                         .collect();
                     missing_files.retain(|path| !opened.contains(path));
                     let file_error = if load_files
@@ -374,6 +375,16 @@ impl RecentFiles {
         let mut mailbox = mutex.lock().expect("recent mailbox");
         mailbox.gallery.remove(path.clone(), kind);
         mailbox.pending.remove(path, kind);
+        mailbox.completed = None;
+        ready.notify_one();
+    }
+
+    /// Retain the last-opened timestamp, position and independent picker membership.
+    pub fn rename_file(&self, source: PathBuf, target: PathBuf) {
+        let (mutex, ready) = &*self.shared;
+        let mut mailbox = mutex.lock().expect("recent mailbox");
+        mailbox.gallery.rename(source.clone(), target.clone());
+        mailbox.pending.rename(source, target);
         mailbox.completed = None;
         ready.notify_one();
     }
@@ -716,6 +727,22 @@ fn apply_pending(
 ) {
     if pending.is_empty() {
         return;
+    }
+    for (source, target) in &pending.renames {
+        // Keep the source's position even if the destination has stale history.
+        if paths
+            .iter()
+            .any(|entry| entry.kind == RecentKind::File && entry.path == *source)
+        {
+            paths.retain_mut(|entry| {
+                if entry.kind == RecentKind::File && entry.path == *source {
+                    entry.path.clone_from(target);
+                    true
+                } else {
+                    entry.path != *target
+                }
+            });
+        }
     }
     let removals: HashSet<_> = pending
         .removals

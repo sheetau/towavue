@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 #[derive(Default)]
 pub(super) struct Pending {
+    pub renames: Vec<(PathBuf, PathBuf)>,
     pub opens: Vec<RecentEntry>,
     pub removals: HashSet<(PathBuf, RecentKind)>,
     pub folder_visibility: HashMap<PathBuf, bool>,
@@ -11,7 +12,10 @@ pub(super) struct Pending {
 
 impl Pending {
     pub fn is_empty(&self) -> bool {
-        self.opens.is_empty() && self.removals.is_empty() && self.folder_visibility.is_empty()
+        self.renames.is_empty()
+            && self.opens.is_empty()
+            && self.removals.is_empty()
+            && self.folder_visibility.is_empty()
     }
 
     pub fn record(&mut self, entry: RecentEntry) {
@@ -31,6 +35,22 @@ impl Pending {
         trim_pending(&mut self.opens);
     }
 
+    // Redirect existing entries before removals and new visits. A picker
+    // clear or explicit removal must never be undone by a Gallery rename.
+    pub fn rename(&mut self, source: PathBuf, target: PathBuf) {
+        if self.removals.contains(&(source.clone(), RecentKind::File)) {
+            return;
+        }
+        self.removals.remove(&(target.clone(), RecentKind::File));
+        self.opens.retain(|entry| entry.path != target);
+        for entry in &mut self.opens {
+            if entry.kind == RecentKind::File && entry.path == source {
+                entry.path.clone_from(&target);
+            }
+        }
+        self.renames.push((source, target));
+    }
+
     pub fn remove(&mut self, path: PathBuf, kind: RecentKind) {
         self.opens
             .retain(|old| old.path != path || old.kind != kind);
@@ -45,6 +65,9 @@ impl Pending {
     }
 
     pub fn merge(&mut self, pending: Self) {
+        for (source, target) in pending.renames {
+            self.rename(source, target);
+        }
         let opens: HashSet<_> = pending
             .opens
             .iter()

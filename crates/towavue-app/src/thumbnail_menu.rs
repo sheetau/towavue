@@ -158,41 +158,34 @@ pub(crate) fn show_context(
                     }
                 }
             }
-            if !matches!(
-                scope,
-                Scope::Folder | Scope::Pin { .. } | Scope::GalleryFolder
-            ) {
+            if !matches!(scope, Scope::Folder | Scope::Pin { .. }) {
                 chrome::separator(ui);
-            }
-            match scope {
-                Scope::Folder | Scope::Pin { .. } | Scope::GalleryFolder => {}
-                Scope::Gallery => {
+                for (label, kind) in [
+                    (
+                        Text::CommandRenameFile.in_language(language),
+                        file_operations::Kind::Rename,
+                    ),
+                    (
+                        Text::CommandMoveFile.in_language(language),
+                        file_operations::Kind::Move,
+                    ),
+                    (
+                        Text::CommandDeleteFile.in_language(language),
+                        file_operations::Kind::Delete,
+                    ),
+                ] {
+                    let response = ui.button(label);
+                    items.push((response.id, response.enabled()));
+                    if response.clicked() {
+                        chosen = Some(Action::File(kind));
+                    }
+                }
+                if scope == Scope::Gallery {
+                    chrome::separator(ui);
                     let response = ui.button(Text::RemoveRecentlyOpened.in_language(language));
                     items.push((response.id, response.enabled()));
                     if response.clicked() {
                         chosen = Some(Action::RemoveHistory);
-                    }
-                }
-                Scope::ThumbnailView | Scope::Playlist | Scope::Status => {
-                    for (label, kind) in [
-                        (
-                            Text::CommandRenameFile.in_language(language),
-                            file_operations::Kind::Rename,
-                        ),
-                        (
-                            Text::CommandMoveFile.in_language(language),
-                            file_operations::Kind::Move,
-                        ),
-                        (
-                            Text::CommandDeleteFile.in_language(language),
-                            file_operations::Kind::Delete,
-                        ),
-                    ] {
-                        let response = ui.button(label);
-                        items.push((response.id, response.enabled()));
-                        if response.clicked() {
-                            chosen = Some(Action::File(kind));
-                        }
                     }
                 }
             }
@@ -288,11 +281,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Scope::Gallery | Scope::GalleryFolder => {
                 if (intent.scope == Scope::GalleryFolder) != self.gallery_folder.path.is_some()
                     || self.tabs.gallery() != Some(owner.tab)
-                    || !self.gallery_has_path(&path)
-                    || !self.gallery_matches(&path)
-                    || self
-                        .gallery_filter
-                        .is_some_and(|kind| MediaKind::from_path(&path) != Some(kind))
+                    || !self.gallery_card_visible(&path)
                 {
                     return;
                 }
@@ -457,6 +446,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
                     }
                     Action::Tab => self.open_selection_tabs(paths, true),
                     Action::Window => self.pending_selection_windows.push(paths),
+                    Action::File(kind) if intent.scope == Scope::Gallery => {
+                        self.begin_gallery_selection(kind, paths)
+                    }
                     Action::File(kind) if intent.scope == Scope::ThumbnailView => {
                         self.begin_file_selection(kind, paths)
                     }
@@ -489,6 +481,9 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             Action::Reveal => self.reveal_path(path),
             Action::RemoveHistory if intent.scope == Scope::Gallery => {
                 self.remove_thumbnail_view_history(path);
+            }
+            Action::File(kind) if matches!(intent.scope, Scope::Gallery | Scope::GalleryFolder) => {
+                self.begin_gallery_selection(kind, vec![path])
             }
             Action::File(kind)
                 if matches!(

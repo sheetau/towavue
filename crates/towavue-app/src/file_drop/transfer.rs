@@ -612,7 +612,7 @@ impl<N: Fn(AppEvent) + Send + Sync + 'static> Application<N> {
             },
             serial: self.file_operations.serial,
             tab,
-            origin_path,
+            origin: crate::file_operations::Origin::Document(origin_path),
             path: source.path().to_owned(),
             instance: self.media_generation,
             kind: Kind::Move,

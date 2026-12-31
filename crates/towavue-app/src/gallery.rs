@@ -279,6 +279,14 @@ impl<Notify: Fn(crate::AppEvent) + Send + Sync + 'static> Application<Notify> {
         }
     }
 
+    pub(super) fn gallery_card_visible(&self, path: &std::path::Path) -> bool {
+        self.gallery_has_path(path)
+            && self.gallery_matches(path)
+            && self
+                .gallery_filter
+                .is_none_or(|kind| MediaKind::from_path(path) == Some(kind))
+    }
+
     pub(super) fn gallery_matches(&self, path: &std::path::Path) -> bool {
         let expression = towavue_core::FileQuery::new(
             &self.gallery_search,

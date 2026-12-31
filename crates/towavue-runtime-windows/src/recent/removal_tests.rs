@@ -211,3 +211,57 @@ fn first_picker_clear_migrates_legacy_dates_and_preserves_gallery_on_later_picke
     assert!(read(&archive)?.iter().any(|entry| entry.path == file));
     fs::remove_dir_all(root)
 }
+
+#[test]
+fn gallery_rename_preserves_order_dates_and_a_cleared_picker() -> std::io::Result<()> {
+    let root = fixture("gallery-rename");
+    let path = root.join("recent-files.txt");
+    let archive = path.with_extension("gallery.txt");
+    let source = root.join("original.bmp");
+    let target = root.join("renamed.bmp");
+    let newer = root.join("newer.bmp");
+    let before = format!(
+        "{HEADER}\nF\t456\t{}\nF\t123\t{}\nF\t-\t{}\nH\t{}\n",
+        newer.display(),
+        source.display(),
+        target.display(),
+        root.display()
+    );
+    fs::write(&path, &before)?;
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.rename_file(source.clone(), target.clone());
+    drop(worker);
+    let expected = format!(
+        "{HEADER}\nF\t456\t{}\nF\t123\t{}\nH\t{}\n",
+        newer.display(),
+        target.display(),
+        root.display()
+    );
+    assert_eq!(fs::read_to_string(&archive)?, expected);
+    assert_eq!(fs::read_to_string(&path)?, expected);
+    let worker = RecentFiles::new(path.clone(), || {})?;
+    worker.clear();
+    worker.rename_file(target, source.clone());
+    drop(worker);
+    assert!(read(&path)?.is_empty());
+    assert_eq!(read(&archive)?[1], entry(&source, RecentKind::File, 123));
+    fs::remove_dir_all(root)
+}
+
+#[test]
+fn gallery_rename_merges_with_pending_visits_and_removals() {
+    let source = PathBuf::from("a.bmp");
+    let target = PathBuf::from("b.bmp");
+    let mut previous = Pending::default();
+    previous.record(entry(&source, RecentKind::File, 8));
+    let mut incoming = Pending::default();
+    incoming.rename(source.clone(), target.clone());
+    previous.merge(incoming);
+    let mut paths = vec![entry(&source, RecentKind::File, 4)];
+    apply_pending(&mut paths, &mut Vec::new(), &previous);
+    assert_eq!(paths, [entry(&target, RecentKind::File, 8)]);
+    previous.remove(target.clone(), RecentKind::File);
+    previous.rename(target, source);
+    apply_pending(&mut paths, &mut Vec::new(), &previous);
+    assert!(paths.is_empty());
+}

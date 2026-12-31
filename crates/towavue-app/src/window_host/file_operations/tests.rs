@@ -119,12 +119,18 @@ fn choose_at(host: &mut WindowHost, owner: WindowKey, kind: Kind, path: PathBuf,
         .recv_timeout(Duration::from_secs(5))
         .expect("snapshot callback")
         .expect("source identity");
+    use crate::file_operations::Origin;
+    let origin = if app.gallery_active() {
+        Origin::GalleryTab(app.gallery_folder.path.clone())
+    } else {
+        Origin::Document(app.path.clone().expect("displayed origin"))
+    };
     app.file_operations.serial += 1;
     app.file_operations.pending = Some(Pending {
         place: None,
         serial: app.file_operations.serial,
         tab: app.tabs.active_id().expect("source tab"),
-        origin_path: app.path.clone().expect("displayed origin"),
+        origin,
         path,
         instance: app.media_generation,
         kind,
@@ -312,7 +318,7 @@ fn cancelled_or_stale_destination_never_submits_a_mutation() {
             serial: 1,
             tab,
             path: source.clone(),
-            origin_path: source.clone(),
+            origin: crate::file_operations::Origin::Document(source.clone()),
             instance: app.media_generation,
             kind: Kind::Rename,
             source: None,
@@ -849,7 +855,7 @@ fn thumbnail_view_move_keeps_the_sender_slot_and_protects_dirty_documents() {
             place,
             serial: 1,
             tab: app.displayed_tab.expect("tab"),
-            origin_path: app.path.clone().expect("path"),
+            origin: crate::file_operations::Origin::Document(app.path.clone().expect("path")),
             path: path.clone(),
             instance: app.media_generation,
             kind: Kind::Move,
@@ -908,4 +914,99 @@ fn thumbnail_view_move_keeps_the_sender_slot_and_protects_dirty_documents() {
             assert_eq!(app.tabs.active_id(), Some(tab));
         }
     }
+}
+
+#[test]
+fn gallery_rename_and_move_follow_open_tabs_without_registering_a_new_visit() {
+    let Some(root) = crate::tests::isolated_test_root(
+        "window_host::file_operations::tests::gallery_rename_and_move_follow_open_tabs_without_registering_a_new_visit",
+    ) else {
+        return;
+    };
+    let source = root.join("original.bmp");
+    let renamed = root.join("renamed.bmp");
+    let folder = root.join("dest");
+    std::fs::create_dir(&folder).expect("destination");
+    crate::tab_transfer::tests::bitmap(&source);
+    let mut host = WindowHost::new(None, None).expect("host");
+    let owner = *host.windows.keys().next().expect("owner");
+    host.add_application(None).expect("second window");
+    *host.captured_events.lock().expect("events") = Some(VecDeque::new());
+    let peer = *host
+        .windows
+        .keys()
+        .find(|key| **key != owner)
+        .expect("peer");
+    let app = host.windows.get_mut(&peer).expect("peer");
+    let tab = app.tabs.open_new(source.clone(), MediaKind::Image);
+    app.path = Some(source.clone());
+    app.media_kind = Some(MediaKind::Image);
+    app.state = PlaybackState::Paused;
+    app.displayed_tab = Some(tab);
+    let app = host.windows.get_mut(&owner).expect("gallery");
+    let gallery = app.tabs.gallery().expect("gallery");
+    app.tabs.activate(gallery);
+    app.state = PlaybackState::Paused;
+    app.recent_files = Some(
+        towavue_runtime_windows::RecentFiles::new(root.join("recent.txt"), || {}).expect("history"),
+    );
+    app.recent_files
+        .as_ref()
+        .expect("worker")
+        .record(source.clone());
+    let wait = |host: &mut WindowHost, expected: &[PathBuf]| {
+        let app = host.windows.get_mut(&owner).expect("gallery");
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while app.gallery_paths != expected || app.recent_paths != expected {
+            app.handle_app_event(AppEvent::RecentFilesReady);
+            assert!(
+                Instant::now() < deadline,
+                "history update: {:?}",
+                app.gallery_paths
+            );
+            std::thread::sleep(Duration::from_millis(3));
+        }
+        assert_eq!(app.tabs.active_id(), Some(gallery));
+        assert!(app.path.is_none());
+    };
+    wait(&mut host, std::slice::from_ref(&source));
+    choose_at(&mut host, owner, Kind::Rename, source, renamed.clone());
+    wait(&mut host, std::slice::from_ref(&renamed));
+    assert_eq!(host.windows[&peer].path.as_ref(), Some(&renamed));
+    choose_at(&mut host, owner, Kind::Move, renamed, folder.clone());
+    wait(&mut host, &[]);
+    let moved = folder.join("renamed.bmp");
+    let app = host.windows.get_mut(&peer).expect("peer");
+    assert_eq!(app.path.as_ref(), Some(&moved));
+    assert!(moved.exists());
+    app.viewed_media.qualify(tab, &moved);
+    assert_eq!(app.viewed_media.take_pending(), [(moved.clone(), true)]);
+
+    // A later explicit visit can qualify again. Simulate the recycle report
+    // without sending a fixture to the user's Recycle Bin.
+    let app = host.windows.get_mut(&owner).expect("gallery");
+    app.recent_files
+        .as_ref()
+        .expect("worker")
+        .record(moved.clone());
+    wait(&mut host, std::slice::from_ref(&moved));
+    let app = host.windows.get_mut(&owner).expect("gallery");
+    app.finish_gallery_operation(Kind::Move, &moved, &FileOperationOutcome::Skipped);
+    app.finish_gallery_operation(
+        Kind::Move,
+        &moved,
+        &FileOperationOutcome::CopiedButSourceRetained(root.join("copy.bmp")),
+    );
+    let other = root.join("other.bmp");
+    crate::tab_transfer::tests::bitmap(&other);
+    app.recent_files
+        .as_ref()
+        .expect("worker")
+        .record(other.clone());
+    wait(&mut host, &[other.clone(), moved.clone()]);
+    host.windows
+        .get_mut(&owner)
+        .expect("gallery")
+        .finish_gallery_operation(Kind::Delete, &moved, &FileOperationOutcome::Recycled);
+    wait(&mut host, &[other]);
 }

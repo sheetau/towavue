@@ -156,7 +156,9 @@ fn playlist_menu_routes_the_listed_file_without_switching_tracks() {
             .as_ref()
             .expect("shared native preparation");
         assert_eq!(pending.path, target);
-        assert_eq!(pending.origin_path, current);
+        assert!(
+            matches!(&pending.origin, file_operations::Origin::Document(path) if path == &current)
+        );
         assert_eq!(pending.tab, tab);
         assert_eq!(pending.kind, kind);
         assert!(matches!(
@@ -344,22 +346,21 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                 Text::RemoveRecentlyOpened.in_language(language),
                 Action::RemoveHistory,
             ));
-        } else if scope != Scope::GalleryFolder {
-            choices.extend([
-                (
-                    Text::CommandRenameFile.in_language(language),
-                    Action::File(file_operations::Kind::Rename),
-                ),
-                (
-                    Text::CommandMoveFile.in_language(language),
-                    Action::File(file_operations::Kind::Move),
-                ),
-                (
-                    Text::CommandDeleteFile.in_language(language),
-                    Action::File(file_operations::Kind::Delete),
-                ),
-            ]);
         }
+        choices.extend([
+            (
+                Text::CommandRenameFile.in_language(language),
+                Action::File(file_operations::Kind::Rename),
+            ),
+            (
+                Text::CommandMoveFile.in_language(language),
+                Action::File(file_operations::Kind::Move),
+            ),
+            (
+                Text::CommandDeleteFile.in_language(language),
+                Action::File(file_operations::Kind::Delete),
+            ),
+        ]);
         if matches!(
             scope,
             Scope::Gallery | Scope::GalleryFolder | Scope::ThumbnailView
@@ -447,11 +448,10 @@ fn thumbnail_context_menus_keep_exact_target_in_language(language: crate::locali
                         == Some(Text::RemoveRecentlyOpened.in_language(language))),
                 scope == Scope::Gallery
             );
-            assert_eq!(
+            assert!(
                 tree.nodes
                     .iter()
-                    .any(|(_, n)| n.label() == Some(Text::CommandDeleteFile.in_language(language))),
-                !matches!(scope, Scope::Gallery | Scope::GalleryFolder)
+                    .any(|(_, n)| n.label() == Some(Text::CommandDeleteFile.in_language(language)))
             );
             assert_eq!(
                 tree.nodes.iter().any(
@@ -673,4 +673,102 @@ fn thumbnail_menu_dispatch_preserves_gallery_and_rejects_stale_or_hidden_targets
         "Open creates a fresh Gallery replacement"
     );
     assert_eq!(app.tabs.tabs().len(), 2);
+}
+
+#[test]
+fn gallery_menu_checks_the_visible_source_again_before_mutation() {
+    use file_operations::Kind;
+    let Some(root) = crate::tests::isolated_test_root(
+        "thumbnail_menu::tests::gallery_menu_checks_the_visible_source_again_before_mutation",
+    ) else {
+        return;
+    };
+    let path = root.join("target.bmp");
+    crate::tab_transfer::tests::bitmap(&path);
+    let (tx, rx) = std::sync::mpsc::channel();
+    let mut app = Application::new(None, move |event| {
+        if matches!(event, AppEvent::FileOperationSource(..)) {
+            tx.send(event).expect("receiver");
+        }
+    })
+    .expect("app");
+    let gallery = app.tabs.gallery().expect("gallery");
+    app.tabs.activate(gallery);
+    app.ui_context = Some(fonts::test_context());
+    app.gallery_paths = vec![path.clone()];
+    app.handle_thumbnail_menu(Intent {
+        owner: Some(Owner {
+            tab: gallery,
+            instance: app.media_generation,
+        }),
+        scope: Scope::Gallery,
+        path: path.clone(),
+        action: Action::File(Kind::Delete),
+    });
+    assert!(app.file_operations.pending.is_none(), "still loading");
+    app.state = PlaybackState::Paused;
+    for view in [false, true] {
+        if view {
+            let current = root.join("other.bmp");
+            crate::tab_transfer::tests::bitmap(&current);
+            crate::tab_transfer::tests::install(
+                &mut app,
+                current,
+                crate::tab_transfer::tests::decoded(false),
+            );
+            app.thumbnail_view_open = true;
+            app.thumbnail_header.set_gallery(true);
+            let snapshot = app.gallery_view_snapshot();
+            app.thumbnail_header.project(Some(&snapshot));
+        }
+        let owner = Owner {
+            tab: app.tabs.active_id().expect("tab"),
+            instance: app.media_generation,
+        };
+        for kind in [Kind::Rename, Kind::Move, Kind::Delete] {
+            let intent = Intent {
+                owner: Some(owner),
+                scope: Scope::Gallery,
+                path: path.clone(),
+                action: Action::File(kind),
+            };
+            app.gallery_missing_files.push(path.clone());
+            app.handle_thumbnail_menu(intent.clone());
+            assert!(app.file_operations.pending.is_none());
+            app.gallery_missing_files.clear();
+            app.handle_thumbnail_menu(intent);
+            assert!(app.file_relocation_is_current());
+            let event = rx.recv_timeout(Duration::from_secs(5)).expect("inspection");
+            assert!(matches!(&event, AppEvent::FileOperationSource(_, Ok(_))));
+            if view {
+                app.gallery_missing_files.push(path.clone());
+            } else {
+                app.gallery_search = "no-match".into();
+            }
+            app.handle_app_event(event);
+            assert!(!app.file_operations.busy() && app.file_operations.ready.is_none());
+            app.gallery_search.clear();
+            app.gallery_missing_files.clear();
+        }
+    }
+    app.handle_thumbnail_menu(Intent {
+        owner: Some(Owner {
+            tab: app.tabs.active_id().expect("tab"),
+            instance: app.media_generation,
+        }),
+        scope: Scope::Gallery,
+        path: path.clone(),
+        action: Action::File(Kind::Delete),
+    });
+    app.handle_app_event(
+        rx.recv_timeout(Duration::from_secs(5))
+            .expect("delete inspection"),
+    );
+    assert!(
+        matches!(app.file_operations.ready.as_ref(),Some((source,towavue_runtime_windows::FileOperationAction::Recycle)) if source.path()==path)
+    );
+    app.thumbnail_header.set_gallery(false);
+    assert!(!app.file_relocation_is_current());
+    app.file_operations.clear_request();
+    assert!(path.exists());
 }

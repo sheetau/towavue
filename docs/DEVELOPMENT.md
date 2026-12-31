@@ -205,7 +205,11 @@ library. On the patched library, explicitly run runtime
 `native_metadata_preroll_preserves_continuation`, serially with the existing
 12-second fixtures. Set `TOWAVUE_PREROLL_FIXTURE` to the HEVC file,
 `TOWAVUE_AV1_PREROLL_FIXTURES` to the single AV1 file and repeat the continuation
-test with the AV1 file as `TOWAVUE_PREROLL_FIXTURE`. Check that terminal
+test with the AV1 file as `TOWAVUE_PREROLL_FIXTURE`. With the HEVC and AV1
+variables restored to their respective files, run
+`native_held_scrub_uses_preroll_without_seeking_transport` alone. Both
+directions should omit work only when enabled, without retrying or changing
+the transport generation until release. Check that terminal
 previews and known EOF reconstruct on the first attempt. Retain damaged-timestamp, cancellation, held-frame,
 residual-output, device and ordinary retry controls. Native readback and
 capability checks do not establish desktop speed or distribution approval.

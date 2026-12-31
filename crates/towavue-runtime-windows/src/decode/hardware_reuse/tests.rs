@@ -889,3 +889,66 @@ fn native_av1_preroll_preserves_seek_preview_cancel_and_reuse() {
         );
     }
 }
+
+#[test]
+#[ignore = "requires the patched D3D11VA runtime and 12-second HEVC and AV1 seek fixtures; run alone"]
+fn native_held_scrub_uses_preroll_without_seeking_transport() {
+    use super::super::hardware_preroll as omission;
+    use std::time::{Duration, Instant};
+
+    let device = GraphicsDevice::hardware_for_test().expect("native device");
+    for variable in ["TOWAVUE_PREROLL_FIXTURE", "TOWAVUE_AV1_PREROLL_FIXTURES"] {
+        let paths = std::env::var_os(variable).expect("explicit fixture");
+        let mut paths = std::env::split_paths(&paths);
+        let path = paths.next().expect("fixture path");
+        assert!(paths.next().is_none());
+        for enabled in [false, true] {
+            let _preroll = PrerollEnabled::set(enabled);
+            let mut session = crate::PlaybackSession::open_paused(
+                &path,
+                device.clone(),
+                0.0,
+                1.0,
+                towavue_core::PlaybackRange::default(),
+                |_| {},
+            )
+            .expect("muted playback");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while session.pending_video_time().is_none() {
+                assert!(Instant::now() < deadline, "first video frame");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(session.advance_pending());
+            assert!(session.metrics().hardware_frame_count > 0);
+            let generation = session.generation();
+            let held = session.current_video_time();
+            let retries = omission::RETRIES.load(Ordering::Relaxed);
+            // Both positions are outside the playback queue and the other
+            // preview's history. Each direction must start a new decoder pass.
+            for ms in [9_600, 2_400] {
+                let target = MediaTime::from_nanoseconds(ms * 1_000_000);
+                let before = omission::OMITTED_OUTPUTS.load(Ordering::Relaxed);
+                let deadline = Instant::now() + Duration::from_secs(5);
+                loop {
+                    if session.scrub_preview_time(target).is_some_and(|t| {
+                        t.as_nanoseconds().abs_diff(target.as_nanoseconds()) <= 1_000
+                    }) {
+                        break;
+                    }
+                    assert!(Instant::now() < deadline, "scrub target at {ms} ms");
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+                let omitted = omission::OMITTED_OUTPUTS.load(Ordering::Relaxed) - before;
+                assert_eq!(omitted > 0, enabled);
+                assert_eq!(session.generation(), generation);
+                assert_eq!(session.current_video_time(), held);
+                assert_eq!(omission::RETRIES.load(Ordering::Relaxed), retries);
+                println!(
+                    "SCRUB_PREROLL fixture={variable} enabled={enabled} ms={ms} omitted={omitted}"
+                );
+            }
+            let release = MediaTime::from_nanoseconds(2_400_000_000);
+            assert_eq!(session.seek(release).expect("release"), generation.next());
+        }
+    }
+}
